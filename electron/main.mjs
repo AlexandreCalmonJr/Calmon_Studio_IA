@@ -27,6 +27,34 @@ let serverHandle = null;
 let pythonWorkerProc = null;
 let isQuitting = false;
 
+// Fallback opcional para GPUs problemáticas (white screen / driver crash).
+if (process.env.CALMON_DISABLE_GPU === '1') {
+  app.disableHardwareAcceleration();
+}
+
+/** Valida URLs externas sem depender de `.startsWith()` ingênuo. */
+function isSafeExternalUrl(raw) {
+  try {
+    const parsed = new URL(String(raw || ''));
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function isInternalAppUrl(raw, port) {
+  try {
+    const parsed = new URL(String(raw || ''));
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
+      parsed.port === String(port)
+    );
+  } catch {
+    return false;
+  }
+}
+
 function startOptionalPythonWorker(appRoot) {
   if (process.env.CALMON_ENABLE_PYTHON_WORKER === '0') return;
   const workerDir = path.join(appRoot, 'services', 'python-worker');
@@ -248,14 +276,42 @@ async function bootDesktopApp() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: true,
     },
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
+    if (isSafeExternalUrl(url) && !isInternalAppUrl(url, port)) {
       void shell.openExternal(url);
     }
     return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isInternalAppUrl(url, port)) return;
+    event.preventDefault();
+    if (isSafeExternalUrl(url)) {
+      void shell.openExternal(url);
+    }
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[Calmon Studio Desktop] Renderer encerrado:', details?.reason);
+    if (!isQuitting && mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        mainWindow.reload();
+      } catch {
+        // recuperação best-effort
+      }
+    }
+  });
+
+  mainWindow.on('unresponsive', () => {
+    console.warn('[Calmon Studio Desktop] Janela não responsiva; aguardando recuperação.');
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
   });
 
   mainWindow.on('close', (event) => {
@@ -266,7 +322,9 @@ async function bootDesktopApp() {
   });
 
   await mainWindow.loadURL(buildSplashDataUrl());
-  mainWindow.show();
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+  });
   setupTray(port);
 
   startOptionalPythonWorker(appRoot);

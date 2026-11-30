@@ -110,7 +110,22 @@ export const CodingAgentView: React.FC = () => {
   const [provider, setProvider] = useState<{ name: string; model: string; error?: string } | null>(null);
   const [showTools, setShowTools] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(() => {
+    try {
+      return window.localStorage.getItem('calmon_coding_draft_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      if (prompt.trim()) window.localStorage.setItem('calmon_coding_draft_v1', prompt);
+      else window.localStorage.removeItem('calmon_coding_draft_v1');
+    } catch {
+      // localStorage indisponível/quota
+    }
+  }, [prompt]);
   const [running, setRunning] = useState(false);
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
   const [approvalBusy, setApprovalBusy] = useState(false);

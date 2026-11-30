@@ -1,6 +1,7 @@
 import type http from 'node:http';
 import path from 'node:path';
 import type { Request, Response, NextFunction } from 'express';
+import { redactSecrets } from './redaction.ts';
 
 export const SESSION_COOKIE = 'jarvis_session';
 export const DEFAULT_BOOTSTRAP_ADMIN_EMAIL = 'alexandrecalmonjunior@gmail.com';
@@ -164,7 +165,11 @@ export function handleGlobalServerError(
 
   const statusCode = rawCode >= 400 && rawCode < 600 ? rawCode : 500;
 
-  res.status(statusCode).json({ error: safeMessage || 'Internal Server Error' });
+  // Nunca expõe stack trace; redige credenciais acidentais na mensagem e
+  // adiciona `code` estável quando o erro o fornece (formato { error, code }).
+  const safeDetail = redactSecrets(safeMessage || 'Internal Server Error');
+  const code = typeof err?.code === 'string' && err.code.trim() ? err.code.trim() : undefined;
+  res.status(statusCode).json(code ? { error: safeDetail, detail: safeDetail, code } : { error: safeDetail });
 }
 
 export function requireRole(

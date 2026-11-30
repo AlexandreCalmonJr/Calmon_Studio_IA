@@ -52,10 +52,45 @@ import {
   createMediaRouter,
 } from './server/routes/index.ts';
 
-export function buildApiRouter(options?: { store?: LocalSqliteBrainStore }) {
+export function buildApiRouter(options?: {
+  store?: LocalSqliteBrainStore;
+  onStoreReady?: (store: LocalSqliteBrainStore) => void;
+}) {
   const api = express.Router();
   api.use(express.json({ limit: '15mb' }));
   api.use(express.urlencoded({ extended: true, limit: '15mb' }));
+
+  // Padroniza erros da API em { detail/error, code } sem vazar stack traces.
+  api.use((_req: Request, res: Response, next: NextFunction) => {
+    const originalJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      if (
+        res.statusCode >= 400 &&
+        body &&
+        typeof body === 'object' &&
+        !Array.isArray(body)
+      ) {
+        const record = body as Record<string, unknown>;
+        if ((record.detail || record.error) && !record.code) {
+          const fallbackCode =
+            res.statusCode === 401
+              ? 'unauthorized'
+              : res.statusCode === 403
+                ? 'forbidden'
+                : res.statusCode === 404
+                  ? 'not_found'
+                  : res.statusCode === 429
+                    ? 'rate_limited'
+                    : res.statusCode >= 500
+                      ? 'internal_error'
+                      : 'api_error';
+          return originalJson({ ...record, code: fallbackCode });
+        }
+      }
+      return originalJson(body);
+    }) as Response['json'];
+    next();
+  });
 
   // Telemetria real de requisições da API para Logs do Servidor & Métricas
   api.use((req: Request, res: Response, next: NextFunction) => {
@@ -65,12 +100,17 @@ export function buildApiRouter(options?: { store?: LocalSqliteBrainStore }) {
       return;
     }
     const startedAt = Date.now();
+    const correlationId = String(
+      req.headers['x-correlation-id'] || req.headers['x-request-id'] || crypto.randomUUID()
+    );
+    (req as Request & { correlationId?: string }).correlationId = correlationId;
+    res.setHeader('X-Correlation-ID', correlationId);
     res.on('finish', () => {
       const elapsed = Date.now() - startedAt;
       const status = res.statusCode;
       if (req.method === 'GET' && status < 400) return;
       const level = status >= 500 ? 'ERROR' : status >= 400 ? 'WARNING' : 'INFO';
-      appendServerLog(level, 'api_gateway', `${req.method} ${reqPath} → ${status} (${elapsed} ms)`);
+      appendServerLog(level, 'api_gateway', `${req.method} ${reqPath} → ${status} (${elapsed} ms) [corr=${correlationId}]`);
     });
     next();
   });
@@ -81,6 +121,7 @@ export function buildApiRouter(options?: { store?: LocalSqliteBrainStore }) {
     brainName: process.env.BRAIN_NAME || 'Esta Máquina · Local (Sem Docker)',
     assistantName: process.env.ASSISTANT_NAME || 'Calmon',
   });
+  options?.onStoreReady?.(localBrainStore);
 
   const syncRuntimeToSqlite = () => {
     localBrainStore.syncWorkspaceSnapshot({
@@ -241,11 +282,43 @@ export function buildApiRouter(options?: { store?: LocalSqliteBrainStore }) {
   return api;
 }
 
+let isShuttingDown = false;
+
 export async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
 
-  app.use('/api/v1', buildApiRouter());
+  isShuttingDown = false;
+  let localStore: LocalSqliteBrainStore | null = null;
+  let checkpointTimer: ReturnType<typeof setInterval> | null = null;
+
+  // Probes separados: liveness nunca depende do banco; readiness reflete o shutdown.
+  app.get('/livez', (_req, res) => {
+    res.status(200).json({ status: 'ok', uptime_s: Math.round(process.uptime()) });
+  });
+  app.get('/readyz', (_req, res) => {
+    if (isShuttingDown) {
+      res.status(503).json({ status: 'shutting_down' });
+      return;
+    }
+    const health = localStore?.getDatabaseHealth?.();
+    if (health && health.ok === false) {
+      res.status(503).json({ status: 'degraded', database: health.integrity });
+      return;
+    }
+    res.status(200).json({ status: 'ready' });
+  });
+
+  app.use(
+    '/api/v1',
+    buildApiRouter({
+      onStoreReady: (store) => {
+        localStore = store;
+        checkpointTimer = setInterval(() => store.checkpointPassive(), 5 * 60_000);
+        checkpointTimer.unref?.();
+      },
+    })
+  );
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = process.env.STATIC_DIST_DIR
@@ -280,6 +353,11 @@ export async function startServer() {
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
+  const activeSockets = new Set<import('node:net').Socket>();
+  server.on('connection', (socket) => {
+    activeSockets.add(socket);
+    socket.on('close', () => activeSockets.delete(socket));
+  });
 
   wss.on('connection', (ws) => {
     realtimeClients.add(ws);
@@ -404,9 +482,48 @@ export async function startServer() {
     port: actualPort,
     close: () =>
       new Promise<void>((resolve) => {
+        if (isShuttingDown) {
+          resolve();
+          return;
+        }
+        // Fase 1: parar de aceitar novas conexões e sinalizar readiness 503.
+        isShuttingDown = true;
+        if (checkpointTimer) {
+          clearInterval(checkpointTimer);
+          checkpointTimer = null;
+        }
         discoveryBeacon?.close();
         wss.close();
-        server.close(() => resolve());
+
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(hardStopTimer);
+          // Fase 3: checkpoint final e fechamento do SQLite.
+          try {
+            localStore?.close();
+          } catch {
+            // shutdown best-effort
+          }
+          resolve();
+        };
+
+        // Fase 2: aguardar streams ativos por até 10s antes de encerrar sockets.
+        const hardStopTimer = setTimeout(() => {
+          for (const socket of activeSockets) {
+            try {
+              socket.destroy();
+            } catch {
+              // ignora socket já fechado
+            }
+          }
+          finish();
+        }, 10_000);
+        hardStopTimer.unref?.();
+
+        server.close(finish);
+        server.closeIdleConnections?.();
       }),
   };
 }
@@ -422,8 +539,17 @@ const isDirectRun = (): boolean => {
 };
 
 if (isDirectRun()) {
-  startServer().catch((err) => {
-    console.error('Failed to start JARVIS AI Hub server:', err);
-    process.exit(1);
-  });
+  startServer()
+    .then((handle) => {
+      const shutdown = () => {
+        setTimeout(() => process.exit(1), 12_000).unref();
+        void handle.close().then(() => process.exit(0));
+      };
+      process.once('SIGINT', shutdown);
+      process.once('SIGTERM', shutdown);
+    })
+    .catch((err) => {
+      console.error('Failed to start JARVIS AI Hub server:', err);
+      process.exit(1);
+    });
 }

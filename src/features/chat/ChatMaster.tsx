@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { subscribeAppEvent } from '../../shared/state/appBus';
 import { Code2, ShieldCheck, Users, Compass, ArrowUpRight } from 'lucide-react';
 import { fetchWorkspaceProjects, fetchModels, fetchChatSessionDetails, fetchAgents } from '../../api';
@@ -194,6 +194,36 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     handleSelectModel
   );
 
+  // Rascunho por sessão: preserva o texto digitado ao alternar entre abas/agentes.
+  const skipNextDraftSaveRef = useRef(false);
+  useEffect(() => {
+    if (!sessionId) return;
+    try {
+      const saved = window.localStorage.getItem(`calmon_chat_draft_${sessionId}`);
+      if (saved !== null) {
+        skipNextDraftSaveRef.current = true;
+        setInput(saved);
+      }
+    } catch {
+      // localStorage indisponível (modo privado/quota)
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    if (skipNextDraftSaveRef.current) {
+      skipNextDraftSaveRef.current = false;
+      return;
+    }
+    try {
+      const key = `calmon_chat_draft_${sessionId}`;
+      if (input.trim()) window.localStorage.setItem(key, input);
+      else window.localStorage.removeItem(key);
+    } catch {
+      // quota/localStorage indisponível
+    }
+  }, [input, sessionId]);
+
   // Carrega execuções duráveis (runs + checkpoints) da sessão ativa com fallback para execuções recentes/retomáveis da conta
   const loadSessionRuns = useCallback(async (sid: string, preferredRunId?: string) => {
     setLoadingRuns(true);
@@ -323,6 +353,8 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
   });
   const [activeTabId, setActiveTabId] = useState(() => sessionId || 'default');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesScrollRef = useRef<HTMLDivElement>(null);
+  const autoScrollRef = useRef(true);
 
   useEffect(() => {
     setTabs((prev) =>
@@ -513,9 +545,20 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     }
   }, []);
 
-  // Auto-scroll suave para a mensagem mais recente
+  // Auto-scroll inteligente: segue o streaming apenas quando o usuário está
+  // próximo do fim; interação real (wheel/teclado/toque) destrava o scroll.
+  const pauseAutoScroll = () => {
+    autoScrollRef.current = false;
+  };
+  const handleMessagesScroll = () => {
+    const el = messagesScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    autoScrollRef.current = distanceFromBottom < 120;
+  };
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (!autoScrollRef.current) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
   }, [messages, loading]);
 
   const handleDetachProject = () => {
@@ -577,6 +620,27 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
   }, [initialPrompt, loading, handleFormSubmit, onInitialPromptConsumed, selectedModel]);
 
   const hasUserMessages = messages.some((m) => m.sender === 'user');
+
+  // Indicador de contexto: estimativa determinística (chars/4) da janela usada.
+  const contextWindowTokens = 128_000;
+  const estimatedContextTokens = useMemo(
+    () =>
+      messages.reduce(
+        (total, message) => total + Math.ceil(String(message.text || '').length / 4),
+        0
+      ),
+    [messages]
+  );
+  const contextUsagePercent = Math.min(
+    100,
+    Math.round((estimatedContextTokens / contextWindowTokens) * 100)
+  );
+  const contextUsageColor =
+    contextUsagePercent >= 95
+      ? 'var(--danger-color)'
+      : contextUsagePercent >= 80
+        ? 'var(--warning-color)'
+        : 'var(--accent-color)';
 
   return (
     <div
@@ -813,13 +877,21 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           <>
             {/* Área de Mensagens centralizada para leitura confortável */}
             <div
+              ref={messagesScrollRef}
               role="log"
               aria-live="polite"
               aria-relevant="additions text"
               aria-label="Mensagens da conversa"
+              onScroll={handleMessagesScroll}
+              onWheel={pauseAutoScroll}
+              onTouchMove={pauseAutoScroll}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowUp' || event.key === 'PageUp') pauseAutoScroll();
+              }}
               style={{
                 flex: 1,
                 overflowY: 'auto',
+                overscrollBehavior: 'contain',
                 padding: '28px 24px',
               }}
             >
@@ -851,6 +923,26 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                 backgroundColor: 'var(--bg-primary)',
               }}
             >
+              <div
+                className="jarvis-context-usage"
+                role="status"
+                aria-live="off"
+                title={`~${estimatedContextTokens.toLocaleString('pt-BR')} tokens estimados na janela de contexto`}
+              >
+                <span>Contexto</span>
+                <div className="jarvis-context-usage__track" aria-hidden="true">
+                  <div
+                    className="jarvis-context-usage__fill"
+                    style={{
+                      width: `${Math.max(2, contextUsagePercent)}%`,
+                      backgroundColor: contextUsageColor,
+                    }}
+                  />
+                </div>
+                <span className="jarvis-tabular" style={{ color: contextUsageColor }}>
+                  {contextUsagePercent}%
+                </span>
+              </div>
               <ChatInput
                 input={input}
                 onInputChange={(val) => setInput(val)}

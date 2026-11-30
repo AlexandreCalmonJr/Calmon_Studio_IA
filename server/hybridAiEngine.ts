@@ -1,5 +1,5 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import { fetchWithTimeout } from './providerHttpHelpers.ts';
+import { fetchWithTimeout, linkAbortSignal } from './providerHttpHelpers.ts';
 import {
   NotebookHardwareProfile,
   estimateVramGbFromModelName,
@@ -37,6 +37,43 @@ export interface HybridInferenceRequest {
   strictTopic?: string;
   externalProvider?: ResolvedExternalCredential | null;
   onToken?: (chunk: string) => void;
+  /** Cancelamento cooperativo do cliente HTTP (desconexão/cancelar). */
+  signal?: AbortSignal | null;
+  /** ID de correlação para logs/telemetria distribuída. */
+  correlationId?: string;
+}
+
+export type PromptComplexity = 'simple' | 'standard' | 'complex';
+
+/**
+ * Classificação determinística e barata da complexidade da tarefa.
+ * Usada apenas para Model Tiering em requisições `auto` — nunca sobrescreve
+ * um modelo escolhido explicitamente pelo usuário/agente.
+ */
+export function classifyPromptComplexity(prompt: string): PromptComplexity {
+  const text = String(prompt || '').trim();
+  const lower = text.toLowerCase();
+  const simpleSignals =
+    /^(oi|ol[aá]|bom dia|boa tarde|boa noite|obrigado|obrigada|valeu|ok|certo|sim|n[aã]o|tudo bem|como vai|quem [eé] voc[eê])[.!? ]*$/i;
+  const complexSignals =
+    /\b(arquitet|refator|depurar|debug|planej|pesquis|analis|prova|demonstr|implement|migra|otimiz|seguran|auditor|multi-?agente|benchmark|comparativ)\w*/i;
+  if (simpleSignals.test(lower) || text.length < 80) return 'simple';
+  if (text.length > 1200 || complexSignals.test(lower)) return 'complex';
+  return 'standard';
+}
+
+/** Model Tiering seguro: leves para tarefas curtas, frontier para as densas. */
+export function resolveAutoTierModel(prompt: string): string {
+  const tier = classifyPromptComplexity(prompt);
+  if (tier === 'simple') return 'gemini-3.1-flash-lite';
+  if (tier === 'complex') return 'gemini-4-carbon';
+  return 'gemini-4-hydrogen';
+}
+
+function thinkingLevelForComplexity(complexity: PromptComplexity): ThinkingLevel {
+  if (complexity === 'simple') return ThinkingLevel.LOW;
+  if (complexity === 'complex') return ThinkingLevel.HIGH;
+  return ThinkingLevel.MEDIUM;
 }
 
 export interface HybridInferenceResult {
@@ -211,11 +248,13 @@ async function runOllamaChat(
   systemInstruction: string,
   prompt: string,
   history?: ChatHistoryTurn[],
-  onToken?: (chunk: string) => void
+  onToken?: (chunk: string) => void,
+  externalSignal?: AbortSignal | null
 ): Promise<{ text: string; reasoning: string; latencyMs: number }> {
   const start = Date.now();
   const base = ollamaBaseUrl.replace(/\/+$/, '');
   const controller = new AbortController();
+  const unlink = linkAbortSignal(controller, externalSignal);
   const timeoutMs = Math.max(30_000, Number(process.env.OLLAMA_TIMEOUT_MS || 240_000));
   let timeout = setTimeout(() => controller.abort(), timeoutMs);
   const resetTimeout = () => {
@@ -316,6 +355,7 @@ async function runOllamaChat(
     };
   } finally {
     clearTimeout(timeout);
+    unlink();
   }
 }
 
@@ -372,7 +412,9 @@ async function runGeminiInference(
   prompt: string,
   enableWebSearch: boolean,
   history?: ChatHistoryTurn[],
-  onToken?: (chunk: string) => void
+  onToken?: (chunk: string) => void,
+  externalSignal?: AbortSignal | null,
+  complexity: PromptComplexity = 'standard'
 ): Promise<{ text: string; reasoning: string; sources: HybridSource[]; latencyMs: number }> {
   const ai = getGeminiClient();
   if (!ai) {
@@ -388,6 +430,7 @@ async function runGeminiInference(
   const config: Record<string, any> = {
     systemInstruction,
   };
+  if (externalSignal) config.abortSignal = externalSignal;
 
   if (useSearch) {
     config.tools = [{ googleSearch: {} }];
@@ -395,7 +438,7 @@ async function runGeminiInference(
 
   if (isGemini4) {
     config.thinkingConfig = {
-      thinkingLevel: ThinkingLevel.MEDIUM,
+      thinkingLevel: thinkingLevelForComplexity(complexity),
       includeThoughts: true,
     };
   }
@@ -519,6 +562,8 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
   const requested = (req.requestedModel || '').trim();
   const effectiveRequestedLabel = requested || 'gemini-4-hydrogen';
   const inferredExternal = inferExternalProviderFromModel(requested);
+  const isAutoRequest = !requested || requested === 'auto' || requested === 'auto_hybrid';
+  const complexity = classifyPromptComplexity(req.prompt);
 
   const ollamaUrl = req.ollamaBaseUrl || 'http://127.0.0.1:11434';
   const ollamaEnabled = req.ollamaConnected !== false;
@@ -550,6 +595,8 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           prompt: req.prompt,
           history: req.history,
           requestedModel: requested || req.externalProvider.model,
+          signal: req.signal,
+          correlationId: req.correlationId,
         });
         if (req.onToken && extResult.text) {
           req.onToken(extResult.text);
@@ -580,7 +627,9 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           req.prompt,
           useWeb,
           req.history,
-          req.onToken
+          req.onToken,
+          req.signal,
+          complexity
         );
         return {
           text: onlineResult.text,
@@ -610,7 +659,9 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         req.prompt,
         useWeb,
         req.history,
-        req.onToken
+        req.onToken,
+        req.signal,
+        complexity
       );
       return {
         text: onlineResult.text,
@@ -624,6 +675,37 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         latencyMs: onlineResult.latencyMs,
         routingNote: `Solicitado: ${effectiveRequestedLabel} (${provName} sem chave configurada) → Respondido por: ${fallbackGemini} (Gemini Online).`,
       };
+    }
+  }
+
+  // 1b. Fallback automático para provedor externo quando `auto` e Gemini está
+  // indisponível: evita tentar Ollama local antes de um provedor online saudável.
+  if (!shouldUseExternal && policy !== 'local_only' && isAutoRequest && req.externalProvider && !geminiEnabled) {
+    try {
+      const autoExt = await runExternalProviderChat({
+        credential: req.externalProvider,
+        systemInstruction: fullSystemPrompt,
+        prompt: req.prompt,
+        history: req.history,
+        requestedModel: req.externalProvider.model,
+        signal: req.signal,
+        correlationId: req.correlationId,
+      });
+      if (req.onToken && autoExt.text) req.onToken(autoExt.text);
+      return {
+        text: autoExt.text,
+        reasoning: autoExt.reasoning,
+        sources: [],
+        executionMode: 'ONLINE',
+        provider: autoExt.provider,
+        requestedModel: effectiveRequestedLabel,
+        modelUsed: autoExt.modelUsed,
+        fallbackOccurred: false,
+        latencyMs: autoExt.latencyMs,
+        routingNote: `Roteamento automático (Gemini indisponível) → ${autoExt.modelUsed} (${autoExt.provider}).`,
+      };
+    } catch {
+      // Prossegue para o Ollama local; o erro final consolida as tentativas.
     }
   }
 
@@ -657,7 +739,8 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           fullSystemPrompt,
           req.prompt,
           req.history,
-          req.onToken
+          req.onToken,
+          req.signal
         );
         return {
           text: localResult.text,
@@ -688,7 +771,9 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           req.prompt,
           useWeb,
           req.history,
-          req.onToken
+          req.onToken,
+          req.signal,
+          complexity
         );
         return {
           text: onlineResult.text,
@@ -719,7 +804,9 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
       req.prompt,
       useWeb,
       req.history,
-      req.onToken
+      req.onToken,
+      req.signal,
+      complexity
     );
     return {
       text: onlineResult.text,
@@ -742,7 +829,15 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
     );
   }
 
-  const choice = resolveGeminiModelChoice(requested);
+  const explicitChoice = resolveGeminiModelChoice(requested);
+  const tierModel = isAutoRequest && policy === 'auto_hybrid' ? resolveAutoTierModel(req.prompt) : null;
+  const choice = tierModel
+    ? { model: tierModel, remapped: false, reason: undefined as string | undefined }
+    : explicitChoice;
+  const tierReason =
+    tierModel && tierModel !== explicitChoice.model
+      ? `Model Tiering (${complexity}): ${tierModel} selecionado automaticamente para esta tarefa.`
+      : undefined;
   const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
 
   try {
@@ -752,7 +847,9 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
       req.prompt,
       useWeb,
       req.history,
-      req.onToken
+      req.onToken,
+      req.signal,
+      complexity
     );
     return {
       text: onlineResult.text,
@@ -764,7 +861,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
       modelUsed: choice.model,
       fallbackOccurred: choice.remapped,
       latencyMs: onlineResult.latencyMs,
-      routingNote: choice.remapped ? choice.reason : undefined,
+      routingNote: tierReason || (choice.remapped ? choice.reason : undefined),
     };
   } catch (primaryErr: any) {
     const primaryReason = formatReadableApiError(primaryErr, 'erro na API Gemini');
@@ -776,7 +873,9 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         req.prompt,
         useWeb,
         req.history,
-        req.onToken
+        req.onToken,
+        req.signal,
+        complexity
       );
       return {
         text: retryResult.text,

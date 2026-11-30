@@ -28,6 +28,7 @@ import type { RoundtableSession } from '../../../server/artifactEngine';
 import { getAgentLabel, getModelLabel, humanizeLabel } from '../../types';
 import type { AgentInfo } from '../../types';
 import { notify } from '../../shared/common/Toast';
+import { ErrorBanner, LoadingSkeleton } from '../../shared/layout/StateFeedback';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { AgentOfficeCanvas } from './AgentOfficeCanvas';
 
@@ -369,16 +370,10 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
       />
 
       {loadError && agents.length === 0 && (
-        <div role="alert" className="glass-panel" style={{ padding: '14px', color: 'var(--danger-color)' }}>
-          {loadError}
-        </div>
+        <ErrorBanner message={loadError} onRetry={() => void loadData()} />
       )}
 
-      {loading && agents.length === 0 && (
-        <div role="status" className="glass-panel" style={{ padding: '14px', color: 'var(--text-secondary)' }}>
-          Carregando especialistas do escritório…
-        </div>
-      )}
+      {loading && agents.length === 0 && <LoadingSkeleton rows={3} height={72} />}
 
       {agents.length > 0 && (
         <>

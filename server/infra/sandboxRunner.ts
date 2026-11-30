@@ -52,6 +52,14 @@ const BLOCKED_ARG_PATTERNS = [
   /^-e$|^--eval$|^--print$|^-c$/, // bloqueia eval inline arbitrário sem aprovação dedicada
 ];
 
+// Diretórios/arquivos críticos que nunca devem ser lidos ou sobrescritos por tools.
+const PROTECTED_PATH_PATTERNS = [
+  /(^|[\\/])\.git([\\/]|$)/i,
+  /(^|[\\/])\.env(\.[^\\/]*)?$/i,
+  /(^|[\\/])(id_rsa|id_ed25519|credentials|secrets?)([\\/]|$)/i,
+  /(^|[\\/])\.ssh([\\/]|$)/i,
+];
+
 const SAFE_DOCKER_IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{1,96}:[a-z0-9._-]{1,48}$/i;
 const DEFAULT_DOCKER_IMAGE = 'node:22-alpine';
 
@@ -126,6 +134,14 @@ export function validateSandboxCommand(
     for (const pattern of BLOCKED_ARG_PATTERNS) {
       if (pattern.test(arg)) {
         return { ok: false, reason: `Argumento bloqueado pela política de segurança do Sandbox: "${arg}".` };
+      }
+    }
+    for (const pattern of PROTECTED_PATH_PATTERNS) {
+      if (pattern.test(arg)) {
+        return {
+          ok: false,
+          reason: `Acesso a caminho protegido bloqueado no Sandbox (${arg}).`,
+        };
       }
     }
   }

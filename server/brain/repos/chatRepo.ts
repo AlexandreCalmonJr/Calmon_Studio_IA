@@ -2,15 +2,19 @@
  * Repositório SQLite para sessões de chat, mensagens, tarefas, coding e histórico de agentes.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { createStatementCache, type CachedStatement } from './statementCache.ts';
+import { redactSecrets } from '../../redaction.ts';
 import { normalizeAgentRoleSlug } from '../../../src/services/agentCoreEngine.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 
 export class ChatRepository {
   private readonly db: DatabaseSync;
+  private readonly stmt: (sql: string) => CachedStatement;
   private readonly isClosed: () => boolean;
 
   constructor(db: DatabaseSync, isClosed: () => boolean) {
     this.db = db;
+    this.stmt = createStatementCache(db);
     this.isClosed = isClosed;
   }
 
@@ -18,11 +22,10 @@ export class ChatRepository {
     if (this.isClosed()) return;
     const taskId = String(task.task_id || task.id || `tsk_${Date.now()}`).slice(0, 128);
     const sessionId = task.session_id ? String(task.session_id).slice(0, 128) : null;
-    const userPrompt = String(task.user_prompt || task.prompt || '').slice(0, 4000);
+    const userPrompt = redactSecrets(String(task.user_prompt || task.prompt || '')).slice(0, 4000);
     const status = String(task.status || (task.is_completed ? 'completed' : 'running')).slice(0, 32);
     const createdAt = String(task.created_at || nowIso());
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO app_tasks (task_id, session_id, user_prompt, status, payload_json, created_at)
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(task_id) DO UPDATE SET
@@ -31,14 +34,13 @@ export class ChatRepository {
            status = excluded.status,
            payload_json = excluded.payload_json`
       )
-      .run(taskId, sessionId, userPrompt, status, JSON.stringify(task), createdAt);
+      .run(taskId, sessionId, userPrompt, status, redactSecrets(JSON.stringify(task)), createdAt);
   }
 
   public listTaskRecords(limit = 200): Record<string, unknown>[] {
     if (this.isClosed()) return [];
     const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
-    const rows = this.db
-      .prepare('SELECT payload_json FROM app_tasks ORDER BY created_at DESC LIMIT ?')
+    const rows = this.stmt('SELECT payload_json FROM app_tasks ORDER BY created_at DESC LIMIT ?')
       .all(safeLimit) as Array<{ payload_json: string }>;
     return rows
       .map((r) => safeJsonParse<Record<string, unknown> | null>(r.payload_json, null))
@@ -47,7 +49,7 @@ export class ChatRepository {
 
   public deleteTaskRecord(taskId: string): boolean {
     if (this.isClosed()) return false;
-    const res = this.db.prepare('DELETE FROM app_tasks WHERE task_id = ?').run(String(taskId));
+    const res = this.stmt('DELETE FROM app_tasks WHERE task_id = ?').run(String(taskId));
     return Number(res.changes || 0) > 0;
   }
 
@@ -55,8 +57,7 @@ export class ChatRepository {
     if (this.isClosed()) return 0;
     const safeDays = Math.max(0, Math.min(3650, Number.isFinite(daysRetention) ? daysRetention : 30));
     const cutoffIso = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000).toISOString();
-    const res = this.db
-      .prepare('DELETE FROM app_tasks WHERE created_at <= ?')
+    const res = this.stmt('DELETE FROM app_tasks WHERE created_at <= ?')
       .run(cutoffIso);
     return Number(res.changes || 0);
   }
@@ -73,8 +74,7 @@ export class ChatRepository {
     const id = String(session.id || '').slice(0, 128);
     if (!id) return;
     const now = nowIso();
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO chat_sessions (id, user_id, title, mode, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
@@ -104,14 +104,12 @@ export class ChatRepository {
     const sid = String(msg.session_id || '').slice(0, 128);
     if (!sid) return;
     const now = nowIso();
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT OR IGNORE INTO chat_sessions (id, user_id, title, mode, created_at, updated_at)
          VALUES (?, 'admin', 'Conversa', 'standard', ?, ?)`
       )
       .run(sid, now, now);
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO chat_messages (id, session_id, role, content, agent_role, created_at)
          VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO NOTHING`
@@ -120,7 +118,7 @@ export class ChatRepository {
         String(msg.id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`).slice(0, 128),
         sid,
         String(msg.role || 'user').slice(0, 32),
-        String(msg.content || ''),
+        redactSecrets(String(msg.content || '')),
         msg.agent_role ? String(msg.agent_role).slice(0, 64) : null,
         String(msg.created_at || now)
       );
@@ -136,8 +134,7 @@ export class ChatRepository {
   }> {
     if (this.isClosed()) return [];
     const safeLimit = Math.max(1, Math.min(300, Math.floor(limit)));
-    return this.db
-      .prepare('SELECT id, user_id, title, mode, created_at, updated_at FROM chat_sessions ORDER BY updated_at DESC LIMIT ?')
+    return this.stmt('SELECT id, user_id, title, mode, created_at, updated_at FROM chat_sessions ORDER BY updated_at DESC LIMIT ?')
       .all(safeLimit) as Array<{
       id: string;
       user_id: string;
@@ -161,8 +158,7 @@ export class ChatRepository {
   }> {
     if (this.isClosed()) return [];
     const safeLimit = Math.max(1, Math.min(1000, Math.floor(limit)));
-    return this.db
-      .prepare(
+    return this.stmt(
         'SELECT id, session_id, role, content, agent_role, created_at FROM chat_messages WHERE session_id = ? ORDER BY created_at ASC LIMIT ?'
       )
       .all(String(sessionId), safeLimit) as Array<{
@@ -177,7 +173,7 @@ export class ChatRepository {
 
   public deleteChatSessionRecord(sessionId: string): boolean {
     if (this.isClosed()) return false;
-    const res = this.db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(String(sessionId));
+    const res = this.stmt('DELETE FROM chat_sessions WHERE id = ?').run(String(sessionId));
     return Number(res.changes || 0) > 0;
   }
 
@@ -185,7 +181,7 @@ export class ChatRepository {
     loadNamespace: <T>(namespace: string) => T | null
   ): number {
     if (this.isClosed()) return 0;
-    const countRow = this.db.prepare('SELECT COUNT(*) as cnt FROM chat_sessions').get() as { cnt: number };
+    const countRow = this.stmt('SELECT COUNT(*) as cnt FROM chat_sessions').get() as { cnt: number };
     if (Number(countRow?.cnt || 0) > 0) return 0;
 
     const legacy = loadNamespace<Array<[string, any]>>('chat_sessions');
@@ -235,8 +231,7 @@ export class ChatRepository {
     tool_name?: string | null;
   }) {
     const createdAt = nowIso();
-    const info = this.db
-      .prepare(
+    const info = this.stmt(
         `INSERT INTO coding_session_messages
           (session_id, project_id, role, content, tool_calls_json, tool_call_id, tool_name, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -266,8 +261,7 @@ export class ChatRepository {
 
   public listCodingMessages(sessionId: string) {
     if (this.isClosed()) return [];
-    const rows = this.db
-      .prepare('SELECT * FROM coding_session_messages WHERE session_id = ? ORDER BY id ASC LIMIT 200')
+    const rows = this.stmt('SELECT * FROM coding_session_messages WHERE session_id = ? ORDER BY id ASC LIMIT 200')
       .all(String(sessionId)) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       id: Number(row.id),
@@ -284,8 +278,7 @@ export class ChatRepository {
 
   public clearCodingMessages(sessionId: string): number {
     if (this.isClosed()) return 0;
-    const res = this.db
-      .prepare('DELETE FROM coding_session_messages WHERE session_id = ?')
+    const res = this.stmt('DELETE FROM coding_session_messages WHERE session_id = ?')
       .run(String(sessionId));
     return Number(res.changes || 0);
   }
@@ -297,8 +290,7 @@ export class ChatRepository {
     content: string
   ) {
     const createdAt = nowIso();
-    const info = this.db
-      .prepare(
+    const info = this.stmt(
         `INSERT INTO agent_conversation_history (agent_role, session_id, role, content, created_at)
          VALUES (?, ?, ?, ?, ?)`
       )
@@ -321,8 +313,7 @@ export class ChatRepository {
 
   public listAgentHistoryMessages(agentRole: string, sessionId = 'default') {
     if (this.isClosed()) return [];
-    const rows = this.db
-      .prepare(
+    const rows = this.stmt(
         `SELECT * FROM agent_conversation_history
          WHERE agent_role = ? AND session_id = ?
          ORDER BY id ASC LIMIT 200`

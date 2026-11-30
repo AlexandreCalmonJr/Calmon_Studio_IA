@@ -3,6 +3,30 @@ const SESSION_STORAGE_KEY = 'jarvis_client_session_token';
 let memorySessionToken: string | null = null;
 let transportInstalled = false;
 
+// Cache curto de /auth/me: evita refetch ao alternar sub-abas embutidas.
+const AUTH_ME_CACHE_TTL_MS = 10_000;
+let authMeCache: { at: number; response: Response } | null = null;
+let authMeInFlight: Promise<Response> | null = null;
+
+function isAuthMeRequest(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const method = String(
+    init?.method || (input instanceof Request ? input.method : 'GET')
+  ).toUpperCase();
+  if (method !== 'GET') return false;
+  try {
+    const rawUrl =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    const parsed = new URL(rawUrl, window.location.origin);
+    return parsed.pathname === '/api/v1/auth/me' || parsed.pathname.endsWith('/auth/me');
+  } catch {
+    return false;
+  }
+}
+
 export function getClientSessionToken(): string | null {
   if (memorySessionToken) return memorySessionToken;
   try {
@@ -20,6 +44,8 @@ export function getClientSessionToken(): string | null {
 export function setClientSessionToken(token: string | null | undefined): void {
   const clean = (token || '').trim();
   memorySessionToken = clean || null;
+  authMeCache = null;
+  authMeInFlight = null;
   try {
     if (clean) {
       window.sessionStorage.setItem(SESSION_STORAGE_KEY, clean);
@@ -91,6 +117,31 @@ const rawNativeFetch: typeof window.fetch | null =
  */
 export function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const baseFetch = rawNativeFetch ?? window.fetch.bind(window);
+  if (isAuthMeRequest(input, init)) {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    const force = headers.get('x-force-refresh') === '1';
+    if (!force && authMeCache && Date.now() - authMeCache.at < AUTH_ME_CACHE_TTL_MS) {
+      return Promise.resolve(authMeCache.response.clone());
+    }
+    if (!force && authMeInFlight) {
+      return authMeInFlight.then((res) => res.clone());
+    }
+    const task = (async () => {
+      const res = await withSessionHeaders(baseFetch, input, init);
+      if (res.ok) authMeCache = { at: Date.now(), response: res.clone() };
+      return res;
+    })();
+    authMeInFlight = task;
+    task.then(
+      () => {
+        authMeInFlight = null;
+      },
+      () => {
+        authMeInFlight = null;
+      }
+    );
+    return task.then((res) => res.clone());
+  }
   return withSessionHeaders(baseFetch, input, init);
 }
 

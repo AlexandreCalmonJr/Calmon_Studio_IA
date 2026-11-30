@@ -2,6 +2,7 @@
  * Repositório SQLite para pacotes modulares (`installed_packs`, `custom_packs`) e documentos de conhecimento.
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { createStatementCache, type CachedStatement } from './statementCache.ts';
 import {
   DEFAULT_PREINSTALLED_PACK_IDS,
   getModulePackById,
@@ -15,24 +16,25 @@ import type { AuditLogAppender } from './vaultRepo.ts';
 
 export class PacksRepository {
   private readonly db: DatabaseSync;
+  private readonly stmt: (sql: string) => CachedStatement;
   private readonly appendAuditLog: AuditLogAppender;
 
   constructor(db: DatabaseSync, appendAuditLog: AuditLogAppender) {
     this.db = db;
+    this.stmt = createStatementCache(db);
     this.appendAuditLog = appendAuditLog;
   }
 
   private ensureDefaultPacksSeeded(ownerUserId: string): void {
     const existingCount = (
-      this.db
-        .prepare('SELECT COUNT(*) AS total FROM installed_packs WHERE owner_user_id = ?')
+      this.stmt('SELECT COUNT(*) AS total FROM installed_packs WHERE owner_user_id = ?')
         .get(ownerUserId) as { total: number }
     ).total;
 
     if (existingCount > 0) return;
 
     const now = nowIso();
-    const stmt = this.db.prepare(
+    const stmt = this.stmt(
       `INSERT OR IGNORE INTO installed_packs (owner_user_id, pack_id, version, is_installed, installed_at, updated_at)
        VALUES (?, ?, ?, 1, ?, ?)`
     );
@@ -49,8 +51,7 @@ export class PacksRepository {
     installed_at: string;
   }> {
     this.ensureDefaultPacksSeeded(ownerUserId);
-    const rows = this.db
-      .prepare(
+    const rows = this.stmt(
         `SELECT pack_id, version, installed_at
          FROM installed_packs
          WHERE owner_user_id = ? AND is_installed = 1
@@ -72,8 +73,7 @@ export class PacksRepository {
   ): { pack_id: string; version: string; installed_at: string } {
     this.ensureDefaultPacksSeeded(ownerUserId);
     const now = nowIso();
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO installed_packs (owner_user_id, pack_id, version, is_installed, installed_at, updated_at)
          VALUES (?, ?, ?, 1, ?, ?)
          ON CONFLICT(owner_user_id, pack_id) DO UPDATE SET
@@ -97,21 +97,18 @@ export class PacksRepository {
   public uninstallPackRecord(ownerUserId: string, packId: string): boolean {
     this.ensureDefaultPacksSeeded(ownerUserId);
     const now = nowIso();
-    const existing = this.db
-      .prepare('SELECT pack_id FROM installed_packs WHERE owner_user_id = ? AND pack_id = ?')
+    const existing = this.stmt('SELECT pack_id FROM installed_packs WHERE owner_user_id = ? AND pack_id = ?')
       .get(ownerUserId, packId);
 
     if (existing) {
-      this.db
-        .prepare(
+      this.stmt(
           `UPDATE installed_packs
            SET is_installed = 0, updated_at = ?
            WHERE owner_user_id = ? AND pack_id = ?`
         )
         .run(now, ownerUserId, packId);
     } else {
-      this.db
-        .prepare(
+      this.stmt(
           `INSERT INTO installed_packs (owner_user_id, pack_id, version, is_installed, installed_at, updated_at)
            VALUES (?, ?, '1.0.0', 0, ?, ?)`
         )
@@ -128,8 +125,7 @@ export class PacksRepository {
   }
 
   public listCustomPacks(): ModulePackDefinition[] {
-    const rows = this.db
-      .prepare(
+    const rows = this.stmt(
         `SELECT id, name, tagline, description, category, version, definition_json, created_by, updated_at
          FROM custom_packs
          ORDER BY updated_at DESC`
@@ -169,8 +165,7 @@ export class PacksRepository {
   public upsertCustomPack(createdBy: string, input: CustomPackDraftInput): ModulePackDefinition {
     const normalized = sanitizeCustomPackInput(input, createdBy);
     const now = nowIso();
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO custom_packs (
           id, name, tagline, description, category, version, accent_color,
           definition_json, created_by, created_at, updated_at
@@ -210,11 +205,11 @@ export class PacksRepository {
 
   public deleteCustomPack(actor: string, packId: string): boolean {
     const cleanId = normalizePackSlug(packId);
-    const existing = this.db.prepare('SELECT id FROM custom_packs WHERE id = ?').get(cleanId);
+    const existing = this.stmt('SELECT id FROM custom_packs WHERE id = ?').get(cleanId);
     if (!existing) return false;
 
-    this.db.prepare('DELETE FROM custom_packs WHERE id = ?').run(cleanId);
-    this.db.prepare('DELETE FROM installed_packs WHERE pack_id = ?').run(cleanId);
+    this.stmt('DELETE FROM custom_packs WHERE id = ?').run(cleanId);
+    this.stmt('DELETE FROM installed_packs WHERE pack_id = ?').run(cleanId);
 
     this.appendAuditLog({
       action: 'custom_pack.deleted',
@@ -235,8 +230,7 @@ export class PacksRepository {
     if (!cleanName) return;
     const content = String(input.content || '');
     const now = nowIso();
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO knowledge_documents (name, category, file_type, content, chunks, size_bytes, indexed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(name) DO UPDATE SET

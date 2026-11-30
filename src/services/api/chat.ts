@@ -191,6 +191,32 @@ export async function streamChatMessage(
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
 
+  // Buffer de streaming: agrupa tokens em janelas de ~40ms para reduzir
+  // re-renders do React e picos de CPU durante respostas longas.
+  let pendingTokens = '';
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+  const flushTokens = () => {
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (pendingTokens && onChunk) {
+      const chunk = pendingTokens;
+      pendingTokens = '';
+      onChunk(chunk);
+    }
+  };
+  const queueToken = (token: string) => {
+    if (!token) return;
+    pendingTokens += token;
+    if (!flushTimer) {
+      flushTimer = setTimeout(() => {
+        flushTimer = null;
+        flushTokens();
+      }, 40);
+    }
+  };
+
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -205,11 +231,15 @@ export async function streamChatMessage(
       try {
         const payload = JSON.parse(dataStr);
         if (payload.type === 'meta' && onMeta) onMeta(payload);
-        else if (payload.type === 'token' && onChunk) onChunk(payload.chunk);
-        else if (payload.type === 'done' && onDone) onDone(payload);
-        else if (payload.type === 'status' && onStatus) onStatus(payload);
-        else if (payload.type === 'error' && onError) onError(payload.error, payload.code);
-        else if (
+        else if (payload.type === 'token') queueToken(payload.chunk);
+        else if (payload.type === 'done') {
+          flushTokens();
+          onDone?.(payload);
+        } else if (payload.type === 'status' && onStatus) onStatus(payload);
+        else if (payload.type === 'error') {
+          flushTokens();
+          onError?.(payload.error, payload.code);
+        } else if (
           (payload.type === 'run_started' ||
             payload.type === 'run_step' ||
             payload.type === 'run_artifact' ||
@@ -223,6 +253,7 @@ export async function streamChatMessage(
       }
     }
   }
+  flushTokens();
 }
 
 export async function fetchTasks(): Promise<any[]> {

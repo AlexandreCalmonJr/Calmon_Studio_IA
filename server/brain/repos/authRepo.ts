@@ -2,6 +2,7 @@
  * Repositório SQLite para contas e sessões de autenticação (`auth_users`, `auth_sessions`).
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { createStatementCache, type CachedStatement } from './statementCache.ts';
 import { nowIso } from './repoUtils.ts';
 
 export interface AuthUserRow {
@@ -25,14 +26,16 @@ export interface AuthSessionRow {
 
 export class AuthRepository {
   private readonly db: DatabaseSync;
+  private readonly stmt: (sql: string) => CachedStatement;
 
   constructor(db: DatabaseSync) {
     this.db = db;
+    this.stmt = createStatementCache(db);
   }
 
   public upsertAuthUser(user: AuthUserRow): void {
     const now = nowIso();
-    this.db.prepare(`
+    this.stmt(`
       INSERT INTO auth_users (username, display_name, role, is_active, must_change_password, salt, password_hash, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(username) DO UPDATE SET
@@ -57,7 +60,7 @@ export class AuthRepository {
   }
 
   public getAuthUser(username: string): AuthUserRow | null {
-    const row = this.db.prepare('SELECT * FROM auth_users WHERE username = ?').get(username) as Record<string, unknown> | undefined;
+    const row = this.stmt('SELECT * FROM auth_users WHERE username = ?').get(username) as Record<string, unknown> | undefined;
     if (!row) return null;
     return {
       username: String(row.username),
@@ -72,7 +75,7 @@ export class AuthRepository {
   }
 
   public listAuthUsers(): AuthUserRow[] {
-    const rows = this.db.prepare('SELECT * FROM auth_users ORDER BY created_at ASC').all() as Array<Record<string, unknown>>;
+    const rows = this.stmt('SELECT * FROM auth_users ORDER BY created_at ASC').all() as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       username: String(row.username),
       display_name: String(row.display_name),
@@ -86,12 +89,12 @@ export class AuthRepository {
   }
 
   public deleteAuthUser(username: string): void {
-    this.db.prepare('DELETE FROM auth_users WHERE username = ?').run(username);
+    this.stmt('DELETE FROM auth_users WHERE username = ?').run(username);
   }
 
   public upsertAuthSession(session: AuthSessionRow): void {
     const expiresAt = session.created_at + 86_400_000;
-    this.db.prepare(`
+    this.stmt(`
       INSERT INTO auth_sessions (session_id, username, role, kind, created_at, expires_at)
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_id) DO NOTHING
@@ -107,8 +110,7 @@ export class AuthRepository {
 
   public getAuthSession(sessionId: string): AuthSessionRow | null {
     const now = Date.now();
-    const row = this.db
-      .prepare('SELECT * FROM auth_sessions WHERE session_id = ? AND expires_at > ?')
+    const row = this.stmt('SELECT * FROM auth_sessions WHERE session_id = ? AND expires_at > ?')
       .get(sessionId, now) as Record<string, unknown> | undefined;
     if (!row) return null;
     return {
@@ -121,21 +123,20 @@ export class AuthRepository {
   }
 
   public deleteAuthSession(sessionId: string): void {
-    this.db.prepare('DELETE FROM auth_sessions WHERE session_id = ?').run(sessionId);
+    this.stmt('DELETE FROM auth_sessions WHERE session_id = ?').run(sessionId);
   }
 
   public deleteAuthSessionsByUser(username: string, exceptSessionId?: string): void {
     if (exceptSessionId) {
-      this.db.prepare('DELETE FROM auth_sessions WHERE username = ? AND session_id != ?').run(username, exceptSessionId);
+      this.stmt('DELETE FROM auth_sessions WHERE username = ? AND session_id != ?').run(username, exceptSessionId);
     } else {
-      this.db.prepare('DELETE FROM auth_sessions WHERE username = ?').run(username);
+      this.stmt('DELETE FROM auth_sessions WHERE username = ?').run(username);
     }
   }
 
   public listActiveAuthSessions(): AuthSessionRow[] {
     const now = Date.now();
-    const rows = this.db
-      .prepare('SELECT * FROM auth_sessions WHERE expires_at > ? ORDER BY created_at DESC LIMIT 500')
+    const rows = this.stmt('SELECT * FROM auth_sessions WHERE expires_at > ? ORDER BY created_at DESC LIMIT 500')
       .all(now) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       session_id: String(row.session_id),
@@ -148,19 +149,19 @@ export class AuthRepository {
 
   public purgeExpiredAuthSessions(): number {
     const now = Date.now();
-    const result = this.db.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(now) as { changes: number };
+    const result = this.stmt('DELETE FROM auth_sessions WHERE expires_at <= ?').run(now) as { changes: number };
     return result.changes;
   }
 
   public migrateUsersSnapshotIfNeeded(snapshotUsers: Array<[string, AuthUserRow]>): number {
-    const existing = this.db.prepare('SELECT COUNT(*) as cnt FROM auth_users').get() as { cnt: number };
+    const existing = this.stmt('SELECT COUNT(*) as cnt FROM auth_users').get() as { cnt: number };
     if (existing.cnt > 0) return 0;
     let migrated = 0;
     try {
       this.db.exec('BEGIN IMMEDIATE');
       for (const [, user] of snapshotUsers) {
         if (!user?.username) continue;
-        this.db.prepare(`
+        this.stmt(`
           INSERT OR IGNORE INTO auth_users
             (username, display_name, role, is_active, must_change_password, salt, password_hash, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

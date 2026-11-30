@@ -1,8 +1,30 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { visualizer } from 'rollup-plugin-visualizer';
 
 // Permite apontar o frontend para um backend isolado (ex.: E2E em :8020).
 const apiProxyTarget = process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8000';
+const isAnalyzeBuild = process.env.npm_lifecycle_event === 'build:analyze';
+
+/**
+ * CSP explícita: permissiva o suficiente para o HMR do Vite em desenvolvimento
+ * e estritamente restrita a `'self'` no bundle de produção do Desktop.
+ */
+function cspPlugin(): Plugin {
+  return {
+    name: 'calmon-csp',
+    transformIndexHtml(html, ctx) {
+      const isDev = Boolean(ctx.server) || process.env.NODE_ENV !== 'production';
+      const csp = isDev
+        ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ws: wss: http://localhost:* http://127.0.0.1:*; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+      return html.replace(
+        '<head>',
+        `<head>\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`
+      );
+    },
+  };
+}
 
 export default defineConfig({
   resolve: {
@@ -12,6 +34,8 @@ export default defineConfig({
     include: ['react', 'react-dom', 'qrcode', 'lucide-react'],
   },
   build: {
+    // Evita embutir imagens grandes como base64 no bundle JS.
+    assetsInlineLimit: 4096,
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -22,6 +46,15 @@ export default defineConfig({
             }
             if (norm.includes('/recharts/') || norm.includes('/d3-')) {
               return 'vendor-charts';
+            }
+            if (norm.includes('/exceljs/')) {
+              return 'vendor-excel';
+            }
+            if (norm.includes('/jspdf/') || norm.includes('/html2canvas/')) {
+              return 'vendor-pdf';
+            }
+            if (norm.includes('/pptxgenjs/')) {
+              return 'vendor-pptx';
             }
             if (norm.includes('/@firebase/firestore') || norm.includes('/firebase/firestore')) {
               return 'vendor-firestore';
@@ -38,6 +71,17 @@ export default defineConfig({
     },
   },
   plugins: [
+    cspPlugin(),
+    ...(isAnalyzeBuild
+      ? [
+          visualizer({
+            filename: 'dist/stats.html',
+            gzipSize: true,
+            brotliSize: true,
+            template: 'treemap',
+          }),
+        ]
+      : []),
     {
       name: 'disable-vite-client-ws-when-hmr-off',
       apply: 'serve',

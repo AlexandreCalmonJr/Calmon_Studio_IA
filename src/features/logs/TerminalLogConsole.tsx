@@ -168,6 +168,8 @@ export const TerminalLogConsole: React.FC<TerminalLogConsoleProps> = ({
                 gap: '8px',
                 marginBottom: '3px',
                 wordBreak: 'break-word',
+                contentVisibility: 'auto',
+                containIntrinsicSize: '0 22px',
               }}
             >
               <span style={{ color: 'var(--text-muted)', flexShrink: 0 }}>

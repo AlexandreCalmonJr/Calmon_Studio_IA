@@ -3,6 +3,7 @@
  */
 import fs from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
+import { createStatementCache, type CachedStatement } from './statementCache.ts';
 import {
   buildDefaultAgentCore,
   deriveAgentWorkspaceSlug,
@@ -18,11 +19,13 @@ import type { AuditLogAppender } from './vaultRepo.ts';
 
 export class AgentsRepository {
   private readonly db: DatabaseSync;
+  private readonly stmt: (sql: string) => CachedStatement;
   private readonly workspacesDir: string;
   private readonly appendAuditLog: AuditLogAppender;
 
   constructor(db: DatabaseSync, workspacesDir: string, appendAuditLog: AuditLogAppender) {
     this.db = db;
+    this.stmt = createStatementCache(db);
     this.workspacesDir = workspacesDir;
     this.appendAuditLog = appendAuditLog;
   }
@@ -68,8 +71,7 @@ export class AgentsRepository {
   }
 
   public listAgentCores(ownerUserId: string): AgentCoreConfig[] {
-    const rows = this.db
-      .prepare(
+    const rows = this.stmt(
         `SELECT * FROM agent_cores
          WHERE owner_user_id = ?
          ORDER BY updated_at DESC`
@@ -85,8 +87,7 @@ export class AgentsRepository {
     seedMeta?: AgentCoreSeedMeta
   ): AgentCoreConfig {
     const safeRole = normalizeAgentRoleSlug(agentRole);
-    const row = this.db
-      .prepare('SELECT * FROM agent_cores WHERE owner_user_id = ? AND agent_role = ?')
+    const row = this.stmt('SELECT * FROM agent_cores WHERE owner_user_id = ? AND agent_role = ?')
       .get(ownerUserId, safeRole) as Record<string, unknown> | undefined;
 
     if (row) {
@@ -99,8 +100,7 @@ export class AgentsRepository {
   }
 
   private saveAgentCoreRecord(ownerUserId: string, core: AgentCoreConfig): void {
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO agent_cores (
           owner_user_id, agent_role, workspace_slug, orchestration_mode,
           max_steps, max_delegation_depth, primary_provider, primary_model,
@@ -174,8 +174,7 @@ export class AgentsRepository {
 
   public deleteAgentCore(ownerUserId: string, agentRole: string): boolean {
     const safeRole = normalizeAgentRoleSlug(agentRole);
-    this.db
-      .prepare('DELETE FROM agent_cores WHERE owner_user_id = ? AND agent_role = ?')
+    this.stmt('DELETE FROM agent_cores WHERE owner_user_id = ? AND agent_role = ?')
       .run(ownerUserId, safeRole);
     return true;
   }
