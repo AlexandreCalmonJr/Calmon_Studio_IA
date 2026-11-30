@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { PageHeader } from '../../shared/layout/PageHeader';
 import {
   Activity,
   ShieldCheck,
@@ -185,57 +186,47 @@ export const Overview: React.FC<OverviewProps> = ({
   };
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '20px',
-        maxWidth: '1320px',
-        margin: '0 auto',
-        width: '100%',
-      }}
-    >
-      <header className="jarvis-page-header" style={{ marginBottom: 0 }}>
-        <div>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0 }}>{greeting.headline}</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.86rem', margin: '4px 0 0' }}>
-            {greeting.subtitle}
-          </p>
-        </div>
-        <div
-          aria-live="polite"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontSize: '0.8rem',
-            color: healthError ? 'var(--danger-color)' : 'var(--text-secondary)',
-          }}
-        >
-          <span
-            aria-hidden="true"
+    <div className="jarvis-page-shell">
+      <PageHeader
+        variant="flat"
+        title={greeting.headline}
+        subtitle={greeting.subtitle}
+        actions={
+          <div
+            aria-live="polite"
             style={{
-              width: '7px',
-              height: '7px',
-              borderRadius: '50%',
-              backgroundColor: healthError
-                ? 'var(--danger-color)'
-                : health
-                  ? 'var(--success-color)'
-                  : 'var(--text-muted)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '0.8rem',
+              color: healthError ? 'var(--danger-color)' : 'var(--text-secondary)',
             }}
-          />
-          <span>
-            {healthLoading
-              ? 'Atualizando estado…'
-              : healthError
-                ? 'Falha na comunicação'
-                : health
-                  ? 'Conectado ao servidor'
-                  : 'Aguardando dados'}
-          </span>
-        </div>
-      </header>
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: '7px',
+                height: '7px',
+                borderRadius: '50%',
+                backgroundColor: healthError
+                  ? 'var(--danger-color)'
+                  : health
+                    ? 'var(--success-color)'
+                    : 'var(--text-muted)',
+              }}
+            />
+            <span>
+              {healthLoading
+                ? 'Atualizando estado…'
+                : healthError
+                  ? 'Falha na comunicação'
+                  : health
+                    ? 'Conectado ao servidor'
+                    : 'Aguardando dados'}
+            </span>
+          </div>
+        }
+      />
 
       {/* Entrada Rápida Chat-First */}
       <section

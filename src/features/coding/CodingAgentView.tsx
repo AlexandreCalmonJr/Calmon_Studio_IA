@@ -521,7 +521,7 @@ export const CodingAgentView: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', height: '100%', minHeight: 0 }}>
+    <div className="jarvis-page-shell--fluid" style={{ gap: 'var(--section-gap)' }}>
       <PageHeader
         icon={<Terminal size={18} />}
         title="IDE & Código"
@@ -873,21 +873,21 @@ const styles: Record<string, React.CSSProperties> = {
   },
   userRow: { display: 'flex', justifyContent: 'flex-end' },
   userBubble: {
-    maxWidth: '82%',
-    padding: '12px 16px',
-    backgroundColor: 'var(--bg-tertiary)',
+    maxWidth: '80%',
+    padding: '11px 15px',
+    backgroundColor: 'var(--bg-surface)',
     border: '1px solid var(--border-color)',
-    borderRadius: '16px 16px 4px 16px',
+    borderRadius: 'var(--radius-lg)',
     fontSize: '0.86rem',
     color: 'var(--text-primary)',
   },
   assistantRow: { display: 'flex', justifyContent: 'flex-start' },
   assistantBubble: {
     maxWidth: '88%',
-    padding: '12px 16px',
+    padding: '11px 15px',
     backgroundColor: 'var(--bg-secondary)',
-    border: '1px solid var(--border-color)',
-    borderRadius: '16px 16px 16px 4px',
+    border: '1px solid var(--border-subtle)',
+    borderRadius: 'var(--radius-lg)',
     fontSize: '0.86rem',
   },
   meta: { fontSize: '0.68rem', color: 'var(--text-secondary)', marginBottom: '5px' },

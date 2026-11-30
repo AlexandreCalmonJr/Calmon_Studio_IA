@@ -84,6 +84,7 @@ test('maskApiKey conceals key body and validateProviderBaseUrl blocks SSRF/HTTP 
   assert.equal(validateProviderBaseUrl('openai').valid, true);
   assert.equal(validateProviderBaseUrl('anthropic').valid, true);
   assert.equal(validateProviderBaseUrl('deepseek').valid, true);
+  assert.equal(validateProviderBaseUrl('nvidia').valid, true);
 
   assert.equal(validateProviderBaseUrl('custom', 'http://api.example.com/v1').valid, false);
   assert.equal(validateProviderBaseUrl('custom', 'https://127.0.0.1/v1').valid, false);
@@ -96,6 +97,8 @@ test('maskApiKey conceals key body and validateProviderBaseUrl blocks SSRF/HTTP 
   assert.equal(inferExternalProviderFromModel('gpt-4o-mini'), 'openai');
   assert.equal(inferExternalProviderFromModel('deepseek-chat'), 'deepseek');
   assert.equal(inferExternalProviderFromModel('grok-2-latest'), 'xai');
+  assert.equal(inferExternalProviderFromModel('minimaxai/minimax-m3.1-flash'), 'nvidia');
+  assert.equal(inferExternalProviderFromModel('nvidia/nemotron-3.5-lightning-30b-a3b'), 'nvidia');
   assert.equal(inferExternalProviderFromModel('gemini-4-hydrogen'), null);
 });
 

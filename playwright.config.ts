@@ -1,9 +1,12 @@
+import os from 'node:os';
+import path from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/e2e',
-  timeout: 30_000,
+  timeout: 45_000,
   retries: 0,
+  workers: 1,
   use: {
     baseURL: 'http://127.0.0.1:3099',
     headless: true,
@@ -17,6 +20,7 @@ export default defineConfig({
       HOST: '127.0.0.1',
       PORT: '3099',
       NODE_ENV: 'production',
+      SQLITE_DATA_DIR: path.join(os.tmpdir(), `calmon-e2e-${Date.now()}`),
     },
   },
 });

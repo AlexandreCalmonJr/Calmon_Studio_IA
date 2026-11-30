@@ -360,13 +360,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           )}
 
           {/* Grid de Especialistas com Mascotes */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
-              gap: '14px',
-            }}
-          >
+          <div className="jarvis-card-grid">
         {filteredAgents.map((agent) => {
           const isOnlineModel =
             agent.routing_policy === 'online_only' ||

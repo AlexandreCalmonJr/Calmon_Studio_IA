@@ -78,7 +78,11 @@ function toModelMetrics(telemetry: {
   };
 }
 
-export const ServerLogsView: React.FC = () => {
+interface ServerLogsViewProps {
+  embedded?: boolean;
+}
+
+export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false }) => {
   const [logs, setLogs] = useState<ServerLogRecord[]>([]);
   const [metrics, setMetrics] = useState<ModelMetrics | null>(null);
   const [levelFilter, setLevelFilter] = useState<string>('ALL');
@@ -292,8 +296,12 @@ export const ServerLogsView: React.FC = () => {
   };
 
   return (
-    <div className="jarvis-page-shell">
-      <PageHeader
+    <div
+      className={embedded ? '' : 'jarvis-page-shell'}
+      style={embedded ? { display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' } : undefined}
+    >
+      {!embedded && (
+        <PageHeader
         title="Logs do Servidor & Métricas"
         subtitle="Telemetria de inferência, latência e registros de execução em tempo real com exportação para auditoria externa."
         meta={
@@ -411,6 +419,7 @@ export const ServerLogsView: React.FC = () => {
           ) : undefined
         }
       />
+      )}
 
       {!roleLoaded && (
         <div role="status" className="jarvis-callout jarvis-callout--info">

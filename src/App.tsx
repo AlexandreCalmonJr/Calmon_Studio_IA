@@ -11,11 +11,6 @@ import {
   ShieldAlert,
   PanelLeft,
   PanelBottom,
-  Mic,
-  LayoutDashboard,
-  MessageSquare,
-  Smartphone,
-  ShieldCheck,
 } from 'lucide-react';
 import { useWakeWordListener } from './hooks/useWakeWordListener';
 import { useShellPreferences } from './hooks/useShellPreferences';
@@ -99,9 +94,7 @@ const AgentCenterView = lazy(() =>
 const TaskManagerView = lazy(() =>
   import('./features/tasks/TaskManagerView').then((m) => ({ default: m.TaskManagerView }))
 );
-const ModelManagerView = lazy(() =>
-  import('./features/models/ModelManagerView').then((m) => ({ default: m.ModelManagerView }))
-);
+
 const SkillsManagerView = lazy(() =>
   import('./features/skills/SkillsManagerView').then((m) => ({ default: m.SkillsManagerView }))
 );
@@ -976,7 +969,16 @@ const DashboardApp: React.FC = () => {
                   {activeTab === 'quality' && <QualityStudioView />}
                   {activeTab === 'design' && <DesignStudioView />}
                   {activeTab === 'executive_report' && <ExecutiveReportView />}
-                  {activeTab === 'models' && <ModelManagerView />}
+                  {activeTab === 'models' && (
+                    <SettingsView
+                      initialSubTab="providers"
+                      onNavigate={navigate}
+                      onOpenVoiceHud={() => setShowVoiceHud(true)}
+                      onRefreshSecurity={loadData}
+                      onAskArchitect={handleStartChatFromOverview}
+                      canManagePacks={canManagePacks}
+                    />
+                  )}
                   {activeTab === 'knowledge' && <KnowledgeVaultView />}
                   {activeTab === 'security' && <SecurityCenterView onRefresh={loadData} />}
                   {activeTab === 'advisor' && <HardwareAdvisorView />}
@@ -1249,51 +1251,6 @@ const DashboardApp: React.FC = () => {
           />
         </Suspense>
       )}
-
-      {/* Navegação Inferior Mobile PWA (visível apenas abaixo de 768px) */}
-      <nav className="jarvis-mobile-bottom-nav" aria-label="Navegação mobile rápida">
-        <button
-          type="button"
-          onClick={() => navigate('overview')}
-          className={`jarvis-mobile-bottom-nav__btn ${activeTab === 'overview' ? 'is-active' : ''}`}
-        >
-          <LayoutDashboard size={17} />
-          <span>Início</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('chat')}
-          className={`jarvis-mobile-bottom-nav__btn ${activeTab === 'chat' ? 'is-active' : ''}`}
-        >
-          <MessageSquare size={17} />
-          <span>Chat</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowVoiceHud(true)}
-          className="jarvis-mobile-bottom-nav__btn jarvis-mobile-bottom-nav__voice"
-          aria-label={`Falar com ${assistantName}`}
-        >
-          <Mic size={18} />
-          <span>Voz</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('remote')}
-          className={`jarvis-mobile-bottom-nav__btn ${activeTab === 'remote' ? 'is-active' : ''}`}
-        >
-          <Smartphone size={17} />
-          <span>Controle</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('security')}
-          className={`jarvis-mobile-bottom-nav__btn ${activeTab === 'security' ? 'is-active' : ''}`}
-        >
-          <ShieldCheck size={17} />
-          <span>Sentinela</span>
-        </button>
-      </nav>
 
       <OfflineIndicator />
       <ApprovalPromptHost />

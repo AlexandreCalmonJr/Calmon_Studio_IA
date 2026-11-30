@@ -14,6 +14,7 @@ export type ExternalProviderId =
   | 'anthropic'
   | 'openai'
   | 'deepseek'
+  | 'nvidia'
   | 'groq'
   | 'openrouter'
   | 'xai'
@@ -73,6 +74,24 @@ export const EXTERNAL_PROVIDERS: Record<ExternalProviderId, ExternalProviderMeta
     protocol: 'openai_compatible',
     docsHint: 'Excelente relação custo/desempenho para engenharia de software e raciocínio passo a passo.',
   },
+  nvidia: {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    shortLabel: 'NVIDIA',
+    tier: 'primary',
+    defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
+    defaultModel: 'minimaxai/minimax-m3.1-flash',
+    suggestedModels: [
+      'minimaxai/minimax-m3.1-flash',
+      'mistralai/mistral-large-4-1t-a52b',
+      'moonshotai/kimi-k3.1-pro',
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
+    ],
+    envVar: 'NVIDIA_API_KEY',
+    keyPrefixHint: 'nvapi-...',
+    protocol: 'openai_compatible',
+    docsHint: 'Inferência acelerada NVIDIA NIM (Nemotron, MiniMax, Kimi, Mistral).',
+  },
   groq: {
     id: 'groq',
     name: 'Groq Cloud',
@@ -131,6 +150,7 @@ export const EXTERNAL_PROVIDER_IDS: ExternalProviderId[] = [
   'anthropic',
   'openai',
   'deepseek',
+  'nvidia',
   'groq',
   'openrouter',
   'xai',
@@ -148,6 +168,7 @@ export function normalizeProviderId(value: string): ExternalProviderId | null {
   if (isExternalProviderId(clean)) return clean;
   if (clean === 'claude') return 'anthropic';
   if (clean === 'grok') return 'xai';
+  if (clean === 'nim' || clean === 'nvidia-nim') return 'nvidia';
   return null;
 }
 
@@ -384,6 +405,17 @@ export function inferExternalProviderFromModel(modelName?: string): ExternalProv
     return 'deepseek';
   }
   if (m.startsWith('grok-')) return 'xai';
+  if (
+    m.startsWith('nvidia/') ||
+    m.startsWith('minimaxai/') ||
+    m.startsWith('moonshotai/') ||
+    m.startsWith('mistralai/') ||
+    m.startsWith('z-ai/') ||
+    m.startsWith('stepfun-ai/') ||
+    m.startsWith('poolside/')
+  ) {
+    return 'nvidia';
+  }
   if (m.includes('/') && !m.startsWith('hf.co/')) return 'openrouter';
   return null;
 }

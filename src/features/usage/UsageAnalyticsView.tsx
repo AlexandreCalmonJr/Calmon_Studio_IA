@@ -53,7 +53,11 @@ const formatCompact = (value: number) => {
   return formatInteger(value);
 };
 
-export const UsageAnalyticsView: React.FC = () => {
+interface UsageAnalyticsViewProps {
+  embedded?: boolean;
+}
+
+export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded = false }) => {
   const [selectedAgent, setSelectedAgent] = useState('Todos os agentes');
   const [selectedMetric, setSelectedMetric] = useState<Metric>('Custo');
   const [selectedPeriod, setSelectedPeriod] = useState('30 dias');
@@ -324,40 +328,43 @@ export const UsageAnalyticsView: React.FC = () => {
 
   return (
     <div
-      className="jarvis-page-shell"
-      style={{
-        maxWidth: '1040px',
-        padding: '24px clamp(16px, 3vw, 28px) 48px',
-      }}
+      className={embedded ? '' : 'jarvis-page-shell'}
+      style={
+        embedded
+          ? { display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }
+          : { maxWidth: 'var(--content-max-catalog)' }
+      }
     >
-      <PageHeader
-        icon={<BarChart3 size={18} />}
-        title="Uso e Custos"
-        subtitle="Telemetria real de inferências, tokens e custos da sua conta, além de métricas de hardware."
-        meta={[
-          <span key="cpu" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-            <Cpu size={13} color="var(--accent-light)" />
-            CPU {cpuUsage === null ? '—' : `${cpuUsage}%`}
-          </span>,
-          <span key="ram" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-            <HardDrive size={13} color="var(--text-secondary)" />
-            RAM {ramUsage === null ? '—' : `${ramUsage}%`}
-          </span>,
-          `${formatInteger(totals.inferences)} inferências (${selectedPeriod})`,
-        ]}
-        actions={
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={loading}
-            className="btn btn-secondary btn-sm"
-            aria-label="Atualizar telemetria"
-          >
-            <RefreshCw size={14} className={loading ? 'spin' : ''} />
-            <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-          </button>
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          icon={<BarChart3 size={18} />}
+          title="Uso e Custos"
+          subtitle="Telemetria real de inferências, tokens e custos da sua conta, além de métricas de hardware."
+          meta={[
+            <span key="cpu" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <Cpu size={13} color="var(--accent-light)" />
+              CPU {cpuUsage === null ? '—' : `${cpuUsage}%`}
+            </span>,
+            <span key="ram" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <HardDrive size={13} color="var(--text-secondary)" />
+              RAM {ramUsage === null ? '—' : `${ramUsage}%`}
+            </span>,
+            `${formatInteger(totals.inferences)} inferências (${selectedPeriod})`,
+          ]}
+          actions={
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              disabled={loading}
+              className="btn btn-secondary btn-sm"
+              aria-label="Atualizar telemetria"
+            >
+              <RefreshCw size={14} className={loading ? 'spin' : ''} />
+              <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
+            </button>
+          }
+        />
+      )}
 
       {/* Barra de Filtros */}
       <div className="jarvis-filter-bar" ref={filterBarRef}>

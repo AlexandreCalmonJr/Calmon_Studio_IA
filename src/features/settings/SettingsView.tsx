@@ -152,6 +152,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [logsSubMode, setLogsSubMode] = useState<'logs' | 'usage'>(() =>
     initialSubTab === 'usage' ? 'usage' : 'logs'
   );
+  const [providersSubMode, setProvidersSubMode] = useState<'models' | 'keys' | 'keyvault'>('models');
   const [searchTerm, setSearchTerm] = useState('');
   const [showAdvancedInSimple, setShowAdvancedInSimple] = useState(false);
 
@@ -2097,54 +2098,94 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {activeSubTab === 'providers' && (
             <>
               <PageHeader
+                variant="flat"
                 icon={<Cpu size={18} />}
                 title="Modelos & Provedores de IA"
                 subtitle="Configure chaves de API (OpenAI, Anthropic, Gemini, DeepSeek, Groq), Ollama local e hardware."
-              />
-
-              <section className="jarvis-settings-section">
-                <h3 className="jarvis-settings-section__title">Runtimes Locais</h3>
-                <div className="jarvis-settings-card">
-                  <div className="jarvis-setting-row">
-                    <div className="jarvis-setting-row__info">
-                      <div className="jarvis-setting-row__title">Ollama Local Daemon</div>
-                      <div className="jarvis-setting-row__desc">
-                        <code>http://localhost:11434</code> · Modelos locais configurados abaixo
-                      </div>
-                    </div>
+                actions={
+                  <div className="jarvis-segmented" role="tablist" aria-label="Sub-seções de Modelos e Provedores">
                     <button
                       type="button"
-                      onClick={handleTestOllama}
-                      disabled={testingOllama}
-                      className="btn btn-secondary btn-xs"
+                      role="tab"
+                      aria-selected={providersSubMode === 'models'}
+                      onClick={() => setProvidersSubMode('models')}
+                      className={`jarvis-segmented-btn ${providersSubMode === 'models' ? 'is-active' : ''}`}
                     >
-                      {testingOllama ? 'Verificando…' : 'Verificar Runtime'}
+                      Modelos &amp; Hardware
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={providersSubMode === 'keys'}
+                      onClick={() => setProvidersSubMode('keys')}
+                      className={`jarvis-segmented-btn ${providersSubMode === 'keys' ? 'is-active' : ''}`}
+                    >
+                      Provedores &amp; API Keys
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={providersSubMode === 'keyvault'}
+                      onClick={() => setProvidersSubMode('keyvault')}
+                      className={`jarvis-segmented-btn ${providersSubMode === 'keyvault' ? 'is-active' : ''}`}
+                    >
+                      Cofre de Chaves
                     </button>
                   </div>
-                </div>
-              </section>
+                }
+              />
 
-              <section className="jarvis-settings-section">
-                <h3 className="jarvis-settings-section__title">Chaves de API de Terceiros (Anthropic, OpenAI, DeepSeek, Groq)</h3>
-                <ThirdPartyApiKeysCard />
-              </section>
-
-              <section className="jarvis-settings-section">
-                <h3 className="jarvis-settings-section__title">Cofre de Chaves (KeyVault)</h3>
-                <KeyVaultManager />
-              </section>
-
-              <section className="jarvis-settings-section">
-                <Suspense
-                  fallback={
-                    <div className="jarvis-settings-card" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      A carregar Modelos &amp; Hardware...
+              {providersSubMode === 'keys' && (
+                <>
+                  <section className="jarvis-settings-section">
+                    <h3 className="jarvis-settings-section__title">Runtimes Locais</h3>
+                    <div className="jarvis-settings-card">
+                      <div className="jarvis-setting-row">
+                        <div className="jarvis-setting-row__info">
+                          <div className="jarvis-setting-row__title">Ollama Local Daemon</div>
+                          <div className="jarvis-setting-row__desc">
+                            <code>http://localhost:11434</code> · Modelos locais gerenciados na aba Modelos &amp; Hardware
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleTestOllama}
+                          disabled={testingOllama}
+                          className="btn btn-secondary btn-xs"
+                        >
+                          {testingOllama ? 'Verificando…' : 'Verificar Runtime'}
+                        </button>
+                      </div>
                     </div>
-                  }
-                >
-                  <ModelManagerView embedded />
-                </Suspense>
-              </section>
+                  </section>
+
+                  <section className="jarvis-settings-section">
+                    <h3 className="jarvis-settings-section__title">Chaves de API de Terceiros (Anthropic, OpenAI, DeepSeek, Groq)</h3>
+                    <ThirdPartyApiKeysCard />
+                  </section>
+                </>
+              )}
+
+              {providersSubMode === 'keyvault' && (
+                <section className="jarvis-settings-section">
+                  <h3 className="jarvis-settings-section__title">Cofre de Chaves (KeyVault)</h3>
+                  <KeyVaultManager />
+                </section>
+              )}
+
+              {providersSubMode === 'models' && (
+                <section className="jarvis-settings-section">
+                  <Suspense
+                    fallback={
+                      <div className="jarvis-settings-card" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                        A carregar Modelos &amp; Hardware...
+                      </div>
+                    }
+                  >
+                    <ModelManagerView embedded />
+                  </Suspense>
+                </section>
+              )}
             </>
           )}
 
@@ -3201,7 +3242,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <SecurityCenterView onRefresh={onRefreshSecurity || (() => {})} />
                 )}
                 {activeSubTab === 'server_logs' && (
-                  logsSubMode === 'usage' ? <UsageAnalyticsView /> : <ServerLogsView />
+                  logsSubMode === 'usage' ? <UsageAnalyticsView embedded /> : <ServerLogsView embedded />
                 )}
                 {activeSubTab === 'architecture' && (
                   <ArchitectureAgentView

@@ -58,7 +58,7 @@ export function useShellPreferences({ activeTab, setMobileNavOpen }: UseShellPre
     readAccountBoolPref('jarvis_pref_dynamic_island', true)
   );
   const [showAgentDock, setShowAgentDock] = useState<boolean>(() =>
-    readAccountBoolPref('jarvis_pref_agent_dock', true)
+    readAccountBoolPref('jarvis_pref_agent_dock', false)
   );
 
   useEffect(() => {
@@ -75,7 +75,7 @@ export function useShellPreferences({ activeTab, setMobileNavOpen }: UseShellPre
     const syncPreferences = () => {
       try {
         setShowDynamicIsland(readAccountBoolPref('jarvis_pref_dynamic_island', true));
-        setShowAgentDock(readAccountBoolPref('jarvis_pref_agent_dock', true));
+        setShowAgentDock(readAccountBoolPref('jarvis_pref_agent_dock', false));
         setIsSidebarHidden(loadSidebarHidden());
         setIsDockMinimized(loadDockMinimized());
         setDockFavorites(loadDockFavorites());

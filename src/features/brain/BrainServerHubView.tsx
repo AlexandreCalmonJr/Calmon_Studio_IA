@@ -493,36 +493,33 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '1320px', margin: '0 auto' }}>
+    <div className="jarvis-page-shell">
       {/* Hero Header Horizontal */}
       <section
         className="jarvis-settings-card"
         style={{
-          padding: '24px 26px',
+          padding: 'var(--card-padding)',
           display: 'flex',
           flexDirection: 'row',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '18px',
-          background:
-            'linear-gradient(135deg, rgba(249, 115, 22, 0.11) 0%, var(--bg-secondary) 55%)',
-          borderColor: 'rgba(249, 115, 22, 0.3)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', flex: '1 1 460px', minWidth: 0 }}>
           <div
             style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '14px',
-              background: 'linear-gradient(135deg, #f97316 0%, #c2410c 100%)',
-              color: '#ffffff',
+              width: '44px',
+              height: '44px',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--accent-soft)',
+              border: '1px solid var(--border-accent)',
+              color: 'var(--accent-light)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               flexShrink: 0,
-              boxShadow: '0 10px 26px rgba(249, 115, 22, 0.35)',
             }}
           >
             <Server size={24} />

@@ -108,6 +108,7 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
     },
   ]);
   const [studyTracks, setStudyTracks] = useState<StudyTrackDraftRow[]>([]);
+  const [studioTab, setStudioTab] = useState<'identity' | 'modules' | 'agents' | 'skills' | 'updates'>('identity');
 
   const loadCustomPacks = useCallback(async () => {
     setLoading(true);
@@ -370,20 +371,44 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
         </div>
       )}
 
-      <PackStudioUpdatesPanel
-        onUpdateApplied={(res) => {
-          setError(null);
-          setFeedback(res.message);
-          if (res.custom_packs) {
-            setCustomPacks(res.custom_packs);
-          }
-        }}
-        onError={(msg) => setError(msg)}
-      />
+      <div className="jarvis-filter-bar">
+        <div className="jarvis-segmented" role="tablist" aria-label="Etapas do Estúdio de Pacotes" style={{ flexWrap: 'wrap' }}>
+          <button type="button" role="tab" aria-selected={studioTab === 'identity'} onClick={() => setStudioTab('identity')} className={`jarvis-segmented-btn ${studioTab === 'identity' ? 'is-active' : ''}`}>
+            1. Identidade
+          </button>
+          <button type="button" role="tab" aria-selected={studioTab === 'modules'} onClick={() => setStudioTab('modules')} className={`jarvis-segmented-btn ${studioTab === 'modules' ? 'is-active' : ''}`}>
+            2. Módulos ({selectedTabs.length})
+          </button>
+          <button type="button" role="tab" aria-selected={studioTab === 'agents'} onClick={() => setStudioTab('agents')} className={`jarvis-segmented-btn ${studioTab === 'agents' ? 'is-active' : ''}`}>
+            3. Agentes ({agents.length})
+          </button>
+          <button type="button" role="tab" aria-selected={studioTab === 'skills'} onClick={() => setStudioTab('skills')} className={`jarvis-segmented-btn ${studioTab === 'skills' ? 'is-active' : ''}`}>
+            4. Skills &amp; Trilhas
+          </button>
+          <button type="button" role="tab" aria-selected={studioTab === 'updates'} onClick={() => setStudioTab('updates')} className={`jarvis-segmented-btn ${studioTab === 'updates' ? 'is-active' : ''}`}>
+            Atualizações
+          </button>
+        </div>
+      </div>
 
+      {studioTab === 'updates' && (
+        <PackStudioUpdatesPanel
+          onUpdateApplied={(res) => {
+            setError(null);
+            setFeedback(res.message);
+            if (res.custom_packs) {
+              setCustomPacks(res.custom_packs);
+            }
+          }}
+          onError={(msg) => setError(msg)}
+        />
+      )}
+
+      {studioTab !== 'updates' && (
       <div className="jarvis-studio-layout">
         {/* Coluna Principal: Formulário Construtor */}
         <form className="jarvis-studio-form" onSubmit={handleSubmit}>
+          {studioTab === 'identity' && (
           <section className="jarvis-arch-panel">
             <h2 className="jarvis-arch-panel-title">
               <Wrench size={16} />
@@ -470,7 +495,9 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
               />
             </div>
           </section>
+          )}
 
+          {studioTab === 'modules' && (
           <section className="jarvis-arch-panel">
             <h2 className="jarvis-arch-panel-title">
               <Layers size={16} />
@@ -497,7 +524,9 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
               ))}
             </div>
           </section>
+          )}
 
+          {studioTab === 'agents' && (
           <section className="jarvis-arch-panel">
             <div className="jarvis-arch-panel-head jarvis-arch-panel-head-row">
               <h2 className="jarvis-arch-panel-title">
@@ -594,7 +623,9 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
               ))}
             </div>
           </section>
+          )}
 
+          {studioTab === 'skills' && (
           <section className="jarvis-arch-panel">
             <h2 className="jarvis-arch-panel-title">
               <BookOpen size={16} />
@@ -728,6 +759,7 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
               </div>
             )}
           </section>
+          )}
 
           <div className="jarvis-studio-submit-bar">
             <button type="button" className="btn btn-ghost" onClick={resetForm}>
@@ -870,6 +902,7 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
           </section>
         </aside>
       </div>
+      )}
     </div>
   );
 };

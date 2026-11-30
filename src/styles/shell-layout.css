@@ -7,8 +7,6 @@
   margin: 10px 6px 10px 10px;
   border-radius: 20px;
   background: var(--sidebar-glass-bg);
-  backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
-  -webkit-backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
   border: 1px solid var(--sidebar-glass-border);
   box-shadow: var(--sidebar-glass-shadow);
   display: flex;
@@ -119,21 +117,17 @@
 }
 
 /* ============================================================
-   macOS Floating Topbar Pill
-   – floats above the content area with frosted glass
+   Minimalist Flush Topbar (Desktop Titlebar Drag-Ready)
    ============================================================ */
 .jarvis-topbar {
-  /* Keep in flex flow to reserve its vertical space */
-  height: calc(var(--topbar-height) - 4px);
-  margin: 10px 16px 0;
-  padding: 0 16px;
-  /* Frosted glass pill */
-  background: var(--topbar-glass-bg, rgba(18, 22, 32, 0.80));
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid var(--topbar-glass-border, rgba(255,255,255,0.09));
-  border-radius: 18px;
-  box-shadow: var(--topbar-glass-shadow, 0 4px 28px rgba(0,0,0,0.30), 0 1px 0 rgba(255,255,255,0.06) inset);
+  height: var(--topbar-height);
+  margin: 0;
+  padding: 0 calc(100vw - env(titlebar-area-width, 100vw) + 20px) 0 20px;
+  background: var(--bg-primary);
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  box-shadow: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -141,9 +135,19 @@
   flex-shrink: 0;
   position: relative;
   z-index: 60;
+  user-select: none;
+  -webkit-app-region: drag;
   container-type: inline-size;
   container-name: topbar-area;
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: border-color 0.15s ease;
+}
+
+.jarvis-topbar button,
+.jarvis-topbar a,
+.jarvis-topbar input,
+.jarvis-topbar select,
+.jarvis-topbar [role="button"] {
+  -webkit-app-region: no-drag;
 }
 
 @container topbar-area (max-width: 860px) {
@@ -198,8 +202,6 @@
   padding: 7px 11px 11px;
   border-radius: 22px;
   background: var(--dock-glass-bg);
-  backdrop-filter: blur(var(--dock-blur)) saturate(185%);
-  -webkit-backdrop-filter: blur(var(--dock-blur)) saturate(185%);
   border: 1px solid var(--dock-glass-border);
   box-shadow: var(--dock-glass-shadow);
   max-width: 100%;
@@ -372,8 +374,6 @@
   padding: 4px 8px;
   border-radius: 999px;
   background: var(--dock-glass-bg);
-  backdrop-filter: blur(var(--dock-blur)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--dock-blur)) saturate(180%);
   border: 1px solid var(--dock-glass-border);
   box-shadow: var(--dock-glass-shadow);
 }
@@ -418,8 +418,6 @@
   width: min(332px, calc(100vw - 32px));
   max-height: min(440px, 60dvh);
   background: var(--launchpad-panel-bg);
-  backdrop-filter: blur(var(--dock-blur)) saturate(180%);
-  -webkit-backdrop-filter: blur(var(--dock-blur)) saturate(180%);
   border: 1px solid var(--dock-glass-border);
   border-radius: 18px;
   box-shadow: var(--shadow-lg);
@@ -527,8 +525,6 @@
   inset: 0;
   z-index: 8500;
   background: var(--launchpad-backdrop);
-  backdrop-filter: blur(var(--dock-blur)) saturate(165%);
-  -webkit-backdrop-filter: blur(var(--dock-blur)) saturate(165%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -836,14 +832,13 @@
 .claude-capsule {
   background-color: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-md);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  border-radius: var(--radius-lg);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .claude-capsule:focus-within {
-  border-color: var(--border-accent);
-  box-shadow: var(--shadow-md), 0 0 0 3px var(--accent-soft);
+  border-color: var(--border-hover);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .claude-pill-badge {
@@ -866,22 +861,20 @@
   color: var(--text-primary);
 }
 
-/* Conversation Rail */
+/* Conversation Rail — Flush Docked Workspace Pane */
 .openbot-conv-rail {
-  width: 256px;
-  height: calc(100% - 20px);
-  margin: 10px 0 10px 10px;
-  border-radius: 20px;
-  background: var(--sidebar-glass-bg);
-  backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
-  -webkit-backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
-  border: 1px solid var(--sidebar-glass-border);
-  box-shadow: var(--sidebar-glass-shadow);
+  width: 244px;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+  background: var(--bg-secondary);
+  border: none;
+  border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   overflow: hidden;
-  transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1), margin 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease;
+  transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.16s ease;
 }
 
 .openbot-conv-rail.is-collapsed {
@@ -932,13 +925,13 @@
   background-color: var(--danger-soft);
 }
 
-/* Unified User Message Bubble (replaces harsh coral #e05244) */
+/* Unified User Message Bubble — Calm Workspace Surface */
 .openbot-coral-bubble {
-  background-color: var(--accent-color) !important;
-  color: #ffffff !important;
-  border-radius: 14px 14px 4px 14px !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  box-shadow: var(--shadow-sm) !important;
+  background-color: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  border-radius: var(--radius-lg) !important;
+  border: 1px solid var(--border-color) !important;
+  box-shadow: none !important;
   padding: 11px 16px !important;
   font-weight: 400;
   font-size: 0.92rem;

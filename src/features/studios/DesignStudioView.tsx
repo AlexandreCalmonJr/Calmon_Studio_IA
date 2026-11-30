@@ -129,7 +129,7 @@ export const DesignStudioView: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%' }}>
+    <div className="jarvis-page-shell">
       {!roleLoaded && (
         <div role="status" className="jarvis-callout jarvis-callout--info">
           A verificar permissões do Design Studio…

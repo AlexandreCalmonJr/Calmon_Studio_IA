@@ -546,13 +546,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                     </h2>
                   </div>
 
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))',
-                      gap: '12px',
-                    }}
-                  >
+                  <div className="jarvis-card-grid">
                     {section.items.map((app) => {
                       const isConnected = connectedApps.includes(app.id);
                       return (

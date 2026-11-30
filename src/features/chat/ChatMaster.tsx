@@ -820,12 +820,12 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
               style={{
                 flex: 1,
                 overflowY: 'auto',
-                padding: '24px 20px',
+                padding: '28px 24px',
               }}
             >
               <div
                 style={{
-                  maxWidth: '860px',
+                  maxWidth: '760px',
                   width: '100%',
                   margin: '0 auto',
                   display: 'flex',
@@ -847,9 +847,8 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             {/* Cápsula de Entrada Fixada na Base */}
             <div
               style={{
-                padding: '12px 20px calc(18px + var(--jarvis-dock-clearance, 0px))',
+                padding: '8px 24px calc(18px + var(--jarvis-dock-clearance, 0px))',
                 backgroundColor: 'var(--bg-primary)',
-                borderTop: '1px solid var(--border-subtle)',
               }}
             >
               <ChatInput
