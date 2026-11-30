@@ -1,43 +1,36 @@
 /* ==========================================================================
-   Standardized Friendly Surfaces & Cards
+   Standardized Flat Minimalist Surfaces & Cards
    ========================================================================== */
 .glass-panel {
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
+  background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-panel);
-  animation: jarvisCardFadeIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+  animation: jarvisCardFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .glass-panel:hover {
-  border-color: var(--glass-hover-border);
+  border-color: var(--border-hover);
 }
 
 .glass-card {
-  background: var(--bg-tertiary);
+  background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  animation: jarvisCardFadeIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
-  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+  animation: jarvisCardFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .glass-card:hover {
   border-color: var(--border-hover);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-panel-hover);
-  transform: translateY(-1px);
+  background: var(--bg-tertiary);
 }
 
 .jarvis-surface {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  animation: jarvisCardFadeIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: jarvisCardFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* ==========================================================================
@@ -47,19 +40,19 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 9px 18px;
-  border-radius: var(--radius-pill);
-  font-size: 0.87rem;
-  font-weight: 600;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: var(--radius-md);
+  font-size: 0.84rem;
+  font-weight: 500;
   letter-spacing: -0.005em;
   line-height: 1.25;
   cursor: pointer;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-primary);
-  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.14s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
   text-decoration: none;
   white-space: nowrap;
   user-select: none;
@@ -70,15 +63,15 @@
 }
 
 .btn:hover:not(:disabled) {
-  transform: translateY(-0.5px);
+  transform: none;
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(0.5px);
+  opacity: 0.92;
 }
 
 .btn:disabled {
-  opacity: 0.52;
+  opacity: 0.48;
   cursor: not-allowed;
   transform: none;
 }
@@ -96,21 +89,17 @@
   background: var(--btn-primary-bg);
   color: var(--btn-primary-text, #0b0d12);
   font-weight: 600;
-  border-color: var(--border-accent);
-  box-shadow: 0 4px 14px -4px var(--accent-glow), 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  border-color: transparent;
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--btn-primary-hover);
   color: var(--btn-primary-text, #0b0d12);
-  border-color: var(--accent-light);
-  box-shadow: 0 8px 20px -4px var(--accent-glow), 0 2px 4px rgba(15, 23, 42, 0.15);
 }
 
 .btn-primary:focus-visible {
   background: var(--btn-primary-hover);
   color: var(--btn-primary-text, #0b0d12);
-  border-color: var(--accent-light);
   outline: 2px solid var(--accent-light);
   outline-offset: 2px;
   box-shadow: var(--focus-ring-accent);
@@ -120,7 +109,6 @@
   background: var(--bg-tertiary);
   color: var(--text-primary);
   border-color: var(--border-color);
-  box-shadow: var(--shadow-sm);
 }
 
 .btn-secondary:hover:not(:disabled) {
@@ -229,23 +217,23 @@
 }
 
 .btn-sm {
-  min-height: 36px;
-  padding: 6px 13px;
-  font-size: 0.81rem;
-  gap: 6px;
+  min-height: 30px;
+  padding: 5px 11px;
+  font-size: 0.79rem;
+  gap: 5px;
 }
 
 .btn-lg {
-  min-height: 44px;
-  padding: 10px 20px;
-  font-size: 0.92rem;
+  min-height: 40px;
+  padding: 9px 18px;
+  font-size: 0.9rem;
   gap: 8px;
 }
 
 .btn-icon {
-  width: 38px;
-  min-width: 38px;
-  min-height: 38px;
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0;
 }
 
@@ -296,23 +284,20 @@
   gap: 6px;
   width: 100%;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 13px 15px;
   border-radius: var(--radius-lg);
-  border: 1.5px solid var(--border-color);
-  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
   color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .jarvis-choice-card:hover:not(:disabled) {
-  background: var(--bg-surface);
+  background: var(--bg-tertiary);
   border-color: var(--border-hover);
   color: var(--text-primary);
-  box-shadow: var(--shadow-panel-hover);
-  transform: translateY(-1px);
 }
 
 .jarvis-choice-card:focus-visible {
@@ -325,7 +310,6 @@
   background: var(--accent-soft);
   border-color: var(--accent-color);
   color: var(--text-primary);
-  box-shadow: 0 0 0 1px var(--accent-soft), var(--shadow-sm);
 }
 
 .jarvis-accordion-trigger {
@@ -547,6 +531,7 @@
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
+  user-select: none;
 }
 
 .jarvis-segmented-btn {
@@ -623,22 +608,11 @@
 }
 
 /* ==========================================================================
-   Shared Page Primitives
+   Shared Page Primitives (PageHeader layout lives in features.css)
    ========================================================================== */
-.jarvis-page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border-color);
-  margin-bottom: 20px;
-}
-
 .jarvis-page-header-icon {
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-md);
   background: var(--accent-soft);
   border: 1px solid var(--border-accent);

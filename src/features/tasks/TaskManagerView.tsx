@@ -504,7 +504,7 @@ export const TaskManagerView: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', minHeight: '100%' }}>
+    <div className="jarvis-page-shell" style={{ minHeight: '100%' }}>
       <PageHeader
         title="Tarefas"
         subtitle="Delegue objetivos em paralelo aos especialistas e acompanhe a execução em tempo real."

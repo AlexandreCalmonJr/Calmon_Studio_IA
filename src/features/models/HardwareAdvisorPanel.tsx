@@ -27,6 +27,7 @@ interface HardwareAdvisorPanelProps {
   loading: boolean;
   onAdvisorUpdated: (next: HardwareAdvisorPayload) => void;
   onRecommendationsApplied: () => void;
+  sectionMode?: 'all' | 'providers_hardware' | 'recommendations_only';
 }
 
 const FIT_COLORS: Record<'gpu_smooth' | 'cpu_ok' | 'recommend_online', string> = {
@@ -40,6 +41,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
   loading,
   onAdvisorUpdated,
   onRecommendationsApplied,
+  sectionMode = 'all',
 }) => {
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -188,7 +190,9 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
   const onlineCount = advisor.recommendations.filter((r) => r.execution_mode === 'ONLINE').length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
+      {sectionMode !== 'recommendations_only' && (
+      <>
       {/* 1. Provedores Conectados (Ollama, Hugging Face, Gemini Online) */}
       <section className="jarvis-settings-card">
         <div className="jarvis-settings-card-header">
@@ -488,7 +492,11 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
           </form>
         )}
       </section>
+      </>
+      )}
 
+      {sectionMode !== 'providers_hardware' && (
+      <>
       {/* 3. Matriz "Melhor Modelo por Agente" */}
       <section className="jarvis-settings-card">
         <div className="jarvis-settings-card-header">
@@ -600,6 +608,8 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
           })}
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 };

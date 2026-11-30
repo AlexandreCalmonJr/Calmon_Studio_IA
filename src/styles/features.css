@@ -3,8 +3,9 @@
    ========================================================================== */
 .jarvis-page-shell {
   width: 100%;
-  max-width: 1380px;
+  max-width: var(--content-max-wide);
   margin: 0 auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--section-gap);
@@ -14,8 +15,23 @@
   width: 100%;
   height: 100%;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+.jarvis-split-66-33 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: var(--section-gap);
+  align-items: start;
+}
+
+.jarvis-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--section-gap);
+  align-items: stretch;
 }
 
 .jarvis-page-header {
@@ -24,11 +40,10 @@
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 20px 24px;
-  border-radius: var(--radius-xl);
+  padding: 18px 22px;
+  border-radius: var(--radius-lg);
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-panel);
 }
 
 .jarvis-page-header--flat {
@@ -86,11 +101,10 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 12px 16px;
-  border-radius: var(--radius-xl);
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-sm);
 }
 
 .jarvis-search-box {
@@ -205,19 +219,13 @@
 
 .jarvis-skeleton {
   border-radius: var(--radius-md);
-  background: linear-gradient(
-    90deg,
-    var(--bg-secondary) 25%,
-    var(--bg-surface) 50%,
-    var(--bg-secondary) 75%
-  );
-  background-size: 200% 100%;
-  animation: jarvisSkeletonShimmer 1.4s ease-in-out infinite;
+  background: var(--bg-surface);
+  animation: jarvisSkeletonPulse 1.4s ease-in-out infinite;
 }
 
-@keyframes jarvisSkeletonShimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+@keyframes jarvisSkeletonPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
 }
 
 /* ==========================================================================
@@ -237,15 +245,12 @@
 }
 
 .jarvis-settings-nav {
-  width: 248px;
+  width: var(--subnav-width);
   height: calc(100% - 20px);
   margin: 10px 0 10px 10px;
-  border-radius: 20px;
-  background: var(--sidebar-glass-bg);
-  backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
-  -webkit-backdrop-filter: blur(var(--sidebar-blur)) saturate(175%);
-  border: 1px solid var(--sidebar-glass-border);
-  box-shadow: var(--sidebar-glass-shadow);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -312,15 +317,15 @@
 
 .jarvis-settings-container {
   width: 100%;
-  max-width: 920px;
+  max-width: var(--content-max-narrow);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--section-gap);
 }
 
 .jarvis-settings-container.is-wide {
-  max-width: 1120px;
+  max-width: var(--content-max-catalog);
 }
 
 .jarvis-settings-tabs {
@@ -1105,116 +1110,6 @@
   .jarvis-settings-content {
     overflow-y: visible;
     padding: 20px 16px calc(40px + var(--jarvis-dock-clearance, 0px));
-  }
-}
-
-.jarvis-mobile-bottom-nav {
-  display: none;
-}
-
-@media (max-width: 768px) {
-  .jarvis-app-root {
-    --jarvis-dock-clearance: 0px !important;
-  }
-  .hide-mobile {
-    display: none !important;
-  }
-  main {
-    padding-bottom: 84px !important;
-  }
-  .jarvis-page-header__actions {
-    flex-wrap: wrap;
-    width: 100%;
-    max-width: 100%;
-  }
-  .jarvis-segmented {
-    max-width: 100%;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-  .jarvis-segmented-btn {
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-  .jarvis-toast-stack {
-    bottom: 80px !important;
-    right: 12px !important;
-    left: 12px !important;
-    max-width: none !important;
-  }
-  .jarvis-mobile-bottom-nav {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 90;
-    background: var(--dock-glass-bg);
-    border-top: 1px solid var(--dock-glass-border);
-    backdrop-filter: blur(var(--dock-blur));
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
-    gap: 4px;
-  }
-  .jarvis-mobile-bottom-nav__btn {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    padding: 6px 4px;
-    border-radius: 9px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 0.68rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .jarvis-mobile-bottom-nav__btn.is-active {
-    color: var(--accent-light);
-    background-color: var(--accent-soft);
-    border-color: var(--border-accent);
-  }
-  .jarvis-mobile-bottom-nav__voice {
-    color: #fff7ed;
-    background: linear-gradient(135deg, #f97316 0%, #c2410c 100%);
-    border-color: rgba(251, 146, 60, 0.55);
-  }
-  .jarvis-starter-grid,
-  .jarvis-onboarding-strip {
-    grid-template-columns: 1fr;
-  }
-  .jarvis-topbar {
-    padding: 0 12px;
-    margin: 8px 8px 0;
-    border-radius: 14px;
-  }
-  .jarvis-sidebar,
-  .jarvis-sidebar.is-collapsed,
-  .jarvis-sidebar.is-hidden {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    height: 100dvh;
-    margin: 0;
-    border-radius: 0 20px 20px 0;
-    width: min(264px, 82vw);
-    transform: translateX(-100%);
-    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-    box-shadow: var(--shadow-lg);
-    z-index: 95;
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .jarvis-sidebar.is-mobile-open {
-    transform: translateX(0);
-  }
-  .jarvis-agent-dock,
-  .openbot-agent-dock,
-  .jarvis-macos-dock-layer {
-    display: none !important;
   }
 }
 
@@ -2154,7 +2049,7 @@
 
 .jarvis-arch-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #ea580c 0%, #fb923c 100%);
+  background: var(--accent-color);
   border-radius: 3px;
 }
 
@@ -2718,12 +2613,12 @@
 .jarvis-input,
 .jarvis-select,
 .jarvis-textarea {
-  min-height: 42px;
-  padding: 10px 14px;
+  min-height: 36px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
-  border: 1.5px solid var(--border-color);
+  border: 1px solid var(--border-color);
   background: var(--bg-input);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
 
 .jarvis-input:focus,
@@ -2731,38 +2626,7 @@
 .jarvis-textarea:focus {
   background: var(--bg-secondary);
   border-color: var(--accent-color);
-  box-shadow: 0 0 0 4px var(--accent-soft);
-}
-
-.jarvis-segmented {
-  border-radius: var(--radius-pill);
-  padding: 4px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-}
-
-.jarvis-segmented-btn {
-  border-radius: var(--radius-pill);
-  padding: 7px 14px;
-  font-weight: 600;
-}
-
-.jarvis-segmented-btn.is-active {
-  background: var(--bg-secondary);
-  color: var(--accent-light);
-  box-shadow: var(--shadow-sm);
-}
-
-.jarvis-search-box {
-  border-radius: var(--radius-pill);
-  background: var(--bg-input);
-  border: 1.5px solid var(--border-color);
-}
-
-.jarvis-search-box:focus-within {
-  background: var(--bg-secondary);
-  border-color: var(--accent-color);
-  box-shadow: 0 0 0 4px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .jarvis-pack-card,
@@ -2773,8 +2637,8 @@
 .jarvis-kpi-card,
 .jarvis-table-wrap {
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-panel);
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.16s ease;
+  min-width: 0;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .jarvis-pack-card:hover,
@@ -2996,12 +2860,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  background: linear-gradient(135deg, var(--accent-soft) 0%, var(--bg-secondary) 55%, var(--bg-tertiary) 100%);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-xl);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
   padding: var(--card-padding);
-  box-shadow: var(--shadow-panel);
-  animation: jarvisCardFadeIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: jarvisCardFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* ==========================================================================
@@ -3009,10 +2872,6 @@
    ========================================================================== */
 .jarvis-store-layout {
   background: var(--bg-primary);
-}
-
-.jarvis-store-layout .jarvis-settings-nav {
-  width: 228px;
 }
 
 .jarvis-store-layout .jarvis-settings-content {
@@ -3061,10 +2920,10 @@
 
 .jarvis-store-container {
   width: 100%;
-  max-width: 1040px;
+  max-width: var(--content-max-catalog);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--section-gap);
   min-width: 0;
   container-type: inline-size;
   container-name: store-pane;
@@ -3110,7 +2969,8 @@
 .jarvis-store-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--section-gap);
+  align-items: stretch;
   min-width: 0;
 }
 
@@ -3145,22 +3005,21 @@
 .jarvis-store-card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 18px;
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-lg);
+  padding: var(--card-padding);
+  height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
   min-width: 0;
-  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
-  animation: jarvisCardFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+  animation: jarvisCardFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .jarvis-store-card:hover {
   border-color: var(--border-hover);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-panel);
+  background: var(--bg-tertiary);
 }
 
 .jarvis-store-card.is-installed {
@@ -3306,7 +3165,37 @@
   border-top: 1px solid var(--border-color);
 }
 
+/* ==========================================================================
+   Canonical Responsive Breakpoints & Equal-Height Card Contract (Fase 1)
+   ========================================================================== */
+.jarvis-card-grid > *,
+.calmon-two-col-grid > * {
+  height: 100%;
+  min-width: 0;
+}
 
+@media (max-width: 960px) {
+  .jarvis-split-66-33 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jarvis-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 
-
+@media (max-width: 640px) {
+  .jarvis-card-grid,
+  .jarvis-kpi-strip,
+  .calmon-two-col-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jarvis-filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .jarvis-search-box {
+    width: 100%;
+    min-height: 40px;
+  }
+}
 

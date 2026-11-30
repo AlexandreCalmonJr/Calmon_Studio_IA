@@ -199,7 +199,7 @@ function buildSplashDataUrl() {
   const html = `<!doctype html>
   <html lang="pt-BR">
   <head><meta charset="utf-8"><title>${APP_NAME}</title></head>
-  <body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0b0d12;color:#f8fafc;font-family:system-ui,sans-serif;">
+  <body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#09090b;color:#f4f4f5;font-family:system-ui,sans-serif;">
     <div style="width:52px;height:52px;border-radius:14px;border:3px solid #f97316;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:24px;margin-bottom:16px;">C</div>
     <div style="font-size:18px;font-weight:700;letter-spacing:-0.01em;">${APP_NAME}</div>
     <div style="font-size:13px;color:#94a3b8;margin-top:6px;">Iniciando banco local e serviços...</div>
@@ -235,7 +235,13 @@ async function bootDesktopApp() {
     minWidth: 960,
     minHeight: 640,
     title: APP_NAME,
-    backgroundColor: '#0b0d12',
+    backgroundColor: '#09090b',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#09090b',
+      symbolColor: '#a1a1aa',
+      height: 49,
+    },
     show: false,
     webPreferences: {
       preload: path.join(appRoot, 'electron', 'preload.cjs'),

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { PageHeader } from '../../shared/layout/PageHeader';
 import { API_BASE } from '../../services/api/client';
 import { apiFetch } from '../../services/sessionTransport';
 import {
@@ -322,65 +323,50 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
   const statusMap = useMemo(() => new Map(liveStatuses.map((s) => [s.agent_role, s])), [liveStatuses]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: '18px', overflowY: 'auto', paddingBottom: '28px' }}>
-      {/* Cabeçalho */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          paddingBottom: '14px',
-          borderBottom: '1px solid var(--border-color)',
-        }}
-      >
-        <div>
-          <h1 style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.02em' }}>
-            Escritório Isométrico Vivo
-          </h1>
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
-            Acompanhe os especialistas se movendo em tempo real e convoque a Mesa Redonda com {assistantName}.
-          </p>
-        </div>
+    <div className="jarvis-page-shell">
+      <PageHeader
+        variant="flat"
+        title="Escritório Isométrico Vivo"
+        subtitle={`Acompanhe os especialistas se movendo em tempo real e convoque a Mesa Redonda com ${assistantName}.`}
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div className="jarvis-segmented">
+              <button
+                type="button"
+                onClick={() => setOfficeMode('canvas')}
+                className={`jarvis-segmented-btn ${officeMode === 'canvas' ? 'is-active' : ''}`}
+              >
+                Isométrico
+              </button>
+              <button
+                type="button"
+                onClick={() => setOfficeMode('both')}
+                className={`jarvis-segmented-btn ${officeMode === 'both' ? 'is-active' : ''}`}
+              >
+                Completo
+              </button>
+              <button
+                type="button"
+                onClick={() => setOfficeMode('desks')}
+                className={`jarvis-segmented-btn ${officeMode === 'desks' ? 'is-active' : ''}`}
+              >
+                Estações
+              </button>
+            </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <div className="jarvis-segmented">
             <button
               type="button"
-              onClick={() => setOfficeMode('canvas')}
-              className={`jarvis-segmented-btn ${officeMode === 'canvas' ? 'is-active' : ''}`}
+              onClick={() => void loadData()}
+              disabled={loading}
+              className="btn btn-ghost btn-icon-sm"
+              title="Atualizar escritório"
+              aria-label="Atualizar escritório"
             >
-              Isométrico
-            </button>
-            <button
-              type="button"
-              onClick={() => setOfficeMode('both')}
-              className={`jarvis-segmented-btn ${officeMode === 'both' ? 'is-active' : ''}`}
-            >
-              Completo
-            </button>
-            <button
-              type="button"
-              onClick={() => setOfficeMode('desks')}
-              className={`jarvis-segmented-btn ${officeMode === 'desks' ? 'is-active' : ''}`}
-            >
-              Estações
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => void loadData()}
-            disabled={loading}
-            className="btn btn-ghost btn-icon-sm"
-            title="Atualizar escritório"
-            aria-label="Atualizar escritório"
-          >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {loadError && agents.length === 0 && (
         <div role="alert" className="glass-panel" style={{ padding: '14px', color: 'var(--danger-color)' }}>

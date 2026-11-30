@@ -1,5 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw } from 'lucide-react';
+import {
+  Activity,
+  Award,
+  Cpu,
+  DownloadCloud,
+  HardDrive,
+  RefreshCw,
+  Sliders,
+  Sparkles,
+  Swords,
+} from 'lucide-react';
 import {
   fetchModels,
   fetchCuratedHuggingFaceModels,
@@ -21,7 +31,18 @@ import { HardwareAdvisorPanel } from './HardwareAdvisorPanel';
 import { ModelArenaPanel } from './ModelArenaPanel';
 import { HardwareAdvisorView } from '../hardware/HardwareAdvisorView';
 
-type ModelsTabId = 'advisor' | 'hardware' | 'arena' | 'hub' | 'local' | 'quality';
+type ModelsTabId = 'advisor' | 'hardware' | 'arena' | 'hub' | 'local' | 'quality' | 'recommendations';
+type ModelsUiMode = 'simple' | 'advanced';
+
+const SIMPLE_TABS: ReadonlySet<ModelsTabId> = new Set(['advisor', 'local', 'hub']);
+
+function loadModelsUiMode(): ModelsUiMode {
+  try {
+    return localStorage.getItem('jarvis_models_ui_mode') === 'advanced' ? 'advanced' : 'simple';
+  } catch {
+    return 'simple';
+  }
+}
 
 interface ModelManagerViewProps {
   embedded?: boolean;
@@ -34,7 +55,20 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
   const [isAdmin, setIsAdmin] = useState(false);
   const [roleLoaded, setRoleLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [uiMode, setUiMode] = useState<ModelsUiMode>(() => loadModelsUiMode());
   const [activeTab, setActiveTab] = useState<ModelsTabId>('advisor');
+
+  const handleChangeUiMode = (nextMode: ModelsUiMode) => {
+    setUiMode(nextMode);
+    try {
+      localStorage.setItem('jarvis_models_ui_mode', nextMode);
+    } catch {
+      // ignora erro de storage
+    }
+    if (nextMode === 'simple' && !SIMPLE_TABS.has(activeTab)) {
+      setActiveTab('advisor');
+    }
+  };
 
   // Estados Hugging Face Hub & Instalação 1-Clique
   const [hfCurated, setHfCurated] = useState<any[]>([]);
@@ -250,45 +284,75 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
   const hfConnected = advisor ? advisor.providers.huggingface_connected : true;
   const geminiConnected = advisor ? advisor.providers.gemini_connected : true;
 
-  return (
-    <div className="jarvis-page-shell">
-      {!embedded ? (
-        <PageHeader
-          title="Modelos & Hardware"
-          subtitle="Hardware real deste computador, Ollama local, Hugging Face e provedores na nuvem."
-          meta={[
-            <span key="hw-vram" className="jarvis-tabular">
-              {activeProfile
-                ? `${activeProfile.ram_gb} GB RAM · ${activeProfile.gpu_name}${activeProfile.vram_gb > 0 ? ` (${activeProfile.vram_gb} GB VRAM)` : ''}`
-                : `${localModelsCount} modelos locais`}
-            </span>,
-            <span
-              key="hybrid-status"
-              style={{ color: geminiConnected ? 'var(--info-text)' : 'var(--success-text)', fontWeight: 600 }}
-            >
-              {geminiConnected ? 'Motor Híbrido (Local + Nuvem)' : 'Modo 100% Local'}
-            </span>,
-            <span
-              key="hf-status"
-              style={{ color: hfConnected ? 'var(--success-text)' : 'var(--warning-text)', fontWeight: 500 }}
-            >
-              {hfConnected ? 'Hugging Face ativo' : 'Hugging Face desconectado'}
-            </span>,
-          ]}
-          actions={
-            <button
-              type="button"
-              onClick={() => void loadData()}
-              disabled={loading}
-              className="btn btn-ghost btn-sm"
-              title="Recarregar status de modelos e hardware"
-            >
-              <RefreshCw size={14} className={loading ? 'spin' : ''} />
-              <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-            </button>
-          }
+  const renderTabContent = () => (
+    <>
+      {activeTab === 'advisor' && (
+        <HardwareAdvisorPanel
+          advisor={advisor}
+          loading={loading}
+          sectionMode="providers_hardware"
+          onAdvisorUpdated={(next) => void handleAdvisorUpdated(next)}
+          onRecommendationsApplied={() => void loadData()}
         />
-      ) : (
+      )}
+
+      {activeTab === 'hardware' && <HardwareAdvisorView embedded />}
+
+      {activeTab === 'arena' && <ModelArenaPanel installedLocalModels={data?.models || []} />}
+
+      {activeTab === 'hub' && (
+        <HuggingFaceHubSection
+          curatedModels={hfCurated}
+          searchResults={hfSearchResults}
+          searchQuery={hfSearchQuery}
+          isSearching={isHfSearching}
+          downloadingModelId={downloadingModelId}
+          downloadProgress={downloadProgress}
+          downloadStatusText={downloadStatusText}
+          agentRecommendations={agentRecommendations}
+          canInstall={isAdmin}
+          hfConnected={hfConnected}
+          onReconnectHf={() => void handleReconnectHf()}
+          isModelInstalled={isModelInstalled}
+          onSearchChange={(q) => setHfSearchQuery(q)}
+          onSearchSubmit={handleSearchHf}
+          onClearSearch={() => {
+            setHfSearchResults([]);
+            setHfSearchQuery('');
+          }}
+          onInstallModel={handleInstallModel}
+        />
+      )}
+
+      {activeTab === 'local' && (
+        <LocalModelsGrid models={data?.models} />
+      )}
+
+      {activeTab === 'recommendations' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
+          <HardwareAdvisorPanel
+            advisor={advisor}
+            loading={loading}
+            sectionMode="recommendations_only"
+            onAdvisorUpdated={(next) => void handleAdvisorUpdated(next)}
+            onRecommendationsApplied={() => void loadData()}
+          />
+          <AgentRecommendationTable
+            recommendations={agentRecommendations}
+            isModelInstalled={isModelInstalled}
+            onInstallModel={handleInstallModel}
+            isInstalling={Boolean(downloadingModelId)}
+          />
+        </div>
+      )}
+
+      {activeTab === 'quality' && <ModelQualityPanel />}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
         <div
           className="jarvis-settings-card"
           style={{
@@ -310,152 +374,312 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                 : 'Consultando hardware local...'}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadData()}
-            disabled={loading}
-            className="btn btn-secondary btn-xs"
-          >
-            <RefreshCw size={13} className={loading ? 'spin' : ''} />
-            <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-          </button>
-        </div>
-      )}
-
-      {!roleLoaded ? (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
-          A carregar Central de Modelos…
-        </div>
-      ) : (
-        <>
-          {loadError && (
-            <div role="alert" className="jarvis-error-banner">
-              Algumas informações não puderam ser carregadas: {loadError}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div className="jarvis-segmented" role="group" aria-label="Modo de exibição">
+              <button
+                type="button"
+                onClick={() => handleChangeUiMode('simple')}
+                className={`jarvis-segmented-btn ${uiMode === 'simple' ? 'is-active' : ''}`}
+              >
+                Simples
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeUiMode('advanced')}
+                className={`jarvis-segmented-btn ${uiMode === 'advanced' ? 'is-active' : ''}`}
+              >
+                Avançado
+              </button>
             </div>
-          )}
-
-          {/* Barra de Navegação por Abas */}
-          <div className="jarvis-filter-bar" style={{ justifyContent: 'space-between' }}>
-            <div
-              role="tablist"
-              aria-label="Seções da central de modelos"
-              className="jarvis-segmented"
-              style={{ flexWrap: 'wrap' }}
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              disabled={loading}
+              className="btn btn-secondary btn-xs"
             >
+              <RefreshCw size={13} className={loading ? 'spin' : ''} />
+              <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="jarvis-filter-bar">
+          <div role="tablist" aria-label="Seções da central de modelos" className="jarvis-segmented" style={{ flexWrap: 'wrap' }}>
+            <button type="button" role="tab" aria-selected={activeTab === 'advisor'} onClick={() => setActiveTab('advisor')} className={`jarvis-segmented-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}>
+              {uiMode === 'simple' ? 'Recomendados' : 'Consultor & Provedores'}
+            </button>
+            <button type="button" role="tab" aria-selected={activeTab === 'local'} onClick={() => setActiveTab('local')} className={`jarvis-segmented-btn ${activeTab === 'local' ? 'is-active' : ''}`}>
+              Modelos Locais ({localModelsCount})
+            </button>
+            <button type="button" role="tab" aria-selected={activeTab === 'hub'} onClick={() => setActiveTab('hub')} className={`jarvis-segmented-btn ${activeTab === 'hub' ? 'is-active' : ''}`}>
+              {uiMode === 'simple' ? 'Baixar Modelos' : 'Hugging Face Hub'}
+            </button>
+            {uiMode === 'advanced' && (
+              <>
+                <button type="button" role="tab" aria-selected={activeTab === 'hardware'} onClick={() => setActiveTab('hardware')} className={`jarvis-segmented-btn ${activeTab === 'hardware' ? 'is-active' : ''}`}>
+                  Diagnóstico de Hardware
+                </button>
+                <button type="button" role="tab" aria-selected={activeTab === 'arena'} onClick={() => setActiveTab('arena')} className={`jarvis-segmented-btn ${activeTab === 'arena' ? 'is-active' : ''}`}>
+                  Modo Arena (A/B)
+                </button>
+                <button type="button" role="tab" aria-selected={activeTab === 'quality'} onClick={() => setActiveTab('quality')} className={`jarvis-segmented-btn ${activeTab === 'quality' ? 'is-active' : ''}`}>
+                  Qualidade & Aprendizagem
+                </button>
+                <button type="button" role="tab" aria-selected={activeTab === 'recommendations'} onClick={() => setActiveTab('recommendations')} className={`jarvis-segmented-btn ${activeTab === 'recommendations' ? 'is-active' : ''}`}>
+                  Melhor Modelo por Agente
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {!roleLoaded ? (
+          <div role="status" className="jarvis-callout jarvis-callout--info">A carregar Central de Modelos…</div>
+        ) : (
+          <>
+            {loadError && (
+              <div role="alert" className="jarvis-error-banner">Algumas informações não puderam ser carregadas: {loadError}</div>
+            )}
+            {renderTabContent()}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="jarvis-settings-layout jarvis-store-layout">
+      <aside className="jarvis-settings-nav" aria-label="Submenus de Modelos e Hardware">
+        <div className="jarvis-settings-nav__header">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+            <h2 className="jarvis-settings-nav__title">Modelos &amp; Hardware</h2>
+          </div>
+
+          <div
+            className="jarvis-segmented"
+            role="group"
+            aria-label="Modo da página Modelos e Hardware"
+            style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}
+          >
+            <button
+              type="button"
+              onClick={() => handleChangeUiMode('simple')}
+              className={`jarvis-segmented-btn ${uiMode === 'simple' ? 'is-active' : ''}`}
+              style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '5px 8px' }}
+            >
+              <Sparkles size={13} />
+              <span>Simples</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleChangeUiMode('advanced')}
+              className={`jarvis-segmented-btn ${uiMode === 'advanced' ? 'is-active' : ''}`}
+              style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '5px 8px' }}
+            >
+              <Sliders size={13} />
+              <span>Avançado</span>
+            </button>
+          </div>
+        </div>
+
+        <nav className="jarvis-settings-nav__list" role="tablist" aria-label="Seções de Modelos e Hardware">
+          {uiMode === 'simple' ? (
+            <div className="jarvis-settings-nav__group">
+              <div className="jarvis-settings-nav__group-title">Início Guiado</div>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'advisor'}
                 onClick={() => setActiveTab('advisor')}
-                className={`jarvis-segmented-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}
+                className={`jarvis-subnav-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}
               >
-                Consultor & Provedores
+                <Sparkles size={15} />
+                <span>Recomendados</span>
               </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'hardware'}
-                onClick={() => setActiveTab('hardware')}
-                className={`jarvis-segmented-btn ${activeTab === 'hardware' ? 'is-active' : ''}`}
-              >
-                Diagnóstico de Hardware
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'arena'}
-                onClick={() => setActiveTab('arena')}
-                className={`jarvis-segmented-btn ${activeTab === 'arena' ? 'is-active' : ''}`}
-              >
-                Modo Arena (A/B)
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'hub'}
-                onClick={() => setActiveTab('hub')}
-                className={`jarvis-segmented-btn ${activeTab === 'hub' ? 'is-active' : ''}`}
-              >
-                Hugging Face Hub
-              </button>
-
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'local'}
                 onClick={() => setActiveTab('local')}
-                className={`jarvis-segmented-btn ${activeTab === 'local' ? 'is-active' : ''}`}
+                className={`jarvis-subnav-btn ${activeTab === 'local' ? 'is-active' : ''}`}
               >
-                Modelos Locais ({localModelsCount})
+                <Cpu size={15} />
+                <span style={{ flex: 1, textAlign: 'left' }}>Instalados</span>
+                <span className="jarvis-store-nav-count">{localModelsCount}</span>
               </button>
-
               <button
                 type="button"
                 role="tab"
-                aria-selected={activeTab === 'quality'}
-                onClick={() => setActiveTab('quality')}
-                className={`jarvis-segmented-btn ${activeTab === 'quality' ? 'is-active' : ''}`}
+                aria-selected={activeTab === 'hub'}
+                onClick={() => setActiveTab('hub')}
+                className={`jarvis-subnav-btn ${activeTab === 'hub' ? 'is-active' : ''}`}
               >
-                Qualidade & Aprendizagem
+                <DownloadCloud size={15} />
+                <span>Baixar Modelos</span>
               </button>
             </div>
+          ) : (
+            <>
+              <div className="jarvis-settings-nav__group">
+                <div className="jarvis-settings-nav__group-title">Infraestrutura &amp; Motor</div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'advisor'}
+                  onClick={() => setActiveTab('advisor')}
+                  className={`jarvis-subnav-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}
+                >
+                  <Sliders size={15} />
+                  <span>Consultor &amp; Provedores</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'hardware'}
+                  onClick={() => setActiveTab('hardware')}
+                  className={`jarvis-subnav-btn ${activeTab === 'hardware' ? 'is-active' : ''}`}
+                >
+                  <HardDrive size={15} />
+                  <span>Diagnóstico de Hardware</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'local'}
+                  onClick={() => setActiveTab('local')}
+                  className={`jarvis-subnav-btn ${activeTab === 'local' ? 'is-active' : ''}`}
+                >
+                  <Cpu size={15} />
+                  <span style={{ flex: 1, textAlign: 'left' }}>Modelos Locais</span>
+                  <span className="jarvis-store-nav-count">{localModelsCount}</span>
+                </button>
+              </div>
+
+              <div className="jarvis-settings-nav__group">
+                <div className="jarvis-settings-nav__group-title">Hub, Arena &amp; Qualidade</div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'hub'}
+                  onClick={() => setActiveTab('hub')}
+                  className={`jarvis-subnav-btn ${activeTab === 'hub' ? 'is-active' : ''}`}
+                >
+                  <DownloadCloud size={15} />
+                  <span>Hugging Face Hub</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'arena'}
+                  onClick={() => setActiveTab('arena')}
+                  className={`jarvis-subnav-btn ${activeTab === 'arena' ? 'is-active' : ''}`}
+                >
+                  <Swords size={15} />
+                  <span>Modo Arena (A/B)</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'quality'}
+                  onClick={() => setActiveTab('quality')}
+                  className={`jarvis-subnav-btn ${activeTab === 'quality' ? 'is-active' : ''}`}
+                >
+                  <Award size={15} />
+                  <span>Qualidade &amp; Aprendizagem</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'recommendations'}
+                  onClick={() => setActiveTab('recommendations')}
+                  className={`jarvis-subnav-btn ${activeTab === 'recommendations' ? 'is-active' : ''}`}
+                >
+                  <Sparkles size={15} />
+                  <span>Melhor Modelo por Agente</span>
+                </button>
+              </div>
+            </>
+          )}
+        </nav>
+
+        <div className="jarvis-settings-nav__footer">
+          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', lineHeight: 1.45, padding: '2px 4px' }}>
+            {uiMode === 'simple'
+              ? 'Modo guiado: configura automaticamente conforme sua RAM/GPU.'
+              : 'Modo avançado: diagnóstico, arena A/B e telemetria detalhada.'}
           </div>
+        </div>
+      </aside>
 
-          {activeTab === 'advisor' && (
-            <HardwareAdvisorPanel
-              advisor={advisor}
-              loading={loading}
-              onAdvisorUpdated={(next) => void handleAdvisorUpdated(next)}
-              onRecommendationsApplied={() => void loadData()}
-            />
-          )}
+      <div className="jarvis-settings-content">
+        <div className="jarvis-settings-container is-wide">
+          <PageHeader
+            variant="flat"
+            title={uiMode === 'simple' ? 'Modelos para o seu Computador' : 'Modelos & Hardware'}
+            subtitle={
+              uiMode === 'simple'
+                ? 'Escolha e instale modelos compatíveis com o seu PC em poucos cliques, sem ajustes técnicos.'
+                : 'Hardware real deste computador, Ollama local, Hugging Face, Arena A/B e provedores na nuvem.'
+            }
+            meta={[
+              <span key="hw-vram" className="jarvis-tabular">
+                {activeProfile
+                  ? `${activeProfile.ram_gb} GB RAM · ${activeProfile.gpu_name}${activeProfile.vram_gb > 0 ? ` (${activeProfile.vram_gb} GB VRAM)` : ''}`
+                  : `${localModelsCount} modelos locais`}
+              </span>,
+              <span
+                key="hybrid-status"
+                style={{ color: geminiConnected ? 'var(--info-text)' : 'var(--success-text)', fontWeight: 600 }}
+              >
+                {geminiConnected ? 'Motor Híbrido (Local + Nuvem)' : 'Modo 100% Local'}
+              </span>,
+              <span
+                key="hf-status"
+                style={{ color: hfConnected ? 'var(--success-text)' : 'var(--warning-text)', fontWeight: 500 }}
+              >
+                {hfConnected ? 'Hugging Face ativo' : 'Hugging Face desconectado'}
+              </span>,
+            ]}
+            actions={
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                disabled={loading}
+                className="btn btn-secondary btn-sm"
+                title="Recarregar status de modelos e hardware"
+              >
+                <RefreshCw size={14} className={loading ? 'spin' : ''} />
+                <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
+              </button>
+            }
+          />
 
-          {activeTab === 'hardware' && <HardwareAdvisorView embedded />}
-
-          {activeTab === 'arena' && <ModelArenaPanel installedLocalModels={data?.models || []} />}
-
-          {activeTab === 'hub' && (
-            <HuggingFaceHubSection
-              curatedModels={hfCurated}
-              searchResults={hfSearchResults}
-              searchQuery={hfSearchQuery}
-              isSearching={isHfSearching}
-              downloadingModelId={downloadingModelId}
-              downloadProgress={downloadProgress}
-              downloadStatusText={downloadStatusText}
-              agentRecommendations={agentRecommendations}
-              canInstall={isAdmin}
-              hfConnected={hfConnected}
-              onReconnectHf={() => void handleReconnectHf()}
-              isModelInstalled={isModelInstalled}
-              onSearchChange={(q) => setHfSearchQuery(q)}
-              onSearchSubmit={handleSearchHf}
-              onClearSearch={() => {
-                setHfSearchResults([]);
-                setHfSearchQuery('');
-              }}
-              onInstallModel={handleInstallModel}
-            />
-          )}
-
-          {activeTab === 'local' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              <LocalModelsGrid models={data?.models} />
-              <AgentRecommendationTable
-                recommendations={agentRecommendations}
-                isModelInstalled={isModelInstalled}
-                onInstallModel={handleInstallModel}
-                isInstalling={Boolean(downloadingModelId)}
-              />
+          {uiMode === 'simple' && (
+            <div className="jarvis-callout jarvis-callout--info" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Activity size={16} style={{ flexShrink: 0 }} />
+              <span>
+                <strong>Guia rápido:</strong> 1) Veja o que cabe no seu PC em <strong>Recomendados</strong> · 2) Baixe em{' '}
+                <strong>Baixar Modelos</strong> · 3) Confira os prontos em <strong>Instalados</strong>.
+              </span>
             </div>
           )}
 
-          {activeTab === 'quality' && <ModelQualityPanel />}
-        </>
-      )}
+          {!roleLoaded ? (
+            <div role="status" className="jarvis-callout jarvis-callout--info">
+              A carregar Central de Modelos…
+            </div>
+          ) : (
+            <>
+              {loadError && (
+                <div role="alert" className="jarvis-error-banner">
+                  Algumas informações não puderam ser carregadas: {loadError}
+                </div>
+              )}
+              {renderTabContent()}
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 };

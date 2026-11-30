@@ -301,6 +301,7 @@ export class LocalSqliteBrainStore {
 
     this.db = this.openAndInitializeDatabase();
     this.runSchemaMigrations();
+    this.ensureProviderVaultColumns();
 
     const auditLogger = (entry: { action: string; actor?: string; resource: string; detail?: string }) =>
       this.appendAuditLog(entry);
@@ -353,7 +354,10 @@ export class LocalSqliteBrainStore {
       }
     }
 
-    // Garante colunas aditivas em provider_vault_keys para bancos existentes
+  }
+
+  /** Garante colunas aditivas em provider_vault_keys para bancos existentes. */
+  private ensureProviderVaultColumns(): void {
     try {
       const cols = this.db.prepare('PRAGMA table_info(provider_vault_keys)').all() as Array<{ name: string }>;
       const colNames = new Set(cols.map((c) => c.name));

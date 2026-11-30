@@ -519,16 +519,57 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
           </button>
         </div>
 
-        <section style={styles.panel} className="jarvis-auth-panel" aria-labelledby="login-title">
-          {/* Brand Header */}
+        {/* Coluna Esquerda: Painel Institucional Desktop Tela Cheia */}
+        <aside className="jarvis-auth-showcase" style={styles.showcase} aria-label="Apresentação Calmon Studio">
           <div style={styles.brandRow}>
             <div style={styles.mark}>C</div>
             <div>
               <div style={styles.brand}>CALMON STUDIO</div>
-              <div style={styles.brandSub}>Espaço inteligente, modular e amigável</div>
+              <div style={styles.brandSub}>Desktop AI Workstation · Local-First</div>
             </div>
           </div>
 
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '520px' }}>
+            <h2
+              style={{
+                fontSize: 'clamp(1.75rem, 2.6vw, 2.35rem)',
+                fontWeight: 700,
+                letterSpacing: '-0.03em',
+                lineHeight: 1.15,
+                margin: 0,
+                color: 'var(--text-primary)',
+              }}
+            >
+              Orquestração multiagente com controle total no seu desktop.
+            </h2>
+            <p style={{ margin: 0, fontSize: '0.95rem', lineHeight: 1.6, color: 'var(--text-secondary)' }}>
+              Combine modelos locais (Ollama) e provedores de alta velocidade (NVIDIA NIM, Gemini, OpenAI, Anthropic) com memória isolada em SQLite WAL e cofre criptografado AES-256-GCM.
+            </p>
+
+            <div style={{ display: 'grid', gap: '10px', marginTop: '6px' }}>
+              <div className="jarvis-settings-subcard" style={{ padding: '12px 14px' }}>
+                <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>18 Especialistas Integrados</strong>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Arquitetura, Segurança (Kira), Código, Qualidade, Pesquisa e Design em fluxo único.
+                </span>
+              </div>
+              <div className="jarvis-settings-subcard" style={{ padding: '12px 14px' }}>
+                <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>Privacidade &amp; Cofre Local</strong>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Chaves de API seladas em cookie HttpOnly criptografado e banco local sob seu controle.
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            Calmon Studio Desktop · Sessão autenticada local-first
+          </div>
+        </aside>
+
+        {/* Coluna Direita: Formulário Full-Height */}
+        <section style={styles.panel} className="jarvis-auth-panel" aria-labelledby="login-title">
+          <div style={styles.panelInner}>
           <h1 id="login-title" style={styles.title}>
             {primaryTab === 'login' ? 'Bem-vindo de volta' : 'Criar sua conta'}
           </h1>
@@ -1041,6 +1082,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
               Cada conta tem memória, conversas e assistente isolados com segurança. Você pode alternar entre Modo Simples e Completo quando quiser.
             </span>
           </div>
+          </div>
         </section>
       </main>
     );
@@ -1360,22 +1402,39 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
 const styles: Record<string, React.CSSProperties> = {
   screen: {
     minHeight: '100dvh',
+    width: '100%',
     display: 'grid',
-    placeItems: 'center',
-    padding: 'clamp(20px, 4vw, 38px)',
+    gridTemplateColumns: 'minmax(380px, 1.05fr) minmax(440px, 0.95fr)',
+    padding: 0,
     backgroundColor: 'var(--bg-primary)',
-    backgroundImage: 'var(--auth-backdrop-gradient)',
     color: 'var(--text-primary)',
     fontFamily: 'var(--font-sans)',
     position: 'relative',
   },
+  showcase: {
+    minHeight: '100dvh',
+    padding: 'clamp(36px, 5vw, 64px)',
+    backgroundColor: 'var(--bg-secondary)',
+    borderRight: '1px solid var(--border-subtle)',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    gap: '32px',
+  },
   panel: {
-    width: 'min(100%, 496px)',
-    padding: 'clamp(26px, 4.5vw, 38px)',
-    border: '1px solid var(--border-color)',
-    borderRadius: 'var(--radius-xl)',
-    background: 'var(--bg-secondary)',
-    boxShadow: 'var(--shadow-lg)',
+    minHeight: '100dvh',
+    width: '100%',
+    padding: 'clamp(36px, 5vw, 64px) clamp(28px, 4vw, 56px)',
+    backgroundColor: 'var(--bg-primary)',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    overflowY: 'auto',
+  },
+  panelInner: {
+    width: '100%',
+    maxWidth: '460px',
+    margin: '0 auto',
   },
   brandRow: {
     display: 'flex',

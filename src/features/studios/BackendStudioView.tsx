@@ -8,7 +8,7 @@ export const BackendStudioView: React.FC = () => {
   const [activeSubTab, setActiveSubTab] = useState<'mock_server' | 'sql_playground'>('mock_server');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%' }}>
+    <div className="jarvis-page-shell">
       <PageHeader
         title="Backend Studio & Servidor de Mocks"
         subtitle="Servidor de mocks nativo e playground interativo com auditor de consultas SQLite e índices WAL."

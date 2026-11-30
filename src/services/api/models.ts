@@ -279,6 +279,7 @@ export type ExternalProviderSlug =
   | 'anthropic'
   | 'openai'
   | 'deepseek'
+  | 'nvidia'
   | 'groq'
   | 'openrouter'
   | 'xai'

@@ -290,7 +290,7 @@ export const RemoteControlView: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '32px' }}>
+    <div className="jarvis-page-shell">
       <PageHeader
         title="Controle Remoto & KDE Connect"
         subtitle="Trackpad WS, scroll 2 dedos, mídia, clipboard, ações administrativas biométricas e IA local no celular"

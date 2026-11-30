@@ -161,11 +161,13 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
 
   if (loading && !data) {
     return (
-      <div className="jarvis-page-shell">
-        <PageHeader
-          title="Diagnóstico de Hardware & Modelos"
-          subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
-        />
+      <div className={embedded ? '' : 'jarvis-page-shell'}>
+        {!embedded && (
+          <PageHeader
+            title="Diagnóstico de Hardware & Modelos"
+            subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
+          />
+        )}
         <div role="status" className="jarvis-empty-state">
           <RefreshCw size={24} className="spin" />
           <div className="jarvis-empty-state-title">Diagnosticando hardware do computador…</div>
@@ -179,11 +181,13 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
 
   if (!data && !loading) {
     return (
-      <div className="jarvis-page-shell">
-        <PageHeader
-          title="Diagnóstico de Hardware & Modelos"
-          subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
-        />
+      <div className={embedded ? '' : 'jarvis-page-shell'}>
+        {!embedded && (
+          <PageHeader
+            title="Diagnóstico de Hardware & Modelos"
+            subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
+          />
+        )}
         <section className="jarvis-settings-card">
           <div role="alert" className="jarvis-error-banner" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <AlertCircle size={16} />

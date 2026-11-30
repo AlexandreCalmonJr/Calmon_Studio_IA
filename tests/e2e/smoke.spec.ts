@@ -7,8 +7,11 @@ test.describe('Calmon Studio Smoke E2E', () => {
     const body = await health.json();
     expect(body.status).toBe('healthy');
 
+    await page.setViewportSize({ width: 1366, height: 860 });
     await page.goto('/');
     await expect(page.locator('body')).toBeVisible();
+    await expect(page.locator('.jarvis-auth-showcase')).toBeVisible();
+    await expect(page.locator('.jarvis-auth-panel')).toBeVisible();
   });
 
   test('rotas protegidas exigem autenticação e workspace symbols degrada graciosamente', async ({ request }) => {
