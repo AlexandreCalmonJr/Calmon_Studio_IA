@@ -664,6 +664,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                             : '1px solid transparent',
                           transition: 'all 0.15s ease',
                           gap: '8px',
+                          contentVisibility: 'auto',
+                          containIntrinsicSize: '0 54px',
                         }}
                         onMouseEnter={(e) => {
                           if (!isActive) e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.04)';

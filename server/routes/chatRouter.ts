@@ -37,6 +37,9 @@ import { serverRateLimit, RATE_LIMITS, getClientIp } from '../rateLimiter.ts';
 import { DurableRunEngine } from '../durableRunEngine.ts';
 import { createHubInfraRegistry, type HubInfraRegistry } from '../infra/infraRegistry.ts';
 import { scheduleHermesDistill } from '../hermesDaemon.ts';
+import { IterationBudget } from '../iterationBudget.ts';
+import { buildProgressRecitation } from '../contextBudget.ts';
+import { redactSecrets } from '../redaction.ts';
 import {
   computeRunObservabilityStats,
   executeAutonomousToolLoop,
@@ -90,14 +93,14 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       id: `${session.session_id}_u_${ts}_${crypto.randomBytes(2).toString('hex')}`,
       session_id: session.session_id,
       role: 'user',
-      content: userContent,
+      content: redactSecrets(userContent),
       created_at: session.last_activity,
     });
     store.appendChatMessageRecord({
       id: `${session.session_id}_a_${ts}_${crypto.randomBytes(2).toString('hex')}`,
       session_id: session.session_id,
       role: 'assistant',
-      content: assistantContent,
+      content: redactSecrets(assistantContent),
       agent_role: agentRole || null,
       created_at: nowIso(),
     });
@@ -226,6 +229,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         strictFocus: activeAgent.strict_focus,
         strictTopic: activeAgent.strict_topic,
         externalProvider: resolvedExternalCred,
+        correlationId: (req as Request & { correlationId?: string }).correlationId,
       });
 
       serverState.telemetryRecords.unshift({
@@ -311,7 +315,10 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       res.json(taskResponse);
     } catch (err: any) {
       res.status(502).json({
-        detail: err instanceof Error ? err.message : 'Falha ao executar inferência híbrida.',
+        detail: redactSecrets(
+          err instanceof Error ? err.message : 'Falha ao executar inferência híbrida.'
+        ),
+        code: 'inference_failed',
       });
     }
   });
@@ -343,6 +350,13 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
+    // Propaga desconexão/cancelamento do cliente para os provedores externos,
+    // encerrando sockets e evitando consumo desnecessário de tokens.
+    const streamAbort = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) streamAbort.abort(new Error('Cliente desconectou o stream.'));
+    });
+
     const sendEvent = (payload: Record<string, unknown>) => {
       if (!res.writableEnded) {
         res.write(`data: ${JSON.stringify(payload)}\n\n`);
@@ -350,6 +364,27 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
     };
 
     const orchestrationPlan = planMultiAgentExecution(prompt, serverState.agentsList, assistantName);
+    // Orçamento de iterações/delegações do turno (anti-loop em handoffs).
+    const iterationBudget = new IterationBudget({
+      maxSteps: Math.max(8, 4 + orchestrationPlan.invoked_agents.length * 2),
+      maxDelegationDepth: 2,
+      maxTokens: Math.max(10_000, Number(process.env.CHAT_MAX_TOKENS_PER_RUN || 160_000)),
+    });
+    const budgetWarnings: string[] = [];
+    let sentBudgetWarnings = 0;
+    const drainBudgetWarnings = () => {
+      for (const warning of iterationBudget.warnings()) {
+        if (!budgetWarnings.includes(warning)) budgetWarnings.push(warning);
+      }
+    };
+    const flushBudgetWarningsToClient = () => {
+      drainBudgetWarnings();
+      for (const warning of budgetWarnings.slice(sentBudgetWarnings)) {
+        sendEvent({ type: 'status', message: warning });
+      }
+      sentBudgetWarnings = budgetWarnings.length;
+    };
+    iterationBudget.consume(2); // planejamento + montagem de contexto/memória
     // Se a conversa é dedicada a um agente (agent_<role>) e o usuário não mencionou outro especialista explicitamente, mantém o especialista da sessão
     const isDedicatedAgentSession = sessionId.startsWith('agent_') || sessionId.startsWith('agent-');
     const primaryRole =
@@ -549,8 +584,16 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         );
 
         for (const spec of secondarySpecs) {
+          if (streamAbort.signal.aborted) break;
+          if (!iterationBudget.enterDelegation()) {
+            drainBudgetWarnings();
+            break;
+          }
           const specialist = serverState.agentsList.find((a) => a.role === spec.role);
-          if (!specialist) continue;
+          if (!specialist) {
+            iterationBudget.exitDelegation();
+            continue;
+          }
           const specTask = String((spec as any).task || specialist.mission || specialist.role);
 
           sendEvent({
@@ -609,6 +652,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
               agentProperName: specialist.proper_name,
               strictFocus: false,
               externalProvider: specExtCred,
+              signal: streamAbort.signal,
             });
 
             agentOutputs.push({
@@ -637,6 +681,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
               skills_used: specCtx.skillsUsed.map((s) => s.name),
             });
           }
+          iterationBudget.exitDelegation();
         }
 
         sendEvent({
@@ -644,6 +689,20 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
           message: `${primaryAgent.proper_name || primaryAgent.name} sintetizando os pareceres da equipe...`,
         });
       }
+
+      // Recitação de progresso + avisos estruturais de convergência.
+      iterationBudget.consume(1); // síntese/entrega final
+      drainBudgetWarnings();
+      if (orchestrationPlan.mode !== 'single' || prompt.length > 600) {
+        const recitation = buildProgressRecitation({
+          objective: prompt.slice(0, 400),
+          completed: agentOutputs.map((a) => `${a.agent_name}: ${String(a.summary || '').slice(0, 90)}`),
+          remaining: orchestrationPlan.steps.slice(0, 6),
+          budgetUsagePercent: iterationBudget.snapshot().usagePercent,
+        });
+        if (recitation) multiAgentNotes.push(recitation);
+      }
+      if (budgetWarnings.length > 0) multiAgentNotes.push(budgetWarnings.join('\n'));
 
       const finalRuntimeCtx = buildAgentRuntimeContext({
         agent: primaryAgent,
@@ -660,6 +719,16 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         systemDefaultModel: serverState.hybridConfig.default_model,
         extraNotes: multiAgentNotes,
       });
+
+      // Teto de tokens: estimativa determinística (chars/4) do prompt + histórico + instruções.
+      const historyChars = (finalRuntimeCtx.history || []).reduce(
+        (total, turn) => total + String(turn?.content || '').length,
+        0
+      );
+      iterationBudget.consumeTokens(
+        Math.ceil((prompt.length + finalRuntimeCtx.systemInstruction.length + historyChars) / 4)
+      );
+      flushBudgetWarningsToClient();
 
       const streamTargetModel = finalRuntimeCtx.resolvedModel.requestedModel;
       const streamExternalCred = resolveExternalCredentialForRequest(req, store, ownerUserId, streamTargetModel);
@@ -682,12 +751,17 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         strictFocus: primaryAgent.strict_focus,
         strictTopic: primaryAgent.strict_topic,
         externalProvider: streamExternalCred,
+        signal: streamAbort.signal,
+        correlationId: (req as Request & { correlationId?: string }).correlationId,
         onToken: (chunk: string) => {
           if (!chunk) return;
           streamedAnyChunk = true;
           sendEvent({ type: 'token', chunk });
         },
       });
+
+      iterationBudget.consumeTokens(Math.ceil(String(result.text || '').length / 4));
+      flushBudgetWarningsToClient();
 
       if (!streamedAnyChunk && result.text) {
         sendEvent({ type: 'token', chunk: result.text });
@@ -956,13 +1030,26 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         reasoning: result.reasoning,
         routing_note: result.routingNote,
         agent_meta: agentMeta,
+        budget: iterationBudget.snapshot(),
         is_completed: true,
         session_id: sessionId,
         task_id: taskId,
       });
       res.end();
     } catch (err: any) {
-      const errMessage = err instanceof Error ? err.message : 'Falha na comunicação com o provedor de IA.';
+      if (streamAbort.signal.aborted) {
+        // Cliente cancelou: encerra o run sem poluir logs com falso erro de provedor.
+        try {
+          durableRuns.failRun(durableRun.id, 'Cancelado pelo cliente.');
+        } catch {
+          // run pode já ter sido finalizado
+        }
+        res.end();
+        return;
+      }
+      const errMessage = redactSecrets(
+        err instanceof Error ? err.message : 'Falha na comunicação com o provedor de IA.'
+      );
       const errStep = durableRuns.recordStep({
         runId: durableRun.id,
         stepIndex: 3,

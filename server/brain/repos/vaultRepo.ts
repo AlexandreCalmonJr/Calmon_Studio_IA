@@ -2,6 +2,7 @@
  * Repositório SQLite para o cofre criptografado de chaves de provedores (`provider_vault_keys`).
  */
 import type { DatabaseSync } from 'node:sqlite';
+import { createStatementCache, type CachedStatement } from './statementCache.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 
 function sanitizeModelList(list: unknown, maxItems = 250): string[] {
@@ -27,16 +28,17 @@ export type AuditLogAppender = (entry: {
 
 export class VaultRepository {
   private readonly db: DatabaseSync;
+  private readonly stmt: (sql: string) => CachedStatement;
   private readonly appendAuditLog: AuditLogAppender;
 
   constructor(db: DatabaseSync, appendAuditLog: AuditLogAppender) {
     this.db = db;
+    this.stmt = createStatementCache(db);
     this.appendAuditLog = appendAuditLog;
   }
 
   public listProviderVaultKeys(ownerUserId: string) {
-    const rows = this.db
-      .prepare(
+    const rows = this.stmt(
         `SELECT id, owner_user_id, provider, label, masked_key, base_url, default_model,
                 detected_models_json, enabled_models_json,
                 is_active, is_default, last_tested_at, last_test_status, last_test_message,
@@ -90,8 +92,7 @@ export class VaultRepository {
     is_default: boolean;
   }) {
     const now = nowIso();
-    const existing = this.db
-      .prepare('SELECT * FROM provider_vault_keys WHERE id = ? AND owner_user_id = ?')
+    const existing = this.stmt('SELECT * FROM provider_vault_keys WHERE id = ? AND owner_user_id = ?')
       .get(input.key_id, input.owner_user_id) as Record<string, any> | undefined;
 
     const encrypted = input.encrypted_api_key || (existing ? String(existing.encrypted_api_key) : '');
@@ -114,14 +115,12 @@ export class VaultRepository {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       if (input.is_default) {
-        this.db
-          .prepare('UPDATE provider_vault_keys SET is_default = 0 WHERE owner_user_id = ?')
+        this.stmt('UPDATE provider_vault_keys SET is_default = 0 WHERE owner_user_id = ?')
           .run(input.owner_user_id);
       }
 
       if (existing) {
-        this.db
-          .prepare(
+        this.stmt(
             `UPDATE provider_vault_keys
              SET provider = ?, label = ?, encrypted_api_key = ?, masked_key = ?,
                  base_url = ?, default_model = ?, detected_models_json = ?, enabled_models_json = ?,
@@ -144,8 +143,7 @@ export class VaultRepository {
             input.owner_user_id
           );
       } else {
-        this.db
-          .prepare(
+        this.stmt(
             `INSERT INTO provider_vault_keys
               (id, owner_user_id, provider, label, encrypted_api_key, masked_key, base_url, default_model,
                detected_models_json, enabled_models_json,
@@ -186,8 +184,7 @@ export class VaultRepository {
   }
 
   public getEncryptedProviderVaultRecord(ownerUserId: string, keyIdOrProvider: string) {
-    const row = this.db
-      .prepare(
+    const row = this.stmt(
         `SELECT * FROM provider_vault_keys
          WHERE owner_user_id = ? AND (id = ? OR provider = ?)
          ORDER BY is_default DESC, updated_at DESC
@@ -212,8 +209,7 @@ export class VaultRepository {
   }
 
   public listAllEncryptedProviderVaultRecords(ownerUserId: string) {
-    const rows = this.db
-      .prepare(
+    const rows = this.stmt(
         `SELECT * FROM provider_vault_keys
          WHERE owner_user_id = ? AND is_active = 1
          ORDER BY is_default DESC, updated_at DESC`
@@ -236,8 +232,7 @@ export class VaultRepository {
   }
 
   public getDefaultEncryptedProviderVaultRecord(ownerUserId: string) {
-    const row = this.db
-      .prepare(
+    const row = this.stmt(
         `SELECT * FROM provider_vault_keys
          WHERE owner_user_id = ? AND is_active = 1 AND is_default = 1
          ORDER BY updated_at DESC
@@ -280,8 +275,7 @@ export class VaultRepository {
         : null;
     const now = nowIso();
     if (Array.isArray(detectedModels) && detectedModels.length > 0) {
-      this.db
-        .prepare(
+      this.stmt(
           `UPDATE provider_vault_keys
            SET last_tested_at = ?, last_test_status = ?, last_test_message = ?,
                last_latency_ms = ?, last_status_code = ?, detected_models_json = ?, updated_at = ?
@@ -300,8 +294,7 @@ export class VaultRepository {
         );
       return;
     }
-    this.db
-      .prepare(
+    this.stmt(
         `UPDATE provider_vault_keys
          SET last_tested_at = ?, last_test_status = ?, last_test_message = ?,
              last_latency_ms = ?, last_status_code = ?, updated_at = ?
@@ -316,9 +309,8 @@ export class VaultRepository {
     const now = nowIso();
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.db.prepare('UPDATE provider_vault_keys SET is_default = 0 WHERE owner_user_id = ?').run(ownerUserId);
-      this.db
-        .prepare(
+      this.stmt('UPDATE provider_vault_keys SET is_default = 0 WHERE owner_user_id = ?').run(ownerUserId);
+      this.stmt(
           'UPDATE provider_vault_keys SET is_default = 1, is_active = 1, updated_at = ? WHERE id = ? AND owner_user_id = ?'
         )
         .run(now, target.key_id, ownerUserId);
@@ -338,16 +330,14 @@ export class VaultRepository {
   }
 
   public clearDefaultProviderVaultKey(ownerUserId: string): void {
-    this.db
-      .prepare('UPDATE provider_vault_keys SET is_default = 0, updated_at = ? WHERE owner_user_id = ?')
+    this.stmt('UPDATE provider_vault_keys SET is_default = 0, updated_at = ? WHERE owner_user_id = ?')
       .run(nowIso(), ownerUserId);
   }
 
   public deleteProviderVaultKey(ownerUserId: string, keyIdOrProvider: string): boolean {
     const target = this.getEncryptedProviderVaultRecord(ownerUserId, keyIdOrProvider);
     if (!target) return false;
-    this.db
-      .prepare('DELETE FROM provider_vault_keys WHERE id = ? AND owner_user_id = ?')
+    this.stmt('DELETE FROM provider_vault_keys WHERE id = ? AND owner_user_id = ?')
       .run(target.key_id, ownerUserId);
     this.appendAuditLog({
       action: 'vault.provider_key.deleted',

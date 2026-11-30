@@ -405,7 +405,7 @@ export const MarkdownMessage: React.FC<MarkdownMessageProps> = React.memo(({ con
             color: 'var(--text-secondary)',
           }}
         >
-          <summary style={{ cursor: 'pointer', fontWeight: 600, color: '#f97316' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 600, color: 'var(--accent-color)' }}>
             Raciocínio do Modelo (Thinking)
           </summary>
           <pre style={{ whiteSpace: 'pre-wrap', margin: '8px 0 0', fontFamily: 'var(--font-mono)' }}>

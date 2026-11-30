@@ -10,6 +10,7 @@
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
     "build": "tsc && vite build",
+    "build:analyze": "tsc && vite build",
     "build:server": "esbuild server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist-server/server.mjs --packages=external --external:vite --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\"",
     "desktop:dev": "npm run build && npm run build:server && electron .",
     "desktop:win": "npm run build && npm run build:server && electron-builder --win nsis portable",
@@ -70,6 +71,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^3.10.1",
+    "rollup-plugin-visualizer": "^7.3.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.1"
   },

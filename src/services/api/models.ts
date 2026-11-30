@@ -1,10 +1,38 @@
 import { API_BASE } from './client';
 import { apiFetch } from '../sessionTransport';
 
-export async function fetchModels(): Promise<any> {
-  const res = await apiFetch(`${API_BASE}/models`);
-  if (!res.ok) throw new Error('Falha ao carregar modelos');
-  return res.json();
+// Cache curto para evitar refetch de /models ao alternar sub-abas do Studio.
+// Mutações relevantes podem chamar invalidateModelsCache() explicitamente.
+const MODELS_CACHE_TTL_MS = 10_000;
+let modelsCache: { at: number; data: any } | null = null;
+let modelsInFlight: Promise<any> | null = null;
+
+export function invalidateModelsCache(): void {
+  modelsCache = null;
+  modelsInFlight = null;
+}
+
+export async function fetchModels(options?: { force?: boolean }): Promise<any> {
+  const force = options?.force === true;
+  if (!force && modelsCache && Date.now() - modelsCache.at < MODELS_CACHE_TTL_MS) {
+    return modelsCache.data;
+  }
+  if (!force && modelsInFlight) return modelsInFlight;
+
+  const task = (async () => {
+    const res = await apiFetch(`${API_BASE}/models`);
+    if (!res.ok) throw new Error('Falha ao carregar modelos');
+    return res.json();
+  })();
+
+  modelsInFlight = task;
+  try {
+    const data = await task;
+    modelsCache = { at: Date.now(), data };
+    return data;
+  } finally {
+    modelsInFlight = null;
+  }
 }
 
 export async function fetchHybridConfig(): Promise<any> {

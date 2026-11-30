@@ -142,6 +142,16 @@ export class LocalSqliteBrainStore {
   private readonly packsRepo: PacksRepository;
   private readonly agentsRepo: AgentsRepository;
   private readonly durableRunsRepo: DurableRunsRepository;
+  private readonly stmtCache = new Map<string, ReturnType<DatabaseSync['prepare']>>();
+
+  /** Prepared statement cache por conexão (evita recompilar SQL em loops). */
+  private stmt(sql: string): ReturnType<DatabaseSync['prepare']> {
+    const cached = this.stmtCache.get(sql);
+    if (cached) return cached;
+    const prepared = this.db.prepare(sql);
+    this.stmtCache.set(sql, prepared);
+    return prepared;
+  }
 
   private static isSqliteCorruptionError(err: unknown): boolean {
     if (!err || typeof err !== 'object') return false;
@@ -302,6 +312,12 @@ export class LocalSqliteBrainStore {
     this.db = this.openAndInitializeDatabase();
     this.runSchemaMigrations();
     this.ensureProviderVaultColumns();
+    try {
+      // Atualiza estatísticas de índices sem custo de ANALYZE completo.
+      this.db.exec('PRAGMA optimize;');
+    } catch {
+      // otimização é best-effort
+    }
 
     const auditLogger = (entry: { action: string; actor?: string; resource: string; detail?: string }) =>
       this.appendAuditLog(entry);
@@ -322,7 +338,7 @@ export class LocalSqliteBrainStore {
    * com backup automático antes da primeira migration em produção.
    */
   private runSchemaMigrations(): void {
-    const currentVersion = (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+    const currentVersion = (this.stmt('PRAGMA user_version').get() as { user_version: number }).user_version;
     if (currentVersion >= SCHEMA_USER_VERSION) return;
 
     // Backup automático antes de qualquer alteração de schema em banco existente
@@ -359,7 +375,7 @@ export class LocalSqliteBrainStore {
   /** Garante colunas aditivas em provider_vault_keys para bancos existentes. */
   private ensureProviderVaultColumns(): void {
     try {
-      const cols = this.db.prepare('PRAGMA table_info(provider_vault_keys)').all() as Array<{ name: string }>;
+      const cols = this.stmt('PRAGMA table_info(provider_vault_keys)').all() as Array<{ name: string }>;
       const colNames = new Set(cols.map((c) => c.name));
       if (!colNames.has('detected_models_json')) {
         this.db.exec(`ALTER TABLE provider_vault_keys ADD COLUMN detected_models_json TEXT NOT NULL DEFAULT '[]'`);
@@ -374,8 +390,7 @@ export class LocalSqliteBrainStore {
 
   private ensureInitialRecords(options: LocalSqliteStoreOptions): void {
     const now = nowIso();
-    const existingIdentity = this.db
-      .prepare('SELECT id FROM brain_identity LIMIT 1')
+    const existingIdentity = this.stmt('SELECT id FROM brain_identity LIMIT 1')
       .get() as { id: string } | undefined;
 
     if (!existingIdentity) {
@@ -386,8 +401,7 @@ export class LocalSqliteBrainStore {
       const assistantName =
         String(options.assistantName || process.env.ASSISTANT_NAME || 'Calmon IA').trim().slice(0, 32) || 'Calmon IA';
 
-      this.db
-        .prepare(
+      this.stmt(
           `INSERT INTO brain_identity
             (id, name, mode, schema_version, database_engine, assistant_name, mdns_service, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -406,13 +420,13 @@ export class LocalSqliteBrainStore {
     }
 
     const profileCount = (
-      this.db.prepare('SELECT COUNT(*) AS total FROM brain_profiles').get() as { total: number }
+      this.stmt('SELECT COUNT(*) AS total FROM brain_profiles').get() as { total: number }
     ).total;
 
     if (profileCount === 0) {
       const origin = options.defaultOrigin || `http://localhost:${process.env.PORT || 3000}`;
       const defaults = createDefaultBrainProfiles(origin);
-      const insertStmt = this.db.prepare(
+      const insertStmt = this.stmt(
         `INSERT INTO brain_profiles
           (id, name, base_url, mode, database_engine, description, is_default, is_local_current, is_active,
            status, latency_ms, last_checked_at, capabilities_json, version, created_at, updated_at)
@@ -448,7 +462,7 @@ export class LocalSqliteBrainStore {
   }
 
   public getIdentity(): BrainIdentityModel {
-    return this.db.prepare('SELECT * FROM brain_identity LIMIT 1').get() as unknown as BrainIdentityModel;
+    return this.stmt('SELECT * FROM brain_identity LIMIT 1').get() as unknown as BrainIdentityModel;
   }
 
   public updateIdentity(patch: { name?: string; assistant_name?: string }): BrainIdentityModel {
@@ -460,8 +474,7 @@ export class LocalSqliteBrainStore {
         : current.assistant_name;
     const now = nowIso();
 
-    this.db
-      .prepare('UPDATE brain_identity SET name = ?, assistant_name = ?, updated_at = ? WHERE id = ?')
+    this.stmt('UPDATE brain_identity SET name = ?, assistant_name = ?, updated_at = ? WHERE id = ?')
       .run(nextName, nextAssistant, now, current.id);
 
     this.appendAuditLog({
@@ -479,8 +492,8 @@ export class LocalSqliteBrainStore {
     dbSizeBytes: number;
     integrity: string;
   } {
-    const jm = this.db.prepare('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined;
-    const check = this.db.prepare('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
+    const jm = this.stmt('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined;
+    const check = this.stmt('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
     let dbSizeBytes = 0;
     try {
       dbSizeBytes = fs.statSync(this.dbPath).size;
@@ -498,7 +511,7 @@ export class LocalSqliteBrainStore {
 
   public getTableStats(): SqliteTableStats[] {
     const core = CORE_SQLITE_TABLES.map((table) => {
-      const row = this.db.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get() as { total: number };
+      const row = this.stmt(`SELECT COUNT(*) AS total FROM ${table}`).get() as { total: number };
       return { table, rows: Number(row?.total || 0) };
     });
     const wsStats = this.getActiveWorkspaceStore().getTableStats();
@@ -507,8 +520,7 @@ export class LocalSqliteBrainStore {
 
   // ==================== MULTI-BRAIN PROFILES ====================
   public listBrainProfiles(): { activeProfileId: string; profiles: BrainConnectionProfile[] } {
-    const rows = this.db
-      .prepare('SELECT * FROM brain_profiles ORDER BY is_local_current DESC, created_at ASC')
+    const rows = this.stmt('SELECT * FROM brain_profiles ORDER BY is_local_current DESC, created_at ASC')
       .all() as unknown as BrainProfileModel[];
 
     const activeRow = rows.find((r) => r.is_active === 1) || rows[0];
@@ -561,8 +573,7 @@ export class LocalSqliteBrainStore {
     const id = `brain_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
     const now = nowIso();
 
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO brain_profiles
           (id, name, base_url, mode, database_engine, description, is_default, is_local_current, is_active,
            status, latency_ms, last_checked_at, capabilities_json, version, created_at, updated_at)
@@ -587,8 +598,7 @@ export class LocalSqliteBrainStore {
     activeProfileId: string;
     profiles: BrainConnectionProfile[];
   } {
-    const existing = this.db
-      .prepare('SELECT id, name FROM brain_profiles WHERE id = ?')
+    const existing = this.stmt('SELECT id, name FROM brain_profiles WHERE id = ?')
       .get(id) as { id: string; name: string } | undefined;
 
     if (!existing) {
@@ -598,8 +608,8 @@ export class LocalSqliteBrainStore {
     const now = nowIso();
     this.db.exec('BEGIN');
     try {
-      this.db.prepare('UPDATE brain_profiles SET is_active = 0').run();
-      this.db.prepare('UPDATE brain_profiles SET is_active = 1, updated_at = ? WHERE id = ?').run(now, id);
+      this.stmt('UPDATE brain_profiles SET is_active = 0').run();
+      this.stmt('UPDATE brain_profiles SET is_active = 1, updated_at = ? WHERE id = ?').run(now, id);
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
@@ -624,15 +634,14 @@ export class LocalSqliteBrainStore {
     latencyMs: number | null,
     checkedAt: string
   ): { profile: BrainConnectionProfile; profiles: BrainConnectionProfile[] } {
-    const existing = this.db.prepare('SELECT id FROM brain_profiles WHERE id = ?').get(id) as
+    const existing = this.stmt('SELECT id FROM brain_profiles WHERE id = ?').get(id) as
       | { id: string }
       | undefined;
     if (!existing) {
       throw new Error('Cérebro não encontrado.');
     }
 
-    this.db
-      .prepare('UPDATE brain_profiles SET status = ?, latency_ms = ?, last_checked_at = ?, updated_at = ? WHERE id = ?')
+    this.stmt('UPDATE brain_profiles SET status = ?, latency_ms = ?, last_checked_at = ?, updated_at = ? WHERE id = ?')
       .run(status, latencyMs, checkedAt, nowIso(), id);
 
     const listed = this.listBrainProfiles();
@@ -641,8 +650,7 @@ export class LocalSqliteBrainStore {
   }
 
   public deleteBrainProfile(id: string): { activeProfileId: string; profiles: BrainConnectionProfile[] } {
-    const existing = this.db
-      .prepare('SELECT id, name, is_local_current, is_active FROM brain_profiles WHERE id = ?')
+    const existing = this.stmt('SELECT id, name, is_local_current, is_active FROM brain_profiles WHERE id = ?')
       .get(id) as { id: string; name: string; is_local_current: number; is_active: number } | undefined;
 
     if (!existing) {
@@ -654,10 +662,9 @@ export class LocalSqliteBrainStore {
 
     this.db.exec('BEGIN');
     try {
-      this.db.prepare('DELETE FROM brain_profiles WHERE id = ?').run(id);
+      this.stmt('DELETE FROM brain_profiles WHERE id = ?').run(id);
       if (existing.is_active === 1) {
-        this.db
-          .prepare('UPDATE brain_profiles SET is_active = 1 WHERE is_local_current = 1')
+        this.stmt('UPDATE brain_profiles SET is_active = 1 WHERE is_local_current = 1')
           .run();
       }
       this.db.exec('COMMIT');
@@ -679,11 +686,11 @@ export class LocalSqliteBrainStore {
   // ==================== DISPOSITIVOS PAREADOS ====================
   public seedPairedDevicesIfEmpty(devices: PairedDeviceRecord[]): void {
     const count = (
-      this.db.prepare('SELECT COUNT(*) AS total FROM paired_devices').get() as { total: number }
+      this.stmt('SELECT COUNT(*) AS total FROM paired_devices').get() as { total: number }
     ).total;
     if (count > 0) return;
 
-    const stmt = this.db.prepare(
+    const stmt = this.stmt(
       `INSERT OR IGNORE INTO paired_devices
         (id, name, platform, model, os_version, status, token_hint, paired_at, last_seen, revoked_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
@@ -694,8 +701,7 @@ export class LocalSqliteBrainStore {
   }
 
   public listPairedDevices(): PairedDeviceRecord[] {
-    const rows = this.db
-      .prepare('SELECT * FROM paired_devices WHERE revoked_at IS NULL ORDER BY paired_at DESC')
+    const rows = this.stmt('SELECT * FROM paired_devices WHERE revoked_at IS NULL ORDER BY paired_at DESC')
       .all() as unknown as Array<{
       id: string;
       name: string;
@@ -722,8 +728,7 @@ export class LocalSqliteBrainStore {
   }
 
   public savePairedDevice(device: PairedDeviceRecord): void {
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT OR REPLACE INTO paired_devices
           (id, name, platform, model, os_version, status, token_hint, paired_at, last_seen, revoked_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
@@ -742,8 +747,7 @@ export class LocalSqliteBrainStore {
   }
 
   public revokePairedDevice(id: string): boolean {
-    const res = this.db
-      .prepare('UPDATE paired_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+    const res = this.stmt('UPDATE paired_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
       .run(nowIso(), id);
     return Number(res.changes || 0) > 0;
   }
@@ -796,7 +800,7 @@ export class LocalSqliteBrainStore {
     }>;
   }): void {
     const now = nowIso();
-    const upsertAgent = this.db.prepare(
+    const upsertAgent = this.stmt(
       `INSERT INTO agents
         (role, name, handle, description, system_prompt, preferred_model, autonomy_level, is_custom, installed_skills_json, version, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -813,7 +817,7 @@ export class LocalSqliteBrainStore {
         updated_at = excluded.updated_at`
     );
 
-    const upsertSkill = this.db.prepare(
+    const upsertSkill = this.stmt(
       `INSERT INTO skills
         (id, name, origin, domain, description, instructions, is_approved, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -827,11 +831,11 @@ export class LocalSqliteBrainStore {
         updated_at = excluded.updated_at`
     );
 
-    const insertLink = this.db.prepare(
+    const insertLink = this.stmt(
       `INSERT OR IGNORE INTO agent_skills (agent_role, skill_id, linked_at) VALUES (?, ?, ?)`
     );
 
-    const upsertWorkflow = this.db.prepare(
+    const upsertWorkflow = this.stmt(
       `INSERT INTO workflows
         (id, title, description, schedule_cron, schedule_enabled, nodes_json, edges_json, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -845,7 +849,7 @@ export class LocalSqliteBrainStore {
         updated_at = excluded.updated_at`
     );
 
-    const upsertDoc = this.db.prepare(
+    const upsertDoc = this.stmt(
       `INSERT INTO knowledge_documents
         (name, category, file_type, content, chunks, size_bytes, indexed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -939,20 +943,20 @@ export class LocalSqliteBrainStore {
     const active = this.getActiveBrainProfile();
     const identity = this.getIdentity();
 
-    const agentsRows = this.db.prepare('SELECT * FROM agents ORDER BY is_custom DESC, name ASC').all() as Array<
+    const agentsRows = this.stmt('SELECT * FROM agents ORDER BY is_custom DESC, name ASC').all() as Array<
       Record<string, any>
     >;
-    const skillsRows = this.db.prepare('SELECT * FROM skills ORDER BY updated_at DESC').all() as Array<
+    const skillsRows = this.stmt('SELECT * FROM skills ORDER BY updated_at DESC').all() as Array<
       Record<string, any>
     >;
-    const linkRows = this.db.prepare('SELECT agent_role, skill_id FROM agent_skills').all() as Array<{
+    const linkRows = this.stmt('SELECT agent_role, skill_id FROM agent_skills').all() as Array<{
       agent_role: string;
       skill_id: string;
     }>;
-    const workflowRows = this.db.prepare('SELECT * FROM workflows ORDER BY updated_at DESC').all() as Array<
+    const workflowRows = this.stmt('SELECT * FROM workflows ORDER BY updated_at DESC').all() as Array<
       Record<string, any>
     >;
-    const docRows = this.db.prepare('SELECT * FROM knowledge_documents ORDER BY indexed_at DESC').all() as Array<
+    const docRows = this.stmt('SELECT * FROM knowledge_documents ORDER BY indexed_at DESC').all() as Array<
       Record<string, any>
     >;
 
@@ -1024,31 +1028,31 @@ export class LocalSqliteBrainStore {
     let workflowsCount = 0;
     let knowledgeCount = 0;
 
-    const hasAgent = this.db.prepare('SELECT 1 FROM agents WHERE role = ?');
-    const insertAgent = this.db.prepare(
+    const hasAgent = this.stmt('SELECT 1 FROM agents WHERE role = ?');
+    const insertAgent = this.stmt(
       `INSERT INTO agents
         (role, name, handle, description, system_prompt, preferred_model, autonomy_level, is_custom, installed_skills_json, version, updated_at)
        VALUES (?, ?, ?, ?, ?, 'gemini-2.5-flash', 'confirm', 1, ?, 1, ?)`
     );
 
-    const hasSkill = this.db.prepare('SELECT 1 FROM skills WHERE lower(name) = lower(?)');
-    const insertSkill = this.db.prepare(
+    const hasSkill = this.stmt('SELECT 1 FROM skills WHERE lower(name) = lower(?)');
+    const insertSkill = this.stmt(
       `INSERT INTO skills (id, name, origin, domain, description, instructions, is_approved, updated_at)
        VALUES (?, ?, 'custom', ?, ?, ?, 1, ?)`
     );
 
-    const insertLink = this.db.prepare(
+    const insertLink = this.stmt(
       `INSERT OR IGNORE INTO agent_skills (agent_role, skill_id, linked_at) VALUES (?, ?, ?)`
     );
 
-    const hasWorkflow = this.db.prepare('SELECT 1 FROM workflows WHERE lower(title) = lower(?)');
-    const insertWorkflow = this.db.prepare(
+    const hasWorkflow = this.stmt('SELECT 1 FROM workflows WHERE lower(title) = lower(?)');
+    const insertWorkflow = this.stmt(
       `INSERT INTO workflows (id, title, description, schedule_cron, schedule_enabled, nodes_json, edges_json, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     );
 
-    const hasDoc = this.db.prepare('SELECT 1 FROM knowledge_documents WHERE name = ?');
-    const insertDoc = this.db.prepare(
+    const hasDoc = this.stmt('SELECT 1 FROM knowledge_documents WHERE name = ?');
+    const insertDoc = this.stmt(
       `INSERT INTO knowledge_documents (name, category, file_type, content, chunks, size_bytes, indexed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     );
@@ -1198,15 +1202,13 @@ export class LocalSqliteBrainStore {
   // ==================== AUDITORIA ====================
   public appendAuditLog(entry: { action: string; actor?: string; resource: string; detail?: string }): void {
     const id = `aud_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
-    this.db
-      .prepare('INSERT INTO audit_logs (id, action, actor, resource, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    this.stmt('INSERT INTO audit_logs (id, action, actor, resource, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, entry.action, entry.actor || 'system', entry.resource, entry.detail || '', nowIso());
   }
 
   public listAuditLogs(limit = 30): AuditLogModel[] {
     const safeLimit = Math.min(100, Math.max(1, Number(limit) || 30));
-    return this.db
-      .prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?')
+    return this.stmt('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?')
       .all(safeLimit) as unknown as AuditLogModel[];
   }
 
@@ -1214,12 +1216,11 @@ export class LocalSqliteBrainStore {
   private ensureDefaultWorkspaceAndMcp(): void {
     const now = nowIso();
     const wsCount = (
-      this.db.prepare('SELECT COUNT(*) AS total FROM agent_workspaces').get() as { total: number }
+      this.stmt('SELECT COUNT(*) AS total FROM agent_workspaces').get() as { total: number }
     ).total;
 
     if (wsCount === 0) {
-      this.db
-        .prepare(
+      this.stmt(
           `INSERT INTO agent_workspaces (slug, name, description, storage_subdir, db_filename, is_active, created_at, updated_at)
            VALUES (?, ?, ?, ?, 'state.db', 1, ?, ?)`
         )
@@ -1237,7 +1238,7 @@ export class LocalSqliteBrainStore {
     this.getActiveWorkspaceStore();
 
     const mcpCount = (
-      this.db.prepare('SELECT COUNT(*) AS total FROM mcp_servers').get() as { total: number }
+      this.stmt('SELECT COUNT(*) AS total FROM mcp_servers').get() as { total: number }
     ).total;
 
     if (mcpCount === 0) {
@@ -1293,7 +1294,7 @@ export class LocalSqliteBrainStore {
         },
       ];
 
-      const ins = this.db.prepare(
+      const ins = this.stmt(
         `INSERT INTO mcp_servers
           (id, name, transport, endpoint, description, is_approved, is_builtin, status, tools_json, last_checked_at, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 1, 1, 'online', ?, ?, ?, ?)`
@@ -1305,8 +1306,7 @@ export class LocalSqliteBrainStore {
   }
 
   public listWorkspaces(): { activeSlug: string; workspaces: AgentWorkspaceModel[] } {
-    const rows = this.db
-      .prepare('SELECT * FROM agent_workspaces ORDER BY is_active DESC, created_at ASC')
+    const rows = this.stmt('SELECT * FROM agent_workspaces ORDER BY is_active DESC, created_at ASC')
       .all() as unknown as AgentWorkspaceModel[];
     const active = rows.find((r) => r.is_active === 1) || rows[0];
     return {
@@ -1325,8 +1325,7 @@ export class LocalSqliteBrainStore {
     const cached = this.workspaceStores.get(clean);
     if (cached) return cached;
 
-    const row = this.db
-      .prepare('SELECT slug, name FROM agent_workspaces WHERE slug = ?')
+    const row = this.stmt('SELECT slug, name FROM agent_workspaces WHERE slug = ?')
       .get(clean) as { slug: string; name: string } | undefined;
 
     if (!row) {
@@ -1361,7 +1360,7 @@ export class LocalSqliteBrainStore {
     const baseSlug = sanitizeWorkspaceSlug(input.slug || name);
     let slug = baseSlug;
     let suffix = 2;
-    while (this.db.prepare('SELECT 1 FROM agent_workspaces WHERE slug = ?').get(slug)) {
+    while (this.stmt('SELECT 1 FROM agent_workspaces WHERE slug = ?').get(slug)) {
       slug = `${baseSlug.slice(0, 28)}-${suffix}`;
       suffix += 1;
     }
@@ -1373,8 +1372,7 @@ export class LocalSqliteBrainStore {
       `Ambiente isolado "${name}" com banco SQLite WAL próprio e arquivos Markdown dedicados.`;
     const now = nowIso();
 
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO agent_workspaces (slug, name, description, storage_subdir, db_filename, is_active, created_at, updated_at)
          VALUES (?, ?, ?, ?, 'state.db', 0, ?, ?)`
       )
@@ -1401,8 +1399,7 @@ export class LocalSqliteBrainStore {
     workspaces: AgentWorkspaceModel[];
   } {
     const clean = sanitizeWorkspaceSlug(slug);
-    const existing = this.db
-      .prepare('SELECT slug, name FROM agent_workspaces WHERE slug = ?')
+    const existing = this.stmt('SELECT slug, name FROM agent_workspaces WHERE slug = ?')
       .get(clean) as { slug: string; name: string } | undefined;
     if (!existing) {
       throw new Error('Perfil isolado não encontrado.');
@@ -1411,8 +1408,8 @@ export class LocalSqliteBrainStore {
     const now = nowIso();
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.db.prepare('UPDATE agent_workspaces SET is_active = 0').run();
-      this.db.prepare('UPDATE agent_workspaces SET is_active = 1, updated_at = ? WHERE slug = ?').run(now, clean);
+      this.stmt('UPDATE agent_workspaces SET is_active = 0').run();
+      this.stmt('UPDATE agent_workspaces SET is_active = 1, updated_at = ? WHERE slug = ?').run(now, clean);
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
@@ -1434,8 +1431,7 @@ export class LocalSqliteBrainStore {
 
   // ==================== FILAS SERIAIS POR SESSÃO ====================
   public recordLaneJob(job: SessionLaneJobModel): void {
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT OR REPLACE INTO session_lane_jobs
           (id, session_id, workspace_slug, job_type, status, duration_ms, summary, error_message, created_at, finished_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1456,8 +1452,7 @@ export class LocalSqliteBrainStore {
 
   public listLaneJobs(limit = 25): SessionLaneJobModel[] {
     const safeLimit = Math.min(100, Math.max(1, Number(limit) || 25));
-    return this.db
-      .prepare('SELECT * FROM session_lane_jobs ORDER BY created_at DESC LIMIT ?')
+    return this.stmt('SELECT * FROM session_lane_jobs ORDER BY created_at DESC LIMIT ?')
       .all(safeLimit) as unknown as SessionLaneJobModel[];
   }
 
@@ -1480,8 +1475,7 @@ export class LocalSqliteBrainStore {
   }
 
   public listMcpServers(): McpServerModel[] {
-    const rows = this.db
-      .prepare('SELECT * FROM mcp_servers ORDER BY is_builtin DESC, created_at ASC')
+    const rows = this.stmt('SELECT * FROM mcp_servers ORDER BY is_builtin DESC, created_at ASC')
       .all() as Array<Record<string, any>>;
     return rows.map((r) => this.rowToMcpServer(r));
   }
@@ -1521,8 +1515,7 @@ export class LocalSqliteBrainStore {
     const id = `mcp_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
     const now = nowIso();
 
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO mcp_servers
           (id, name, transport, endpoint, description, is_approved, is_builtin, status, tools_json, last_checked_at, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 0, 0, 'standby', '[]', NULL, ?, ?)`
@@ -1536,16 +1529,15 @@ export class LocalSqliteBrainStore {
       detail: `${name} (${transport}) -> ${endpoint}`,
     });
 
-    const row = this.db.prepare('SELECT * FROM mcp_servers WHERE id = ?').get(id) as Record<string, any>;
+    const row = this.stmt('SELECT * FROM mcp_servers WHERE id = ?').get(id) as Record<string, any>;
     return this.rowToMcpServer(row);
   }
 
   public toggleMcpServerApproval(id: string, isApproved: boolean): McpServerModel {
-    const existing = this.db.prepare('SELECT * FROM mcp_servers WHERE id = ?').get(id) as Record<string, any> | undefined;
+    const existing = this.stmt('SELECT * FROM mcp_servers WHERE id = ?').get(id) as Record<string, any> | undefined;
     if (!existing) throw new Error('Servidor MCP não encontrado.');
     const now = nowIso();
-    this.db
-      .prepare('UPDATE mcp_servers SET is_approved = ?, updated_at = ? WHERE id = ?')
+    this.stmt('UPDATE mcp_servers SET is_approved = ?, updated_at = ? WHERE id = ?')
       .run(isApproved ? 1 : 0, now, id);
     this.appendAuditLog({
       action: isApproved ? 'brain.mcp.approved' : 'brain.mcp.revoked',
@@ -1553,7 +1545,7 @@ export class LocalSqliteBrainStore {
       resource: id,
       detail: `Servidor MCP "${existing.name}" ${isApproved ? 'aprovado' : 'bloqueado'}`,
     });
-    const updated = this.db.prepare('SELECT * FROM mcp_servers WHERE id = ?').get(id) as Record<string, any>;
+    const updated = this.stmt('SELECT * FROM mcp_servers WHERE id = ?').get(id) as Record<string, any>;
     return this.rowToMcpServer(updated);
   }
 
@@ -1562,25 +1554,23 @@ export class LocalSqliteBrainStore {
     status: 'online' | 'standby' | 'error',
     tools: McpToolDescriptor[]
   ): McpServerModel {
-    const existing = this.db.prepare('SELECT id FROM mcp_servers WHERE id = ?').get(id) as { id: string } | undefined;
+    const existing = this.stmt('SELECT id FROM mcp_servers WHERE id = ?').get(id) as { id: string } | undefined;
     if (!existing) throw new Error('Servidor MCP não encontrado.');
     const now = nowIso();
-    this.db
-      .prepare('UPDATE mcp_servers SET status = ?, tools_json = ?, last_checked_at = ?, updated_at = ? WHERE id = ?')
+    this.stmt('UPDATE mcp_servers SET status = ?, tools_json = ?, last_checked_at = ?, updated_at = ? WHERE id = ?')
       .run(status, JSON.stringify(tools), now, now, id);
-    const updated = this.db.prepare('SELECT * FROM mcp_servers WHERE id = ?').get(id) as Record<string, any>;
+    const updated = this.stmt('SELECT * FROM mcp_servers WHERE id = ?').get(id) as Record<string, any>;
     return this.rowToMcpServer(updated);
   }
 
   public deleteMcpServer(id: string): void {
-    const existing = this.db
-      .prepare('SELECT id, name, is_builtin FROM mcp_servers WHERE id = ?')
+    const existing = this.stmt('SELECT id, name, is_builtin FROM mcp_servers WHERE id = ?')
       .get(id) as { id: string; name: string; is_builtin: number } | undefined;
     if (!existing) throw new Error('Servidor MCP não encontrado.');
     if (existing.is_builtin === 1) {
       throw new Error('Servidores MCP nativos do sistema não podem ser removidos.');
     }
-    this.db.prepare('DELETE FROM mcp_servers WHERE id = ?').run(id);
+    this.stmt('DELETE FROM mcp_servers WHERE id = ?').run(id);
     this.appendAuditLog({
       action: 'brain.mcp.deleted',
       actor: 'admin',
@@ -1592,8 +1582,7 @@ export class LocalSqliteBrainStore {
   public recordMcpToolLog(entry: Omit<McpToolLogModel, 'id' | 'created_at'>): McpToolLogModel {
     const id = `mcplog_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
     const created_at = nowIso();
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO mcp_tool_logs
           (id, server_id, server_name, tool_name, arguments_json, status, output_summary, duration_ms, actor, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1615,8 +1604,7 @@ export class LocalSqliteBrainStore {
 
   public listMcpToolLogs(limit = 25): McpToolLogModel[] {
     const safeLimit = Math.min(100, Math.max(1, Number(limit) || 25));
-    return this.db
-      .prepare('SELECT * FROM mcp_tool_logs ORDER BY created_at DESC LIMIT ?')
+    return this.stmt('SELECT * FROM mcp_tool_logs ORDER BY created_at DESC LIMIT ?')
       .all(safeLimit) as unknown as McpToolLogModel[];
   }
 
@@ -1736,8 +1724,7 @@ export class LocalSqliteBrainStore {
   public saveStateNamespace(namespace: string, payload: unknown): void {
     const cleanNs = String(namespace || '').trim().slice(0, 80);
     if (!cleanNs || this.closed) return;
-    this.db
-      .prepare(
+    this.stmt(
         `INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
          VALUES (?, ?, ?)
          ON CONFLICT(namespace) DO UPDATE SET
@@ -1750,8 +1737,7 @@ export class LocalSqliteBrainStore {
   public loadStateNamespace<T>(namespace: string): T | null {
     const cleanNs = String(namespace || '').trim().slice(0, 80);
     if (!cleanNs || this.closed) return null;
-    const row = this.db
-      .prepare('SELECT payload_json FROM app_state_snapshots WHERE namespace = ?')
+    const row = this.stmt('SELECT payload_json FROM app_state_snapshots WHERE namespace = ?')
       .get(cleanNs) as { payload_json?: string } | undefined;
     if (!row?.payload_json) return null;
     return safeJsonParse<T | null>(row.payload_json, null);
@@ -1844,11 +1830,25 @@ export class LocalSqliteBrainStore {
     }
     this.workspaceStores.clear();
     try {
+      // Checkpoint PASSIVE primeiro (não bloqueia leitores) e TRUNCATE no fim
+      // para deixar o WAL limpo antes de fechar a conexão.
+      this.db.exec('PRAGMA wal_checkpoint(PASSIVE);');
+      this.db.exec('PRAGMA optimize;');
       this.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
     } catch {
       // ignora se já estiver fechado
     }
     this.db.close();
+  }
+
+  /** Checkpoint PASSIVE periódico para evitar starvation do WAL. */
+  public checkpointPassive(): void {
+    if (this.closed) return;
+    try {
+      this.db.exec('PRAGMA wal_checkpoint(PASSIVE);');
+    } catch {
+      // best-effort
+    }
   }
 
   // ==================== AUTH USERS & SESSIONS (SQLite persistente) ====================
@@ -1970,14 +1970,14 @@ export class LocalSqliteBrainStore {
     username: string; display_name: string; role: 'admin' | 'developer' | 'auditor';
     is_active: boolean; must_change_password: boolean; salt: string; password_hash: string; created_at: string;
   }]>): number {
-    const existing = this.db.prepare('SELECT COUNT(*) as cnt FROM auth_users').get() as { cnt: number };
+    const existing = this.stmt('SELECT COUNT(*) as cnt FROM auth_users').get() as { cnt: number };
     if (existing.cnt > 0) return 0;
     let migrated = 0;
     try {
       this.db.exec('BEGIN IMMEDIATE');
       for (const [, user] of snapshotUsers) {
         if (!user?.username) continue;
-        this.db.prepare(`
+        this.stmt(`
           INSERT OR IGNORE INTO auth_users
             (username, display_name, role, is_active, must_change_password, salt, password_hash, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

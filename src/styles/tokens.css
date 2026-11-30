@@ -496,3 +496,63 @@ textarea {
   background: rgba(148, 163, 184, 0.44);
 }
 
+
+/* ==========================================================================
+   Native Desktop Ergonomics, Motion & Scroll Containment
+   ========================================================================== */
+button,
+[role='button'],
+.btn,
+.jarvis-topbar,
+.nav-item {
+  cursor: default;
+}
+
+h1, h2, h3, h4, h5, h6,
+.badge,
+.chip,
+.toolbar,
+.status-pill,
+.kbd-hint {
+  user-select: none;
+}
+
+p,
+pre,
+code,
+textarea,
+input,
+select,
+.markdown-body,
+.log-line,
+[data-selectable='true'] {
+  user-select: text;
+}
+
+.modal,
+.modal-panel,
+.drawer,
+.drawer-panel,
+.panel-scrollable,
+[data-overscroll='contain'] {
+  overscroll-behavior: contain;
+}
+
+.metric-value,
+.token-counter,
+.latency-value,
+.log-timestamp,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

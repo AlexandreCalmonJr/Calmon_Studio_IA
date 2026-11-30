@@ -5,6 +5,14 @@ import {
   formatProviderNetworkError,
 } from './providerHttpHelpers.ts';
 import {
+  ProviderRequestError,
+  isRetryableStatus,
+  parseRetryAfterMs,
+  providerCircuits,
+  withRetry,
+} from './resilience.ts';
+import { redactSecrets } from './redaction.ts';
+import {
   markKeyRateLimited,
   recordKeyTokenUsage,
 } from './state/tokenQuotaManager.ts';
@@ -677,6 +685,143 @@ export async function testGeminiServerConnection(timeoutMs = 8000): Promise<Gemi
   }
 }
 
+const REASONING_MODEL_PATTERN = /(reasoner|deepseek-r|o1|o3|o4|thinking|minimax-m|kimi-k|qwq|grok-3|claude-3-7|claude-opus)/i;
+
+/**
+ * Modelos de raciocínio podem levar mais tempo até o primeiro token.
+ * O timeout de conexão/TTFT é maior nesses casos; o restante do fluxo usa
+ * limites menores no chamador quando aplicável.
+ */
+export function resolveProviderTtftTimeoutMs(model?: string, explicitTimeoutMs?: number): number {
+  if (Number.isFinite(Number(explicitTimeoutMs)) && Number(explicitTimeoutMs) > 0) {
+    return Number(explicitTimeoutMs);
+  }
+  return REASONING_MODEL_PATTERN.test(String(model || '')) ? 60_000 : 45_000;
+}
+
+interface ResilientJsonRequestInput {
+  provider: ExternalProviderId;
+  label: string;
+  url: string;
+  init: RequestInit;
+  timeoutMs: number;
+  signal?: AbortSignal | null;
+  maxRetries?: number;
+  secretToMask?: string;
+  keyId?: string;
+  correlationId?: string;
+}
+
+/**
+ * Executa um POST idempotente com Circuit Breaker + Retry (Full Jitter) e
+ * AbortController encadeado. Retorna apenas respostas 2xx; erros transitórios
+ * são repetidos, erros de credencial/payload são propagados de imediato.
+ */
+async function resilientProviderRequest(input: ResilientJsonRequestInput): Promise<Response> {
+  const breaker = providerCircuits.get(input.provider);
+  return withRetry(
+    async () => {
+      if (!breaker.canRequest()) {
+        throw new ProviderRequestError(
+          `${input.label} está temporariamente indisponível (circuit breaker aberto; nova tentativa em ~${Math.max(
+            1,
+            Math.ceil(breaker.retryInMs() / 1000)
+          )}s).`,
+          { retryable: false, code: 'circuit_open' }
+        );
+      }
+
+      let response: Response;
+      try {
+        response = await fetchWithTimeout(input.url, input.init, input.timeoutMs, input.signal);
+      } catch (err) {
+        if (input.signal?.aborted) {
+          throw new ProviderRequestError(formatProviderNetworkError(err, input.label), {
+            retryable: false,
+            code: 'client_aborted',
+            cause: err,
+          });
+        }
+        breaker.onFailure();
+        throw new ProviderRequestError(formatProviderNetworkError(err, input.label), {
+          retryable: true,
+          code: 'network_error',
+          cause: err,
+        });
+      }
+
+      if (!response.ok) {
+        if (response.status === 429 && input.keyId) {
+          markKeyRateLimited(input.keyId);
+        }
+        const detail = redactSecrets(await extractProviderHttpError(response, input.secretToMask, 220));
+        const retryable = isRetryableStatus(response.status);
+        if (retryable) {
+          breaker.onFailure();
+        } else {
+          breaker.onSuccess();
+        }
+        throw new ProviderRequestError(`${input.label} retornou erro: ${detail}`, {
+          status: response.status,
+          retryable,
+          retryAfterMs: parseRetryAfterMs(response.headers.get('retry-after')) ?? undefined,
+          code: retryable ? 'transient_provider_error' : 'provider_rejected_request',
+        });
+      }
+
+      breaker.onSuccess();
+      return response;
+    },
+    {
+      maxRetries: input.maxRetries ?? 2,
+      signal: input.signal || undefined,
+      onRetry: ({ attempt, delayMs, error }) => {
+        const status = error instanceof ProviderRequestError ? error.status : undefined;
+        console.warn(
+          JSON.stringify({
+            event: 'gen_ai.provider_retry',
+            correlation_id: input.correlationId || null,
+            provider: input.provider,
+            label: input.label,
+            attempt: attempt + 1,
+            status: status ?? null,
+            delay_ms: delayMs,
+            error_code: error instanceof ProviderRequestError ? error.code : 'unknown',
+          })
+        );
+      },
+    }
+  );
+}
+
+/**
+ * Telemetria GenAI estruturada (formato JSON de linha única) com correlação.
+ * Nunca inclui prompts, credenciais ou conteúdo do usuário.
+ */
+function logProviderSuccess(input: {
+  correlationId?: string;
+  provider: ExternalProviderId;
+  requestedModel: string;
+  modelUsed: string;
+  latencyMs: number;
+  promptChars: number;
+  outputChars: number;
+}): void {
+  console.info(
+    JSON.stringify({
+      event: 'gen_ai.provider_call',
+      correlation_id: input.correlationId || null,
+      provider: input.provider,
+      model_requested: input.requestedModel,
+      model_effective: input.modelUsed,
+      latency_ms: input.latencyMs,
+      prompt_tokens_est: Math.max(1, Math.ceil(input.promptChars / 4)),
+      completion_tokens_est: Math.max(1, Math.ceil(input.outputChars / 4)),
+      status: 'success',
+    })
+  );
+}
+
 export async function runExternalProviderChat(input: {
   credential: ResolvedExternalCredential;
   systemInstruction: string;
@@ -684,6 +829,9 @@ export async function runExternalProviderChat(input: {
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
   requestedModel?: string;
   timeoutMs?: number;
+  signal?: AbortSignal | null;
+  maxRetries?: number;
+  correlationId?: string;
 }): Promise<{
   text: string;
   reasoning: string;
@@ -700,7 +848,7 @@ export async function runExternalProviderChat(input: {
 
   const modelUsed = (input.requestedModel || credential.model || meta.defaultModel).trim();
   const start = Date.now();
-  const timeoutMs = input.timeoutMs || 45000;
+  const timeoutMs = resolveProviderTtftTimeoutMs(modelUsed, input.timeoutMs);
   const historyTurns = Array.isArray(input.history)
     ? input.history
         .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && String(h.content || '').trim())
@@ -708,9 +856,17 @@ export async function runExternalProviderChat(input: {
     : [];
 
   if (meta.protocol === 'anthropic') {
-    const response = await fetchWithTimeout(
-      `${urlCheck.normalizedUrl}/v1/messages`,
-      {
+    const response = await resilientProviderRequest({
+      provider: credential.provider,
+      label: 'Anthropic',
+      url: `${urlCheck.normalizedUrl}/v1/messages`,
+      timeoutMs,
+      signal: input.signal,
+      maxRetries: input.maxRetries,
+      secretToMask: credential.apiKey,
+      keyId: credential.keyId,
+      correlationId: input.correlationId,
+      init: {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -725,16 +881,7 @@ export async function runExternalProviderChat(input: {
           messages: [...historyTurns, { role: 'user', content: input.prompt }],
         }),
       },
-      timeoutMs
-    );
-
-    if (!response.ok) {
-      if (response.status === 429 && credential.keyId) {
-        markKeyRateLimited(credential.keyId);
-      }
-      const detail = await extractProviderHttpError(response, credential.apiKey, 220);
-      throw new Error(`Anthropic retornou erro: ${detail}`);
-    }
+    });
 
     const data = (await response.json()) as {
       content?: Array<{ type?: string; text?: string; thinking?: string }>;
@@ -759,6 +906,16 @@ export async function runExternalProviderChat(input: {
       );
     }
 
+    logProviderSuccess({
+      correlationId: input.correlationId,
+      provider: credential.provider,
+      requestedModel: input.requestedModel || modelUsed,
+      modelUsed,
+      latencyMs: Date.now() - start,
+      promptChars: input.prompt.length + input.systemInstruction.length,
+      outputChars: outText.length,
+    });
+
     return {
       text: outText,
       reasoning: thinking || `Roteamento concluído em ${meta.name} (${modelUsed}).`,
@@ -777,9 +934,17 @@ export async function runExternalProviderChat(input: {
     headers['X-Title'] = 'Calmon Studio';
   }
 
-  const response = await fetchWithTimeout(
-    `${urlCheck.normalizedUrl}/chat/completions`,
-    {
+  const response = await resilientProviderRequest({
+    provider: credential.provider,
+    label: meta.shortLabel,
+    url: `${urlCheck.normalizedUrl}/chat/completions`,
+    timeoutMs,
+    signal: input.signal,
+    maxRetries: input.maxRetries,
+    secretToMask: credential.apiKey,
+    keyId: credential.keyId,
+    correlationId: input.correlationId,
+    init: {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -791,16 +956,7 @@ export async function runExternalProviderChat(input: {
         ],
       }),
     },
-    timeoutMs
-  );
-
-  if (!response.ok) {
-    if (response.status === 429 && credential.keyId) {
-      markKeyRateLimited(credential.keyId);
-    }
-    const detail = await extractProviderHttpError(response, credential.apiKey, 220);
-    throw new Error(`${meta.shortLabel} retornou erro: ${detail}`);
-  }
+  });
 
   const data = (await response.json()) as {
     choices?: Array<{
@@ -809,12 +965,26 @@ export async function runExternalProviderChat(input: {
   };
   const msg = data?.choices?.[0]?.message;
   const rawContent = String(msg?.content || '').trim();
+  const toolCalls = Array.isArray((msg as { tool_calls?: unknown[] } | undefined)?.tool_calls)
+    ? ((msg as { tool_calls?: unknown[] }).tool_calls as unknown[])
+    : [];
+  // Separação function_call vs texto: nunca vaza JSON bruto de ferramenta no
+  // stream exibido ao usuário (padrão Gemini CLI / OpenAI tool_calls).
+  const sanitizedContent = rawContent
+    .replace(/```(?:json)?\s*\{[\s\S]*?"(?:tool_calls|function_call|tool_use)"[\s\S]*?\}\s*```/gi, '')
+    .replace(/^\s*\{\s*"(?:tool_calls|function_call)"\s*:[\s\S]*\}\s*$/i, '')
+    .trim();
   const thinkMatch = rawContent.match(/<think>([\s\S]*?)<\/think>/i);
+  const toolCallNote =
+    toolCalls.length > 0
+      ? `O modelo solicitou ${toolCalls.length} chamada(s) de ferramenta; payload bruto omitido do texto.`
+      : '';
   const reasoning =
     String(msg?.reasoning_content || '').trim() ||
     (thinkMatch?.[1] || '').trim() ||
+    toolCallNote ||
     `Roteamento concluído em ${meta.name} (${modelUsed}).`;
-  const text = rawContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const text = sanitizedContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
   const outText = text || `O modelo ${meta.shortLabel} concluiu sem conteúdo textual.`;
   if (credential.keyId) {
@@ -823,6 +993,16 @@ export async function runExternalProviderChat(input: {
       Math.ceil((input.prompt.length + input.systemInstruction.length + outText.length) / 4)
     );
   }
+
+  logProviderSuccess({
+    correlationId: input.correlationId,
+    provider: credential.provider,
+    requestedModel: input.requestedModel || modelUsed,
+    modelUsed,
+    latencyMs: Date.now() - start,
+    promptChars: input.prompt.length + input.systemInstruction.length,
+    outputChars: outText.length,
+  });
 
   return {
     text: outText,

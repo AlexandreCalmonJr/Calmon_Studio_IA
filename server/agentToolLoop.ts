@@ -52,6 +52,16 @@ export interface RunObservabilityStats {
   avg_step_ms: number;
 }
 
+export interface ToolExecutionHooks {
+  /** Hook determinístico antes da execução; retornar `false` veta a ação. */
+  preToolUse?: (action: PlannedToolAction) => boolean | void | Promise<boolean | void>;
+  /** Hook pós-execução para auditoria/telemetria (nunca deve quebrar o loop). */
+  postToolUse?: (
+    action: PlannedToolAction,
+    outcome: { ok: boolean; summary: string; durationMs: number }
+  ) => void | Promise<void>;
+}
+
 const MAX_ACTIONS_PER_TURN = 3;
 
 function tokenizeSimpleArgs(raw: string): string[] {
@@ -212,6 +222,7 @@ export async function executeAutonomousToolLoop(params: {
   onStep?: (step: AgentRunStepModel) => void;
   onArtifact?: (artifact: RunArtifactModel) => void;
   allowLocalMcpHttp?: boolean;
+  hooks?: ToolExecutionHooks;
 }): Promise<ToolLoopExecutionResult> {
   const approvedServers = params.store.listMcpServers().filter((s) => s.is_approved);
   const planned = planAutonomousToolActions(params.prompt, approvedServers);
@@ -230,8 +241,28 @@ export async function executeAutonomousToolLoop(params: {
   const recordedSteps: AgentRunStepModel[] = [];
   const summaryLines: string[] = [];
   const logBlocks: string[] = [];
+  const notifyPostToolUse = async (
+    action: PlannedToolAction,
+    outcome: { ok: boolean; summary: string; durationMs: number }
+  ) => {
+    try {
+      await params.hooks?.postToolUse?.(action, outcome);
+    } catch {
+      // Auditoria/telemetria pós-execução é best-effort.
+    }
+  };
 
   for (const action of planned) {
+    try {
+      const veto = await params.hooks?.preToolUse?.(action);
+      if (veto === false) {
+        summaryLines.push(`Ação vetada por hook PreToolUse: ${action.reason}`);
+        continue;
+      }
+    } catch {
+      // Hooks nunca devem impedir a execução por falha própria.
+    }
+
     if (action.kind === 'sandbox') {
       const displayCmd = [action.command, ...action.args].join(' ').trim();
       const execRes = await params.sandboxRunner.execute({
@@ -271,6 +302,11 @@ export async function executeAutonomousToolLoop(params: {
       logBlocks.push(
         `=== SANDBOX [${sess.driver}] $ ${displayCmd} (status=${sess.status}, exit=${sess.exit_code ?? 'n/a'}, ${sess.duration_ms}ms) ===\n${outputText}`
       );
+      await notifyPostToolUse(action, {
+        ok: execRes.allowed && sess.status === 'completed',
+        summary: outputText.slice(0, 220),
+        durationMs: Math.max(0, Number(sess.duration_ms || 0)),
+      });
     } else {
       const server = approvedServers.find((s) => s.id === action.serverId && s.is_approved);
       if (!server) continue;
@@ -306,6 +342,11 @@ export async function executeAutonomousToolLoop(params: {
         logBlocks.push(
           `=== MCP [${server.name} · ${server.transport}] ${action.toolName} (${elapsed}ms) ===\n${mcpRes.summary}`
         );
+        await notifyPostToolUse(action, {
+          ok: true,
+          summary: mcpRes.summary.slice(0, 220),
+          durationMs: elapsed,
+        });
       } catch (err) {
         const elapsed = Math.max(1, Date.now() - started);
         const errMsg = err instanceof Error ? err.message : 'Falha na chamada MCP.';
@@ -331,6 +372,11 @@ export async function executeAutonomousToolLoop(params: {
 
         summaryLines.push(`MCP (${server.name}) \`${action.toolName}\` → falhou: ${errMsg.slice(0, 120)}`);
         logBlocks.push(`=== MCP [${server.name}] ${action.toolName} (ERRO) ===\n${errMsg}`);
+        await notifyPostToolUse(action, {
+          ok: false,
+          summary: errMsg.slice(0, 220),
+          durationMs: elapsed,
+        });
       }
     }
   }

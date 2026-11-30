@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { compactHistory } from './contextBudget.ts';
 import type { AgentServerRecord } from './serverState.ts';
 import type { AgentCoreConfig as AgentCoreRecord } from '../src/services/agentCoreEngine.ts';
 import type { BrainSearchHit as BrainMemorySearchHit } from '../src/services/secondBrain.ts';
@@ -148,6 +149,8 @@ export function resolveActiveSkillsForAgent(
 
 /**
  * Mantém a janela recente da conversa dentro de limites seguros de tokens/caracteres.
+ * Aplica primeiro a compactação de 2 estágios (truncamento de turnos antigos) e
+ * depois a janela deslizante — preservando sempre os turnos mais recentes.
  */
 export function normalizeConversationHistory(
   rawMessages: Array<{ role?: string; content?: string }>,
@@ -164,7 +167,14 @@ export function normalizeConversationHistory(
     valid.push({ role, content: content.slice(0, 2400) });
   }
 
-  const recent = valid.slice(-maxTurns);
+  // Estágio 1: turnos antigos gigantes são truncados antes da janela recente.
+  const compacted = compactHistory(valid, {
+    maxTokens: Math.max(256, Math.ceil(Math.max(0, maxChars) / 4)),
+    keepRecentTurns: Math.max(1, maxTurns),
+    anchorTurns: 0,
+    maxCharsPerMessage: 2400,
+  });
+  const recent = compacted.history.slice(-maxTurns);
   const kept: ChatHistoryTurn[] = [];
   let charBudget = 0;
   for (let i = recent.length - 1; i >= 0; i--) {

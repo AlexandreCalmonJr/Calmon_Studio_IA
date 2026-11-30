@@ -4,6 +4,7 @@
  */
 import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { createStatementCache, type CachedStatement } from './statementCache.ts';
 import type {
   AgentRunModel,
   AgentRunStatus,
@@ -20,9 +21,11 @@ import { nowIso } from './repoUtils.ts';
 
 export class DurableRunsRepository {
   private readonly db: DatabaseSync;
+  private readonly stmt: (sql: string) => CachedStatement;
 
   constructor(db: DatabaseSync) {
     this.db = db;
+    this.stmt = createStatementCache(db);
   }
 
   public createAgentRun(input: {
@@ -59,7 +62,7 @@ export class DurableRunsRepository {
       updated_at: now,
       finished_at: null,
     };
-    this.db.prepare(`
+    this.stmt(`
       INSERT INTO agent_runs (
         id, session_id, user_id, agent_role, agent_name, prompt, status,
         model_used, execution_mode, current_step_index, total_steps,
@@ -117,7 +120,7 @@ export class DurableRunsRepository {
       updated_at: now,
       finished_at: patch.finished_at !== undefined ? patch.finished_at : existing.finished_at,
     };
-    this.db.prepare(`
+    this.stmt(`
       UPDATE agent_runs
       SET status = ?, model_used = ?, execution_mode = ?, current_step_index = ?,
           total_steps = ?, final_summary = ?, checkpoint_json = ?, error_message = ?,
@@ -163,41 +166,36 @@ export class DurableRunsRepository {
 
   public getAgentRun(runId: string, userId?: string): AgentRunModel | null {
     const row = userId
-      ? (this.db.prepare('SELECT * FROM agent_runs WHERE id = ? AND user_id = ?').get(runId, userId) as Record<string, unknown> | undefined)
-      : (this.db.prepare('SELECT * FROM agent_runs WHERE id = ?').get(runId) as Record<string, unknown> | undefined);
+      ? (this.stmt('SELECT * FROM agent_runs WHERE id = ? AND user_id = ?').get(runId, userId) as Record<string, unknown> | undefined)
+      : (this.stmt('SELECT * FROM agent_runs WHERE id = ?').get(runId) as Record<string, unknown> | undefined);
     return row ? this.mapAgentRunRow(row) : null;
   }
 
   public listAgentRuns(options: { user_id?: string; session_id?: string; limit?: number } = {}): AgentRunModel[] {
     const limit = Math.max(1, Math.min(200, Number(options.limit || 40)));
     if (options.user_id && options.session_id) {
-      const rows = this.db
-        .prepare('SELECT * FROM agent_runs WHERE user_id = ? AND session_id = ? ORDER BY started_at DESC LIMIT ?')
+      const rows = this.stmt('SELECT * FROM agent_runs WHERE user_id = ? AND session_id = ? ORDER BY started_at DESC LIMIT ?')
         .all(options.user_id, options.session_id, limit) as Array<Record<string, unknown>>;
       return rows.map((r) => this.mapAgentRunRow(r));
     }
     if (options.user_id) {
-      const rows = this.db
-        .prepare('SELECT * FROM agent_runs WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?')
+      const rows = this.stmt('SELECT * FROM agent_runs WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?')
         .all(options.user_id, limit) as Array<Record<string, unknown>>;
       return rows.map((r) => this.mapAgentRunRow(r));
     }
     if (options.session_id) {
-      const rows = this.db
-        .prepare('SELECT * FROM agent_runs WHERE session_id = ? ORDER BY started_at DESC LIMIT ?')
+      const rows = this.stmt('SELECT * FROM agent_runs WHERE session_id = ? ORDER BY started_at DESC LIMIT ?')
         .all(options.session_id, limit) as Array<Record<string, unknown>>;
       return rows.map((r) => this.mapAgentRunRow(r));
     }
-    const rows = this.db
-      .prepare('SELECT * FROM agent_runs ORDER BY updated_at DESC LIMIT ?')
+    const rows = this.stmt('SELECT * FROM agent_runs ORDER BY updated_at DESC LIMIT ?')
       .all(limit) as Array<Record<string, unknown>>;
     return rows.map((r) => this.mapAgentRunRow(r));
   }
 
   public recoverInterruptedAgentRuns(): number {
     const now = nowIso();
-    const res = this.db
-      .prepare(`
+    const res = this.stmt(`
         UPDATE agent_runs
         SET status = 'interrupted',
             error_message = COALESCE(error_message, 'Execução interrompida durante reinicialização do servidor. Pronta para retomar do último checkpoint.'),
@@ -210,8 +208,8 @@ export class DurableRunsRepository {
 
   public countRecoverableAgentRuns(userId?: string): number {
     const row = userId
-      ? (this.db.prepare(`SELECT COUNT(*) AS cnt FROM agent_runs WHERE user_id = ? AND status IN ('interrupted', 'paused')`).get(userId) as { cnt: number })
-      : (this.db.prepare(`SELECT COUNT(*) AS cnt FROM agent_runs WHERE status IN ('interrupted', 'paused')`).get() as { cnt: number });
+      ? (this.stmt(`SELECT COUNT(*) AS cnt FROM agent_runs WHERE user_id = ? AND status IN ('interrupted', 'paused')`).get(userId) as { cnt: number })
+      : (this.stmt(`SELECT COUNT(*) AS cnt FROM agent_runs WHERE status IN ('interrupted', 'paused')`).get() as { cnt: number });
     return Number(row?.cnt || 0);
   }
 
@@ -244,7 +242,7 @@ export class DurableRunsRepository {
       started_at: now,
       finished_at: input.finished_at !== undefined ? input.finished_at : (input.status === 'running' ? null : now),
     };
-    this.db.prepare(`
+    this.stmt(`
       INSERT INTO agent_run_steps (
         id, run_id, step_index, kind, title, status, duration_ms,
         input_summary, output_summary, checkpoint_payload_json, started_at, finished_at
@@ -263,8 +261,7 @@ export class DurableRunsRepository {
       step.started_at,
       step.finished_at,
     );
-    this.db
-      .prepare('UPDATE agent_runs SET current_step_index = MAX(current_step_index, ?), total_steps = MAX(total_steps, ?), updated_at = ? WHERE id = ?')
+    this.stmt('UPDATE agent_runs SET current_step_index = MAX(current_step_index, ?), total_steps = MAX(total_steps, ?), updated_at = ? WHERE id = ?')
       .run(step.step_index, step.step_index + 1, now, step.run_id);
     return step;
   }
@@ -273,9 +270,9 @@ export class DurableRunsRepository {
     stepId: string,
     patch: { status?: AgentStepStatus; duration_ms?: number; output_summary?: string; checkpoint_payload?: Record<string, unknown>; finished_at?: string | null }
   ): void {
-    const existing = this.db.prepare('SELECT * FROM agent_run_steps WHERE id = ?').get(stepId) as Record<string, unknown> | undefined;
+    const existing = this.stmt('SELECT * FROM agent_run_steps WHERE id = ?').get(stepId) as Record<string, unknown> | undefined;
     if (!existing) return;
-    this.db.prepare(`
+    this.stmt(`
       UPDATE agent_run_steps
       SET status = ?, duration_ms = ?, output_summary = ?, checkpoint_payload_json = ?, finished_at = ?
       WHERE id = ?
@@ -290,8 +287,7 @@ export class DurableRunsRepository {
   }
 
   public listAgentRunSteps(runId: string): AgentRunStepModel[] {
-    const rows = this.db
-      .prepare('SELECT * FROM agent_run_steps WHERE run_id = ? ORDER BY step_index ASC, started_at ASC')
+    const rows = this.stmt('SELECT * FROM agent_run_steps WHERE run_id = ? ORDER BY step_index ASC, started_at ASC')
       .all(runId) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       id: String(row.id),
@@ -339,7 +335,7 @@ export class DurableRunsRepository {
       preview_text: String(input.preview_text || '').slice(0, 12000),
       created_at: now,
     };
-    this.db.prepare(`
+    this.stmt(`
       INSERT INTO run_artifacts (
         id, run_id, session_id, user_id, title, kind, mime_type,
         storage_driver, storage_key, size_bytes, sha256, preview_text, created_at
@@ -364,8 +360,8 @@ export class DurableRunsRepository {
 
   public listRunArtifacts(runId: string, userId?: string): RunArtifactModel[] {
     const rows = userId
-      ? (this.db.prepare('SELECT * FROM run_artifacts WHERE run_id = ? AND user_id = ? ORDER BY created_at DESC').all(runId, userId) as Array<Record<string, unknown>>)
-      : (this.db.prepare('SELECT * FROM run_artifacts WHERE run_id = ? ORDER BY created_at DESC').all(runId) as Array<Record<string, unknown>>);
+      ? (this.stmt('SELECT * FROM run_artifacts WHERE run_id = ? AND user_id = ? ORDER BY created_at DESC').all(runId, userId) as Array<Record<string, unknown>>)
+      : (this.stmt('SELECT * FROM run_artifacts WHERE run_id = ? ORDER BY created_at DESC').all(runId) as Array<Record<string, unknown>>);
     return rows.map((r) => ({
       id: String(r.id),
       run_id: String(r.run_id),
@@ -398,7 +394,7 @@ export class DurableRunsRepository {
       duration_ms: Math.max(0, Math.round(Number(input.duration_ms || 0))),
       created_at: nowIso(),
     };
-    this.db.prepare(`
+    this.stmt(`
       INSERT INTO sandbox_sessions (
         id, user_id, run_id, driver, command, cwd, status, exit_code,
         stdout_excerpt, stderr_excerpt, duration_ms, created_at
@@ -423,8 +419,8 @@ export class DurableRunsRepository {
   public listSandboxSessions(userId?: string, limit = 30): SandboxSessionModel[] {
     const safeLimit = Math.max(1, Math.min(100, Number(limit || 30)));
     const rows = userId
-      ? (this.db.prepare('SELECT * FROM sandbox_sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').all(userId, safeLimit) as Array<Record<string, unknown>>)
-      : (this.db.prepare('SELECT * FROM sandbox_sessions ORDER BY created_at DESC LIMIT ?').all(safeLimit) as Array<Record<string, unknown>>);
+      ? (this.stmt('SELECT * FROM sandbox_sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT ?').all(userId, safeLimit) as Array<Record<string, unknown>>)
+      : (this.stmt('SELECT * FROM sandbox_sessions ORDER BY created_at DESC LIMIT ?').all(safeLimit) as Array<Record<string, unknown>>);
     return rows.map((r) => ({
       id: String(r.id),
       user_id: String(r.user_id),
@@ -454,7 +450,7 @@ export class DurableRunsRepository {
   }): ScheduledJobModel {
     const now = nowIso();
     const id = (input.id || `job_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`).slice(0, 80);
-    const existing = this.db.prepare('SELECT * FROM scheduled_jobs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const existing = this.stmt('SELECT * FROM scheduled_jobs WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     const record: ScheduledJobModel = {
       id,
       user_id: String(input.user_id || 'admin').slice(0, 80),
@@ -470,7 +466,7 @@ export class DurableRunsRepository {
       created_at: existing?.created_at ? String(existing.created_at) : now,
       updated_at: now,
     };
-    this.db.prepare(`
+    this.stmt(`
       INSERT INTO scheduled_jobs (
         id, user_id, name, cron_expr, target_type, target_ref, payload_json,
         enabled, last_run_at, last_status, next_run_at, created_at, updated_at
@@ -504,8 +500,8 @@ export class DurableRunsRepository {
 
   public listScheduledJobs(userId?: string): ScheduledJobModel[] {
     const rows = userId
-      ? (this.db.prepare('SELECT * FROM scheduled_jobs WHERE user_id = ? ORDER BY updated_at DESC').all(userId) as Array<Record<string, unknown>>)
-      : (this.db.prepare('SELECT * FROM scheduled_jobs ORDER BY updated_at DESC').all() as Array<Record<string, unknown>>);
+      ? (this.stmt('SELECT * FROM scheduled_jobs WHERE user_id = ? ORDER BY updated_at DESC').all(userId) as Array<Record<string, unknown>>)
+      : (this.stmt('SELECT * FROM scheduled_jobs ORDER BY updated_at DESC').all() as Array<Record<string, unknown>>);
     return rows.map((r) => ({
       id: String(r.id),
       user_id: String(r.user_id),
@@ -525,15 +521,14 @@ export class DurableRunsRepository {
 
   public deleteScheduledJob(id: string, userId?: string): boolean {
     const res = userId
-      ? (this.db.prepare('DELETE FROM scheduled_jobs WHERE id = ? AND user_id = ?').run(id, userId) as { changes: number })
-      : (this.db.prepare('DELETE FROM scheduled_jobs WHERE id = ?').run(id) as { changes: number });
+      ? (this.stmt('DELETE FROM scheduled_jobs WHERE id = ? AND user_id = ?').run(id, userId) as { changes: number })
+      : (this.stmt('DELETE FROM scheduled_jobs WHERE id = ?').run(id) as { changes: number });
     return Number(res.changes || 0) > 0;
   }
 
   public markScheduledJobExecuted(id: string, status: string, nextRunAt: string | null): void {
     const now = nowIso();
-    this.db
-      .prepare('UPDATE scheduled_jobs SET last_run_at = ?, last_status = ?, next_run_at = ?, updated_at = ? WHERE id = ?')
+    this.stmt('UPDATE scheduled_jobs SET last_run_at = ?, last_status = ?, next_run_at = ?, updated_at = ? WHERE id = ?')
       .run(now, status.slice(0, 120), nextRunAt, now, id);
   }
 
@@ -567,7 +562,7 @@ export class DurableRunsRepository {
   }): ChannelBindingModel {
     const now = nowIso();
     const id = (input.id || `chn_${input.provider}_${crypto.randomBytes(4).toString('hex')}`).slice(0, 80);
-    const existing = this.db.prepare('SELECT * FROM channel_bindings WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+    const existing = this.stmt('SELECT * FROM channel_bindings WHERE id = ?').get(id) as Record<string, unknown> | undefined;
     const record: ChannelBindingModel = {
       id,
       user_id: String(input.user_id || 'admin').slice(0, 80),
@@ -582,7 +577,7 @@ export class DurableRunsRepository {
       created_at: existing?.created_at ? String(existing.created_at) : now,
       updated_at: now,
     };
-    this.db.prepare(`
+    this.stmt(`
       INSERT INTO channel_bindings (
         id, user_id, provider, label, external_chat_id, agent_role,
         workspace_slug, webhook_secret_hint, enabled, last_message_at, created_at, updated_at
@@ -614,27 +609,26 @@ export class DurableRunsRepository {
 
   public listChannelBindings(userId?: string): ChannelBindingModel[] {
     const rows = userId
-      ? (this.db.prepare('SELECT * FROM channel_bindings WHERE user_id = ? ORDER BY updated_at DESC').all(userId) as Array<Record<string, unknown>>)
-      : (this.db.prepare('SELECT * FROM channel_bindings ORDER BY updated_at DESC').all() as Array<Record<string, unknown>>);
+      ? (this.stmt('SELECT * FROM channel_bindings WHERE user_id = ? ORDER BY updated_at DESC').all(userId) as Array<Record<string, unknown>>)
+      : (this.stmt('SELECT * FROM channel_bindings ORDER BY updated_at DESC').all() as Array<Record<string, unknown>>);
     return rows.map((r) => this.mapChannelBindingRow(r));
   }
 
   public findChannelBinding(provider: ChannelProvider, externalChatId: string): ChannelBindingModel | null {
-    const r = this.db
-      .prepare('SELECT * FROM channel_bindings WHERE provider = ? AND external_chat_id = ? AND enabled = 1 LIMIT 1')
+    const r = this.stmt('SELECT * FROM channel_bindings WHERE provider = ? AND external_chat_id = ? AND enabled = 1 LIMIT 1')
       .get(provider, externalChatId) as Record<string, unknown> | undefined;
     return r ? this.mapChannelBindingRow(r) : null;
   }
 
   public deleteChannelBinding(id: string, userId?: string): boolean {
     const res = userId
-      ? (this.db.prepare('DELETE FROM channel_bindings WHERE id = ? AND user_id = ?').run(id, userId) as { changes: number })
-      : (this.db.prepare('DELETE FROM channel_bindings WHERE id = ?').run(id) as { changes: number });
+      ? (this.stmt('DELETE FROM channel_bindings WHERE id = ? AND user_id = ?').run(id, userId) as { changes: number })
+      : (this.stmt('DELETE FROM channel_bindings WHERE id = ?').run(id) as { changes: number });
     return Number(res.changes || 0) > 0;
   }
 
   public touchChannelBindingActivity(id: string): void {
     const now = nowIso();
-    this.db.prepare('UPDATE channel_bindings SET last_message_at = ?, updated_at = ? WHERE id = ?').run(now, now, id);
+    this.stmt('UPDATE channel_bindings SET last_message_at = ?, updated_at = ? WHERE id = ?').run(now, now, id);
   }
 }

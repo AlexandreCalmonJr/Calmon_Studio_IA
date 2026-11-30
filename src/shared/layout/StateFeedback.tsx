@@ -56,7 +56,7 @@ export const ErrorBanner: React.FC<{
       borderRadius: 'var(--radius-md)',
       background: 'var(--danger-soft)',
       border: '1px solid rgba(239, 68, 68, 0.3)',
-      color: '#fca5a5',
+      color: 'var(--danger-text)',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
