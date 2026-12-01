@@ -6,6 +6,8 @@
  */
 
 export const TAB_PATHS: Record<string, string> = {
+  assistant: '/assistente',
+  mobile_companion: '/mobile-companion',
   chat: '/chat',
   office: '/office',
   coding: '/coding',
@@ -43,6 +45,10 @@ export const TAB_PATHS: Record<string, string> = {
 
 const PATH_TABS: Record<string, string> = {
   '': 'overview',
+  assistente: 'assistant',
+  assistant: 'assistant',
+  'mobile-companion': 'mobile_companion',
+  mobile_companion: 'mobile_companion',
   chat: 'chat',
   office: 'office',
   habbo: 'office',

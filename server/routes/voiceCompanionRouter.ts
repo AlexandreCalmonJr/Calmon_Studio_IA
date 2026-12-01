@@ -21,6 +21,13 @@ import {
   CompanionDeviceServer,
 } from '../serverState.ts';
 import { getEnvProviderCredential } from '../providerEngine.ts';
+import {
+  LOCAL_VOICE_MODEL_MANIFEST,
+  VOICE_CATALOG_PT_BR,
+  VOICE_ENGINE_LABELS_PT,
+  formatTextForNaturalSpeech,
+  splitSpeechSentences,
+} from '../voice/ttsEngine.ts';
 import { validateSafeExternalUrl } from '../serverHardening.ts';
 import {
   buildContextualGreeting,
@@ -226,9 +233,55 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
     });
   });
 
-  // --- SÍNTESE DE VOZ NEURAL (OPENAI TTS OU EDGE NEURAL PT-BR GRATUITO) ---
+  // --- CATÁLOGO DE VOZES NATURAIS UNIFICADO (ASSISTENTE + STUDIO) ---
+  router.get('/voice/engines', requireAuth, async (_req: Request, res: Response) => {
+    const kokoroUrl = (process.env.KOKORO_TTS_URL || 'http://127.0.0.1:8880').replace(/\/+$/, '');
+    const sidecarUrl = (process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001').replace(/\/+$/, '');
+    let kokoroOnline = false;
+    let sidecarOnline = false;
+    try {
+      const probe = await fetch(`${kokoroUrl}/health`, { signal: AbortSignal.timeout(800) });
+      kokoroOnline = probe.ok;
+    } catch {
+      kokoroOnline = false;
+    }
+    try {
+      const sidecarProbe = await fetch(`${sidecarUrl}/health`, { signal: AbortSignal.timeout(600) });
+      sidecarOnline = sidecarProbe.ok;
+    } catch {
+      sidecarOnline = false;
+    }
+    res.json({
+      engines: VOICE_ENGINE_LABELS_PT,
+      voices: VOICE_CATALOG_PT_BR,
+      localStatus: {
+        kokoro_local: kokoroOnline ? 'online' : 'nao_iniciado',
+        piper_local: process.env.PIPER_BIN_PATH ? 'configurado' : 'nao_configurado',
+        python_sidecar: sidecarOnline ? 'online' : 'nao_iniciado',
+      },
+      manifest: LOCAL_VOICE_MODEL_MANIFEST,
+    });
+  });
+
+  // --- MANIFESTO E CHECKSUM SHA-256 DOS MODELOS LOCAIS ---
+  router.get('/voice/local-models', requireAuth, (_req: Request, res: Response) => {
+    res.json({
+      manifest: LOCAL_VOICE_MODEL_MANIFEST,
+      piperConfigured: Boolean(process.env.PIPER_BIN_PATH),
+    });
+  });
+
+  // --- STREAMING POR SENTENÇA PARA BAIXA LATÊNCIA (< 800 MS) ---
+  router.post('/voice/tts/sentences', requireAuth, (req: Request, res: Response) => {
+    const rawText = String(req.body?.text || '').trim();
+    const sentences = splitSpeechSentences(rawText);
+    res.json({ sentences });
+  });
+
+  // --- SÍNTESE DE VOZ NEURAL UNIFICADA (KOKORO / GOOGLE / CARTESIA / ELEVENLABS / OPENAI / EDGE) ---
   router.post('/voice/tts', requireAuth, async (req: Request, res: Response) => {
-    const text = String(req.body?.text || '').trim().slice(0, 600);
+    const rawText = String(req.body?.text || '').trim().slice(0, 1200);
+    const text = formatTextForNaturalSpeech(rawText);
     if (!text) {
       res.status(400).json({ detail: 'Texto vazio para síntese de voz.' });
       return;
@@ -237,8 +290,280 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
     const requestedVoice = String(req.body?.voice || 'female_1').trim();
     const requestedSpeed = Math.max(0.75, Math.min(1.8, Number(req.body?.speed || 1.0)));
 
+    // Kokoro-82M Local (OpenAI-compatible /v1/audio/speech) ou Sidecar Python FastAPI opcional
+    if (requestedEngine === 'kokoro_local' || requestedEngine === 'piper_local') {
+      if (requestedEngine === 'kokoro_local') {
+        const kokoroUrl = (process.env.KOKORO_TTS_URL || 'http://127.0.0.1:8880').replace(/\/+$/, '');
+        try {
+          const resp = await fetch(`${kokoroUrl}/v1/audio/speech`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: 'kokoro',
+              voice: requestedVoice || 'pf_dora',
+              speed: requestedSpeed,
+              input: text,
+              response_format: 'mp3',
+            }),
+            signal: AbortSignal.timeout(10000),
+          });
+          if (resp.ok) {
+            const buf = Buffer.from(await resp.arrayBuffer());
+            res.json({
+              audioBase64: buf.toString('base64'),
+              mimeType: 'audio/mpeg',
+              provider: 'kokoro-82m-local',
+            });
+            return;
+          }
+        } catch {
+          // tenta sidecar Python local antes do fallback
+        }
+      }
+
+      const sidecarUrl = (process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001').replace(/\/+$/, '');
+      try {
+        const sidecarResp = await fetch(`${sidecarUrl}/tts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            voice: requestedVoice || 'pf_dora',
+            speed: requestedSpeed,
+            engine: requestedEngine,
+          }),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (sidecarResp.ok) {
+          const sidecarData = (await sidecarResp.json()) as {
+            audioBase64?: string;
+            mimeType?: string;
+            provider?: string;
+          };
+          if (sidecarData.audioBase64) {
+            res.json(sidecarData);
+            return;
+          }
+        }
+      } catch {
+        // segue para próximo motor / Edge Neural
+      }
+    }
+
+    // Google Cloud Chirp 3 HD TTS
+    if (requestedEngine === 'google_chirp3') {
+      const googleKey = (process.env.GOOGLE_TTS_API_KEY || process.env.GEMINI_API_KEY || '').trim();
+      if (googleKey) {
+        try {
+          const resp = await fetch(
+            `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(googleKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                input: { text },
+                voice: {
+                  languageCode: 'pt-BR',
+                  name: requestedVoice.startsWith('pt-BR-') ? requestedVoice : 'pt-BR-Chirp3-HD-Aoede',
+                },
+                audioConfig: { audioEncoding: 'MP3', speakingRate: requestedSpeed },
+              }),
+              signal: AbortSignal.timeout(10000),
+            }
+          );
+          if (resp.ok) {
+            const payload = (await resp.json()) as { audioContent?: string };
+            if (payload.audioContent) {
+              res.json({
+                audioBase64: payload.audioContent,
+                mimeType: 'audio/mpeg',
+                provider: 'google-chirp3-hd',
+              });
+              return;
+            }
+          }
+        } catch {
+          // fallback para próximo motor
+        }
+      }
+    }
+
+    // ElevenLabs Flash v2.5
+    if (requestedEngine === 'elevenlabs_flash' && process.env.ELEVENLABS_API_KEY) {
+      try {
+        const voiceId = (process.env.ELEVENLABS_VOICE_ID || '21m00Tcm4TlvDq8ikWAM').trim();
+        const resp = await fetch(
+          `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+          {
+            method: 'POST',
+            headers: {
+              'xi-api-key': process.env.ELEVENLABS_API_KEY.trim(),
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              text,
+              model_id: 'eleven_flash_v2_5',
+            }),
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+        if (resp.ok) {
+          const buf = Buffer.from(await resp.arrayBuffer());
+          res.json({
+            audioBase64: buf.toString('base64'),
+            mimeType: 'audio/mpeg',
+            provider: 'elevenlabs-flash-v2.5',
+          });
+          return;
+        }
+      } catch {
+        // fallback para próximo motor
+      }
+    }
+
+    // Cartesia Sonic (ultra-baixa latência)
+    if (requestedEngine === 'cartesia_sonic' && process.env.CARTESIA_API_KEY) {
+      try {
+        const resp = await fetch('https://api.cartesia.ai/tts/bytes', {
+          method: 'POST',
+          headers: {
+            'X-API-Key': process.env.CARTESIA_API_KEY.trim(),
+            'Cartesia-Version': '2024-06-10',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model_id: 'sonic-2',
+            transcript: text,
+            voice: { mode: 'id', id: process.env.CARTESIA_VOICE_ID || 'a0e99841-438c-4a64-b679-ae501e7d6091' },
+            language: 'pt',
+            output_format: { container: 'mp3', bit_rate: 128000, sample_rate: 44100 },
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (resp.ok) {
+          const buf = Buffer.from(await resp.arrayBuffer());
+          res.json({
+            audioBase64: buf.toString('base64'),
+            mimeType: 'audio/mpeg',
+            provider: 'cartesia-sonic',
+          });
+          return;
+        }
+      } catch {
+        // fallback para próximo motor
+      }
+    }
+
     const store = deps?.store;
     const ownerUserId = getOwnerUserId(req);
+
+    // Google Cloud TTS (Chirp 3 HD) via GOOGLE_TTS_API_KEY / GEMINI_API_KEY
+    const googleTtsKey = process.env.GOOGLE_TTS_API_KEY || process.env.GEMINI_API_KEY || '';
+    if (googleTtsKey && requestedEngine === 'google_chirp3') {
+      try {
+        const resp = await fetch(
+          `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(googleTtsKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              input: { text },
+              voice: {
+                languageCode: 'pt-BR',
+                name: requestedVoice.startsWith('pt-BR-') ? requestedVoice : 'pt-BR-Chirp3-HD-Aoede',
+              },
+              audioConfig: { audioEncoding: 'MP3', speakingRate: requestedSpeed },
+            }),
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+        if (resp.ok) {
+          const data = (await resp.json()) as { audioContent?: string };
+          if (data.audioContent) {
+            res.json({
+              audioBase64: data.audioContent,
+              mimeType: 'audio/mpeg',
+              provider: 'google-chirp3-hd',
+            });
+            return;
+          }
+        }
+      } catch {
+        // segue para próximo motor / fallback Edge Neural
+      }
+    }
+
+    // ElevenLabs Flash v2.5
+    const elevenKey = process.env.ELEVENLABS_API_KEY || '';
+    if (elevenKey && requestedEngine === 'elevenlabs_flash') {
+      try {
+        const voiceId = process.env.ELEVENLABS_VOICE_ID || 'EXAVITQu4vr4xnSDxMaL';
+        const resp = await fetch(
+          `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+          {
+            method: 'POST',
+            headers: {
+              'xi-api-key': elevenKey,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              text,
+              model_id: 'eleven_flash_v2_5',
+            }),
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+        if (resp.ok) {
+          const arr = Buffer.from(await resp.arrayBuffer());
+          res.json({
+            audioBase64: arr.toString('base64'),
+            mimeType: 'audio/mpeg',
+            provider: 'elevenlabs-flash-v2.5',
+          });
+          return;
+        }
+      } catch {
+        // segue para fallback
+      }
+    }
+
+    // Cartesia Sonic (baixa latência)
+    const cartesiaKey = process.env.CARTESIA_API_KEY || '';
+    if (cartesiaKey && requestedEngine === 'cartesia_sonic') {
+      try {
+        const resp = await fetch('https://api.cartesia.ai/tts/bytes', {
+          method: 'POST',
+          headers: {
+            'X-API-Key': cartesiaKey,
+            'Cartesia-Version': '2024-06-10',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model_id: 'sonic-multilingual',
+            transcript: text,
+            voice: {
+              mode: 'id',
+              id: process.env.CARTESIA_VOICE_ID || '79a125e8-cd45-4c13-8a67-188112f4dd22',
+            },
+            output_format: { container: 'mp3', bit_rate: 128000, sample_rate: 44100 },
+            language: 'pt',
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (resp.ok) {
+          const arr = Buffer.from(await resp.arrayBuffer());
+          res.json({
+            audioBase64: arr.toString('base64'),
+            mimeType: 'audio/mpeg',
+            provider: 'cartesia-sonic',
+          });
+          return;
+        }
+      } catch {
+        // segue para fallback
+      }
+    }
+
     const openaiCred = store
       ? resolveExternalCredentialForRequest(req, store, ownerUserId, undefined, 'openai')
       : getEnvProviderCredential('openai');

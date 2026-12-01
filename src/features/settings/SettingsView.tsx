@@ -72,6 +72,8 @@ import {
   saveDockMinimized,
   saveSidebarHidden,
 } from '../../services/navigationShell';
+import { UnifiedVoiceCatalogPanel } from './UnifiedVoiceCatalogPanel';
+import { GovernancePrivacyPanel } from './GovernancePrivacyPanel';
 
 const CompanionHubView = lazy(() =>
   import('../companion/CompanionHubView').then((m) => ({ default: m.CompanionHubView }))
@@ -1820,6 +1822,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               ) : (
                 <>
+              <UnifiedVoiceCatalogPanel />
+              <GovernancePrivacyPanel />
 
               <section className="jarvis-settings-card" style={{ gap: '18px' }}>
                 <div>

@@ -28,8 +28,9 @@ import { FolderIndexModal, TextSnippetModal } from './DocumentModals';
 import { BrainMapPanel } from './BrainMapPanel';
 import { AssistantFederationPanel } from './AssistantFederationPanel';
 import { SkillsCatalogPanel } from '../skills/SkillsCatalogPanel';
+import { NotebookWorkspaceView } from '../notebooks/NotebookWorkspaceView';
 
-type KnowledgeTabId = 'skills' | 'brain' | 'documents' | 'assistants';
+type KnowledgeTabId = 'skills' | 'brain' | 'documents' | 'notebooks' | 'assistants';
 
 interface KnowledgeVaultViewProps {
   onNavigate?: (tab: string) => void;
@@ -334,6 +335,18 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'notebooks'}
+          onClick={() => setActiveTab('notebooks')}
+          className={`jarvis-segmented-btn ${activeTab === 'notebooks' ? 'is-active' : ''}`}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+        >
+          <FolderPlus size={14} />
+          <span>Pastas Inteligentes</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'assistants'}
           onClick={() => setActiveTab('assistants')}
           className={`jarvis-segmented-btn ${activeTab === 'assistants' ? 'is-active' : ''}`}
@@ -353,6 +366,8 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
       )}
 
       {activeTab === 'brain' && <BrainMapPanel />}
+
+      {activeTab === 'notebooks' && <NotebookWorkspaceView />}
 
       {activeTab === 'assistants' && <AssistantFederationPanel />}
 

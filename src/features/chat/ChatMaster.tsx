@@ -38,6 +38,9 @@ import {
 } from '../../types';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { AgentRunWorkspacePanel } from './AgentRunWorkspacePanel';
+import { ExcelGenUiCard, type ExcelGenUiDashboardData } from '../assistant/ExcelGenUiCard';
+import { apiFetch } from '../../services/sessionTransport';
+import { API_BASE } from '../../services/api/client';
 import {
   fetchAgentRunDetail,
   fetchAgentRuns,
@@ -119,6 +122,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
   const [studioProjectModalOpen, setStudioProjectModalOpen] = useState(false);
   const [editingStudioProject, setEditingStudioProject] = useState<StudioProjectItem | null>(null);
   const [railRefreshTick, setRailRefreshTick] = useState(0);
+  const [chatGenUiDashboard, setChatGenUiDashboard] = useState<ExcelGenUiDashboardData | null>(null);
   const [compareMode, setCompareMode] = useState(false);
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const [sessionSettingsOpen, setSessionSettingsOpen] = useState(false);
@@ -674,6 +678,33 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             ? activeStudioProject.default_model
             : undefined;
 
+      const sheetAtt = attachments?.find((a) => /\.(xlsx|csv)$/i.test(a.name || ''));
+      if (sheetAtt && /\b(dashboard|grafico|gráfico|planilha|excel)\b/i.test(textToSend || '')) {
+        const rawPayload = sheetAtt as unknown as { base64?: string; content?: string; dataUrl?: string };
+        const b64 =
+          rawPayload.base64 ||
+          (rawPayload.dataUrl?.includes(',') ? rawPayload.dataUrl.split(',')[1] : undefined);
+        void apiFetch(`${API_BASE}/assistant/excel-dashboard`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: sheetAtt.name || 'Planilha',
+            ...(b64 ? { fileBase64: b64 } : {}),
+            rows: b64
+              ? []
+              : [
+                  { label: 'Item 1', valor: 100 },
+                  { label: 'Item 2', valor: 220 },
+                ],
+          }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: { dashboard?: ExcelGenUiDashboardData } | null) => {
+            if (data?.dashboard) setChatGenUiDashboard(data.dashboard);
+          })
+          .catch(() => {});
+      }
+
       submitStream(textToSend, effectiveModelOverride, {
         enableWebSearch: webSearchEnabled,
         assistantName,
@@ -1204,6 +1235,20 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                     }}
                   />
                 ))}
+                {chatGenUiDashboard && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <ExcelGenUiCard dashboard={chatGenUiDashboard} />
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setChatGenUiDashboard(null)}
+                      >
+                        Fechar Dashboard
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div ref={messagesEndRef} />
               </div>
             </div>

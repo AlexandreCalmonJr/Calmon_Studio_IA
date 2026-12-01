@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
+    "sidecar:python": "uvicorn server.python_sidecar.main:app --host 127.0.0.1 --port 8001",
     "build": "tsc && vite build",
     "build:analyze": "tsc && vite build",
     "build:server": "esbuild server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist-server/server.mjs --packages=external --external:vite --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\"",
@@ -20,7 +21,7 @@
     "typecheck": "tsc --noEmit",
     "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
     "lint": "tsc --noEmit",
-    "test": "tsx --test server/*.test.ts server/brain/*.test.ts server/infra/*.test.ts src/router.test.ts src/services/*.test.ts src/shared/state/*.test.ts firestore.rules.test.ts",
+    "test": "tsx --test server/*.test.ts server/brain/*.test.ts server/infra/*.test.ts server/notebooks/*.test.ts server/voice/*.test.ts server/maestro/*.test.ts server/integrations/*.test.ts server/system/*.test.ts server/mobile/*.test.ts src/router.test.ts src/services/*.test.ts src/shared/state/*.test.ts firestore.rules.test.ts",
     "test:unit": "tsx --test server/*.test.ts server/brain/*.test.ts server/infra/*.test.ts src/router.test.ts src/services/*.test.ts firestore.rules.test.ts",
     "test:server": "tsx --test server/*.test.ts server/brain/*.test.ts server/infra/*.test.ts firestore.rules.test.ts",
     "test:services": "tsx --test src/router.test.ts src/services/*.test.ts",

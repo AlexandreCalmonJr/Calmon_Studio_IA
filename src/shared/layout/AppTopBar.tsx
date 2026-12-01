@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   ShieldAlert,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import { DynamicIsland } from '../navigation/DynamicIsland';
@@ -167,6 +168,17 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
           <span>{pendingApprovalsCount}</span>
         </button>
       )}
+
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm hide-mobile"
+        title="Abrir Modo Assistente (Núcleo C)"
+        aria-label="Abrir Modo Assistente"
+        onClick={() => onNavigate('assistant')}
+      >
+        <Sparkles size={14} />
+        <span className="jarvis-topbar-hide-narrow">Assistente</span>
+      </button>
 
       <button
         type="button"

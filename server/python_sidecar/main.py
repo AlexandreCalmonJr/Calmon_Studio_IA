@@ -1,0 +1,151 @@
+"""Sidecar opcional FastAPI para Calmon Studio.
+
+Fornece:
+- GET /health: status dos motores opcionais (ONNX all-MiniLM-L6-v2, Kokoro-82M / Piper)
+- POST /embeddings: vetores 384d via sentence-transformers/ONNX (ou fallback determinístico em memória)
+- POST /tts: síntese local em memória via kokoro_onnx ou piper CLI quando instalados
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import math
+import os
+import subprocess
+from typing import List, Optional
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+app = FastAPI(title="Calmon Studio Python Sidecar", version="1.0.0")
+
+_EMBEDDER = None
+_KOKORO = None
+
+
+def _try_load_embedder():
+    global _EMBEDDER
+    if _EMBEDDER is not None:
+        return _EMBEDDER
+    try:
+        from sentence_transformers import SentenceTransformer  # type: ignore
+
+        _EMBEDDER = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+        return _EMBEDDER
+    except Exception:
+        return None
+
+
+def _deterministic_384_embedding(text: str) -> List[float]:
+    """Fallback local determinístico de 384 dimensões caso sentence-transformers não esteja instalado."""
+    dim = 384
+    vec = [0.0] * dim
+    tokens = [t for t in text.lower().split() if t] or ["vazio"]
+    for token in tokens:
+        digest = hashlib.sha256(token.encode("utf-8")).digest()
+        for i in range(0, len(digest), 2):
+            idx = ((digest[i] << 8) | digest[i + 1]) % dim
+            sign = 1.0 if (digest[i] & 1) == 0 else -1.0
+            vec[idx] += sign
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return [round(v / norm, 6) for v in vec]
+
+
+def _try_load_kokoro():
+    global _KOKORO
+    if _KOKORO is not None:
+        return _KOKORO
+    model_path = os.environ.get("KOKORO_ONNX_MODEL", "")
+    voices_path = os.environ.get("KOKORO_VOICES_BIN", "")
+    if not (model_path and voices_path and os.path.exists(model_path) and os.path.exists(voices_path)):
+        return None
+    try:
+        from kokoro_onnx import Kokoro  # type: ignore
+
+        _KOKORO = Kokoro(model_path, voices_path)
+        return _KOKORO
+    except Exception:
+        return None
+
+
+class EmbeddingRequest(BaseModel):
+    texts: List[str] = Field(..., min_length=1, max_length=64)
+
+
+class TtsRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1200)
+    voice: str = "pf_dora"
+    speed: float = 1.0
+    engine: Optional[str] = "kokoro_local"
+
+
+@app.get("/health")
+def health():
+    embedder_ready = _try_load_embedder() is not None
+    kokoro_ready = _try_load_kokoro() is not None
+    piper_bin = os.environ.get("PIPER_BIN_PATH", "")
+    piper_ready = bool(piper_bin and os.path.exists(piper_bin))
+    return {
+        "ok": True,
+        "service": "calmon-python-sidecar",
+        "embeddings": "all-MiniLM-L6-v2" if embedder_ready else "deterministic-384-fallback",
+        "tts": {
+            "kokoro_onnx": kokoro_ready,
+            "piper": piper_ready,
+        },
+    }
+
+
+@app.post("/embeddings")
+def create_embeddings(payload: EmbeddingRequest):
+    embedder = _try_load_embedder()
+    if embedder is not None:
+        vectors = embedder.encode(payload.texts, normalize_embeddings=True).tolist()
+        return {"model": "all-MiniLM-L6-v2", "dimensions": len(vectors[0]), "vectors": vectors}
+
+    vectors = [_deterministic_384_embedding(item) for item in payload.texts]
+    return {"model": "deterministic-384-fallback", "dimensions": 384, "vectors": vectors}
+
+
+@app.post("/tts")
+def synthesize_tts(payload: TtsRequest):
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Texto vazio para síntese.")
+
+    kokoro = _try_load_kokoro()
+    if kokoro is not None and payload.engine != "piper_local":
+        import io
+        import soundfile as sf  # type: ignore
+
+        samples, sample_rate = kokoro.create(text, voice=payload.voice or "pf_dora", speed=payload.speed, lang="pt-br")
+        buf = io.BytesIO()
+        sf.write(buf, samples, sample_rate, format="WAV")
+        return {
+            "audioBase64": base64.b64encode(buf.getvalue()).decode("ascii"),
+            "mimeType": "audio/wav",
+            "provider": "python-sidecar-kokoro-onnx",
+        }
+
+    piper_bin = os.environ.get("PIPER_BIN_PATH", "")
+    piper_model = os.environ.get("PIPER_MODEL_PATH", "")
+    if piper_bin and piper_model and os.path.exists(piper_bin) and os.path.exists(piper_model):
+        proc = subprocess.run(
+            [piper_bin, "--model", piper_model, "--output-raw"],
+            input=text.encode("utf-8"),
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            return {
+                "audioBase64": base64.b64encode(proc.stdout).decode("ascii"),
+                "mimeType": "audio/raw",
+                "provider": "python-sidecar-piper",
+            }
+
+    raise HTTPException(
+        status_code=503,
+        detail="Nenhum modelo ONNX/Piper carregado no sidecar Python; utilize o fallback Web Speech/Edge Neural.",
+    )

@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, shell } from 'electron';
 import pkg from 'electron-updater';
 
 const { autoUpdater } = pkg;
@@ -174,6 +174,16 @@ function setupTray(port) {
       label: `Abrir ${APP_NAME}`,
       click: () => {
         if (mainWindow) {
+          mainWindow.show();
+          mainWindow.focus();
+        }
+      },
+    },
+    {
+      label: 'Modo Assistente (Calmon)',
+      click: () => {
+        if (mainWindow) {
+          void mainWindow.loadURL(`http://127.0.0.1:${port}/assistente`);
           mainWindow.show();
           mainWindow.focus();
         }
@@ -375,6 +385,184 @@ async function bootDesktopApp() {
     });
   } catch {
     // atalho global indisponível
+  }
+
+  try {
+    ipcMain.handle('calmon:lock-workstation', (event) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      if (process.platform === 'win32') {
+        spawn('rundll32.exe', ['user32.dll,LockWorkStation'], { detached: true, stdio: 'ignore' }).unref();
+        return { ok: true };
+      }
+      return { ok: false, reason: 'Bloqueio nativo disponível apenas no Windows.' };
+    });
+
+    const ALLOWED_DESKTOP_APPS = new Set([
+      'calc.exe',
+      'notepad.exe',
+      'explorer.exe',
+      'code',
+      'spotify:',
+      'https://www.google.com',
+    ]);
+    ipcMain.handle('calmon:open-allowed-app', (event, rawTarget) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      const target = String(rawTarget || '').trim();
+      if (!ALLOWED_DESKTOP_APPS.has(target)) {
+        throw new Error('Aplicativo não autorizado pela política de segurança.');
+      }
+      if (target === 'spotify:' || target.startsWith('https://')) {
+        void shell.openExternal(target);
+      } else {
+        spawn(target, [], { detached: true, stdio: 'ignore' }).unref();
+      }
+      return { ok: true, target };
+    });
+
+    ipcMain.handle('calmon:reveal-in-explorer', (event, rawTargetPath) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      const raw = String(rawTargetPath || '').trim();
+      if (!raw || raw.includes('..') || raw.includes('\0')) {
+        throw new Error('Caminho bloqueado por proteção contra path traversal.');
+      }
+      const resolved = path.resolve(raw);
+      shell.showItemInFolder(resolved);
+      return { ok: true, path: resolved };
+    });
+
+    ipcMain.handle('calmon:open-validated-file', async (event, rawTargetPath) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      const raw = String(rawTargetPath || '').trim();
+      if (!raw || raw.includes('..') || raw.includes('\0')) {
+        throw new Error('Caminho bloqueado por proteção contra path traversal.');
+      }
+      const resolved = path.resolve(raw);
+      const errMsg = await shell.openPath(resolved);
+      return { ok: !errMsg, path: resolved, error: errMsg || undefined };
+    });
+
+    const ALLOWED_UAC_ACTIONS = new Set(['windows_update', 'winget_upgrade', 'sfc_scan']);
+    ipcMain.handle('calmon:run-uac-update', (event, rawAction) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      const action = String(rawAction || '').trim();
+      if (!ALLOWED_UAC_ACTIONS.has(action)) {
+        throw new Error('Ação administrativa não permitida.');
+      }
+      if (process.platform !== 'win32') {
+        return { ok: false, reason: 'Elevação UAC disponível apenas no Windows.' };
+      }
+      const inner =
+        action === 'winget_upgrade'
+          ? 'winget upgrade --all --accept-source-agreements --accept-package-agreements'
+          : action === 'sfc_scan'
+            ? 'sfc /scannow'
+            : 'UsoClient StartScan';
+      spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', `Start-Process powershell.exe -ArgumentList '-NoProfile -Command ${inner}' -Verb RunAs -Wait`],
+        { detached: true, stdio: 'ignore' }
+      ).unref();
+      return { ok: true, action };
+    });
+
+    ipcMain.handle('calmon:set-system-volume', (event, rawDirection) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      if (process.platform !== 'win32') {
+        return { ok: false, reason: 'Controle de volume nativo disponível apenas no Windows.' };
+      }
+      const dir = String(rawDirection || 'down');
+      const keyCode = dir === 'up' ? 175 : dir === 'mute' ? 173 : 174;
+      const psScript = `(New-Object -ComObject WScript.Shell).SendKeys([char]${keyCode})`;
+      spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+        detached: true,
+        stdio: 'ignore',
+      }).unref();
+      return { ok: true, direction: dir };
+    });
+
+    ipcMain.handle('calmon:set-audio-ducking', (event, active) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      if (process.platform !== 'win32') {
+        return { ok: false, active: Boolean(active) };
+      }
+      // Atenua/restaura discretamente 2 passos de volume quando o ducking é acionado
+      const keyCode = active ? 174 : 175;
+      const psScript = `$w = New-Object -ComObject WScript.Shell; $w.SendKeys([char]${keyCode}); $w.SendKeys([char]${keyCode})`;
+      spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+        detached: true,
+        stdio: 'ignore',
+      }).unref();
+      return { ok: true, active: Boolean(active) };
+    });
+
+    ipcMain.handle('calmon:media-key', (event, rawKey) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      if (process.platform !== 'win32') {
+        return { ok: false, reason: 'Teclas de mídia disponíveis apenas no Windows.' };
+      }
+      const key = String(rawKey || 'play_pause');
+      const keyCode = key === 'next' ? 176 : key === 'prev' ? 177 : 179;
+      const psScript = `(New-Object -ComObject WScript.Shell).SendKeys([char]${keyCode})`;
+      spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+        detached: true,
+        stdio: 'ignore',
+      }).unref();
+      return { ok: true, key };
+    });
+
+    ipcMain.handle('calmon:read-clipboard', (event) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      return { text: clipboard.readText().slice(0, 4000) };
+    });
+
+    ipcMain.handle('calmon:run-winget-install', (event, rawPackageId) => {
+      const senderUrl = event.senderFrame?.url || '';
+      if (!senderUrl.startsWith(`http://127.0.0.1:${port}`) && !senderUrl.startsWith('file://')) {
+        throw new Error('Origem IPC não autorizada.');
+      }
+      const pkg = String(rawPackageId || '').trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,80}$/.test(pkg) || pkg.includes('..')) {
+        throw new Error('Identificador winget inválido.');
+      }
+      if (process.platform !== 'win32') {
+        return { ok: false, reason: 'winget disponível apenas no Windows.' };
+      }
+      spawn(
+        'winget.exe',
+        ['install', '--id', pkg, '-e', '--accept-source-agreements', '--accept-package-agreements'],
+        { detached: true, stdio: 'ignore' }
+      ).unref();
+      return { ok: true, packageId: pkg };
+    });
+  } catch {
+    // handlers já registrados
   }
 
   try {

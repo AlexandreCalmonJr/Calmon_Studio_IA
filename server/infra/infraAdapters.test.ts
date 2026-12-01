@@ -303,7 +303,11 @@ test('McpRuntimeSupervisor performs real JSON-RPC 2.0 discoverTools and invokeTo
     store.close();
   } finally {
     httpServer.close();
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {
+      // Ignora lock transitório de handle no Windows durante cleanup de diretório temporário
+    }
   }
 });
 

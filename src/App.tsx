@@ -79,6 +79,14 @@ const UserProfileModal = lazy(() =>
 const Overview = lazy(() =>
   import('./features/overview/Overview').then((m) => ({ default: m.Overview }))
 );
+const AssistantHudView = lazy(() =>
+  import('./features/assistant/AssistantHudView').then((m) => ({ default: m.AssistantHudView }))
+);
+const MobileCompanionShell = lazy(() =>
+  import('./features/mobile/MobileCompanionShell').then((m) => ({
+    default: m.MobileCompanionShell,
+  }))
+);
 const ChatMaster = lazy(() =>
   import('./features/chat/ChatMaster').then((m) => ({ default: m.ChatMaster }))
 );
@@ -191,10 +199,11 @@ const StudiosHubView = lazy(() =>
 /**
  * Telas que ocupam toda a área útil com layout e cabeçalho internos próprios.
  */
-const FULLSCREEN_TABS = new Set(['chat', 'workflows', 'settings', 'learning', 'skills', 'store']);
-const NO_HEADER_TABS = new Set(['chat', 'workflows']);
+const FULLSCREEN_TABS = new Set(['assistant', 'chat', 'workflows', 'settings', 'learning', 'skills', 'store']);
+const NO_HEADER_TABS = new Set(['assistant', 'chat', 'workflows']);
 
 const TAB_LABELS: Record<string, { section: string; title: string }> = {
+  assistant: { section: 'Principal', title: 'Modo Assistente' },
   overview: { section: 'Principal', title: 'Visão Geral' },
   chat: { section: 'Principal', title: 'Chat e Conversas' },
   tasks: { section: 'Produtividade', title: 'Tarefas' },
@@ -880,6 +889,47 @@ const DashboardApp: React.FC = () => {
             >
               <ModuleErrorBoundary key={activeTab}>
                 <Suspense fallback={<ViewFallback />}>
+                  {activeTab === 'assistant' && (
+                    <AssistantHudView
+                      systemResources={systemResources}
+                      pendingApprovalsCount={pendingApprovalsCount}
+                      onSwitchToStudio={(targetTab) => navigate(targetTab || 'overview')}
+                      onSendToMaestro={async (promptText) => {
+                        try {
+                          const cmdRes = await apiFetch(`${API_BASE}/assistant/command`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ prompt: promptText }),
+                          });
+                          if (cmdRes.ok) {
+                            const cmdData = (await cmdRes.json()) as {
+                              reply?: string;
+                              route?: { actionKind?: string };
+                            };
+                            if (cmdData.route?.actionKind && cmdData.route.actionKind !== 'chat' && cmdData.reply) {
+                              return cmdData as unknown as import('./features/assistant/AssistantHudView').MaestroHudResponse;
+                            }
+                            if ((cmdData as { disambiguation?: unknown }).disambiguation && cmdData.reply) {
+                              return cmdData as unknown as import('./features/assistant/AssistantHudView').MaestroHudResponse;
+                            }
+                          }
+                        } catch {
+                          // fallback para chat principal
+                        }
+                        const res = await apiFetch(`${API_BASE}/chat`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            prompt: promptText,
+                            session_id: 'assistant_hud_main',
+                          }),
+                        });
+                        if (!res.ok) throw new Error('Falha ao consultar Maestro');
+                        const data = (await res.json()) as { response?: string; text?: string };
+                        return String(data.response || data.text || '').trim();
+                      }}
+                    />
+                  )}
                   {activeTab === 'overview' && (
                     <Overview
                       health={health}
@@ -1269,12 +1319,34 @@ const DashboardApp: React.FC = () => {
   );
 };
 
-export const App: React.FC = () => (
-  <AuthGate>
-    <AssistantIdentityProvider>
-      <DashboardApp />
-    </AssistantIdentityProvider>
-  </AuthGate>
-);
+export const App: React.FC = () => {
+  const isMobileCompanionRoute =
+    typeof window !== 'undefined' && tabFromLocation(window.location.pathname) === 'mobile_companion';
+
+  if (isMobileCompanionRoute) {
+    return (
+      <AssistantIdentityProvider>
+        <Suspense fallback={<ViewFallback />}>
+          <MobileCompanionShell
+            onOpenStudio={(tab) => {
+              if (typeof window !== 'undefined') {
+                window.history.pushState({}, '', pathForTab(tab || 'overview'));
+                window.location.reload();
+              }
+            }}
+          />
+        </Suspense>
+      </AssistantIdentityProvider>
+    );
+  }
+
+  return (
+    <AuthGate>
+      <AssistantIdentityProvider>
+        <DashboardApp />
+      </AssistantIdentityProvider>
+    </AuthGate>
+  );
+};
 
 export default App;

@@ -134,6 +134,10 @@ export class LocalSqliteBrainStore {
   public readonly backupsDir: string;
   public readonly workspacesDir: string;
   private readonly db: DatabaseSync;
+
+  public getDatabaseHandle(): DatabaseSync {
+    return this.db;
+  }
   private readonly workspaceStores = new Map<string, WorkspaceMemoryStore>();
   private readonly startedAtMs: number;
   private closed = false;
