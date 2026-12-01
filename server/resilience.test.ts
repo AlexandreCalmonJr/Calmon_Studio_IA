@@ -11,6 +11,8 @@ import {
 import { redactDeep, redactSecrets } from './redaction.ts';
 import { compactHistory, estimateHistoryTokens, estimateTokens } from './contextBudget.ts';
 import { IterationBudget } from './iterationBudget.ts';
+import { buildAgentRuntimeContext } from './agentRuntime.ts';
+import { reasoningEffortForComplexity } from './hybridAiEngine.ts';
 
 test('Circuit breaker: CLOSED abre em falhas, HALF_OPEN sonda e volta a CLOSED', () => {
   let now = 1_000;
@@ -246,3 +248,53 @@ test('IterationBudget sem maxTokens mantém comportamento anterior', () => {
   assert.equal(budget.tokensExhausted, false);
   assert.equal(budget.snapshot().maxTokens, 0);
 });
+
+test('reasoningEffortForComplexity mapeia complexidade para low/medium/high', () => {
+  assert.equal(reasoningEffortForComplexity('simple'), 'low');
+  assert.equal(reasoningEffortForComplexity('standard'), 'medium');
+  assert.equal(reasoningEffortForComplexity('complex'), 'high');
+});
+
+test('buildAgentRuntimeContext mantém prefixo estático idêntico entre turnos para maximizar KV-cache', () => {
+  const agent = {
+    role: 'engineer',
+    name: 'Engenheiro',
+    proper_name: 'Engenheiro Sênior',
+    system_prompt: 'Você é um engenheiro pragmático.',
+    mission: 'Resolver bugs com clareza.',
+    preferred_model: 'gpt-5',
+  };
+  const agentCore = {
+    soul_markdown: '# Identidade\nPreciso e objetivo.',
+    memory_markdown: '- Prefira TypeScript estrito.',
+  };
+
+  const turn1 = buildAgentRuntimeContext({
+    agent,
+    agentCore,
+    skillsList: [],
+    history: [{ role: 'user', content: 'Pergunta 1' }],
+    extraNotes: ['Nota dinâmica do turno 1'],
+  });
+
+  const turn2 = buildAgentRuntimeContext({
+    agent,
+    agentCore,
+    skillsList: [],
+    history: [
+      { role: 'user', content: 'Pergunta 1' },
+      { role: 'assistant', content: 'Resposta 1' },
+      { role: 'user', content: 'Pergunta 2' },
+    ],
+    extraNotes: ['Nota dinâmica totalmente diferente do turno 2'],
+  });
+
+  const staticPrefix = turn1.systemInstruction.split('Nota dinâmica')[0];
+  assert.ok(staticPrefix.length > 50);
+  assert.equal(
+    turn2.systemInstruction.startsWith(staticPrefix),
+    true,
+    'Prefixo estático (persona + SOUL + MEMORY) deve permanecer byte-a-byte idêntico entre turnos'
+  );
+});
+

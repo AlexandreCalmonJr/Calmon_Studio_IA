@@ -15,6 +15,7 @@ import {
   ModelPerformanceSummary,
 } from '../../services/api/system';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { TeamQuotasSection } from './TeamQuotasSection';
 
 type Metric = 'Custo' | 'Tokens' | 'Latência';
 type OpenMenu = 'agent' | 'metric' | 'period' | null;
@@ -761,6 +762,9 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
           {summary ? ` Total histórico: ${formatInteger(summary.total_inferences)} inferências.` : ''}
         </div>
       </section>
+
+      {/* Cotas por Usuário & Escala PostgreSQL/pgvector */}
+      <TeamQuotasSection />
     </div>
   );
 };

@@ -555,8 +555,8 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              backgroundColor: 'rgba(255, 255, 255, 0.05)',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
+              backgroundColor: 'var(--bg-input)',
+              border: '1px solid var(--border-color)',
               borderRadius: '8px',
               padding: '7px 12px',
             }}
@@ -623,7 +623,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 gap: '10px',
               }}
             >
-              <MessageSquare size={28} color="rgba(255, 255, 255, 0.2)" />
+              <MessageSquare size={28} color="var(--text-muted)" style={{ opacity: 0.45 }} />
               <span>Nenhuma conversa encontrada.</span>
             </div>
           ) : (
@@ -668,7 +668,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                           containIntrinsicSize: '0 54px',
                         }}
                         onMouseEnter={(e) => {
-                          if (!isActive) e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.04)';
+                          if (!isActive) e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
                         }}
                         onMouseLeave={(e) => {
                           if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';

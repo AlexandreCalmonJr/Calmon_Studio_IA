@@ -155,8 +155,7 @@ export function installSessionTransport(): void {
   }
   transportInstalled = true;
 
-  const wrappedFetch: typeof window.fetch = (input, init) =>
-    withSessionHeaders(rawNativeFetch, input, init);
+  const wrappedFetch: typeof window.fetch = (input, init) => apiFetch(input, init);
 
   try {
     const descriptor = Object.getOwnPropertyDescriptor(window, 'fetch');

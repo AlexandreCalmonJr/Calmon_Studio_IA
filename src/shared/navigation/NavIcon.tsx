@@ -13,6 +13,7 @@ import {
   FolderKanban,
   GitBranch,
   HelpCircle,
+  Layers,
   LayoutDashboard,
   ListTodo,
   MessageSquare,
@@ -104,6 +105,8 @@ export const NavIcon: React.FC<NavIconProps> = ({
       return <Store size={size} color={color} className={className} />;
     case 'pack_studio':
       return <Wrench size={size} color={color} className={className} />;
+    case 'studios_hub':
+      return <Layers size={size} color={color} className={className} />;
     case 'learning':
       return <HelpCircle size={size} color={color} className={className} />;
     case 'settings':

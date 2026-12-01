@@ -150,32 +150,44 @@
 
 .jarvis-popover {
   background: var(--bg-elevated);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border-hover);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  overflow: hidden;
+}
+
+.jarvis-popover__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  max-height: 280px;
+  padding: 2px 6px 4px 2px;
+  overscroll-behavior: contain;
 }
 
 .jarvis-popover__label {
-  padding: 5px 8px 3px;
-  font-size: 0.68rem;
+  padding: 5px 8px 4px;
+  font-size: 0.72rem;
   font-weight: 600;
   color: var(--text-muted);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .jarvis-popover__divider {
   height: 1px;
   background: var(--border-subtle);
   margin: 4px 2px;
+  flex-shrink: 0;
 }
 
 .jarvis-starter-grid {
@@ -1320,7 +1332,7 @@
 }
 
 .jarvis-pack-card.is-installed {
-  border-color: rgba(249, 115, 22, 0.36);
+  border-color: var(--border-accent);
 }
 
 .jarvis-kicker-text {
@@ -2297,7 +2309,7 @@
 }
 
 .jarvis-schema-card.is-dirty {
-  border-color: rgba(249, 115, 22, 0.55);
+  border-color: var(--border-accent);
 }
 
 .jarvis-schema-card-head {
@@ -2516,7 +2528,7 @@
   padding: 16px;
   border-radius: var(--radius-md);
   background: var(--bg-primary);
-  border: 1px solid rgba(249, 115, 22, 0.35);
+  border: 1px solid var(--border-accent);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3200,24 +3212,25 @@
 }
 
 
-/* Indicador de uso de contexto do chat */
+/* Indicador de uso de contexto do chat (alinhado com o compositor de 820px) */
 .jarvis-context-usage {
   display: flex;
   align-items: center;
-  gap: 8px;
-  max-width: 760px;
-  margin: 0 auto 8px;
+  gap: 10px;
+  width: 100%;
+  max-width: 820px;
+  margin: 8px auto 0;
   padding: 0 4px;
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
   user-select: none;
 }
 
 .jarvis-context-usage__track {
   flex: 1;
-  height: 4px;
+  height: 3px;
   border-radius: 999px;
-  background: var(--bg-active);
+  background: var(--border-color);
   overflow: hidden;
 }
 

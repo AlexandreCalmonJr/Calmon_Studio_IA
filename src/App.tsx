@@ -182,6 +182,11 @@ const BrainServerHubView = lazy(() =>
     default: m.BrainServerHubView,
   }))
 );
+const StudiosHubView = lazy(() =>
+  import('./features/studios/StudiosHubView').then((m) => ({
+    default: m.StudiosHubView,
+  }))
+);
 
 /**
  * Telas que ocupam toda a área útil com layout e cabeçalho internos próprios.
@@ -221,6 +226,7 @@ const TAB_LABELS: Record<string, { section: string; title: string }> = {
   github_import: { section: 'Engenharia', title: 'Importar do GitHub' },
   android_app: { section: 'Ecossistema', title: 'App Mobile Android' },
   brain_server: { section: 'Ecossistema', title: 'Cérebros & Servidor' },
+  studios_hub: { section: 'Estúdios & Extensões', title: 'Hub de Estúdios' },
   not_found: { section: 'JARVIS', title: 'Página não encontrada' },
 };
 
@@ -1014,6 +1020,9 @@ const DashboardApp: React.FC = () => {
                   {activeTab === 'brain_server' && (
                     <BrainServerHubView onNavigate={navigate} canManagePacks={canManagePacks} />
                   )}
+                  {activeTab === 'studios_hub' && (
+                    <StudiosHubView onNavigate={navigate} canAccessTab={canAccessTab} />
+                  )}
                 </Suspense>
               </ModuleErrorBoundary>
             </div>
@@ -1037,6 +1046,7 @@ const DashboardApp: React.FC = () => {
                     targetSessionId={targetChatSessionId}
                     initialPrompt={pendingChatPrompt}
                     onInitialPromptConsumed={() => setPendingChatPrompt(null)}
+                    onNavigateTab={navigate}
                   />
                 </Suspense>
               </ModuleErrorBoundary>

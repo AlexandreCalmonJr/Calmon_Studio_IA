@@ -19,8 +19,21 @@ import {
   Download,
   Film,
   FileSpreadsheet,
+  Copy,
+  Pencil,
+  RotateCw,
+  GitFork,
+  ChevronLeft,
+  FileText,
+  BookOpen,
 } from 'lucide-react';
-import { TaskStateResponse, getAgentLabel, getModelLabel, humanizeLabel } from '../../types';
+import {
+  ChatMessage,
+  MessageCitation,
+  getAgentLabel,
+  getModelLabel,
+  humanizeLabel,
+} from '../../types';
 import { CanvasArtifact } from './ArtifactCanvas';
 import { MarkdownMessage } from './MarkdownMessage';
 import { openWorkspaceFolder } from '../../services/api/workspace';
@@ -44,17 +57,16 @@ const INTENT_LABELS: Record<string, string> = {
   general_planning: 'Planejamento Geral',
 };
 
-interface ChatMessage {
-  sender: 'user' | 'jarvis';
-  text: string;
-  taskData?: TaskStateResponse;
-  timestamp: string;
-  statusMessage?: string;
-}
-
 interface MessageBubbleProps {
   message: ChatMessage;
+  messageIndex?: number;
+  availableModels?: Array<{ id: string; label: string }>;
   onOpenArtifact: (artifact: CanvasArtifact) => void;
+  onEditMessage?: (index: number, newText: string) => void;
+  onRegenerate?: (index: number, modelOverride?: string) => void;
+  onForkConversation?: (messageId?: string) => void;
+  onSwitchBranch?: (targetMessageId: string) => void;
+  onInspectCitation?: (citation: MessageCitation) => void;
 }
 
 function parseJsonPayload(rawText: string): any | null {
@@ -79,10 +91,23 @@ function parseJsonPayload(rawText: string): any | null {
   return null;
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ message, onOpenArtifact }) => {
+export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
+  message,
+  messageIndex,
+  availableModels,
+  onOpenArtifact,
+  onEditMessage,
+  onRegenerate,
+  onForkConversation,
+  onSwitchBranch,
+  onInspectCitation,
+}) => {
   const isJarvis = message.sender === 'jarvis';
   const [showReasoning, setShowReasoning] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [copiedMsg, setCopiedMsg] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState(message.text);
   const [inferenceRecords, setInferenceRecords] = useState<InferenceTelemetryRecord[]>([]);
   const [feedbackLoadingId, setFeedbackLoadingId] = useState<string | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
@@ -178,6 +203,37 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ message
       setSavingToBrain(false);
     }
   };
+
+  const handleCopyMessage = async () => {
+    const contentToCopy = displayText || message.text || '';
+    if (!contentToCopy) return;
+    try {
+      await navigator.clipboard.writeText(contentToCopy);
+      setCopiedMsg(true);
+      setTimeout(() => setCopiedMsg(false), 1800);
+    } catch {
+      notify('Não foi possível copiar a mensagem.', 'warning');
+    }
+  };
+
+  const handleSaveEdit = () => {
+    const cleaned = editDraft.trim();
+    if (!cleaned || typeof messageIndex !== 'number' || !onEditMessage) {
+      setIsEditing(false);
+      return;
+    }
+    setIsEditing(false);
+    onEditMessage(messageIndex, cleaned);
+  };
+
+  const siblingIds = Array.isArray(message.siblingIds) ? message.siblingIds : [];
+  const branchCount = Math.max(message.branchCount || 1, siblingIds.length || 1);
+  const activeSiblingIdx = message.id && siblingIds.length > 0
+    ? Math.max(0, siblingIds.indexOf(message.id))
+    : Math.max(0, (message.branchIndex || 1) - 1);
+  const telemetry = message.telemetry || null;
+  const citations = Array.isArray(message.citations) ? message.citations : [];
+  const attachments = Array.isArray(message.attachments) ? message.attachments : [];
 
   // Extrai possíveis arquivos, artefatos JSON ou diffs do texto para abrir no Canvas
   const extractArtifactInfo = (): CanvasArtifact | null => {
@@ -464,8 +520,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ message
                 >
                   <Brain size={12} color="var(--accent-light)" />
                   <span>{showReasoning ? 'Ocultar raciocínio' : 'Ver raciocínio'}</span>
+                  {typeof task.latency_ms === 'number' && task.latency_ms > 0 && (
+                    <span className="jarvis-tabular tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      · {(task.latency_ms / 1000).toFixed(1)}s
+                    </span>
+                  )}
                   {task.plan_steps && task.plan_steps.length > 0 && (
-                    <span className="jarvis-tabular" style={{ color: 'var(--text-muted)' }}>
+                    <span className="jarvis-tabular tabular-nums" style={{ color: 'var(--text-muted)' }}>
                       · {task.plan_steps.length} etapas
                     </span>
                   )}
@@ -1030,6 +1091,154 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ message
             </div>
           )}
 
+          {/* Anexos multimodais da mensagem do usuário */}
+          {!isJarvis && attachments.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+              {attachments.map((att, attIdx) => {
+                const imgSrc =
+                  att.kind === 'image'
+                    ? att.previewUrl || (att.dataBase64 ? `data:${att.mimeType};base64,${att.dataBase64}` : null)
+                    : null;
+                return imgSrc ? (
+                  <div
+                    key={`${att.name}-${attIdx}`}
+                    style={{
+                      borderRadius: '8px',
+                      overflow: 'hidden',
+                      border: '1px solid rgba(255,255,255,0.22)',
+                      maxWidth: '180px',
+                      backgroundColor: 'rgba(0,0,0,0.2)',
+                    }}
+                  >
+                    <img
+                      src={imgSrc}
+                      alt={att.name}
+                      style={{ display: 'block', width: '100%', maxHeight: '130px', objectFit: 'cover' }}
+                    />
+                    <div
+                      style={{
+                        padding: '3px 7px',
+                        fontSize: '0.68rem',
+                        color: 'rgba(255,255,255,0.9)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {att.name}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    key={`${att.name}-${attIdx}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '4px 9px',
+                      borderRadius: '6px',
+                      backgroundColor: 'rgba(255,255,255,0.14)',
+                      fontSize: '0.72rem',
+                      color: '#ffffff',
+                    }}
+                  >
+                    <FileText size={13} />
+                    <span>{att.name}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Edição inline da mensagem do usuário */}
+          {!isJarvis && isEditing && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '280px', marginTop: '6px' }}>
+              <textarea
+                rows={3}
+                value={editDraft}
+                onChange={(e) => setEditDraft(e.target.value)}
+                aria-label="Editar mensagem enviada"
+                style={{
+                  width: '100%',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255,255,255,0.28)',
+                  backgroundColor: 'rgba(0,0,0,0.24)',
+                  color: '#ffffff',
+                  padding: '8px 10px',
+                  fontSize: '0.86rem',
+                  fontFamily: 'inherit',
+                  resize: 'vertical',
+                }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditDraft(message.text);
+                    setIsEditing(false);
+                  }}
+                  className="btn btn-secondary btn-xs"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEdit}
+                  className="btn btn-primary btn-xs"
+                >
+                  Salvar e reenviar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Citações clicáveis do Projeto do Estúdio (RAG) */}
+          {isJarvis && citations.length > 0 && (
+            <div
+              data-testid="message-citations-bar"
+              style={{
+                marginTop: '12px',
+                paddingTop: '10px',
+                borderTop: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '0.72rem',
+                  color: 'var(--text-muted)',
+                  fontWeight: 600,
+                }}
+              >
+                <BookOpen size={12} />
+                Fontes do projeto:
+              </span>
+              {citations.map((cit) => (
+                <button
+                  key={`${cit.doc_id}-${cit.index}`}
+                  type="button"
+                  onClick={() => onInspectCitation?.(cit)}
+                  className="btn btn-secondary btn-xs"
+                  aria-label={`Inspecionar fonte ${cit.index}: ${cit.title}`}
+                  title={cit.excerpt}
+                >
+                  <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-light)', fontWeight: 700 }}>
+                    [{cit.index}]
+                  </span>
+                  <span style={{ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {cit.title}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {task?.approval_required && (
             <div
               style={{
@@ -1050,6 +1259,180 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ message
                 <strong>Aprovação humana requerida:</strong> A alteração no disco está pendente de autorização na{' '}
                 <b>Central de Aprovações</b>.
               </div>
+            </div>
+          )}
+        </div>
+
+        {/* Barra discreta de ações da mensagem + alternador de branches + rodapé de telemetria */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: isJarvis ? 'space-between' : 'flex-end',
+            flexWrap: 'wrap',
+            gap: '8px',
+            width: '100%',
+            marginTop: '4px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+            {branchCount > 1 && siblingIds.length > 1 && onSwitchBranch && (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '2px',
+                  marginRight: '4px',
+                  fontSize: '0.72rem',
+                  color: 'var(--text-muted)',
+                  fontFamily: 'var(--font-mono)',
+                }}
+              >
+                <button
+                  type="button"
+                  disabled={activeSiblingIdx <= 0}
+                  onClick={() => onSwitchBranch(siblingIds[activeSiblingIdx - 1])}
+                  className="btn btn-ghost btn-icon-sm"
+                  aria-label="Versão anterior da mensagem"
+                  title="Versão anterior"
+                >
+                  <ChevronLeft size={12} />
+                </button>
+                <span className="tabular-nums">
+                  {activeSiblingIdx + 1} / {branchCount}
+                </span>
+                <button
+                  type="button"
+                  disabled={activeSiblingIdx >= siblingIds.length - 1}
+                  onClick={() => onSwitchBranch(siblingIds[activeSiblingIdx + 1])}
+                  className="btn btn-ghost btn-icon-sm"
+                  aria-label="Próxima versão da mensagem"
+                  title="Próxima versão"
+                >
+                  <ChevronRight size={12} />
+                </button>
+              </div>
+            )}
+
+            {displayText && displayText.trim().length > 0 && (
+              <button
+                type="button"
+                onClick={handleCopyMessage}
+                className="btn btn-ghost btn-xs"
+                aria-label={isJarvis ? 'Copiar resposta' : 'Copiar mensagem'}
+                title="Copiar texto completo"
+              >
+                {copiedMsg ? <Check size={12} color="#4ade80" /> : <Copy size={12} />}
+                <span>{copiedMsg ? 'Copiado' : 'Copiar'}</span>
+              </button>
+            )}
+
+            {!isJarvis && onEditMessage && typeof messageIndex === 'number' && !isEditing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditDraft(message.text);
+                  setIsEditing(true);
+                }}
+                className="btn btn-ghost btn-xs"
+                aria-label="Editar mensagem"
+                title="Editar e reenviar em nova ramificação"
+              >
+                <Pencil size={12} />
+                <span>Editar</span>
+              </button>
+            )}
+
+            {isJarvis && onRegenerate && typeof messageIndex === 'number' && messageIndex > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onRegenerate(messageIndex)}
+                  className="btn btn-ghost btn-xs"
+                  aria-label="Regenerar resposta"
+                  title="Gerar outra resposta para o mesmo prompt"
+                >
+                  <RotateCw size={12} />
+                  <span>Regenerar</span>
+                </button>
+                {availableModels && availableModels.length > 0 && (
+                  <select
+                    aria-label="Regenerar resposta com outro modelo"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const chosen = e.target.value;
+                      if (chosen) {
+                        onRegenerate(messageIndex, chosen);
+                        e.target.value = '';
+                      }
+                    }}
+                    style={{
+                      backgroundColor: 'transparent',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: '6px',
+                      color: 'var(--text-muted)',
+                      fontSize: '0.7rem',
+                      padding: '2px 6px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value="">Trocar modelo…</option>
+                    {availableModels.slice(0, 12).map((m) => (
+                      <option key={m.id} value={m.id} style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-primary)' }}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
+
+            {isJarvis && onForkConversation && (
+              <button
+                type="button"
+                onClick={() => onForkConversation(message.id)}
+                className="btn btn-ghost btn-xs"
+                aria-label="Ramificar conversa a partir desta mensagem"
+                title="Criar nova conversa ramificada até este ponto"
+              >
+                <GitFork size={12} />
+                <span>Ramificar</span>
+              </button>
+            )}
+          </div>
+
+          {isJarvis && telemetry && (
+            <div
+              data-testid="message-telemetry-footer"
+              className="tabular-nums"
+              style={{
+                fontSize: '0.7rem',
+                color: 'var(--text-muted)',
+                fontFamily: 'var(--font-mono)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span>{telemetry.model}</span>
+              <span>·</span>
+              <span>{telemetry.ttft_ms} ms</span>
+              <span>·</span>
+              <span>{telemetry.tokens_per_sec} tok/s</span>
+              <span>·</span>
+              <span>{telemetry.total_tokens} tokens</span>
+              {telemetry.estimated_cost_usd > 0 ? (
+                <>
+                  <span>·</span>
+                  <span>~US$ {telemetry.estimated_cost_usd.toFixed(4)}</span>
+                </>
+              ) : (
+                <>
+                  <span>·</span>
+                  <span>Local / gratuito</span>
+                </>
+              )}
             </div>
           )}
         </div>

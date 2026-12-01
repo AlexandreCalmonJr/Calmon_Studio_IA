@@ -1,4 +1,4 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, type FunctionDeclaration } from '@google/genai';
 import { fetchWithTimeout, linkAbortSignal } from './providerHttpHelpers.ts';
 import {
   NotebookHardwareProfile,
@@ -13,16 +13,24 @@ import {
   type ResolvedExternalCredential,
 } from './providerEngine.ts';
 import type { ChatHistoryTurn } from './agentRuntime.ts';
+import type { ValidatedMultimodalAttachment } from './chatStudioLogic.ts';
 
 export interface HybridSource {
   title: string;
   url: string;
 }
 
+export type SessionThinkingOverride = 'AUTO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
+
 export interface HybridInferenceRequest {
   prompt: string;
   systemInstruction: string;
   history?: ChatHistoryTurn[];
+  attachments?: ValidatedMultimodalAttachment[];
+  thinkingLevelOverride?: SessionThinkingOverride;
+  toolDeclarations?: FunctionDeclaration[];
+  executeTool?: (name: string, args: Record<string, unknown>) => Promise<{ summary: string; data: Record<string, unknown> }>;
+  onToolStep?: (event: { tool: string; phase: 'start' | 'done'; summary: string }) => void;
   requestedModel?: string;
   fallbackModel?: string;
   routingPolicy?: 'auto_hybrid' | 'local_only' | 'online_only';
@@ -76,6 +84,27 @@ function thinkingLevelForComplexity(complexity: PromptComplexity): ThinkingLevel
   return ThinkingLevel.MEDIUM;
 }
 
+function resolveEffectiveThinkingLevel(
+  model: string,
+  complexity: PromptComplexity,
+  override?: SessionThinkingOverride
+): ThinkingLevel {
+  if (!override || override === 'AUTO') {
+    return thinkingLevelForComplexity(complexity);
+  }
+  if (override === 'LOW') return ThinkingLevel.LOW;
+  if (override === 'MEDIUM') return ThinkingLevel.MEDIUM;
+  if (override === 'HIGH') return ThinkingLevel.HIGH;
+  // XHIGH somente suportado em gemini-4-neon e gemini-4-hydrogen; outros fazem clamp para HIGH
+  if (override === 'XHIGH') {
+    if (model === 'gemini-4-neon' || model === 'gemini-4-hydrogen') {
+      return (ThinkingLevel as unknown as Record<string, ThinkingLevel>).XHIGH ?? ThinkingLevel.HIGH;
+    }
+    return ThinkingLevel.HIGH;
+  }
+  return thinkingLevelForComplexity(complexity);
+}
+
 export interface HybridInferenceResult {
   text: string;
   reasoning: string;
@@ -86,6 +115,8 @@ export interface HybridInferenceResult {
   modelUsed: string;
   fallbackOccurred: boolean;
   latencyMs: number;
+  ttftMs?: number;
+  toolCallsExecuted?: Array<{ tool: string; summary: string }>;
   routingNote?: string;
 }
 
@@ -222,9 +253,10 @@ function shouldEnableWebSearch(prompt: string, explicit?: boolean): boolean {
 
 export function buildGeminiContents(
   history: ChatHistoryTurn[] | undefined,
-  prompt: string
-): Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> {
-  const turns: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+  prompt: string,
+  attachments?: ValidatedMultimodalAttachment[]
+): Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> {
+  const turns: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
   if (Array.isArray(history)) {
     for (const h of history) {
       const content = String(h?.content || '').trim();
@@ -235,9 +267,25 @@ export function buildGeminiContents(
       });
     }
   }
+  const userParts: Array<Record<string, unknown>> = [];
+  if (Array.isArray(attachments) && attachments.length > 0) {
+    for (const att of attachments) {
+      if ((att.kind === 'image' || att.kind === 'pdf') && att.dataBase64) {
+        userParts.push({
+          inlineData: {
+            mimeType: att.mimeType,
+            data: att.dataBase64,
+          },
+        });
+      } else if (att.kind === 'text' && att.textContent) {
+        userParts.push({ text: `[Anexo: ${att.name}]\n${att.textContent}` });
+      }
+    }
+  }
+  userParts.push({ text: prompt });
   turns.push({
     role: 'user',
-    parts: [{ text: prompt }],
+    parts: userParts,
   });
   return turns;
 }
@@ -249,8 +297,9 @@ async function runOllamaChat(
   prompt: string,
   history?: ChatHistoryTurn[],
   onToken?: (chunk: string) => void,
-  externalSignal?: AbortSignal | null
-): Promise<{ text: string; reasoning: string; latencyMs: number }> {
+  externalSignal?: AbortSignal | null,
+  attachments?: ValidatedMultimodalAttachment[]
+): Promise<{ text: string; reasoning: string; latencyMs: number; ttftMs: number }> {
   const start = Date.now();
   const base = ollamaBaseUrl.replace(/\/+$/, '');
   const controller = new AbortController();
@@ -261,6 +310,26 @@ async function runOllamaChat(
     clearTimeout(timeout);
     timeout = setTimeout(() => controller.abort(), timeoutMs);
   };
+  const safeAtts = Array.isArray(attachments) ? attachments : [];
+  const textNotes = safeAtts
+    .filter((a) => a.kind === 'text' && a.textContent)
+    .map((a) => `\n\n[Anexo: ${a.name}]\n${a.textContent}`)
+    .join('');
+  const pdfFallbackNote = safeAtts.some((a) => a.kind === 'pdf')
+    ? '\n\n[Nota: PDF anexado; modelos locais Ollama podem não ler binários PDF nativamente.]'
+    : '';
+  const imageList = safeAtts
+    .filter((a) => a.kind === 'image' && a.dataBase64)
+    .map((a) => a.dataBase64 as string);
+
+  const userMessage: Record<string, unknown> = {
+    role: 'user',
+    content: `${prompt}${textNotes}${pdfFallbackNote}`,
+  };
+  if (imageList.length > 0) {
+    userMessage.images = imageList;
+  }
+
   const messages = [
     { role: 'system', content: systemInstruction },
     ...(Array.isArray(history)
@@ -268,7 +337,7 @@ async function runOllamaChat(
           .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && h.content.trim())
           .map((h) => ({ role: h.role, content: h.content }))
       : []),
-    { role: 'user', content: prompt },
+    userMessage,
   ];
 
   try {
@@ -291,41 +360,56 @@ async function runOllamaChat(
 
     if (useStream && response.body) {
       const reader = response.body.getReader();
+      const onAbortCancel = () => {
+        void reader.cancel().catch(() => {});
+      };
+      controller.signal.addEventListener('abort', onAbortCancel, { once: true });
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
       let rawAccumulated = '';
       let reasoningAccumulated = '';
       let inThinkTag = false;
+      let ttftMs: number | null = null;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        resetTimeout();
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          try {
-            const parsed = JSON.parse(trimmed) as {
-              message?: { content?: string; thinking?: string };
-              response?: string;
-            };
-            if (parsed?.message?.thinking) {
-              reasoningAccumulated += parsed.message.thinking;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          resetTimeout();
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            try {
+              const parsed = JSON.parse(trimmed) as {
+                message?: { content?: string; thinking?: string };
+                response?: string;
+              };
+              if (parsed?.message?.thinking) {
+                reasoningAccumulated += parsed.message.thinking;
+              }
+              const piece = String(parsed?.message?.content || parsed?.response || '');
+              if (!piece) continue;
+              if (ttftMs === null) ttftMs = Date.now() - start;
+              rawAccumulated += piece;
+              if (piece.includes('<think>')) inThinkTag = true;
+              if (!inThinkTag) {
+                onToken?.(piece);
+              }
+              if (piece.includes('</think>')) inThinkTag = false;
+            } catch {
+              // ignora linha parcial
             }
-            const piece = String(parsed?.message?.content || parsed?.response || '');
-            if (!piece) continue;
-            rawAccumulated += piece;
-            if (piece.includes('<think>')) inThinkTag = true;
-            if (!inThinkTag) {
-              onToken?.(piece);
-            }
-            if (piece.includes('</think>')) inThinkTag = false;
-          } catch {
-            // ignora linha parcial
           }
+        }
+      } finally {
+        controller.signal.removeEventListener('abort', onAbortCancel);
+        try {
+          reader.releaseLock();
+        } catch {
+          // lock já liberado
         }
       }
 
@@ -336,6 +420,7 @@ async function runOllamaChat(
         text: text || 'Resposta vazia retornada pelo nó Ollama local.',
         reasoning,
         latencyMs: Date.now() - start,
+        ttftMs: ttftMs ?? Date.now() - start,
       };
     }
 
@@ -348,10 +433,12 @@ async function runOllamaChat(
     const reasoning = (payload?.message?.thinking || thinkMatch?.[1] || '').trim();
     const text = rawContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
+    const elapsed = Date.now() - start;
     return {
       text: text || 'Resposta vazia retornada pelo nó Ollama local.',
       reasoning,
-      latencyMs: Date.now() - start,
+      latencyMs: elapsed,
+      ttftMs: elapsed,
     };
   } finally {
     clearTimeout(timeout);
@@ -414,8 +501,22 @@ async function runGeminiInference(
   history?: ChatHistoryTurn[],
   onToken?: (chunk: string) => void,
   externalSignal?: AbortSignal | null,
-  complexity: PromptComplexity = 'standard'
-): Promise<{ text: string; reasoning: string; sources: HybridSource[]; latencyMs: number }> {
+  complexity: PromptComplexity = 'standard',
+  options: {
+    attachments?: ValidatedMultimodalAttachment[];
+    thinkingLevelOverride?: SessionThinkingOverride;
+    toolDeclarations?: FunctionDeclaration[];
+    executeTool?: HybridInferenceRequest['executeTool'];
+    onToolStep?: HybridInferenceRequest['onToolStep'];
+  } = {}
+): Promise<{
+  text: string;
+  reasoning: string;
+  sources: HybridSource[];
+  latencyMs: number;
+  ttftMs: number;
+  toolCallsExecuted: Array<{ tool: string; summary: string }>;
+}> {
   const ai = getGeminiClient();
   if (!ai) {
     throw new Error(
@@ -426,29 +527,117 @@ async function runGeminiInference(
   const start = Date.now();
   const useSearch = enableWebSearch;
   const isGemini4 = GEMINI_4_MODELS.has(model);
+  const hasCustomTools = Boolean(options.toolDeclarations?.length && options.executeTool);
 
   const config: Record<string, any> = {
     systemInstruction,
   };
   if (externalSignal) config.abortSignal = externalSignal;
 
-  if (useSearch) {
+  if (useSearch && hasCustomTools) {
+    config.tools = [{ googleSearch: {} }, { functionDeclarations: options.toolDeclarations }];
+    config.toolConfig = { includeServerSideToolInvocations: true };
+  } else if (useSearch) {
     config.tools = [{ googleSearch: {} }];
+  } else if (hasCustomTools) {
+    config.tools = [{ functionDeclarations: options.toolDeclarations }];
   }
 
   if (isGemini4) {
     config.thinkingConfig = {
-      thinkingLevel: thinkingLevelForComplexity(complexity),
+      thinkingLevel: resolveEffectiveThinkingLevel(model, complexity, options.thinkingLevelOverride),
       includeThoughts: true,
     };
   }
 
-  const contents = buildGeminiContents(history, prompt);
+  const contents: Array<Record<string, unknown>> = buildGeminiContents(history, prompt, options.attachments);
+  const toolCallsExecuted: Array<{ tool: string; summary: string }> = [];
+
+  // Loop multi-turno de Function Calling nativo (máx. 4 rodadas) quando ferramentas estiverem ativas
+  if (hasCustomTools && options.executeTool) {
+    const thoughtParts: string[] = [];
+    const sources: HybridSource[] = [];
+    const seenUrls = new Set<string>();
+    let finalResponse: any = null;
+
+    for (let step = 0; step < 4; step += 1) {
+      const response = await ai.models.generateContent({
+        model,
+        contents: contents as any,
+        config,
+      });
+      finalResponse = response;
+
+      const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      for (const gc of rawChunks as Array<{ web?: { uri?: string; title?: string } }>) {
+        const uri = gc?.web?.uri;
+        if (!uri || seenUrls.has(uri)) continue;
+        seenUrls.add(uri);
+        sources.push({ title: gc?.web?.title || uri, url: uri });
+      }
+
+      const candidateParts = response.candidates?.[0]?.content?.parts || [];
+      for (const p of candidateParts as Array<{ text?: string; thought?: boolean }>) {
+        if (p?.thought && p.text) thoughtParts.push(p.text.trim());
+      }
+
+      const calls = response.functionCalls;
+      if (!Array.isArray(calls) || calls.length === 0) {
+        break;
+      }
+
+      // Preserva o turno exato do modelo (incluindo thought_signature)
+      if (response.candidates?.[0]?.content) {
+        contents.push(response.candidates[0].content as unknown as Record<string, unknown>);
+      }
+
+      const responseParts: Array<Record<string, unknown>> = [];
+      for (const call of calls) {
+        const toolName = String(call.name || '');
+        const toolArgs = (call.args && typeof call.args === 'object' ? call.args : {}) as Record<string, unknown>;
+        options.onToolStep?.({ tool: toolName, phase: 'start', summary: `Executando ${toolName}...` });
+        const execOut = await options.executeTool(toolName, toolArgs);
+        toolCallsExecuted.push({ tool: toolName, summary: execOut.summary });
+        options.onToolStep?.({ tool: toolName, phase: 'done', summary: execOut.summary });
+        responseParts.push({
+          functionResponse: {
+            id: call.id,
+            name: toolName,
+            response: execOut.data,
+          },
+        });
+      }
+      contents.push({ role: 'user', parts: responseParts });
+    }
+
+    const finalParts = finalResponse?.candidates?.[0]?.content?.parts || [];
+    const answerParts: string[] = [];
+    for (const part of finalParts as Array<{ text?: string; thought?: boolean; functionCall?: unknown }>) {
+      if (part?.functionCall || !part?.text || part.thought) continue;
+      answerParts.push(part.text);
+    }
+    const text = (answerParts.join('') || finalResponse?.text || '').trim() || 'O modelo concluiu sem conteúdo textual.';
+    if (onToken && text) {
+      onToken(text);
+    }
+    const elapsed = Date.now() - start;
+    const reasoning =
+      thoughtParts.join('\n\n').trim() ||
+      `Roteamento concluído em ${model}${toolCallsExecuted.length > 0 ? ` (${toolCallsExecuted.length} ferramenta(s) executada(s))` : ''}.`;
+    return {
+      text,
+      reasoning,
+      sources,
+      latencyMs: elapsed,
+      ttftMs: elapsed,
+      toolCallsExecuted,
+    };
+  }
 
   if (onToken) {
     const stream = await ai.models.generateContentStream({
       model,
-      contents,
+      contents: contents as any,
       config,
     });
 
@@ -456,21 +645,25 @@ async function runGeminiInference(
     const answerParts: string[] = [];
     const sources: HybridSource[] = [];
     const seenUrls = new Set<string>();
+    let ttftMs: number | null = null;
 
     for await (const chunk of stream) {
       const parts = chunk.candidates?.[0]?.content?.parts || [];
       let emittedFromParts = false;
-      for (const part of parts as Array<{ text?: string; thought?: boolean }>) {
-        if (!part?.text) continue;
+      for (const part of parts as Array<{ text?: string; thought?: boolean; functionCall?: unknown }>) {
+        // Separação function_call vs texto (padrão Gemini CLI): nunca vaza JSON de tool call no stream textual.
+        if (part?.functionCall || !part?.text) continue;
         if (part.thought) {
           thoughtParts.push(part.text);
         } else {
+          if (ttftMs === null) ttftMs = Date.now() - start;
           answerParts.push(part.text);
           onToken(part.text);
           emittedFromParts = true;
         }
       }
       if (!emittedFromParts && chunk.text) {
+        if (ttftMs === null) ttftMs = Date.now() - start;
         answerParts.push(chunk.text);
         onToken(chunk.text);
       }
@@ -491,18 +684,21 @@ async function runGeminiInference(
     const reasoning =
       thoughtParts.join('').trim() ||
       `Roteamento concluído em ${model}${useSearch ? ' com Google Search Grounding ativo' : ''}.`;
+    const elapsed = Date.now() - start;
 
     return {
       text: text || 'O modelo concluiu sem conteúdo textual.',
       reasoning,
       sources,
-      latencyMs: Date.now() - start,
+      latencyMs: elapsed,
+      ttftMs: ttftMs ?? elapsed,
+      toolCallsExecuted,
     };
   }
 
   const response = await ai.models.generateContent({
     model,
-    contents,
+    contents: contents as any,
     config,
   });
 
@@ -538,12 +734,49 @@ async function runGeminiInference(
     });
   }
 
+  const elapsed = Date.now() - start;
   return {
     text: text || 'O modelo concluiu sem conteúdo textual.',
     reasoning,
     sources,
-    latencyMs: Date.now() - start,
+    latencyMs: elapsed,
+    ttftMs: elapsed,
+    toolCallsExecuted,
   };
+}
+
+export function reasoningEffortForComplexity(complexity: PromptComplexity): 'low' | 'medium' | 'high' {
+  if (complexity === 'simple') return 'low';
+  if (complexity === 'complex') return 'high';
+  return 'medium';
+}
+
+function logGenAiInference(input: {
+  correlationId?: string;
+  provider: string;
+  requestedModel: string;
+  responseModel: string;
+  fallbackOccurred: boolean;
+  ttftMs: number;
+  latencyMs: number;
+  promptChars: number;
+  outputChars: number;
+}): void {
+  if (process.env.NODE_ENV === 'test') return;
+  console.info(
+    JSON.stringify({
+      event: 'gen_ai.inference_call',
+      correlation_id: input.correlationId || null,
+      'gen_ai.system': input.provider,
+      'gen_ai.request.model': input.requestedModel,
+      'gen_ai.response.model': input.responseModel,
+      fallback_occurred: input.fallbackOccurred,
+      ttft_ms: input.ttftMs,
+      latency_ms: input.latencyMs,
+      prompt_tokens_est: Math.max(1, Math.ceil(input.promptChars / 4)),
+      completion_tokens_est: Math.max(1, Math.ceil(input.outputChars / 4)),
+    })
+  );
 }
 
 export async function runHybridInference(req: HybridInferenceRequest): Promise<HybridInferenceResult> {
@@ -594,9 +827,11 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           systemInstruction: fullSystemPrompt,
           prompt: req.prompt,
           history: req.history,
+          attachments: req.attachments,
           requestedModel: requested || req.externalProvider.model,
           signal: req.signal,
           correlationId: req.correlationId,
+          reasoningEffort: reasoningEffortForComplexity(complexity),
         });
         if (req.onToken && extResult.text) {
           req.onToken(extResult.text);
@@ -611,6 +846,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           modelUsed: extResult.modelUsed,
           fallbackOccurred: false,
           latencyMs: extResult.latencyMs,
+          ttftMs: extResult.latencyMs,
         };
       } catch (extErr: any) {
         const extReason = formatReadableApiError(extErr, 'falha na API externa');
@@ -690,6 +926,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         requestedModel: req.externalProvider.model,
         signal: req.signal,
         correlationId: req.correlationId,
+        reasoningEffort: reasoningEffortForComplexity(complexity),
       });
       if (req.onToken && autoExt.text) req.onToken(autoExt.text);
       return {
@@ -740,8 +977,20 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           req.prompt,
           req.history,
           req.onToken,
-          req.signal
+          req.signal,
+          req.attachments
         );
+        logGenAiInference({
+          correlationId: req.correlationId,
+          provider: 'ollama',
+          requestedModel: localModel,
+          responseModel: localModel,
+          fallbackOccurred: false,
+          ttftMs: localResult.ttftMs,
+          latencyMs: localResult.latencyMs,
+          promptChars: req.prompt.length + fullSystemPrompt.length,
+          outputChars: localResult.text.length,
+        });
         return {
           text: localResult.text,
           reasoning: localResult.reasoning || `Processado localmente via Ollama (${localModel}) em ${ollamaUrl}.`,
@@ -752,6 +1001,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           modelUsed: localModel,
           fallbackOccurred: false,
           latencyMs: localResult.latencyMs,
+          ttftMs: localResult.ttftMs,
         };
       } catch (localErr: any) {
         const errorDetail =
@@ -840,6 +1090,14 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
       : undefined;
   const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
 
+  const geminiOptions = {
+    attachments: req.attachments,
+    thinkingLevelOverride: req.thinkingLevelOverride,
+    toolDeclarations: req.toolDeclarations,
+    executeTool: req.executeTool,
+    onToolStep: req.onToolStep,
+  };
+
   try {
     const onlineResult = await runGeminiInference(
       choice.model,
@@ -849,8 +1107,20 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
       req.history,
       req.onToken,
       req.signal,
-      complexity
+      complexity,
+      geminiOptions
     );
+    logGenAiInference({
+      correlationId: req.correlationId,
+      provider: 'gemini',
+      requestedModel: effectiveRequestedLabel,
+      responseModel: choice.model,
+      fallbackOccurred: choice.remapped,
+      ttftMs: onlineResult.ttftMs,
+      latencyMs: onlineResult.latencyMs,
+      promptChars: req.prompt.length + fullSystemPrompt.length,
+      outputChars: onlineResult.text.length,
+    });
     return {
       text: onlineResult.text,
       reasoning: onlineResult.reasoning,
@@ -861,6 +1131,8 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
       modelUsed: choice.model,
       fallbackOccurred: choice.remapped,
       latencyMs: onlineResult.latencyMs,
+      ttftMs: onlineResult.ttftMs,
+      toolCallsExecuted: onlineResult.toolCallsExecuted,
       routingNote: tierReason || (choice.remapped ? choice.reason : undefined),
     };
   } catch (primaryErr: any) {
@@ -875,7 +1147,8 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         req.history,
         req.onToken,
         req.signal,
-        complexity
+        complexity,
+        geminiOptions
       );
       return {
         text: retryResult.text,
@@ -887,6 +1160,8 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         modelUsed: fallbackCandidate,
         fallbackOccurred: true,
         latencyMs: retryResult.latencyMs,
+        ttftMs: retryResult.ttftMs,
+        toolCallsExecuted: retryResult.toolCallsExecuted,
         routingNote: `Solicitado: ${choice.model} (erro: ${primaryReason}) → Respondido por: ${fallbackCandidate} (Gemini Online).`,
       };
     }

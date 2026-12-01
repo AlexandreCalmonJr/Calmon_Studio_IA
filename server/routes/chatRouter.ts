@@ -12,7 +12,11 @@ import {
   userProfiles,
   persistStateNamespace,
 } from '../serverState.ts';
-import { runHybridInference } from '../hybridAiEngine.ts';
+import {
+  runHybridInference,
+  isGeminiApiConfigured,
+  type SessionThinkingOverride,
+} from '../hybridAiEngine.ts';
 import {
   buildAgentRuntimeContext,
   type AgentRouteEntry,
@@ -44,6 +48,15 @@ import {
   computeRunObservabilityStats,
   executeAutonomousToolLoop,
 } from '../agentToolLoop.ts';
+import {
+  validateMultimodalAttachments,
+  estimateInferenceTelemetry,
+  type ProjectCitation,
+} from '../chatStudioLogic.ts';
+import {
+  buildGeminiFunctionDeclarations,
+  executeNativeToolCall,
+} from '../nativeToolCalling.ts';
 
 export interface ChatRouterDeps {
   store: LocalSqliteBrainStore;
@@ -71,84 +84,370 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
     return serverState.workspaceProjects.find((p) => p.id === projectId) || null;
   };
 
+  const getOwner = (req: Request): string => {
+    const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+    return user?.username || 'admin';
+  };
+
   const persistChatTurnRelational = (
+    ownerUserId: string,
     session: {
       session_id: string;
       title: string;
       first_intent?: string;
       last_activity: string;
+      studio_project_id?: string | null;
+      settings?: Record<string, unknown>;
     },
     userContent: string,
     assistantContent: string,
-    agentRole?: string
-  ) => {
+    options: {
+      agentRole?: string;
+      parentMessageId?: string | null;
+      attachmentsMeta?: Array<{ name: string; mimeType: string; kind: string; sizeBytes: number }>;
+      telemetry?: Record<string, unknown> | null;
+      citations?: ProjectCitation[];
+    } = {}
+  ): { userMessageId: string; assistantMessageId: string } => {
     store.upsertChatSessionRecord({
       id: session.session_id,
+      user_id: ownerUserId,
       title: session.title,
       mode: session.first_intent || 'standard',
+      project_id: session.studio_project_id !== undefined ? session.studio_project_id : undefined,
+      settings: session.settings,
       updated_at: session.last_activity,
     });
     const ts = Date.now().toString(36);
+    const userMessageId = `${session.session_id}_u_${ts}_${crypto.randomBytes(2).toString('hex')}`;
+    const assistantMessageId = `${session.session_id}_a_${ts}_${crypto.randomBytes(2).toString('hex')}`;
     store.appendChatMessageRecord({
-      id: `${session.session_id}_u_${ts}_${crypto.randomBytes(2).toString('hex')}`,
+      id: userMessageId,
       session_id: session.session_id,
+      user_id: ownerUserId,
       role: 'user',
       content: redactSecrets(userContent),
+      parent_message_id: options.parentMessageId || null,
+      attachments: options.attachmentsMeta || [],
       created_at: session.last_activity,
     });
     store.appendChatMessageRecord({
-      id: `${session.session_id}_a_${ts}_${crypto.randomBytes(2).toString('hex')}`,
+      id: assistantMessageId,
       session_id: session.session_id,
+      user_id: ownerUserId,
       role: 'assistant',
       content: redactSecrets(assistantContent),
-      agent_role: agentRole || null,
+      agent_role: options.agentRole || null,
+      parent_message_id: userMessageId,
+      telemetry: options.telemetry || null,
+      citations: options.citations || [],
       created_at: nowIso(),
     });
+    return { userMessageId, assistantMessageId };
   };
 
-  // --- CHAT & TASKS ---
-  router.get('/chat/sessions', requireAuth, (_req: Request, res: Response) => {
-    const list = Array.from(serverState.chatSessions.values()).map((s) => ({
-      session_id: s.session_id,
-      title: s.title,
-      first_prompt: s.first_prompt,
-      task_count: s.tasks.length,
-      last_activity: s.last_activity,
-      first_intent: s.first_intent,
-    }));
-    res.json(list);
+  // --- PRE-FLIGHT DE PROVEDORES (GUIA LIMPO ANTES DE ENVIAR MENSAGEM) ---
+  router.get('/chat/preflight', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwner(req);
+    const geminiConfigured = isGeminiApiConfigured();
+    const ollamaConnected = Boolean(serverState.providerConnectivity.ollama_connected);
+    const vaultKeys = store.listProviderVaultKeys(ownerUserId);
+    const activeExternalCount = vaultKeys.filter((k) => k.is_active).length;
+    const ready = geminiConfigured || ollamaConnected || activeExternalCount > 0;
+    const guidance = ready
+      ? 'Pronto para conversar.'
+      : 'Nenhum provedor de IA está ativo agora. Configure sua chave de API em Configurações > Provedores ou conecte um modelo local via Ollama.';
+
+    res.json({
+      ready,
+      gemini_configured: geminiConfigured,
+      ollama_connected: ollamaConnected,
+      external_providers_count: activeExternalCount,
+      default_model: serverState.hybridConfig.default_model || 'gemini-4-hydrogen',
+      guidance,
+    });
+  });
+
+  // --- COMPARAÇÃO LADO A LADO DE 2 MODELOS (FASE 4) ---
+  router.post('/chat/compare', requireAuth, async (req: Request, res: Response) => {
+    const ownerUserId = getOwner(req);
+    const rlCompare = serverRateLimit('chat', ownerUserId, RATE_LIMITS.chat.limit, RATE_LIMITS.chat.windowMs);
+    if (!rlCompare.allowed) {
+      res.status(429).json({ detail: 'Limite de requisições atingido. Aguarde alguns segundos.' });
+      return;
+    }
+    const quotaCompare = store.studioExtRepo.checkUserQuota(ownerUserId);
+    if (!quotaCompare.evaluation.allowed) {
+      res.status(429).json({
+        detail: quotaCompare.evaluation.reason || 'Cota de uso excedida.',
+        quota_exceeded: true,
+      });
+      return;
+    }
+
+    const prompt = String(req.body?.prompt || '').trim();
+    const leftModel = String(req.body?.left_model || 'gemini-4-hydrogen').trim();
+    const rightModel = String(req.body?.right_model || 'gemini-3.1-flash-lite').trim();
+    const systemPrompt = String(
+      req.body?.system_prompt ||
+        'Responda em português do Brasil com clareza, objetividade e boa estrutura Markdown.'
+    ).slice(0, 6000);
+
+    if (!prompt) {
+      res.status(400).json({ detail: 'Informe um prompt para comparar os modelos.' });
+      return;
+    }
+
+    const activeHw = getActiveHardwareProfile();
+    const runSide = async (model: string) => {
+      const started = Date.now();
+      const extCred = resolveExternalCredentialForRequest(req, store, ownerUserId, model);
+      const out = await runHybridInference({
+        prompt,
+        systemInstruction: systemPrompt,
+        requestedModel: model,
+        routingPolicy: 'auto_hybrid',
+        ollamaBaseUrl: activeHw.ollama_url,
+        ollamaConnected: serverState.providerConnectivity.ollama_connected,
+        geminiConnected: serverState.providerConnectivity.gemini_connected,
+        enableWebSearch: false,
+        externalProvider: extCred,
+      });
+      const telemetry = estimateInferenceTelemetry({
+        model: out.modelUsed,
+        provider: out.provider,
+        promptChars: prompt.length + systemPrompt.length,
+        completionChars: out.text.length,
+        latencyMs: out.latencyMs || Date.now() - started,
+        ttftMs: out.ttftMs,
+      });
+      return {
+        requested_model: model,
+        model_used: out.modelUsed,
+        provider: out.provider,
+        execution_mode: out.executionMode,
+        text: out.text,
+        reasoning: out.reasoning,
+        telemetry,
+        error: null as string | null,
+      };
+    };
+
+    const [leftSettled, rightSettled] = await Promise.allSettled([runSide(leftModel), runSide(rightModel)]);
+
+    const formatSide = (model: string, settled: PromiseSettledResult<Awaited<ReturnType<typeof runSide>>>) => {
+      if (settled.status === 'fulfilled') return settled.value;
+      const errMsg = redactSecrets(
+        settled.reason instanceof Error ? settled.reason.message : String(settled.reason || 'Falha no provedor')
+      );
+      return {
+        requested_model: model,
+        model_used: model,
+        provider: 'error',
+        execution_mode: 'ONLINE' as const,
+        text: '',
+        reasoning: '',
+        telemetry: null,
+        error: errMsg,
+      };
+    };
+
+    const leftFormatted = formatSide(leftModel, leftSettled);
+    const rightFormatted = formatSide(rightModel, rightSettled);
+
+    for (const side of [leftFormatted, rightFormatted]) {
+      if (!side.error && side.telemetry) {
+        store.studioExtRepo.recordUsageLedger({
+          owner_user_id: ownerUserId,
+          provider: side.provider,
+          model: side.model_used,
+          prompt_tokens: side.telemetry.prompt_tokens,
+          completion_tokens: side.telemetry.completion_tokens,
+          total_tokens: side.telemetry.total_tokens,
+          cost_usd: side.telemetry.estimated_cost_usd,
+        });
+      }
+    }
+
+    res.json({
+      prompt,
+      left: leftFormatted,
+      right: rightFormatted,
+    });
+  });
+
+  // --- CHAT & TASKS (ISOLAMENTO ESTRITO POR USUÁRIO NO SQLITE WAL) ---
+  router.get('/chat/sessions', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwner(req);
+    const folderId = typeof req.query.folder_id === 'string' && req.query.folder_id ? req.query.folder_id : undefined;
+    const projectId =
+      typeof req.query.project_id === 'string' && req.query.project_id ? req.query.project_id : undefined;
+    const pinnedOnly = req.query.pinned === '1' || req.query.pinned === 'true';
+
+    const dbSessions = store.listChatSessionsForUser(ownerUserId, {
+      folder_id: folderId,
+      project_id: projectId,
+      pinned_only: pinnedOnly,
+    });
+
+    res.json(
+      dbSessions.map((s) => ({
+        session_id: s.session_id,
+        title: s.title,
+        first_prompt: s.last_message_preview || s.title,
+        task_count: s.message_count,
+        message_count: s.message_count,
+        last_activity: s.last_activity,
+        first_intent: s.mode,
+        pinned: s.pinned,
+        folder_id: s.folder_id,
+        studio_project_id: s.studio_project_id,
+        settings: s.settings,
+      }))
+    );
   });
 
   router.get('/chat/sessions/:id', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwner(req);
     const sessionId = String(req.params.id || '');
-    const s = serverState.chatSessions.get(sessionId);
-    if (!s) {
-      const dbMessages = store.getChatSessionMessagesRelational(sessionId);
-      res.json({ session_id: sessionId, tasks: [], messages: dbMessages });
+    const dbSession = store.getChatSessionForUser(sessionId, ownerUserId);
+    if (!dbSession) {
+      // Se existir no banco mas pertencer a outro usuário, retorna 404 para evitar vazamento
+      const existsForOther = store.getChatSessionMessagesRelational(sessionId, 1);
+      if (existsForOther.length > 0) {
+        res.status(404).json({ detail: 'Sessão não encontrada.' });
+        return;
+      }
+      res.json({
+        session_id: sessionId,
+        title: 'Nova conversa',
+        pinned: false,
+        folder_id: null,
+        studio_project_id: null,
+        settings: {},
+        tasks: [],
+        messages: [],
+      });
       return;
     }
-    res.json({ session_id: s.session_id, tasks: s.tasks, messages: s.messages });
+
+    const memSession = serverState.chatSessions.get(sessionId);
+    res.json({
+      session_id: dbSession.session_id,
+      title: dbSession.title,
+      pinned: dbSession.pinned,
+      folder_id: dbSession.folder_id,
+      studio_project_id: dbSession.studio_project_id,
+      settings: dbSession.settings,
+      tasks: memSession?.tasks || [],
+      messages: dbSession.messages,
+    });
+  });
+
+  router.patch('/chat/sessions/:id', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwner(req);
+    const sessionId = String(req.params.id || '');
+    const patchPayload = {
+      title: req.body?.title !== undefined ? String(req.body.title) : undefined,
+      pinned: req.body?.pinned !== undefined ? Boolean(req.body.pinned) : undefined,
+      folder_id: req.body?.folder_id !== undefined ? (req.body.folder_id ? String(req.body.folder_id) : null) : undefined,
+      studio_project_id:
+        req.body?.studio_project_id !== undefined
+          ? req.body.studio_project_id
+            ? String(req.body.studio_project_id)
+            : null
+          : undefined,
+      settings: req.body?.settings && typeof req.body.settings === 'object' ? req.body.settings : undefined,
+    };
+    let updated = store.patchChatSessionForUser(sessionId, ownerUserId, patchPayload);
+    if (!updated) {
+      // Se for uma aba nova ainda sem mensagens, cria a sessão para o usuário atual.
+      // upsertChatSessionRecord recusa sobrescrever sessões pertencentes a outro usuário.
+      store.upsertChatSessionRecord({
+        id: sessionId,
+        user_id: ownerUserId,
+        title: patchPayload.title || 'Nova conversa',
+        pinned: patchPayload.pinned ?? false,
+        folder_id: patchPayload.folder_id ?? null,
+        project_id: patchPayload.studio_project_id ?? null,
+        settings: patchPayload.settings || {},
+      });
+      updated = store.patchChatSessionForUser(sessionId, ownerUserId, patchPayload);
+    }
+    if (!updated) {
+      res.status(404).json({ detail: 'Sessão não encontrada.' });
+      return;
+    }
+    const mem = serverState.chatSessions.get(sessionId);
+    if (mem && updated.title) mem.title = updated.title;
+    res.json({ session: updated });
   });
 
   router.delete('/chat/sessions/:id', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwner(req);
     const sessionId = String(req.params.id || '');
+    const deleted = store.deleteChatSessionForUser(sessionId, ownerUserId);
+    if (!deleted) {
+      res.status(404).json({ detail: 'Sessão não encontrada.' });
+      return;
+    }
     serverState.chatSessions.delete(sessionId);
-    store.deleteChatSessionRecord(sessionId);
     res.json({ deleted: true });
   });
 
+  router.post('/chat/sessions/:id/fork', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwner(req);
+    const sessionId = String(req.params.id || '');
+    const upToMessageId = req.body?.up_to_message_id ? String(req.body.up_to_message_id) : null;
+    const title = req.body?.title ? String(req.body.title) : undefined;
+    const forked = store.forkChatSessionForUser(sessionId, ownerUserId, upToMessageId, title);
+    if (!forked) {
+      res.status(404).json({ detail: 'Sessão original não encontrada.' });
+      return;
+    }
+    res.status(201).json({ session: forked });
+  });
+
+  router.post('/chat/sessions/:id/branch', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwner(req);
+    const sessionId = String(req.params.id || '');
+    const targetMessageId = String(req.body?.message_id || '').trim();
+    if (!targetMessageId) {
+      res.status(400).json({ detail: 'Informe message_id para alternar o ramo.' });
+      return;
+    }
+    const switched = store.switchMessageBranchForUser(sessionId, ownerUserId, targetMessageId);
+    if (!switched) {
+      res.status(404).json({ detail: 'Ramo ou sessão não encontrado.' });
+      return;
+    }
+    const updatedSession = store.getChatSessionForUser(sessionId, ownerUserId);
+    res.json({ switched: true, session: updatedSession });
+  });
+
   router.get('/chat/search', requireAuth, (req: Request, res: Response) => {
-    const q = String(req.query.query || '').toLowerCase();
-    const hits = Array.from(serverState.chatSessions.values())
-      .filter((s) => s.title.toLowerCase().includes(q) || s.messages.some((m) => m.content.toLowerCase().includes(q)))
-      .map((s) => ({ session_id: s.session_id, title: s.title, last_activity: s.last_activity }));
+    const ownerUserId = getOwner(req);
+    const q = String(req.query.query || '').trim();
+    if (!q) {
+      res.json([]);
+      return;
+    }
+    const hits = store.searchChatForUser(ownerUserId, q, 30);
     res.json(hits);
   });
 
   router.get('/chat/sessions/:id/export', requireAuth, (req: Request, res: Response) => {
-    const s = serverState.chatSessions.get(String(req.params.id || ''));
-    const md = s
-      ? s.messages.map((m) => `### ${m.role === 'user' ? 'Você' : 'JARVIS'}\n\n${m.content}`).join('\n\n---\n\n')
+    const ownerUserId = getOwner(req);
+    const dbSession = store.getChatSessionForUser(String(req.params.id || ''), ownerUserId);
+    if (!dbSession) {
+      res.status(404).type('text/plain').send('Sessão não encontrada.');
+      return;
+    }
+    const md = dbSession.messages.length
+      ? `# ${dbSession.title}\n\n` +
+        dbSession.messages
+          .map((m) => `### ${m.role === 'user' ? 'Você' : 'Calmon IA'}\n\n${m.content}`)
+          .join('\n\n---\n\n')
       : '# Conversa vazia';
     res.type('text/markdown').send(md);
   });
@@ -161,6 +460,14 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
     const rlChat = serverRateLimit('chat', ownerUserId, RATE_LIMITS.chat.limit, RATE_LIMITS.chat.windowMs);
     if (!rlChat.allowed) {
       res.status(429).json({ detail: `Limite de mensagens atingido (${RATE_LIMITS.chat.limit}/min). Aguarde ${Math.ceil(rlChat.retryAfterMs / 1000)}s.` });
+      return;
+    }
+    const quotaChat = store.studioExtRepo.checkUserQuota(ownerUserId);
+    if (!quotaChat.evaluation.allowed) {
+      res.status(429).json({
+        detail: quotaChat.evaluation.reason || 'Cota de uso excedida.',
+        quota_exceeded: true,
+      });
       return;
     }
 
@@ -310,9 +617,29 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       const storedTask = { ...taskResponse, status: 'completed', created_at: nowIso() };
       serverState.tasksList.unshift(storedTask);
       store.upsertTaskRecord(storedTask);
-      persistChatTurnRelational(session, prompt, result.text, activeAgent.role);
+      const chatTelemetry = estimateInferenceTelemetry({
+        model: result.modelUsed,
+        provider: result.provider,
+        promptChars: prompt.length + runtimeCtx.systemInstruction.length,
+        completionChars: result.text.length,
+        latencyMs: result.latencyMs,
+        ttftMs: result.ttftMs,
+      });
+      persistChatTurnRelational(ownerUserId, session, prompt, result.text, {
+        agentRole: activeAgent.role,
+        telemetry: chatTelemetry as unknown as Record<string, unknown>,
+      });
+      store.studioExtRepo.recordUsageLedger({
+        owner_user_id: ownerUserId,
+        provider: result.provider,
+        model: result.modelUsed,
+        prompt_tokens: chatTelemetry.prompt_tokens,
+        completion_tokens: chatTelemetry.completion_tokens,
+        total_tokens: chatTelemetry.total_tokens,
+        cost_usd: chatTelemetry.estimated_cost_usd,
+      });
       persistStateNamespace(store, 'telemetry_records', serverState.telemetryRecords.slice(0, 500));
-      res.json(taskResponse);
+      res.json({ ...taskResponse, telemetry: chatTelemetry });
     } catch (err: any) {
       res.status(502).json({
         detail: redactSecrets(
@@ -333,12 +660,35 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       res.status(429).json({ detail: `Limite de mensagens atingido (${RATE_LIMITS.chat.limit}/min). Aguarde ${Math.ceil(rlStream.retryAfterMs / 1000)}s.` });
       return;
     }
+    const quotaStream = store.studioExtRepo.checkUserQuota(ownerUserId);
+    if (!quotaStream.evaluation.allowed) {
+      res.status(429).json({
+        detail: quotaStream.evaluation.reason || 'Cota de uso excedida.',
+        quota_exceeded: true,
+      });
+      return;
+    }
 
     const prompt = String(req.body?.prompt || '').trim();
     const sessionId = String(req.body?.session_id || `sess_${Date.now()}`);
     const projectId = req.body?.project_id ? String(req.body.project_id) : undefined;
+    const studioProjectId = req.body?.studio_project_id ? String(req.body.studio_project_id) : undefined;
+    const parentMessageId = req.body?.parent_message_id ? String(req.body.parent_message_id) : null;
+    const rawSessionSettings =
+      req.body?.session_settings && typeof req.body.session_settings === 'object'
+        ? (req.body.session_settings as Record<string, unknown>)
+        : {};
     const requestedModel = req.body?.model ? String(req.body.model) : undefined;
     const enableWebSearch = typeof req.body?.enable_web_search === 'boolean' ? req.body.enable_web_search : undefined;
+    const enableNativeTools = req.body?.enable_tools !== false;
+    const { valid: validatedAttachments, errors: attachmentErrors } = validateMultimodalAttachments(
+      req.body?.attachments
+    );
+    if (attachmentErrors.length > 0 && validatedAttachments.length === 0) {
+      res.status(400).json({ detail: attachmentErrors.join(' ') });
+      return;
+    }
+
     const profile = user ? userProfiles.get(user.username) : undefined;
     const assistantName = String(req.body?.assistant_name || profile?.assistantName || 'Calmon IA');
     const activeAgent = detectInvokedAgent(prompt, sessionId);
@@ -404,7 +754,39 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       mascot: primaryAgent.mascot,
     };
 
+    const dbSessionBefore = store.getChatSessionForUser(sessionId, ownerUserId);
+    const effectiveStudioProjectId = studioProjectId || dbSessionBefore?.studio_project_id || null;
+    const mergedSessionSettings: Record<string, unknown> = {
+      ...(dbSessionBefore?.settings || {}),
+      ...rawSessionSettings,
+    };
+    const memoryScope = String(mergedSessionSettings.memory_scope || 'auto');
+    const thinkingLevelOverride = (mergedSessionSettings.thinking_level
+      ? String(mergedSessionSettings.thinking_level).toUpperCase()
+      : 'AUTO') as SessionThinkingOverride;
+    const sessionSystemPromptOverride = String(mergedSessionSettings.system_prompt_override || '').trim();
+
+    const projectRag = effectiveStudioProjectId
+      ? await store.studioExtRepo.searchProjectRagSemantic(
+          ownerUserId,
+          effectiveStudioProjectId,
+          prompt,
+          {
+            geminiApiKey: isGeminiApiConfigured() ? process.env.GEMINI_API_KEY : undefined,
+            ollamaBaseUrl: activeHw.ollama_url,
+            ollamaConnected: serverState.providerConnectivity.ollama_connected,
+          },
+          4
+        )
+      : { contextBlock: '', citations: [] as ProjectCitation[], project: null, embeddingMode: 'none' };
+    const effectiveRequestedModel = requestedModel || projectRag.project?.default_model || undefined;
+
     const existingSession = serverState.chatSessions.get(sessionId);
+    const historyForContext =
+      dbSessionBefore?.messages?.length
+        ? dbSessionBefore.messages.map((m) => ({ role: m.role, content: m.content }))
+        : existingSession?.messages || [];
+
     const primaryCore = store.getAgentCore(ownerUserId, primaryAgent.role, {
       name: primaryAgent.name,
       proper_name: primaryAgent.proper_name,
@@ -412,10 +794,13 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       mission: primaryAgent.mission,
       preferred_model: primaryAgent.preferred_model,
     });
-    const relevantBrain = searchBrainMemories(serverState.brainMemories, prompt, {
-      username: ownerUserId,
-      limit: 3,
-    });
+    const relevantBrain =
+      memoryScope === 'off' || memoryScope === 'project_only'
+        ? []
+        : searchBrainMemories(serverState.brainMemories, prompt, {
+            username: ownerUserId,
+            limit: 3,
+          });
     const allowedContextPacks = serverState.contextSets.filter((cs) =>
       canAgentAccessResource(cs.allowed_agents, primaryAgent.role)
     );
@@ -431,9 +816,9 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       contextSets: allowedContextPacks,
       workspaceProject,
       projectMemories,
-      historyMessages: existingSession?.messages || [],
+      historyMessages: historyForContext,
       agentRoute: findAgentRoute(primaryAgent.role),
-      explicitChatOverride: requestedModel,
+      explicitChatOverride: effectiveRequestedModel,
       systemDefaultModel: serverState.hybridConfig.default_model,
     });
 
@@ -543,7 +928,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
 
       const multiAgentNotes: string[] = [];
 
-      // Prioridade 3: Loop autônomo de ferramentas (Sandbox + MCP aprovados) com streaming vivo de passos e log
+      // Prioridade 3: Loop autônomo de ferramentas (Sandbox + MCP aprovados) com streaming vivo de passos, log e hooks PreToolUse/PostToolUse
       const toolLoop = await executeAutonomousToolLoop({
         prompt,
         runId: durableRun.id,
@@ -554,6 +939,37 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         durableRuns,
         sandboxRunner: infra.sandboxRunner,
         mcpSupervisor: infra.mcpSupervisor,
+        hooks: {
+          preToolUse: (action) => {
+            if (!iterationBudget.consume(1)) {
+              flushBudgetWarningsToClient();
+              return false;
+            }
+            // Fail-closed: rejeita path traversal ou acesso a .git em argumentos de ferramentas MCP/Sandbox.
+            const serializedArgs =
+              action.kind === 'sandbox'
+                ? action.args.join(' ')
+                : JSON.stringify(action.args || {});
+            if (/(^|[\s/"'])\.\.(?:[\\/]|$)/.test(serializedArgs) || /(^|[\\/])\.git([\\/]|$)/i.test(serializedArgs)) {
+              store.appendAuditLog({
+                action: 'pre_tool_use_blocked',
+                actor: ownerUserId,
+                resource: action.kind === 'sandbox' ? `sandbox:${action.command}` : `mcp:${action.toolName}`,
+                detail: 'Parâmetro bloqueado por proteção contra path traversal / .git.',
+              });
+              return false;
+            }
+            return true;
+          },
+          postToolUse: (action, outcome) => {
+            store.appendAuditLog({
+              action: outcome.ok ? 'post_tool_use_ok' : 'post_tool_use_failed',
+              actor: ownerUserId,
+              resource: action.kind === 'sandbox' ? `sandbox:${action.command}` : `mcp:${action.serverName}/${action.toolName}`,
+              detail: redactSecrets(outcome.summary).slice(0, 200),
+            });
+          },
+        },
         onStep: (step) => {
           sendEvent({ type: 'run_step', run_id: durableRun.id, step });
           sendEvent({
@@ -561,7 +977,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
             run_id: durableRun.id,
             tool: step.title,
             status: step.status,
-            output: step.output_summary,
+            output: redactSecrets(step.output_summary),
           });
         },
         onArtifact: (artifact) => sendEvent({ type: 'run_artifact', run_id: durableRun.id, artifact }),
@@ -653,6 +1069,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
               strictFocus: false,
               externalProvider: specExtCred,
               signal: streamAbort.signal,
+              correlationId: (req as Request & { correlationId?: string }).correlationId,
             });
 
             agentOutputs.push({
@@ -704,6 +1121,18 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       }
       if (budgetWarnings.length > 0) multiAgentNotes.push(budgetWarnings.join('\n'));
 
+      if (projectRag.project?.system_instructions) {
+        multiAgentNotes.push(
+          `INSTRUÇÕES PERMANENTES DO PROJETO "${projectRag.project.name}":\n${projectRag.project.system_instructions}`
+        );
+      }
+      if (projectRag.contextBlock) {
+        multiAgentNotes.push(projectRag.contextBlock);
+      }
+      if (sessionSystemPromptOverride) {
+        multiAgentNotes.push(`DIRETRIZ PERSONALIZADA DESTA SESSÃO:\n${sessionSystemPromptOverride}`);
+      }
+
       const finalRuntimeCtx = buildAgentRuntimeContext({
         agent: primaryAgent,
         agentCore: primaryCore,
@@ -713,9 +1142,9 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         contextSets: allowedContextPacks,
         workspaceProject,
         projectMemories,
-        historyMessages: existingSession?.messages || [],
+        historyMessages: historyForContext,
         agentRoute: findAgentRoute(primaryAgent.role),
-        explicitChatOverride: requestedModel,
+        explicitChatOverride: effectiveRequestedModel,
         systemDefaultModel: serverState.hybridConfig.default_model,
         extraNotes: multiAgentNotes,
       });
@@ -734,10 +1163,76 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       const streamExternalCred = resolveExternalCredentialForRequest(req, store, ownerUserId, streamTargetModel);
       let streamedAnyChunk = false;
 
+      // Ativa Function Calling nativo quando o usuário pede leitura de arquivos/workspace/projeto/memória
+      const shouldOfferNativeTools =
+        enableNativeTools &&
+        Boolean(
+          workspaceProject ||
+            effectiveStudioProjectId ||
+            /\b(arquivo|arquivos|pasta|workspace|reposit[oó]rio|c[oó]digo|ler|listar|mem[oó]ria|documento|projeto|testes?)\b/i.test(
+              prompt
+            )
+        );
+      const workspaceRootForTools = workspaceProject?.path || process.cwd();
+      const nativeDeclarations = shouldOfferNativeTools
+        ? buildGeminiFunctionDeclarations({
+            includeProjectRag: Boolean(effectiveStudioProjectId),
+            includeSandbox: false,
+          })
+        : undefined;
+
       const result = await runHybridInference({
         prompt,
         systemInstruction: finalRuntimeCtx.systemInstruction,
         history: finalRuntimeCtx.history,
+        attachments: validatedAttachments,
+        thinkingLevelOverride,
+        toolDeclarations: nativeDeclarations,
+        executeTool: nativeDeclarations
+          ? async (toolName, args) => {
+              const out = await executeNativeToolCall(toolName, args, {
+                ownerUserId,
+                workspaceRoot: workspaceRootForTools,
+                studioProjectId: effectiveStudioProjectId,
+                searchProjectRag: effectiveStudioProjectId
+                  ? (q) =>
+                      store.studioExtRepo
+                        .searchProjectRag(ownerUserId, effectiveStudioProjectId, q, 4)
+                        .citations.map((c) => ({ index: c.index, title: c.title, excerpt: c.excerpt }))
+                  : undefined,
+                searchBrainMemory: (q) =>
+                  searchBrainMemories(serverState.brainMemories, q, { username: ownerUserId, limit: 4 }).map((m) => ({
+                    source: m.memory.title,
+                    snippet: m.memory.content.slice(0, 320),
+                  })),
+              });
+              return { summary: out.summary, data: out.data };
+            }
+          : undefined,
+        onToolStep: (ev) => {
+          if (ev.phase === 'start') {
+            sendEvent({ type: 'status', message: ev.summary });
+          } else {
+            const toolStep = durableRuns.recordStep({
+              runId: durableRun.id,
+              stepIndex: stepCursor++,
+              kind: 'mcp',
+              title: `Ferramenta · ${ev.tool}`,
+              status: 'completed',
+              durationMs: 12,
+              inputSummary: ev.tool,
+              outputSummary: ev.summary,
+            });
+            sendEvent({ type: 'run_step', run_id: durableRun.id, step: toolStep });
+            sendEvent({
+              type: 'tool_output',
+              run_id: durableRun.id,
+              tool: ev.tool,
+              status: 'completed',
+              output: ev.summary,
+            });
+          }
+        },
         requestedModel: streamTargetModel,
         fallbackModel: finalRuntimeCtx.resolvedModel.fallbackModel,
         routingPolicy: primaryAgent.routing_policy,
@@ -975,7 +1470,46 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       const storedStreamTask = { ...taskData, status: 'completed', created_at: nowIso() };
       serverState.tasksList.unshift(storedStreamTask);
       store.upsertTaskRecord(storedStreamTask);
-      persistChatTurnRelational(session, prompt, result.text, primaryAgent.role);
+      const turnTelemetry = estimateInferenceTelemetry({
+        model: result.modelUsed,
+        provider: result.provider,
+        promptChars: prompt.length + finalRuntimeCtx.systemInstruction.length + historyChars,
+        completionChars: result.text.length,
+        latencyMs: result.latencyMs,
+        ttftMs: result.ttftMs,
+      });
+      const attachmentsMeta = validatedAttachments.map((a) => ({
+        name: a.name,
+        mimeType: a.mimeType,
+        kind: a.kind,
+        sizeBytes: a.sizeBytes,
+      }));
+      const persistedIds = persistChatTurnRelational(
+        ownerUserId,
+        {
+          ...session,
+          studio_project_id: effectiveStudioProjectId,
+          settings: mergedSessionSettings,
+        },
+        prompt,
+        result.text,
+        {
+          agentRole: primaryAgent.role,
+          parentMessageId,
+          attachmentsMeta,
+          telemetry: turnTelemetry as unknown as Record<string, unknown>,
+          citations: projectRag.citations,
+        }
+      );
+      store.studioExtRepo.recordUsageLedger({
+        owner_user_id: ownerUserId,
+        provider: result.provider,
+        model: result.modelUsed,
+        prompt_tokens: turnTelemetry.prompt_tokens,
+        completion_tokens: turnTelemetry.completion_tokens,
+        total_tokens: turnTelemetry.total_tokens,
+        cost_usd: turnTelemetry.estimated_cost_usd,
+      });
       persistStateNamespace(store, 'telemetry_records', serverState.telemetryRecords.slice(0, 500));
       persistStateNamespace(store, 'brain_memories', serverState.brainMemories.slice(0, 250));
 
@@ -1012,6 +1546,10 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         task_data: taskData,
         final_summary: result.text,
         sources: result.sources,
+        citations: projectRag.citations,
+        telemetry: turnTelemetry,
+        user_message_id: persistedIds.userMessageId,
+        assistant_message_id: persistedIds.assistantMessageId,
         execution_mode: result.executionMode,
         provider: result.provider,
         requested_model: result.requestedModel,

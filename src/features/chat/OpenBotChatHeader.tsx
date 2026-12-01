@@ -5,12 +5,13 @@ import {
   Plus,
   X,
   Cpu,
-  FolderGit2,
-  Download,
+  FolderKanban,
   Check,
   ChevronDown,
-  Globe,
   Sparkles,
+  Columns2,
+  BookMarked,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { FormattedChatModel } from '../../services/chatModels';
 
@@ -30,13 +31,14 @@ interface OpenBotChatHeaderProps {
   selectedModel: string;
   onSelectModel: (model: string) => void;
   availableModels?: FormattedChatModel[];
-  activeProjectId?: string | null;
-  activeProjectName?: string | null;
-  onDetachProject?: () => void;
-  onOpenProjectModal?: () => void;
-  onExportChat?: () => void;
-  webSearchEnabled?: boolean;
-  onToggleWebSearch?: () => void;
+  activeStudioProjectName?: string | null;
+  onClearStudioProject?: () => void;
+  compareMode?: boolean;
+  onToggleCompare?: () => void;
+  onOpenPromptLibrary?: () => void;
+  sessionSettingsOpen?: boolean;
+  hasCustomSettings?: boolean;
+  onToggleSessionSettings?: () => void;
   onOpenArtifactStudio?: () => void;
   workspaceOpen?: boolean;
   onToggleWorkspace?: () => void;
@@ -65,20 +67,20 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
   selectedModel,
   onSelectModel,
   availableModels,
-  activeProjectId,
-  activeProjectName,
-  onDetachProject,
-  onOpenProjectModal,
-  onExportChat,
-  webSearchEnabled = false,
-  onToggleWebSearch,
+  activeStudioProjectName,
+  onClearStudioProject,
+  compareMode = false,
+  onToggleCompare,
+  onOpenPromptLibrary,
+  sessionSettingsOpen = false,
+  hasCustomSettings = false,
+  onToggleSessionSettings,
   onOpenArtifactStudio,
   workspaceOpen = false,
   onToggleWorkspace,
   workspaceStepCount = 0,
   workspaceRunning = false,
   recoverableRunsCount = 0,
-  compactHeader = false,
 }) => {
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
@@ -111,23 +113,23 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
       style={{
         height: 'calc(var(--topbar-height) - 4px)',
         margin: '10px 16px 0',
-        padding: '0 16px',
+        padding: '0 14px',
         background: 'var(--topbar-glass-bg, rgba(18,22,32,0.80))',
         backdropFilter: 'blur(20px) saturate(180%)',
         WebkitBackdropFilter: 'blur(20px) saturate(180%)',
         border: '1px solid var(--topbar-glass-border, rgba(255,255,255,0.09))',
-        borderRadius: '18px',
+        borderRadius: '16px',
         boxShadow: 'var(--topbar-glass-shadow, 0 4px 28px rgba(0,0,0,0.30))',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         flexShrink: 0,
-        gap: '12px',
+        gap: '10px',
         zIndex: 60,
         position: 'relative',
       }}
     >
-      {/* Esquerda: Toggle Gaveta + Abas de Conversa */}
+      {/* Esquerda: Toggle Rail + Abas de Conversa */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
         <button
           type="button"
@@ -158,15 +160,6 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
                 onClick={() => onSelectTab(tab.id)}
                 className={`openbot-tab-pill ${isActive ? 'is-active' : ''}`}
               >
-                <span
-                  style={{
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    backgroundColor: isActive ? 'var(--accent-light)' : 'var(--text-muted)',
-                    flexShrink: 0,
-                  }}
-                />
                 <span
                   style={{
                     maxWidth: '140px',
@@ -206,62 +199,64 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
             <Plus size={14} />
           </button>
         </div>
-      </div>
 
-      {/* Centro: Orb de IA animado com a letra C (oculto em modo split/compacto para evitar colisão com botões) */}
-      {!compactHeader && <div />}
-
-      {/* Direita: Projeto, Seletor de Modelo e Exportação */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-        {activeProjectId ? (
+        {activeStudioProjectName && (
           <div
             style={{
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
+              padding: '3px 8px',
+              borderRadius: '6px',
               backgroundColor: 'var(--accent-soft)',
               border: '1px solid var(--border-accent)',
-              padding: '4px 10px',
-              borderRadius: 'var(--radius-md)',
-              fontSize: '0.76rem',
+              fontSize: '0.73rem',
               color: 'var(--text-primary)',
+              flexShrink: 0,
             }}
           >
-            <FolderGit2 size={13} color="var(--accent-light)" />
-            <span style={{ fontWeight: 600 }}>{activeProjectName || activeProjectId}</span>
-            {onDetachProject && (
+            <FolderKanban size={12} color="var(--accent-light)" />
+            <span style={{ fontWeight: 600 }}>{activeStudioProjectName}</span>
+            {onClearStudioProject && (
               <button
                 type="button"
-                onClick={onDetachProject}
+                onClick={onClearStudioProject}
                 className="btn btn-ghost btn-icon-sm"
-                title="Desvincular projeto"
-                aria-label="Desvincular projeto"
+                aria-label="Sair do Projeto do Estúdio ativo"
               >
-                <X size={12} />
+                <X size={11} />
               </button>
             )}
           </div>
-        ) : onOpenProjectModal ? (
-          <button
-            type="button"
-            onClick={onOpenProjectModal}
-            className="btn btn-secondary btn-sm hide-mobile"
-          >
-            <FolderGit2 size={13} />
-            <span>Projeto</span>
-          </button>
-        ) : null}
+        )}
+      </div>
 
-        {onToggleWebSearch && (
+      {/* Direita: Ferramentas enxutas sem duplicação com o menu + do compositor */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+        {onToggleCompare && (
           <button
             type="button"
-            data-testid="toggle-web-search-btn"
-            onClick={onToggleWebSearch}
-            className={`btn btn-sm ${webSearchEnabled ? 'btn-primary' : 'btn-secondary'}`}
-            title={webSearchEnabled ? 'Pesquisa Web ao vivo ativada' : 'Ativar Pesquisa Web ao vivo (Gemini)'}
+            data-testid="toggle-compare-models-btn"
+            onClick={onToggleCompare}
+            aria-pressed={compareMode}
+            className={`btn btn-sm ${compareMode ? 'btn-primary' : 'btn-ghost'}`}
+            title="Comparar 2 modelos lado a lado"
           >
-            <Globe size={13} />
-            <span className="hide-mobile">{webSearchEnabled ? 'Web: ON' : 'Pesquisa Web'}</span>
+            <Columns2 size={14} />
+            <span className="hide-mobile">Comparar</span>
+          </button>
+        )}
+
+        {onOpenPromptLibrary && (
+          <button
+            type="button"
+            data-testid="open-prompt-library-btn"
+            onClick={onOpenPromptLibrary}
+            className="btn btn-ghost btn-sm"
+            title="Abrir Biblioteca de Prompts versionada (/prompt)"
+          >
+            <BookMarked size={14} />
+            <span className="hide-mobile">Prompts</span>
           </button>
         )}
 
@@ -270,10 +265,10 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
             type="button"
             data-testid="open-artifact-studio-btn"
             onClick={onOpenArtifactStudio}
-            className="btn btn-secondary btn-sm"
-            title="Abrir Estúdio de Artefatos (.PPTX, .PDF, .PNG)"
+            className="btn btn-ghost btn-sm"
+            title="Abrir Canvas de Artefatos"
           >
-            <Sparkles size={13} color="var(--accent-light)" />
+            <Sparkles size={14} color="var(--accent-light)" />
             <span className="hide-mobile">Artefatos</span>
           </button>
         )}
@@ -284,26 +279,30 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
             data-testid="chat-toggle-workspace-btn"
             onClick={onToggleWorkspace}
             aria-pressed={workspaceOpen}
-            className={`btn btn-sm ${workspaceOpen ? 'btn-primary' : 'btn-secondary'}`}
-            title="Abrir painel ao vivo de execução, arquivos, sandbox e checkpoints"
+            className={`btn btn-sm ${workspaceOpen ? 'btn-primary' : 'btn-ghost'}`}
+            title="Abrir painel ao vivo de execução e checkpoints"
           >
-            <PanelRight size={13} />
+            <PanelRight size={14} />
             <span className="hide-mobile">Workspace</span>
             {(workspaceRunning || workspaceStepCount > 0 || recoverableRunsCount > 0) && (
-              <span
-                className="tabular-nums"
-                style={{
-                  fontSize: '0.68rem',
-                  fontWeight: 700,
-                  padding: '0 5px',
-                  borderRadius: '6px',
-                  backgroundColor: workspaceOpen ? 'rgba(255,255,255,0.22)' : 'var(--accent-soft)',
-                  color: workspaceOpen ? '#ffffff' : 'var(--accent-light)',
-                }}
-              >
-                {workspaceRunning ? 'Ao vivo' : recoverableRunsCount > 0 ? `${recoverableRunsCount}!` : workspaceStepCount}
+              <span className="tabular-nums" style={{ fontSize: '0.7rem', fontWeight: 700, opacity: 0.85 }}>
+                · {workspaceRunning ? 'Ao vivo' : recoverableRunsCount > 0 ? `${recoverableRunsCount}!` : workspaceStepCount}
               </span>
             )}
+          </button>
+        )}
+
+        {onToggleSessionSettings && (
+          <button
+            type="button"
+            data-testid="toggle-session-settings-btn"
+            onClick={onToggleSessionSettings}
+            aria-pressed={sessionSettingsOpen}
+            className={`btn btn-icon-sm ${sessionSettingsOpen || hasCustomSettings ? 'btn-secondary is-active' : 'btn-ghost'}`}
+            title="Ajustes da sessão (ThinkingLevel, memória e system prompt)"
+            aria-label="Ajustes da sessão"
+          >
+            <SlidersHorizontal size={14} />
           </button>
         )}
 
@@ -317,9 +316,9 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
             title="Trocar modelo de inteligência artificial"
           >
             <Cpu size={13} color="var(--accent-light)" />
-            <span style={{ fontWeight: 500, maxWidth: '170px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span style={{ fontWeight: 500, maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {selectedModel === 'auto'
-                ? 'Automático (Agente)'
+                ? 'Automático'
                 : activeModelObj
                   ? activeModelObj.label
                   : selectedModel}
@@ -334,7 +333,7 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
                 position: 'absolute',
                 top: '38px',
                 right: 0,
-                width: '310px',
+                width: '300px',
                 backgroundColor: 'var(--bg-elevated)',
                 border: '1px solid var(--border-color)',
                 borderRadius: 'var(--radius-lg)',
@@ -429,18 +428,6 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
             </div>
           )}
         </div>
-
-        {onExportChat && (
-          <button
-            type="button"
-            onClick={onExportChat}
-            className="btn btn-ghost btn-icon-sm"
-            title="Exportar conversa em Markdown (.md)"
-            aria-label="Exportar conversa"
-          >
-            <Download size={15} />
-          </button>
-        )}
       </div>
     </header>
   );

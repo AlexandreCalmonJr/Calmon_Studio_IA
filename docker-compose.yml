@@ -46,7 +46,7 @@ services:
     volumes:
       - jarvis_brain_storage:/app/storage
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/v1/brain/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/livez"]
       interval: 20s
       timeout: 5s
       retries: 3

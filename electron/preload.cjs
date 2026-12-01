@@ -7,5 +7,5 @@ const { contextBridge } = require('electron');
 contextBridge.exposeInMainWorld('calmonDesktop', {
   isDesktop: true,
   platform: process.platform,
-  appVersion: process.env.CALMON_APP_VERSION || '3.0.1',
+  appVersion: process.env.CALMON_APP_VERSION || '3.2.0',
 });

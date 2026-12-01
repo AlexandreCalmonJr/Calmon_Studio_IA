@@ -166,10 +166,26 @@ export function handleGlobalServerError(
   const statusCode = rawCode >= 400 && rawCode < 600 ? rawCode : 500;
 
   // Nunca expõe stack trace; redige credenciais acidentais na mensagem e
-  // adiciona `code` estável quando o erro o fornece (formato { error, code }).
+  // garante formato padronizado { detail, code } (mantendo `error` por compatibilidade).
   const safeDetail = redactSecrets(safeMessage || 'Internal Server Error');
-  const code = typeof err?.code === 'string' && err.code.trim() ? err.code.trim() : undefined;
-  res.status(statusCode).json(code ? { error: safeDetail, detail: safeDetail, code } : { error: safeDetail });
+  const fallbackCode =
+    statusCode === 400
+      ? 'bad_request'
+      : statusCode === 401
+        ? 'unauthorized'
+        : statusCode === 403
+          ? 'forbidden'
+          : statusCode === 404
+            ? 'not_found'
+            : statusCode === 422
+              ? 'unprocessable_entity'
+              : statusCode === 429
+                ? 'rate_limited'
+                : statusCode >= 500
+                  ? 'internal_error'
+                  : 'api_error';
+  const code = typeof err?.code === 'string' && err.code.trim() ? err.code.trim() : fallbackCode;
+  res.status(statusCode).json({ detail: safeDetail, error: safeDetail, code });
 }
 
 export function requireRole(
@@ -236,6 +252,9 @@ export function resolveSafeProjectFilePath(baseDir: string, relativePath: string
   const cleaned = String(relativePath || '').replace(/\\/g, '/').replace(/^\/+/, '').trim();
   if (!cleaned || cleaned.includes('\0')) {
     throw new Error('Caminho de arquivo inválido.');
+  }
+  if (/(^|\/)\.git(\/|$)/i.test(cleaned)) {
+    throw new Error('Acesso direto ao diretório interno .git não é permitido.');
   }
   const resolvedBase = path.resolve(baseDir);
   const resolvedTarget = path.resolve(resolvedBase, cleaned);

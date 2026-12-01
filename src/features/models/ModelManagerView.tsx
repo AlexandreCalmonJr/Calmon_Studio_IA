@@ -30,6 +30,7 @@ import { ModelQualityPanel } from './ModelQualityPanel';
 import { HardwareAdvisorPanel } from './HardwareAdvisorPanel';
 import { ModelArenaPanel } from './ModelArenaPanel';
 import { HardwareAdvisorView } from '../hardware/HardwareAdvisorView';
+import { ProviderDiagnosticsPanel } from './ProviderDiagnosticsPanel';
 
 type ModelsTabId = 'advisor' | 'hardware' | 'arena' | 'hub' | 'local' | 'quality' | 'recommendations';
 type ModelsUiMode = 'simple' | 'advanced';
@@ -287,13 +288,16 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
   const renderTabContent = () => (
     <>
       {activeTab === 'advisor' && (
-        <HardwareAdvisorPanel
-          advisor={advisor}
-          loading={loading}
-          sectionMode="providers_hardware"
-          onAdvisorUpdated={(next) => void handleAdvisorUpdated(next)}
-          onRecommendationsApplied={() => void loadData()}
-        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
+          <ProviderDiagnosticsPanel />
+          <HardwareAdvisorPanel
+            advisor={advisor}
+            loading={loading}
+            sectionMode="providers_hardware"
+            onAdvisorUpdated={(next) => void handleAdvisorUpdated(next)}
+            onRecommendationsApplied={() => void loadData()}
+          />
+        </div>
       )}
 
       {activeTab === 'hardware' && <HardwareAdvisorView embedded />}

@@ -325,13 +325,13 @@ export interface ChannelBindingModel {
   updated_at: string;
 }
 
-export const BRAIN_SCHEMA_VERSION = '2.1.0';
+export const BRAIN_SCHEMA_VERSION = '2.3.0';
 
 /**
  * Versão numérica do schema para controle via PRAGMA user_version.
  * Incrementar sempre que uma nova migration for adicionada à lista SCHEMA_MIGRATIONS.
  */
-export const SCHEMA_USER_VERSION = 3;
+export const SCHEMA_USER_VERSION = 5;
 
 /**
  * Lista ordenada de migrations (v0→v1, v1→v2, etc.).
@@ -482,6 +482,143 @@ CREATE INDEX IF NOT EXISTS idx_run_artifacts_run ON run_artifacts(run_id, create
 CREATE INDEX IF NOT EXISTS idx_sandbox_sessions_user ON sandbox_sessions(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_scheduled_jobs_enabled ON scheduled_jobs(enabled, next_run_at);
 CREATE INDEX IF NOT EXISTS idx_channel_bindings_provider ON channel_bindings(provider, external_chat_id);
+`,
+  },
+  {
+    version: 4,
+    description: 'Adiciona chat_folders, studio_projects, studio_project_documents, prompt_templates, prompt_versions e artifact_versions',
+    sql: `
+CREATE TABLE IF NOT EXISTS chat_folders (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '#3b82f6',
+  position INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS studio_projects (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  system_instructions TEXT NOT NULL DEFAULT '',
+  default_model TEXT NOT NULL DEFAULT '',
+  default_agent_role TEXT NOT NULL DEFAULT 'jarvis_master',
+  color TEXT NOT NULL DEFAULT '#3b82f6',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS studio_project_documents (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES studio_projects(id) ON DELETE CASCADE,
+  owner_user_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  source_type TEXT NOT NULL DEFAULT 'markdown',
+  content TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS prompt_templates (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Geral',
+  description TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL,
+  variables_json TEXT NOT NULL DEFAULT '[]',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  version INTEGER NOT NULL DEFAULT 1,
+  usage_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS prompt_versions (
+  id TEXT PRIMARY KEY,
+  prompt_id TEXT NOT NULL REFERENCES prompt_templates(id) ON DELETE CASCADE,
+  version_number INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  variables_json TEXT NOT NULL DEFAULT '[]',
+  change_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS artifact_versions (
+  id TEXT PRIMARY KEY,
+  artifact_id TEXT NOT NULL,
+  owner_user_id TEXT NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '',
+  version_number INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'code',
+  language TEXT NOT NULL DEFAULT 'text',
+  content TEXT NOT NULL,
+  edit_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_folders_owner ON chat_folders(owner_user_id, position ASC);
+CREATE INDEX IF NOT EXISTS idx_studio_projects_owner ON studio_projects(owner_user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_studio_project_docs_project ON studio_project_documents(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_prompt_templates_owner ON prompt_templates(owner_user_id, usage_count DESC);
+CREATE INDEX IF NOT EXISTS idx_prompt_versions_prompt ON prompt_versions(prompt_id, version_number DESC);
+CREATE INDEX IF NOT EXISTS idx_artifact_versions_lookup ON artifact_versions(artifact_id, owner_user_id, version_number DESC);
+`,
+  },
+  {
+    version: 5,
+    description: 'Pilares 1–4: Chunks vetoriais para RAG de Projetos, cotas/ledger por usuário e preferências de foco do Hub de Estúdios',
+    sql: `
+CREATE TABLE IF NOT EXISTS studio_project_chunks (
+  id TEXT PRIMARY KEY,
+  doc_id TEXT NOT NULL REFERENCES studio_project_documents(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES studio_projects(id) ON DELETE CASCADE,
+  owner_user_id TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL DEFAULT 0,
+  content TEXT NOT NULL,
+  embedding_json TEXT NOT NULL DEFAULT '[]',
+  embedding_model TEXT NOT NULL DEFAULT 'local-hybrid-256',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_quotas (
+  owner_user_id TEXT PRIMARY KEY,
+  daily_request_limit INTEGER NOT NULL DEFAULT 250,
+  monthly_cost_limit_usd REAL NOT NULL DEFAULT 25.0,
+  max_tokens_per_request INTEGER NOT NULL DEFAULT 32000,
+  enforcement_mode TEXT NOT NULL DEFAULT 'enforce',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS usage_ledger (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT 'gemini',
+  model TEXT NOT NULL DEFAULT '',
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  total_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS studio_module_usage (
+  owner_user_id TEXT NOT NULL,
+  module_id TEXT NOT NULL,
+  open_count INTEGER NOT NULL DEFAULT 0,
+  is_favorite INTEGER NOT NULL DEFAULT 0,
+  last_opened_at TEXT NOT NULL,
+  PRIMARY KEY (owner_user_id, module_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_studio_project_chunks_project ON studio_project_chunks(project_id, owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_studio_project_chunks_doc ON studio_project_chunks(doc_id);
+CREATE INDEX IF NOT EXISTS idx_usage_ledger_owner_created ON usage_ledger(owner_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_studio_module_usage_owner ON studio_module_usage(owner_user_id, is_favorite DESC, open_count DESC);
 `,
   },
 ];
@@ -643,6 +780,10 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
   user_id TEXT NOT NULL DEFAULT 'admin',
   title TEXT NOT NULL,
   mode TEXT NOT NULL DEFAULT 'standard',
+  pinned INTEGER NOT NULL DEFAULT 0,
+  folder_id TEXT,
+  project_id TEXT,
+  settings_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -653,6 +794,12 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   role TEXT NOT NULL,
   content TEXT NOT NULL,
   agent_role TEXT,
+  parent_message_id TEXT,
+  branch_index INTEGER NOT NULL DEFAULT 0,
+  is_active_branch INTEGER NOT NULL DEFAULT 1,
+  attachments_json TEXT NOT NULL DEFAULT '[]',
+  telemetry_json TEXT,
+  citations_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );
 
@@ -900,6 +1047,16 @@ export const CORE_SQLITE_TABLES = [
   'sandbox_sessions',
   'scheduled_jobs',
   'channel_bindings',
+  'chat_folders',
+  'studio_projects',
+  'studio_project_documents',
+  'prompt_templates',
+  'prompt_versions',
+  'artifact_versions',
+  'studio_project_chunks',
+  'user_quotas',
+  'usage_ledger',
+  'studio_module_usage',
 ] as const;
 
 export const WORKSPACE_SQLITE_TABLES = [

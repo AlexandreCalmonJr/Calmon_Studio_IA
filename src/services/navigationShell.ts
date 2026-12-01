@@ -38,6 +38,7 @@ export type NavIconKey =
   | 'skills'
   | 'store'
   | 'pack_studio'
+  | 'studios_hub'
   | 'learning'
   | 'settings';
 
@@ -189,6 +190,18 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     launchpadOnly: true,
   },
 
+  // Estúdios & Extensões (Hub Unificado)
+  {
+    id: 'studios_hub',
+    label: 'Hub de Estúdios',
+    shortLabel: 'Estúdios',
+    description: 'Catálogo pesquisável de estúdios de mídia, engenharia, governança e dispositivos.',
+    groupId: 'engineering',
+    groupTitle: 'Engenharia & Ecossistema',
+    iconKey: 'studios_hub',
+    color: '#6366f1',
+    isSimpleCore: true,
+  },
   // Engenharia & Ecossistema
   {
     id: 'workspace',

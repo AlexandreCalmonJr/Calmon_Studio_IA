@@ -1,7 +1,30 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Search, Plus, Trash2, ChevronDown, Check, MessageSquare } from 'lucide-react';
-import { fetchChatSessions, deleteChatSession, fetchAgents } from '../../api';
-import { AgentInfo, ChatSessionItem } from '../../types';
+import {
+  Search,
+  Plus,
+  Trash2,
+  ChevronDown,
+  ChevronRight,
+  Check,
+  MessageSquare,
+  Pin,
+  Folder,
+  FolderPlus,
+  FolderKanban,
+  Pencil,
+  Settings2,
+} from 'lucide-react';
+import {
+  fetchChatSessions,
+  deleteChatSession,
+  patchChatSession,
+  fetchChatFolders,
+  createChatFolder,
+  deleteChatFolder,
+  fetchStudioProjects,
+  fetchAgents,
+} from '../../api';
+import { AgentInfo, ChatFolderItem, ChatSessionItem, StudioProjectItem } from '../../types';
 import {
   getLocalSessionsCatalog,
   removeSessionLocally,
@@ -22,6 +45,10 @@ interface OpenBotConversationRailProps {
   onSelectSession: (sessionId: string, titleHint?: string) => void;
   onNewChat: () => void;
   isCollapsed?: boolean;
+  activeStudioProjectId?: string | null;
+  onSelectStudioProject?: (project: StudioProjectItem | null) => void;
+  onOpenStudioProjectModal?: (project: StudioProjectItem | null) => void;
+  refreshTick?: number;
 }
 
 interface DisplaySession {
@@ -30,6 +57,9 @@ interface DisplaySession {
   subtitle: string;
   dateStr: string;
   avatarColor: string;
+  pinned: boolean;
+  folderId: string | null;
+  studioProjectId: string | null;
 }
 
 export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = ({
@@ -37,13 +67,26 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
   onSelectSession,
   onNewChat,
   isCollapsed = false,
+  activeStudioProjectId = null,
+  onSelectStudioProject,
+  onOpenStudioProjectModal,
+  refreshTick = 0,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [localCatalog, setLocalCatalog] = useState<LocalSessionMeta[]>([]);
   const [remoteSessions, setRemoteSessions] = useState<ChatSessionItem[]>([]);
+  const [folders, setFolders] = useState<ChatFolderItem[]>([]);
+  const [studioProjects, setStudioProjects] = useState<StudioProjectItem[]>([]);
   const [activeAgents, setActiveAgents] = useState<AgentInfo[]>([]);
   const [sessionToDelete, setSessionToDelete] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+
+  // Inline create folder & rename session state
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+  const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const loadMyAgents = useCallback(async () => {
     try {
@@ -61,10 +104,6 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     });
   }, [loadMyAgents]);
 
-  // 3 Modos de exibição de sugestões / especialistas:
-  // 'auto': Aparecem enquanto vazio; somem ao criar primeira conversa
-  // 'always': Sempre visíveis em seção separada dedicada abaixo
-  // 'never': Oculta totalmente sugestões; mostra apenas conversas reais (modo limpo)
   const [agentsMode, setAgentsMode] = useState<RailAgentsMode>(() => {
     try {
       const saved = localStorage.getItem(getAccountStorageKey('jarvis_rail_agents_mode'));
@@ -83,9 +122,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     try {
       localStorage.setItem(getAccountStorageKey('jarvis_rail_agents_mode'), mode);
       window.dispatchEvent(new Event('jarvis_rail_agents_mode_changed'));
-    } catch {
-      // Ignora falha de persistência
-    }
+    } catch {}
     const labels = {
       auto: 'Modo Automático: especialistas visíveis apenas enquanto vazio.',
       always: 'Modo Separado: especialistas sempre visíveis em seção dedicada.',
@@ -94,7 +131,6 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     notify(labels[mode], 'info');
   };
 
-  // Carrega histórico local e sincroniza catálogo por conta
   const refreshCatalog = () => {
     try {
       localStorage.getItem(getAccountStorageKey(STORAGE_CATALOG_KEY));
@@ -105,9 +141,34 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     }
   };
 
+  const loadAllRemote = useCallback(async () => {
+    try {
+      const [sessionsRes, foldersRes, projectsRes] = await Promise.allSettled([
+        fetchChatSessions(),
+        fetchChatFolders(),
+        fetchStudioProjects(),
+      ]);
+      if (sessionsRes.status === 'fulfilled' && Array.isArray(sessionsRes.value)) {
+        setRemoteSessions(sessionsRes.value);
+        setHistoryError(null);
+      } else if (sessionsRes.status === 'rejected') {
+        setHistoryError((sessionsRes.reason as any)?.message || 'Falha ao carregar histórico');
+      }
+      if (foldersRes.status === 'fulfilled') {
+        setFolders(foldersRes.value);
+      }
+      if (projectsRes.status === 'fulfilled') {
+        setStudioProjects(projectsRes.value);
+      }
+    } catch {
+      // ignora
+    }
+  }, []);
+
   useEffect(() => {
     refreshCatalog();
-  }, [activeSessionId]);
+    void loadAllRemote();
+  }, [activeSessionId, refreshTick, loadAllRemote]);
 
   useEffect(() => {
     const handleModeUpdate = () => {
@@ -121,26 +182,6 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     window.addEventListener('jarvis_rail_agents_mode_changed', handleModeUpdate);
     return () => window.removeEventListener('jarvis_rail_agents_mode_changed', handleModeUpdate);
   }, []);
-
-  // Carrega sessões remotas via API do backend
-  useEffect(() => {
-    let cancelled = false;
-    fetchChatSessions()
-      .then((sessions) => {
-        if (!cancelled && Array.isArray(sessions)) {
-          setRemoteSessions(sessions);
-          setHistoryError(null);
-        }
-      })
-      .catch((err: any) => {
-        if (!cancelled) {
-          setHistoryError(err?.message || 'Falha ao pesquisar o histórico');
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeSessionId]);
 
   const handleDeleteConfirmed = async () => {
     if (!sessionToDelete) return;
@@ -168,42 +209,150 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     }
   };
 
-  // Lista de conversas reais do usuário
-  const userSessions: DisplaySession[] = useMemo(() => {
-    const list: DisplaySession[] = [];
-    const seen = new Set<string>();
+  const handleTogglePin = async (session: DisplaySession, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const nextPinned = !session.pinned;
+    setRemoteSessions((prev) => {
+      const exists = prev.some((s) => s.session_id === session.id);
+      if (exists) {
+        return prev.map((s) => (s.session_id === session.id ? { ...s, pinned: nextPinned } : s));
+      }
+      return [
+        {
+          session_id: session.id,
+          title: session.title,
+          task_count: 1,
+          last_activity: new Date().toISOString(),
+          pinned: nextPinned,
+          folder_id: session.folderId,
+          studio_project_id: session.studioProjectId,
+        },
+        ...prev,
+      ];
+    });
+    try {
+      await patchChatSession(session.id, { pinned: nextPinned, title: session.title });
+      notify(nextPinned ? 'Conversa fixada no topo.' : 'Conversa desafixada.', 'info');
+    } catch (err: any) {
+      notify(err?.message || 'Erro ao fixar conversa.', 'error');
+      void loadAllRemote();
+    }
+  };
 
-    localCatalog.forEach((item, idx) => {
-      seen.add(item.id);
-      const colors = ['#f87171', '#c084fc', '#38bdf8', '#fb923c', '#34d399', '#818cf8'];
-      list.push({
-        id: item.id,
-        title: item.title || 'Conversa sem título',
-        subtitle: `${item.messageCount || 0} mensagens`,
-        dateStr: item.updatedAt ? new Date(item.updatedAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) : 'Hoje',
+  const handleMoveToFolder = async (sessionId: string, folderId: string | null) => {
+    setRemoteSessions((prev) =>
+      prev.map((s) => (s.session_id === sessionId ? { ...s, folder_id: folderId } : s))
+    );
+    try {
+      await patchChatSession(sessionId, { folder_id: folderId });
+      notify(folderId ? 'Conversa movida para a pasta.' : 'Conversa removida da pasta.', 'info');
+    } catch (err: any) {
+      notify(err?.message || 'Erro ao mover conversa.', 'error');
+      void loadAllRemote();
+    }
+  };
+
+  const handleCommitRename = async (sessionId: string) => {
+    const cleaned = renameDraft.trim();
+    setRenamingSessionId(null);
+    if (!cleaned) return;
+    setRemoteSessions((prev) =>
+      prev.map((s) => (s.session_id === sessionId ? { ...s, title: cleaned } : s))
+    );
+    setLocalCatalog((prev) =>
+      prev.map((s) => (s.id === sessionId ? { ...s, title: cleaned } : s))
+    );
+    try {
+      await patchChatSession(sessionId, { title: cleaned });
+      notify('Conversa renomeada.', 'success');
+    } catch (err: any) {
+      notify(err?.message || 'Erro ao renomear conversa.', 'error');
+    }
+  };
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newFolderName.trim();
+    if (!cleaned) return;
+    try {
+      const created = await createChatFolder(cleaned);
+      setFolders((prev) => [...prev, created]);
+      setNewFolderName('');
+      setCreatingFolder(false);
+      notify(`Pasta "${created.name}" criada.`, 'success');
+    } catch (err: any) {
+      notify(err?.message || 'Erro ao criar pasta.', 'error');
+    }
+  };
+
+  const handleDeleteFolder = async (folderId: string, folderName: string) => {
+    try {
+      await deleteChatFolder(folderId);
+      setFolders((prev) => prev.filter((f) => f.id !== folderId));
+      setRemoteSessions((prev) =>
+        prev.map((s) => (s.folder_id === folderId ? { ...s, folder_id: null } : s))
+      );
+      notify(`Pasta "${folderName}" removida.`, 'info');
+    } catch (err: any) {
+      notify(err?.message || 'Erro ao excluir pasta.', 'error');
+    }
+  };
+
+  // Unifica sessões do SQLite (fonte de verdade) + cache local
+  const userSessions: DisplaySession[] = useMemo(() => {
+    const colors = ['#60a5fa', '#c084fc', '#38bdf8', '#fb923c', '#34d399', '#818cf8'];
+    const map = new Map<string, DisplaySession>();
+
+    remoteSessions.forEach((rem, idx) => {
+      map.set(rem.session_id, {
+        id: rem.session_id,
+        title: rem.title || 'Sessão ' + rem.session_id.substring(0, 8),
+        subtitle: rem.first_prompt || `${rem.message_count || rem.task_count || 0} msgs`,
+        dateStr: rem.last_activity
+          ? new Date(rem.last_activity).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
+          : 'Recente',
         avatarColor: colors[idx % colors.length],
+        pinned: Boolean(rem.pinned),
+        folderId: rem.folder_id ?? null,
+        studioProjectId: rem.studio_project_id ?? null,
       });
     });
 
-    remoteSessions.forEach((rem) => {
-      if (!seen.has(rem.session_id)) {
-        seen.add(rem.session_id);
-        list.push({
-          id: rem.session_id,
-          title: rem.title || 'Sessão ' + rem.session_id.substring(0, 8),
-          subtitle: rem.first_prompt || 'Sessão ativa',
-          dateStr: rem.last_activity ? new Date(rem.last_activity).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) : 'Recente',
-          avatarColor: '#fb923c',
+    localCatalog.forEach((item, idx) => {
+      if (!map.has(item.id)) {
+        map.set(item.id, {
+          id: item.id,
+          title: item.title || 'Conversa sem título',
+          subtitle: `${item.messageCount || 0} mensagens`,
+          dateStr: item.updatedAt
+            ? new Date(item.updatedAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
+            : 'Hoje',
+          avatarColor: colors[idx % colors.length],
+          pinned: false,
+          folderId: null,
+          studioProjectId: null,
         });
       }
     });
 
+    let list = Array.from(map.values());
+
+    if (activeStudioProjectId) {
+      list = list.filter((s) => s.studioProjectId === activeStudioProjectId || s.id === activeSessionId);
+    }
+
     if (!searchTerm.trim()) return list;
     const q = searchTerm.toLowerCase();
     return list.filter((s) => s.title.toLowerCase().includes(q) || s.subtitle.toLowerCase().includes(q));
-  }, [localCatalog, remoteSessions, searchTerm]);
+  }, [localCatalog, remoteSessions, searchTerm, activeStudioProjectId, activeSessionId]);
 
-  // Lista de agentes reais da equipe do usuário filtrada por busca
+  const pinnedSessions = useMemo(() => userSessions.filter((s) => s.pinned), [userSessions]);
+  const unpinnedSessions = useMemo(() => userSessions.filter((s) => !s.pinned), [userSessions]);
+  const looseSessions = useMemo(() => {
+    const validFolderIds = new Set(folders.map((f) => f.id));
+    return unpinnedSessions.filter((s) => !s.folderId || !validFolderIds.has(s.folderId));
+  }, [unpinnedSessions, folders]);
+
   const filteredSpecialists: DisplaySession[] = useMemo(() => {
     return resolveQuickChatAgents(activeAgents, searchTerm).map((ag) => ({
       id: ag.id,
@@ -211,92 +360,155 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
       subtitle: ag.subtitle,
       dateStr: ag.isCustom ? 'Criado' : ag.handle,
       avatarColor: ag.color,
+      pinned: false,
+      folderId: null,
+      studioProjectId: null,
     }));
   }, [activeAgents, searchTerm]);
 
   const renderCard = (session: DisplaySession, isQuickShortcut = false) => {
     const isActive = activeSessionId === session.id;
-    const initials = session.title
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0])
-      .join('')
-      .toUpperCase() || 'CH';
-
+    const isRenaming = renamingSessionId === session.id;
     const canDelete = canDeleteConversationCard({ id: session.id, isQuickShortcut });
 
     return (
       <div
         key={session.id}
-        onClick={() => onSelectSession(session.id, session.title)}
         className={`openbot-session-card ${isActive ? 'is-active' : ''}`}
+        style={{ padding: '7px 8px', gap: '7px' }}
       >
-        <div
+        <button
+          type="button"
+          onClick={() => onSelectSession(session.id, session.title)}
           style={{
-            width: '30px',
-            height: '30px',
-            borderRadius: '8px',
-            backgroundColor: `${session.avatarColor}20`,
-            border: `1px solid ${session.avatarColor}40`,
-            color: session.avatarColor,
+            flex: 1,
+            minWidth: 0,
+            background: 'transparent',
+            border: 'none',
+            padding: 0,
+            textAlign: 'left',
+            cursor: 'pointer',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-            fontSize: '0.7rem',
-            fontWeight: 700,
+            flexDirection: 'column',
+            gap: '2px',
           }}
         >
-          {initials}
-        </div>
-
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-            <span
-              style={{
-                fontSize: '0.82rem',
-                fontWeight: isActive ? 600 : 500,
-                color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
+          {isRenaming ? (
+            <input
+              type="text"
+              autoFocus
+              value={renameDraft}
+              aria-label={`Renomear conversa ${session.title}`}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onBlur={() => void handleCommitRename(session.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleCommitRename(session.id);
+                if (e.key === 'Escape') setRenamingSessionId(null);
               }}
-            >
-              {session.title}
-            </span>
-            <span className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', flexShrink: 0 }}>
-              {session.dateStr}
-            </span>
-          </div>
-
+              className="jarvis-input"
+              style={{ fontSize: '0.78rem', padding: '2px 6px', width: '100%' }}
+            />
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', width: '100%' }}>
+              <span
+                style={{
+                  fontSize: '0.8rem',
+                  fontWeight: isActive ? 600 : 500,
+                  color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {session.title}
+              </span>
+              <span className="tabular-nums" style={{ fontSize: '0.67rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                {session.dateStr}
+              </span>
+            </div>
+          )}
           <div
             style={{
-              fontSize: '0.74rem',
+              fontSize: '0.7rem',
               color: 'var(--text-muted)',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
-              marginTop: '1px',
             }}
           >
             {session.subtitle}
           </div>
-        </div>
+        </button>
 
-        {canDelete && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setSessionToDelete(session.id);
-            }}
-            className="btn btn-danger-ghost btn-icon-sm openbot-card-delete-btn"
-            title="Excluir conversa"
-            aria-label={`Excluir conversa ${session.title}`}
-          >
-            <Trash2 size={13} />
-          </button>
+        {!isQuickShortcut && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={(e) => void handleTogglePin(session, e)}
+              className={`btn btn-ghost btn-icon-sm ${session.pinned ? 'is-active' : ''}`}
+              title={session.pinned ? 'Desafixar conversa' : 'Fixar conversa'}
+              aria-label={session.pinned ? `Desafixar ${session.title}` : `Fixar ${session.title}`}
+            >
+              <Pin size={11} color={session.pinned ? 'var(--accent-light)' : undefined} />
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setRenameDraft(session.title);
+                setRenamingSessionId(session.id);
+              }}
+              className="btn btn-ghost btn-icon-sm"
+              title="Renomear conversa"
+              aria-label={`Renomear conversa ${session.title}`}
+            >
+              <Pencil size={11} />
+            </button>
+
+            {folders.length > 0 && (
+              <select
+                aria-label={`Mover ${session.title} para pasta`}
+                value={session.folderId || ''}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => void handleMoveToFolder(session.id, e.target.value || null)}
+                title="Mover para pasta"
+                style={{
+                  width: '20px',
+                  height: '20px',
+                  opacity: 0.7,
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  fontSize: '0.68rem',
+                }}
+              >
+                <option value="">Sem pasta</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {canDelete && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSessionToDelete(session.id);
+                }}
+                className="btn btn-danger-ghost btn-icon-sm openbot-card-delete-btn"
+                title="Excluir conversa"
+                aria-label={`Excluir conversa ${session.title}`}
+              >
+                <Trash2 size={11} />
+              </button>
+            )}
+          </div>
         )}
       </div>
     );
@@ -306,9 +518,9 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     <>
       <aside
         className={`openbot-conv-rail ${isCollapsed ? 'is-collapsed' : ''}`}
-        aria-label="Canais e Conversas do OpenBot"
+        aria-label="Conversas, pastas e projetos"
       >
-        {/* Topo: Busca e Botão + Novo Chat */}
+        {/* Topo: Busca e Novo Chat */}
         <div style={{ padding: '12px 10px 8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
           <div
             style={{
@@ -328,6 +540,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar conversas"
+              aria-label="Buscar conversas"
               style={{
                 background: 'transparent',
                 border: 'none',
@@ -350,76 +563,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
           </button>
         </div>
 
-        {/* Cabeçalho da Seção com Seletor das 3 Opções de Sugestões */}
-        <div style={{ padding: '8px 12px 4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative' }}>
-          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-            Conversas
-          </span>
-
-          <div style={{ position: 'relative' }}>
-            <button
-              type="button"
-              onClick={() => setShowModeMenu((prev) => !prev)}
-              className="btn btn-secondary btn-xs"
-              title="Configurar modo de sugestões dos especialistas"
-            >
-              <span>{agentsMode === 'auto' ? 'Auto' : agentsMode === 'always' ? 'Separado' : 'Limpo'}</span>
-              <ChevronDown size={11} />
-            </button>
-
-            {showModeMenu && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '28px',
-                  right: 0,
-                  width: '220px',
-                  backgroundColor: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--radius-md)',
-                  boxShadow: 'var(--shadow-lg)',
-                  padding: '6px',
-                  zIndex: 300,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '2px',
-                }}
-              >
-                <div style={{ padding: '4px 8px 6px', fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                  Sugestões de Agentes
-                </div>
-
-                {([
-                  { id: 'auto' as RailAgentsMode, title: 'Automático', desc: 'Some após criar conversa' },
-                  { id: 'always' as RailAgentsMode, title: 'Seção Separada', desc: 'Sempre visível abaixo' },
-                  { id: 'never' as RailAgentsMode, title: 'Modo Limpo', desc: 'Apenas conversas reais' },
-                ]).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => handleSetMode(opt.id)}
-                    className={`btn btn-ghost btn-sm btn-block btn-between ${agentsMode === opt.id ? 'is-active' : ''}`}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                      <span style={{ fontWeight: 600 }}>{opt.title}</span>
-                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{opt.desc}</span>
-                    </div>
-                    {agentsMode === opt.id && <Check size={13} color="var(--accent-light)" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Feedback de Erro se houver */}
-        {historyError && (
-          <div style={{ padding: '4px 12px', fontSize: '0.70rem', color: '#f87171' }}>
-            {historyError}
-          </div>
-        )}
-
-        {/* Lista de Sessões e Especialistas */}
+        {/* Scrollable Content */}
         <div
           style={{
             flex: 1,
@@ -427,88 +571,325 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
             padding: '4px 8px calc(12px + var(--jarvis-dock-clearance, 0px)) 8px',
             display: 'flex',
             flexDirection: 'column',
-            gap: '2px',
+            gap: '10px',
           }}
         >
-          {/* Se há conversas reais do usuário */}
-          {userSessions.length > 0 && (
-            <>
-              {userSessions.map((session) => renderCard(session, false))}
+          {/* Seção: Projetos do Estúdio */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div style={{ padding: '2px 4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                Projetos do Estúdio
+              </span>
+              {onOpenStudioProjectModal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenStudioProjectModal(null)}
+                  className="btn btn-ghost btn-xs"
+                  aria-label="Novo projeto do estúdio"
+                  title="Criar Projeto com instruções permanentes e RAG"
+                >
+                  <Plus size={11} />
+                  <span>Novo</span>
+                </button>
+              )}
+            </div>
 
-              {/* Se o modo for 'always' (Seção Separada), exibe os especialistas abaixo com toggle */}
-              {agentsMode === 'always' && (
-                <div style={{ marginTop: '12px', borderTop: '1px solid rgba(255, 255, 255, 0.06)', paddingTop: '8px' }}>
+            {studioProjects.length === 0 ? (
+              <div style={{ padding: '4px 6px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                Agrupe chats com instruções e documentos fixos.
+              </div>
+            ) : (
+              studioProjects.map((proj) => {
+                const isActiveProj = activeStudioProjectId === proj.id;
+                return (
                   <div
-                    onClick={() => setSpecialistsCollapsed((prev) => !prev)}
+                    key={proj.id}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between',
+                      gap: '4px',
                       padding: '4px 6px',
-                      cursor: 'pointer',
-                      borderRadius: '6px',
-                      marginBottom: '4px',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: isActiveProj ? 'var(--accent-soft)' : 'transparent',
+                      border: isActiveProj ? '1px solid var(--border-accent)' : '1px solid transparent',
                     }}
                   >
-                    <span style={{ fontSize: '0.68rem', color: '#737373', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      Meus Agentes ({filteredSpecialists.length})
-                    </span>
-                    <ChevronDown
-                      size={12}
-                      color="#737373"
-                      style={{
-                        transform: specialistsCollapsed ? 'rotate(-90deg)' : 'none',
-                        transition: 'transform 0.15s ease',
-                      }}
-                    />
-                  </div>
-
-                  {!specialistsCollapsed && filteredSpecialists.map((agent) => renderCard(agent, true))}
-                </div>
-              )}
-            </>
-          )}
-
-          {/* Se NÃO há conversas reais do usuário ainda */}
-          {userSessions.length === 0 && (
-            <>
-              {agentsMode === 'never' ? (
-                /* Opção 3: Modo Limpo / Vazio absoluto */
-                <div style={{ padding: '36px 12px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                  <MessageSquare size={22} color="#555555" />
-                  <span style={{ fontSize: '0.76rem', color: '#8a8a8a', fontWeight: 500 }}>
-                    Nenhuma conversa recente
-                  </span>
-                  <span style={{ fontSize: '0.68rem', color: '#666666' }}>
-                    Inicie uma nova conversa para salvar no histórico
-                  </span>
-                  <div style={{ marginTop: '6px' }}>
                     <button
                       type="button"
-                      onClick={onNewChat}
-                      className="btn btn-primary btn-xs"
+                      onClick={() => onSelectStudioProject?.(isActiveProj ? null : proj)}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                        background: 'transparent',
+                        border: 'none',
+                        padding: '2px 0',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
                     >
-                      + Novo Chat
+                      <FolderKanban size={13} color={proj.color || 'var(--accent-light)'} style={{ flexShrink: 0 }} />
+                      <span
+                        style={{
+                          fontSize: '0.78rem',
+                          fontWeight: isActiveProj ? 600 : 500,
+                          color: isActiveProj ? 'var(--text-primary)' : 'var(--text-secondary)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          flex: 1,
+                        }}
+                      >
+                        {proj.name}
+                      </span>
+                      <span className="tabular-nums" style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
+                        {proj.document_count || 0} doc
+                      </span>
+                    </button>
+                    {onOpenStudioProjectModal && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenStudioProjectModal(proj)}
+                        className="btn btn-ghost btn-icon-sm"
+                        aria-label={`Configurar projeto ${proj.name}`}
+                        title="Configurar instruções e documentos"
+                      >
+                        <Settings2 size={11} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Seção: Pastas */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid var(--border-subtle)', paddingTop: '8px' }}>
+            <div style={{ padding: '2px 4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                Pastas
+              </span>
+              <button
+                type="button"
+                onClick={() => setCreatingFolder((prev) => !prev)}
+                className="btn btn-ghost btn-xs"
+                aria-label="Criar nova pasta de conversas"
+                title="Criar pasta"
+              >
+                <FolderPlus size={11} />
+                <span>Nova</span>
+              </button>
+            </div>
+
+            {creatingFolder && (
+              <form onSubmit={handleCreateFolder} style={{ display: 'flex', gap: '4px', padding: '2px 4px' }}>
+                <input
+                  type="text"
+                  autoFocus
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  placeholder="Nome da pasta…"
+                  aria-label="Nome da nova pasta"
+                  className="jarvis-input"
+                  style={{ flex: 1, fontSize: '0.76rem', padding: '4px 7px' }}
+                />
+                <button type="submit" className="btn btn-primary btn-xs" aria-label="Salvar nova pasta">
+                  <Check size={12} />
+                </button>
+              </form>
+            )}
+
+            {folders.map((folder) => {
+              const folderSessions = unpinnedSessions.filter((s) => s.folderId === folder.id);
+              const isFolderCollapsed = Boolean(collapsedFolders[folder.id]);
+              return (
+                <div key={folder.id} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '3px 4px' }}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedFolders((prev) => ({ ...prev, [folder.id]: !prev[folder.id] }))
+                      }
+                      aria-expanded={!isFolderCollapsed}
+                      style={{
+                        flex: 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: 'transparent',
+                        border: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                        color: 'var(--text-secondary)',
+                        fontSize: '0.76rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {isFolderCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                      <Folder size={12} color={folder.color || 'var(--accent-light)'} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {folder.name}
+                      </span>
+                      <span className="tabular-nums" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                        ({folderSessions.length})
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteFolder(folder.id, folder.name)}
+                      className="btn btn-danger-ghost btn-icon-sm"
+                      aria-label={`Excluir pasta ${folder.name}`}
+                      title="Excluir pasta"
+                    >
+                      <Trash2 size={11} />
                     </button>
                   </div>
+                  {!isFolderCollapsed && (
+                    <div style={{ paddingLeft: '10px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      {folderSessions.length === 0 ? (
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', padding: '2px 6px' }}>
+                          Pasta vazia
+                        </div>
+                      ) : (
+                        folderSessions.map((s) => renderCard(s, false))
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Seção: Fixadas */}
+          {pinnedSessions.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', borderTop: '1px solid var(--border-subtle)', paddingTop: '8px' }}>
+              <div style={{ padding: '2px 4px', fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                Fixadas ({pinnedSessions.length})
+              </div>
+              {pinnedSessions.map((s) => renderCard(s, false))}
+            </div>
+          )}
+
+          {/* Seção: Recentes + Seletor de Especialistas */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', borderTop: '1px solid var(--border-subtle)', paddingTop: '8px' }}>
+            <div style={{ padding: '2px 4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative' }}>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                Recentes
+              </span>
+
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowModeMenu((prev) => !prev)}
+                  className="btn btn-ghost btn-xs"
+                  title="Configurar sugestões de agentes"
+                >
+                  <span>{agentsMode === 'auto' ? 'Auto' : agentsMode === 'always' ? 'Agentes' : 'Limpo'}</span>
+                  <ChevronDown size={11} />
+                </button>
+
+                {showModeMenu && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '26px',
+                      right: 0,
+                      width: '210px',
+                      backgroundColor: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 'var(--radius-md)',
+                      boxShadow: 'var(--shadow-lg)',
+                      padding: '6px',
+                      zIndex: 300,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '2px',
+                    }}
+                  >
+                    {([
+                      { id: 'auto' as RailAgentsMode, title: 'Automático', desc: 'Some após criar conversa' },
+                      { id: 'always' as RailAgentsMode, title: 'Seção Separada', desc: 'Sempre visível abaixo' },
+                      { id: 'never' as RailAgentsMode, title: 'Modo Limpo', desc: 'Apenas conversas reais' },
+                    ]).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSetMode(opt.id)}
+                        className={`btn btn-ghost btn-sm btn-block btn-between ${agentsMode === opt.id ? 'is-active' : ''}`}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                          <span style={{ fontWeight: 600 }}>{opt.title}</span>
+                          <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{opt.desc}</span>
+                        </div>
+                        {agentsMode === opt.id && <Check size={13} color="var(--accent-light)" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {historyError && (
+              <div style={{ padding: '4px 6px', fontSize: '0.7rem', color: 'var(--danger-color)' }}>
+                {historyError}
+              </div>
+            )}
+
+            {looseSessions.length > 0 ? (
+              looseSessions.map((session) => renderCard(session, false))
+            ) : userSessions.length === 0 ? (
+              agentsMode === 'never' ? (
+                <div style={{ padding: '24px 10px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                  <MessageSquare size={20} color="var(--text-muted)" />
+                  <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                    Nenhuma conversa recente
+                  </span>
+                  <button type="button" onClick={onNewChat} className="btn btn-primary btn-xs">
+                    + Novo Chat
+                  </button>
                 </div>
               ) : (
-                /* Opção 1 e 2: Exibe agentes reais do usuário como atalhos de inicialização */
                 <>
-                  <div style={{ padding: '2px 6px 6px 6px', fontSize: '0.66rem', color: '#666666' }}>
-                    {agentsMode === 'auto'
-                      ? `Meus Agentes ativos (${filteredSpecialists.length}) — clique para conversar:`
-                      : `Meus Agentes (${filteredSpecialists.length}):`}
+                  <div style={{ padding: '2px 4px', fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                    Meus Agentes ({filteredSpecialists.length})
                   </div>
                   {filteredSpecialists.map((agent) => renderCard(agent, true))}
                 </>
-              )}
-            </>
-          )}
+              )
+            ) : null}
+
+            {userSessions.length > 0 && agentsMode === 'always' && (
+              <div style={{ marginTop: '8px', borderTop: '1px solid var(--border-subtle)', paddingTop: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => setSpecialistsCollapsed((prev) => !prev)}
+                  aria-expanded={!specialistsCollapsed}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '4px 4px',
+                    background: 'transparent',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: 'var(--text-muted)',
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  <span>Meus Agentes ({filteredSpecialists.length})</span>
+                  {specialistsCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                </button>
+                {!specialistsCollapsed && filteredSpecialists.map((agent) => renderCard(agent, true))}
+              </div>
+            )}
+          </div>
         </div>
       </aside>
 
-      {/* Modal de Confirmação de Exclusão */}
       <ConfirmDialog
         isOpen={Boolean(sessionToDelete)}
         title="Excluir Conversa"

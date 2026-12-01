@@ -11,6 +11,7 @@ import {
   getSessionFromUpgradeRequest,
   verifyWebSocketUpgrade,
   handleGlobalServerError,
+  resolveSafeProjectFilePath,
   type BaseSessionRecord,
   type BaseUserAccount,
 } from './serverHardening.ts';
@@ -116,12 +117,16 @@ test('handleGlobalServerError returns structured JSON response with safety preca
     url: '/api/v1/test',
   };
 
-  // Case 1: Standard Error
+  // Case 1: Standard Error (returns standardized { detail, error, code })
   handleGlobalServerError(new Error('Database connection failed'), mockReq, mockRes, (err) => {
     nextCalledWith = err;
   });
   assert.equal(capturedStatus, 500);
-  assert.deepEqual(capturedJson, { error: 'Database connection failed' });
+  assert.deepEqual(capturedJson, {
+    detail: 'Database connection failed',
+    error: 'Database connection failed',
+    code: 'internal_error',
+  });
   assert.equal(nextCalledWith, null);
 
   // Case 2: Custom status code on error (both statusCode and status properties)
@@ -129,12 +134,28 @@ test('handleGlobalServerError returns structured JSON response with safety preca
   customErr.statusCode = 400;
   handleGlobalServerError(customErr, mockReq, mockRes);
   assert.equal(capturedStatus, 400);
-  assert.deepEqual(capturedJson, { error: 'Invalid query payload' });
+  assert.deepEqual(capturedJson, {
+    detail: 'Invalid query payload',
+    error: 'Invalid query payload',
+    code: 'bad_request',
+  });
 
-  const statusOnlyErr: any = { message: 'Entity unprocessable', status: 422 };
+  const statusOnlyErr: any = { message: 'Entity unprocessable', status: 422, code: 'validation_failed' };
   handleGlobalServerError(statusOnlyErr, mockReq, mockRes);
   assert.equal(capturedStatus, 422);
-  assert.deepEqual(capturedJson, { error: 'Entity unprocessable' });
+  assert.deepEqual(capturedJson, {
+    detail: 'Entity unprocessable',
+    error: 'Entity unprocessable',
+    code: 'validation_failed',
+  });
+
+  // Case 2b: Secrets in error messages are automatically redacted and never leaked
+  handleGlobalServerError(new Error('Provider failed with nvapi-secret1234567890abcd and sk-proj-9876543210abcdef'), mockReq, mockRes);
+  assert.equal(capturedStatus, 500);
+  assert.ok(!String(capturedJson.detail).includes('nvapi-secret1234567890abcd'));
+  assert.ok(!String(capturedJson.detail).includes('sk-proj-9876543210abcdef'));
+  assert.ok(String(capturedJson.detail).includes('[REDACTED]'));
+  assert.equal(capturedJson.detail, capturedJson.error);
 
   // Case 3: When headers already sent, delegates to next(err) without write
   const sentRes = {
@@ -306,3 +327,14 @@ test('verifyWebSocketUpgrade enforces session authentication in production and a
     assert.equal(emptyRes.authorized, false);
   });
 });
+
+test('resolveSafeProjectFilePath bloqueia path traversal e acesso direto a .git', () => {
+  const root = path.resolve(process.cwd());
+  assert.throws(() => resolveSafeProjectFilePath(root, '../../etc/passwd'));
+  assert.throws(() => resolveSafeProjectFilePath(root, '.git/config'));
+  assert.throws(() => resolveSafeProjectFilePath(root, 'sub/.git/HEAD'));
+  assert.throws(() => resolveSafeProjectFilePath(root, '.git'));
+  const ok = resolveSafeProjectFilePath(root, 'src/App.tsx');
+  assert.ok(ok && ok.endsWith(path.join('src', 'App.tsx')));
+});
+

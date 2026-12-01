@@ -19,7 +19,10 @@ import { createBrainRouter } from './server/brain/brainRouter.ts';
 import { startRemoteDiscoveryBeacon } from './server/remoteDiscovery.ts';
 import { createRemoteControlRouter, executeRemoteInput } from './server/routes/remoteControlRouter.ts';
 import { createSyncRouter } from './server/routes/syncRouter.ts';
+import { createStudioExtensionsRouter } from './server/routes/studioExtensionsRouter.ts';
 import { createHubInfraRegistry } from './server/infra/infraRegistry.ts';
+import { validateSandboxCommand } from './server/infra/sandboxRunner.ts';
+import { redactSecrets } from './server/redaction.ts';
 import {
   PORT,
   appendServerLog,
@@ -145,6 +148,7 @@ export function buildApiRouter(options?: {
   api.use(createAuthRouter({ store: localBrainStore }));
   api.use(createSystemRouter({ store: localBrainStore }));
   api.use(createChatRouter({ store: localBrainStore, infra: infraRegistry }));
+  api.use(createStudioExtensionsRouter({ store: localBrainStore }));
   api.use(createPacksRouter({ store: localBrainStore }));
   api.use(createAgentsRouter({ store: localBrainStore }));
   api.use(createModelsRouter({ store: localBrainStore }));
@@ -383,20 +387,20 @@ export async function startServer() {
           }
           const cmd = String(msg.payload.command || '').trim();
           const args = Array.isArray(msg.payload.args) ? msg.payload.args.map((a: unknown) => String(a)) : [];
-          const allowed = new Set(['git', 'node', 'npm', 'npx', 'python', 'pytest']);
-          if (!allowed.has(cmd)) {
-            ws.send(JSON.stringify({ type: 'terminal_error', error: `Comando não permitido: ${cmd}` }));
+          const check = validateSandboxCommand(cmd, args);
+          if (check.ok === false) {
+            ws.send(JSON.stringify({ type: 'terminal_error', error: check.reason || `Comando não permitido: ${cmd}` }));
             return;
           }
-          const proc = spawn(cmd, args, { cwd: process.cwd(), shell: false, windowsHide: true });
+          const proc = spawn(check.binary, check.args, { cwd: process.cwd(), shell: false, windowsHide: true });
           proc.stdout.on('data', (d) => {
             if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: 'terminal_stdout', chunk: d.toString('utf8') }));
+              ws.send(JSON.stringify({ type: 'terminal_stdout', chunk: redactSecrets(d.toString('utf8')) }));
             }
           });
           proc.stderr.on('data', (d) => {
             if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: 'terminal_stderr', chunk: d.toString('utf8') }));
+              ws.send(JSON.stringify({ type: 'terminal_stderr', chunk: redactSecrets(d.toString('utf8')) }));
             }
           });
           proc.on('close', (code) => {
@@ -463,12 +467,31 @@ export async function startServer() {
     }
   });
 
+  const parseCliOption = (flag: string): string | undefined => {
+    const argv = process.argv.slice(2);
+    for (let i = 0; i < argv.length; i += 1) {
+      const arg = argv[i];
+      if (arg === flag && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+        return argv[i + 1];
+      }
+      if (arg.startsWith(`${flag}=`)) {
+        return arg.slice(flag.length + 1);
+      }
+    }
+    return undefined;
+  };
+
+  const cliPortRaw = parseCliOption('--port');
+  const cliPort = cliPortRaw !== undefined ? Number(cliPortRaw) : NaN;
+  const listenPort = Number.isInteger(cliPort) && cliPort >= 0 && cliPort <= 65535 ? cliPort : PORT;
+
+  const cliHost = parseCliOption('--host');
   const listenHost =
-    process.env.HOST || (process.env.JARVIS_ALLOW_LAN === '1' ? '0.0.0.0' : '127.0.0.1');
+    cliHost || process.env.HOST || (process.env.JARVIS_ALLOW_LAN === '1' ? '0.0.0.0' : '127.0.0.1');
   const actualPort = await new Promise<number>((resolve) => {
-    server.listen(PORT, listenHost, () => {
+    server.listen(listenPort, listenHost, () => {
       const addr = server.address();
-      const resolvedPort = typeof addr === 'object' && addr ? addr.port : PORT;
+      const resolvedPort = typeof addr === 'object' && addr ? addr.port : listenPort;
       console.log(`Calmon Studio server listening on http://${listenHost}:${resolvedPort}`);
       resolve(resolvedPort);
     });
