@@ -16,6 +16,7 @@ import {
   markKeyRateLimited,
   recordKeyTokenUsage,
 } from './state/tokenQuotaManager.ts';
+import type { ValidatedMultimodalAttachment } from './chatStudioLogic.ts';
 import net from 'node:net';
 
 export type ExternalProviderId =
@@ -826,12 +827,16 @@ export async function runExternalProviderChat(input: {
   credential: ResolvedExternalCredential;
   systemInstruction: string;
   prompt: string;
-  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  history?: Array<{ role: 'user' | 'assistant'; content: string; reasoning_content?: string }>;
+  attachments?: ValidatedMultimodalAttachment[];
   requestedModel?: string;
   timeoutMs?: number;
   signal?: AbortSignal | null;
   maxRetries?: number;
   correlationId?: string;
+  reasoningEffort?: 'low' | 'medium' | 'high';
+  temperature?: number;
+  responseFormat?: Record<string, unknown>;
 }): Promise<{
   text: string;
   reasoning: string;
@@ -852,10 +857,55 @@ export async function runExternalProviderChat(input: {
   const historyTurns = Array.isArray(input.history)
     ? input.history
         .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && String(h.content || '').trim())
-        .map((h) => ({ role: h.role, content: String(h.content) }))
+        .map((h) => {
+          const turn: Record<string, unknown> = { role: h.role, content: String(h.content) };
+          if (h.role === 'assistant' && h.reasoning_content) {
+            turn.reasoning_content = String(h.reasoning_content);
+          }
+          return turn;
+        })
     : [];
 
+  const attachments = Array.isArray(input.attachments) ? input.attachments : [];
+  const textAttachmentsNote = attachments
+    .filter((a) => a.kind === 'text' && a.textContent)
+    .map((a) => `\n\n[Anexo: ${a.name}]\n${a.textContent}`)
+    .join('');
+  const promptWithTextAttachments = `${input.prompt}${textAttachmentsNote}`;
+
   if (meta.protocol === 'anthropic') {
+    const mediaAttachments = attachments.filter((a) => (a.kind === 'image' || a.kind === 'pdf') && a.dataBase64);
+    const anthropicUserContent: unknown =
+      mediaAttachments.length > 0
+        ? [
+            ...mediaAttachments.map((att) =>
+              att.kind === 'pdf'
+                ? {
+                    type: 'document',
+                    source: { type: 'base64', media_type: 'application/pdf', data: att.dataBase64 },
+                  }
+                : {
+                    type: 'image',
+                    source: { type: 'base64', media_type: att.mimeType, data: att.dataBase64 },
+                  }
+            ),
+            { type: 'text', text: promptWithTextAttachments },
+          ]
+        : promptWithTextAttachments;
+
+    const anthropicBody: Record<string, unknown> = {
+      model: modelUsed,
+      max_tokens: 2048,
+      system: input.systemInstruction,
+      messages: [
+        ...historyTurns.map((h) => ({ role: h.role, content: h.content })),
+        { role: 'user', content: anthropicUserContent },
+      ],
+    };
+    if (typeof input.temperature === 'number' && Number.isFinite(input.temperature)) {
+      anthropicBody.temperature = Math.min(1, Math.max(0, input.temperature));
+    }
+
     const response = await resilientProviderRequest({
       provider: credential.provider,
       label: 'Anthropic',
@@ -874,12 +924,7 @@ export async function runExternalProviderChat(input: {
           'anthropic-version': '2023-06-01',
           'User-Agent': 'jarvis-ai-hub',
         },
-        body: JSON.stringify({
-          model: modelUsed,
-          max_tokens: 2048,
-          system: input.systemInstruction,
-          messages: [...historyTurns, { role: 'user', content: input.prompt }],
-        }),
+        body: JSON.stringify(anthropicBody),
       },
     });
 
@@ -934,6 +979,39 @@ export async function runExternalProviderChat(input: {
     headers['X-Title'] = 'Calmon Studio';
   }
 
+  const imageAttachments = attachments.filter((a) => a.kind === 'image' && a.dataBase64);
+  const pdfNote = attachments.some((a) => a.kind === 'pdf')
+    ? '\n\n[Nota: PDF anexado — para análise nativa completa de PDFs, use Gemini ou Claude.]'
+    : '';
+  const openAiUserContent: unknown =
+    imageAttachments.length > 0
+      ? [
+          { type: 'text', text: `${promptWithTextAttachments}${pdfNote}` },
+          ...imageAttachments.map((img) => ({
+            type: 'image_url',
+            image_url: { url: `data:${img.mimeType};base64,${img.dataBase64}` },
+          })),
+        ]
+      : `${promptWithTextAttachments}${pdfNote}`;
+
+  const openAiBody: Record<string, unknown> = {
+    model: modelUsed,
+    messages: [
+      { role: 'system', content: input.systemInstruction },
+      ...historyTurns,
+      { role: 'user', content: openAiUserContent },
+    ],
+  };
+  if (input.reasoningEffort && REASONING_MODEL_PATTERN.test(modelUsed)) {
+    openAiBody.reasoning_effort = input.reasoningEffort;
+  }
+  if (typeof input.temperature === 'number' && Number.isFinite(input.temperature)) {
+    openAiBody.temperature = Math.min(2, Math.max(0, input.temperature));
+  }
+  if (input.responseFormat && typeof input.responseFormat === 'object') {
+    openAiBody.response_format = input.responseFormat;
+  }
+
   const response = await resilientProviderRequest({
     provider: credential.provider,
     label: meta.shortLabel,
@@ -947,14 +1025,7 @@ export async function runExternalProviderChat(input: {
     init: {
       method: 'POST',
       headers,
-      body: JSON.stringify({
-        model: modelUsed,
-        messages: [
-          { role: 'system', content: input.systemInstruction },
-          ...historyTurns,
-          { role: 'user', content: input.prompt },
-        ],
-      }),
+      body: JSON.stringify(openAiBody),
     },
   });
 

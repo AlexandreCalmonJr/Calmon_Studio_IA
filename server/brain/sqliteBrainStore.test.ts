@@ -25,7 +25,7 @@ test('LocalSqliteBrainStore bootstraps WAL SQLite database on disk with all 12 c
     assert.equal(fs.existsSync(store1.dbPath), true);
 
     const tables = store1.getTableStats();
-    assert.equal(tables.length, 36); // 30 anteriores + 6 tabelas v3 (agent_runs, agent_run_steps, run_artifacts, sandbox_sessions, scheduled_jobs, channel_bindings)
+    assert.equal(tables.length, 46); // 42 anteriores + 4 tabelas v5 (studio_project_chunks, user_quotas, usage_ledger, studio_module_usage)
     assert.ok(tables.some((t) => t.table === 'brain_identity' && t.rows === 1));
     assert.ok(tables.some((t) => t.table === 'brain_profiles' && t.rows === 3));
     assert.ok(tables.some((t) => t.table === 'agent_workspaces' && t.rows === 1));
@@ -40,6 +40,16 @@ test('LocalSqliteBrainStore bootstraps WAL SQLite database on disk with all 12 c
     assert.ok(tables.some((t) => t.table === 'agent_conversation_history'));
     assert.ok(tables.some((t) => t.table === 'auth_users'));
     assert.ok(tables.some((t) => t.table === 'auth_sessions'));
+    assert.ok(tables.some((t) => t.table === 'chat_folders'));
+    assert.ok(tables.some((t) => t.table === 'studio_projects'));
+    assert.ok(tables.some((t) => t.table === 'studio_project_documents'));
+    assert.ok(tables.some((t) => t.table === 'studio_project_chunks'));
+    assert.ok(tables.some((t) => t.table === 'prompt_templates'));
+    assert.ok(tables.some((t) => t.table === 'prompt_versions'));
+    assert.ok(tables.some((t) => t.table === 'artifact_versions'));
+    assert.ok(tables.some((t) => t.table === 'user_quotas'));
+    assert.ok(tables.some((t) => t.table === 'usage_ledger'));
+    assert.ok(tables.some((t) => t.table === 'studio_module_usage'));
 
     const added = store1.addBrainProfile({
       name: 'Docker Escritório',

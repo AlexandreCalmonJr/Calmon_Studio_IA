@@ -13,12 +13,12 @@ export function parseChatModelOptions(data: any): FormattedChatModel[] {
 
   // 1. Gateway Híbrido se habilitado
   if (data.hybrid_gateway?.enabled && data.hybrid_gateway?.model) {
-    const provName = (data.hybrid_gateway.provider || 'Nuvem').toUpperCase();
+    const provName = String(data.hybrid_gateway.provider || 'Nuvem').trim();
     list.push({
       id: data.hybrid_gateway.model,
       name: data.hybrid_gateway.model,
       label: data.hybrid_gateway.model,
-      effort: `${provName} Nuvem`,
+      effort: `${provName} · Nuvem`,
       provider: provName,
       isCloud: true,
     });
@@ -28,7 +28,7 @@ export function parseChatModelOptions(data: any): FormattedChatModel[] {
   if (Array.isArray(data.online_models)) {
     for (const om of data.online_models) {
       if (!list.some((item) => item.id === om.name)) {
-        const prov = (om.provider || 'Nuvem').toUpperCase();
+        const prov = String(om.provider || 'Nuvem').trim();
         list.push({
           id: om.name,
           name: om.name,

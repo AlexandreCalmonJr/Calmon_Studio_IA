@@ -196,12 +196,27 @@ export function subscribeJarvisRealtime(onEvent: (event: JarvisRealtimeEvent) =>
   let closed = false;
   let ws: WebSocket | null = null;
   let retryTimer: number | null = null;
+  let attempt = 0;
+  let authBlocked = false;
+
+  const scheduleReconnect = () => {
+    if (closed || authBlocked) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const delayMs = Math.min(30_000, 2000 * Math.pow(2, Math.min(attempt, 4)));
+    attempt += 1;
+    if (retryTimer !== null) window.clearTimeout(retryTimer);
+    retryTimer = window.setTimeout(connect, delayMs);
+  };
 
   const connect = () => {
-    if (closed) return;
+    if (closed || authBlocked) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     try {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      ws.onopen = () => {
+        attempt = 0;
+      };
       ws.onmessage = (ev) => {
         try {
           const parsed = JSON.parse(String(ev.data || '{}'));
@@ -210,24 +225,46 @@ export function subscribeJarvisRealtime(onEvent: (event: JarvisRealtimeEvent) =>
           // ignore malformed event
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
+        ws = null;
+        // 1008 = policy/auth rejection: interrompe loop barulhento até nova sessão/foco
+        if (ev.code === 1008 || ev.code === 4401) {
+          authBlocked = true;
+          return;
+        }
         if (!closed) {
-          retryTimer = window.setTimeout(connect, 4000);
+          scheduleReconnect();
         }
       };
       ws.onerror = () => {
-        // handled silently via onclose retry
+        // tratado silenciosamente via onclose
       };
     } catch {
-      // ignore ws init failure
+      scheduleReconnect();
     }
   };
+
+  const handleVisibilityChange = () => {
+    if (closed) return;
+    if (!document.hidden && !ws) {
+      authBlocked = false;
+      attempt = 0;
+      connect();
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
 
   connect();
 
   return () => {
     closed = true;
     if (retryTimer !== null) window.clearTimeout(retryTimer);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
     try {
       ws?.close();
     } catch {

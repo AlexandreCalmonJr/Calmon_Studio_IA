@@ -547,15 +547,21 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
             </p>
 
             <div style={{ display: 'grid', gap: '10px', marginTop: '6px' }}>
-              <div className="jarvis-settings-subcard" style={{ padding: '12px 14px' }}>
+              <div
+                className="jarvis-settings-subcard"
+                style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '4px' }}
+              >
                 <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>18 Especialistas Integrados</strong>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                   Arquitetura, Segurança (Kira), Código, Qualidade, Pesquisa e Design em fluxo único.
                 </span>
               </div>
-              <div className="jarvis-settings-subcard" style={{ padding: '12px 14px' }}>
+              <div
+                className="jarvis-settings-subcard"
+                style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '4px' }}
+              >
                 <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>Privacidade &amp; Cofre Local</strong>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                   Chaves de API seladas em cookie HttpOnly criptografado e banco local sob seu controle.
                 </span>
               </div>

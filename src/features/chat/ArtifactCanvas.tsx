@@ -25,13 +25,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
+  Pencil,
+  Save,
+  History,
+  Wand2,
 } from 'lucide-react';
 import { CodeViewer } from '../../shared/common/CodeViewer';
 import {
   writeProjectFile,
   rollbackWorkspaceProject,
   generateDeliverableArtifact,
+  fetchArtifactVersions,
+  saveArtifactVersion,
+  requestArtifactInlineEdit,
 } from '../../api';
+import type { ArtifactVersionItem } from '../../types';
 import {
   exportArtifactToPptx,
   exportArtifactToPdf,
@@ -57,6 +65,7 @@ export interface CanvasArtifact {
 
 interface ArtifactCanvasProps {
   artifact: CanvasArtifact | null;
+  sessionId?: string;
   onClose: () => void;
 }
 
@@ -107,7 +116,7 @@ function parseUnifiedDiffToSplit(diff: string): DiffSplitRow[] {
   return rows;
 }
 
-export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClose }) => {
+export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessionId, onClose }) => {
   const { assistantName } = useAssistantIdentity();
   const hasStructured = Boolean(artifact?.structuredArtifact || artifact?.studioMode);
 
@@ -123,6 +132,24 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
   const [appliedSuccess, setAppliedSuccess] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
 
+  // Editable Canvas + Version History + Inline AI Rewrite state
+  const [isEditingCode, setIsEditingCode] = useState(false);
+  const [editableContent, setEditableContent] = useState(artifact?.content || '');
+  const [selectedSnippet, setSelectedSnippet] = useState('');
+  const [versions, setVersions] = useState<ArtifactVersionItem[]>([]);
+  const [activeVersionNum, setActiveVersionNum] = useState<number | null>(null);
+  const [savingVersion, setSavingVersion] = useState(false);
+  const [aiEditingAction, setAiEditingAction] = useState<string | null>(null);
+  const [inlineDiffLines, setInlineDiffLines] = useState<
+    Array<{ type: 'equal' | 'add' | 'remove'; line: string; lineNumberBefore?: number; lineNumberAfter?: number }>
+  >([]);
+
+  const artifactKey = useMemo(() => {
+    if (!artifact) return '';
+    const base = `${sessionId || 'sess'}_${artifact.filePath || artifact.title || 'canvas'}`;
+    return base.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 72);
+  }, [artifact, sessionId]);
+
   // Deliverable Studio state (.pptx, .pdf, .png)
   const [deliverable, setDeliverable] = useState<StructuredArtifactPayload | null>(
     artifact?.structuredArtifact || null
@@ -134,6 +161,10 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
+    setEditableContent(artifact?.content || '');
+    setIsEditingCode(false);
+    setSelectedSnippet('');
+    setInlineDiffLines([]);
     if (artifact?.structuredArtifact) {
       setDeliverable(artifact.structuredArtifact);
       setGenKind(artifact.structuredArtifact.kind);
@@ -148,10 +179,79 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
     }
   }, [artifact]);
 
+  useEffect(() => {
+    if (!artifactKey || !artifact?.content) {
+      setVersions([]);
+      setActiveVersionNum(null);
+      return;
+    }
+    let mounted = true;
+    fetchArtifactVersions(artifactKey)
+      .then((list) => {
+        if (!mounted) return;
+        setVersions(list);
+        if (list.length > 0) {
+          setActiveVersionNum(list[list.length - 1].version_number);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [artifactKey, artifact?.content]);
+
   const splitRows = useMemo(() => {
     if (!artifact?.diffContent) return [];
     return parseUnifiedDiffToSplit(artifact.diffContent);
   }, [artifact?.diffContent]);
+
+  const handleSaveCanvasVersion = async () => {
+    if (!artifact || !artifactKey || !editableContent.trim()) return;
+    setSavingVersion(true);
+    try {
+      const saved = await saveArtifactVersion(artifactKey, {
+        session_id: sessionId || '',
+        title: artifact.title || 'Artefato',
+        kind: 'code',
+        language: artifact.filePath?.split('.').pop() || 'text',
+        content: editableContent,
+        edit_note: 'Edição manual no Canvas',
+      });
+      setVersions((prev) => [...prev, saved]);
+      setActiveVersionNum(saved.version_number);
+      notify(`Versão v${saved.version_number} salva no histórico.`, 'success');
+    } catch (err: any) {
+      notify(err?.message || 'Erro ao salvar versão.', 'error');
+    } finally {
+      setSavingVersion(false);
+    }
+  };
+
+  const handleInlineAiRewrite = async (action: 'shorten' | 'refactor' | 'explain' | 'fix') => {
+    if (!artifact || !artifactKey || !editableContent.trim()) return;
+    setAiEditingAction(action);
+    try {
+      const res = await requestArtifactInlineEdit({
+        artifact_id: artifactKey,
+        session_id: sessionId || '',
+        title: artifact.title || 'Artefato',
+        kind: 'code',
+        language: artifact.filePath?.split('.').pop() || 'text',
+        full_content: editableContent,
+        selection_text: selectedSnippet.trim() || undefined,
+        action,
+      });
+      setEditableContent(res.updated_content);
+      setVersions((prev) => [...prev, res.version]);
+      setActiveVersionNum(res.version.version_number);
+      setInlineDiffLines(Array.isArray(res.diff) ? res.diff : []);
+      notify(`Ajuste inline aplicado (v${res.version.version_number} · ${res.model_used}).`, 'success');
+    } catch (err: any) {
+      notify(err?.message || 'Falha no ajuste inline com IA.', 'error');
+    } finally {
+      setAiEditingAction(null);
+    }
+  };
 
   if (!artifact) return null;
 
@@ -248,7 +348,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
   };
 
   const handleCopy = () => {
-    const textToCopy = artifact.content || artifact.diffContent || '';
+    const textToCopy = editableContent || artifact.content || artifact.diffContent || '';
     if (textToCopy) {
       navigator.clipboard.writeText(textToCopy);
       setCopied(true);
@@ -257,7 +357,8 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
   };
 
   const handleApplyToProject = async () => {
-    if (!artifact.projectId || !artifact.filePath || !artifact.content) {
+    const bodyToWrite = editableContent || artifact.content;
+    if (!artifact.projectId || !artifact.filePath || !bodyToWrite) {
       notify('Para aplicar diretamente, o artefato precisa estar vinculado a um projeto e arquivo.', 'warning');
       return;
     }
@@ -266,7 +367,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
       await writeProjectFile(
         artifact.projectId,
         artifact.filePath,
-        artifact.content,
+        bodyToWrite,
         'Modificação de código aplicada pelo usuário via Artifact Canvas'
       );
       setAppliedSuccess(true);
@@ -483,7 +584,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
               <Globe size={13} /> Preview Web
             </button>
           )}
-          {artifact.diffContent && (
+          {(artifact.diffContent || inlineDiffLines.length > 0) && (
             <button
               type="button"
               onClick={() => setActiveTab('diff')}
@@ -538,11 +639,50 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
               </button>
             </>
           )}
-          {activeTab === 'code' && artifact.content && (
-            <button type="button" onClick={handleCopy} className={`btn btn-xs ${copied ? 'btn-success' : 'btn-ghost'}`}>
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copied ? 'Copiado' : 'Copiar'}</span>
-            </button>
+          {activeTab === 'code' && (artifact.content || editableContent) && (
+            <>
+              {versions.length > 0 && (
+                <select
+                  aria-label="Selecionar versão do artefato"
+                  value={activeVersionNum ?? ''}
+                  onChange={(e) => {
+                    const num = Number(e.target.value);
+                    const found = versions.find((v) => v.version_number === num);
+                    if (found) {
+                      setActiveVersionNum(found.version_number);
+                      setEditableContent(found.content);
+                    }
+                  }}
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: '6px',
+                    color: 'var(--text-secondary)',
+                    fontSize: '0.72rem',
+                    fontFamily: 'var(--font-mono)',
+                    padding: '3px 6px',
+                  }}
+                >
+                  {versions.map((v) => (
+                    <option key={v.id} value={v.version_number}>
+                      v{v.version_number}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsEditingCode((prev) => !prev)}
+                className={`btn btn-xs ${isEditingCode ? 'btn-primary' : 'btn-ghost'}`}
+              >
+                <Pencil size={12} />
+                <span>{isEditingCode ? 'Visualizar' : 'Editar'}</span>
+              </button>
+              <button type="button" onClick={handleCopy} className={`btn btn-xs ${copied ? 'btn-success' : 'btn-ghost'}`}>
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+                <span>{copied ? 'Copiado' : 'Copiar'}</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -853,13 +993,96 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
           </>
         )}
 
-        {activeTab === 'code' && artifact.content && (
-          <CodeViewer
-            code={artifact.content}
-            filename={artifact.filePath || 'artifact.txt'}
-            maxHeight="calc(100vh - 220px)"
-            showLineNumbers={true}
-          />
+        {activeTab === 'code' && (artifact.content || editableContent) && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
+            {/* Barra de Edição Inline com IA + Versões */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '6px',
+                padding: '8px 10px',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'var(--bg-primary)',
+                border: '1px solid var(--border-color)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                <Wand2 size={13} color="var(--accent-light)" />
+                <span style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                  {selectedSnippet ? `Trecho selecionado (${selectedSnippet.length} chars):` : 'Ajuste inline IA:'}
+                </span>
+                {(
+                  [
+                    { id: 'shorten', label: 'Encurtar' },
+                    { id: 'refactor', label: 'Refatorar' },
+                    { id: 'explain', label: 'Explicar' },
+                    { id: 'fix', label: 'Corrigir' },
+                  ] as const
+                ).map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    disabled={Boolean(aiEditingAction)}
+                    onClick={() => void handleInlineAiRewrite(act.id)}
+                    className="btn btn-secondary btn-xs"
+                  >
+                    {aiEditingAction === act.id ? <Loader2 size={11} className="animate-spin" /> : null}
+                    <span>{act.label}</span>
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {versions.length > 0 && (
+                  <span className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <History size={11} />
+                    {versions.length} {versions.length === 1 ? 'versão' : 'versões'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={savingVersion}
+                  onClick={() => void handleSaveCanvasVersion()}
+                  className="btn btn-primary btn-xs"
+                >
+                  {savingVersion ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />}
+                  <span>Salvar versão</span>
+                </button>
+              </div>
+            </div>
+
+            {isEditingCode ? (
+              <textarea
+                value={editableContent}
+                onChange={(e) => setEditableContent(e.target.value)}
+                onSelect={(e) => {
+                  const target = e.currentTarget;
+                  const sel = target.value.slice(target.selectionStart, target.selectionEnd);
+                  setSelectedSnippet(sel);
+                }}
+                aria-label="Editor de código e texto do artefato"
+                className="jarvis-input"
+                style={{
+                  flex: 1,
+                  minHeight: '420px',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.82rem',
+                  lineHeight: 1.55,
+                  padding: '12px',
+                  resize: 'vertical',
+                }}
+              />
+            ) : (
+              <CodeViewer
+                code={editableContent || artifact.content || ''}
+                filename={artifact.filePath || 'artifact.txt'}
+                maxHeight="calc(100vh - 280px)"
+                showLineNumbers={true}
+              />
+            )}
+          </div>
         )}
 
         {activeTab === 'preview' && htmlSource && (
@@ -891,9 +1114,46 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
           </div>
         )}
 
-        {activeTab === 'diff' && artifact.diffContent && (
+        {activeTab === 'diff' && (artifact.diffContent || inlineDiffLines.length > 0) && (
           <div>
-            {diffMode === 'split' ? (
+            {inlineDiffLines.length > 0 && !artifact.diffContent ? (
+              <div
+                style={{
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--bg-input)',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.8rem',
+                  padding: '8px 0',
+                  overflowX: 'auto',
+                }}
+              >
+                {inlineDiffLines.map((entry, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: '2px 12px',
+                      whiteSpace: 'pre-wrap',
+                      backgroundColor:
+                        entry.type === 'add'
+                          ? 'rgba(16, 185, 129, 0.16)'
+                          : entry.type === 'remove'
+                            ? 'rgba(239, 68, 68, 0.16)'
+                            : 'transparent',
+                      color:
+                        entry.type === 'add'
+                          ? '#86efac'
+                          : entry.type === 'remove'
+                            ? '#fca5a5'
+                            : 'var(--text-secondary)',
+                    }}
+                  >
+                    {entry.type === 'add' ? '+ ' : entry.type === 'remove' ? '- ' : '  '}
+                    {entry.line}
+                  </div>
+                ))}
+              </div>
+            ) : diffMode === 'split' ? (
               <div
                 style={{
                   borderRadius: '10px',
@@ -964,7 +1224,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, onClos
                   padding: '12px 0',
                 }}
               >
-                {artifact.diffContent.split('\n').map((line, idx) => (
+                {(artifact.diffContent || '').split('\n').map((line, idx) => (
                   <div key={idx} style={{ padding: '2px 14px', whiteSpace: 'pre-wrap' }}>
                     {line || ' '}
                   </div>

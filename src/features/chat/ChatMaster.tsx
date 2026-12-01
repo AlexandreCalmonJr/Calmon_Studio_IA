@@ -1,19 +1,41 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { subscribeAppEvent } from '../../shared/state/appBus';
-import { Code2, ShieldCheck, Users, Compass, ArrowUpRight } from 'lucide-react';
-import { fetchWorkspaceProjects, fetchModels, fetchChatSessionDetails, fetchAgents } from '../../api';
+import { Code2, ShieldCheck, Users, Compass, ArrowUpRight, AlertTriangle } from 'lucide-react';
+import {
+  fetchWorkspaceProjects,
+  fetchModels,
+  fetchChatSessionDetails,
+  fetchAgents,
+  fetchChatPreflight,
+  forkChatSession,
+  switchChatBranch,
+  patchChatSession,
+} from '../../api';
 import { FormattedChatModel, parseChatModelOptions } from '../../services/chatModels';
 import { useChatStream } from '../../hooks/useChatStream';
 import { ArtifactCanvas, CanvasArtifact } from './ArtifactCanvas';
 import { MessageBubble } from './MessageBubble';
 import { ChatInput } from './ChatInput';
 import { ChatProjectModal } from './ChatProjectModal';
+import { StudioProjectModal } from './StudioProjectModal';
+import { CitationInspectorDrawer } from './CitationInspectorDrawer';
+import { CompareSplitView } from './CompareSplitView';
+import { PromptLibraryModal } from './PromptLibraryModal';
+import { ChatSessionSettingsDrawer } from './ChatSessionSettingsDrawer';
 import { getLocalSessionsCatalog, getSessionMessagesLocally, saveSessionMessagesLocally } from './ChatHistoryDrawer';
 import { OpenBotConversationRail } from './OpenBotConversationRail';
 import { OpenBotChatHeader, ChatTabItem } from './OpenBotChatHeader';
 import { getAccountStorageKey } from '../../services/accountScope';
 import { getAgentDisplayColor, getAgentProperName } from '../../services/agentSync';
-import { AgentInfo, ChatMessage } from '../../types';
+import {
+  AgentInfo,
+  ChatAttachmentItem,
+  ChatMessage,
+  ChatPreflightStatus,
+  ChatSessionSettings,
+  MessageCitation,
+  StudioProjectItem,
+} from '../../types';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { AgentRunWorkspacePanel } from './AgentRunWorkspacePanel';
 import {
@@ -32,6 +54,7 @@ interface ChatMasterProps {
   targetSessionId?: string | null;
   initialPrompt?: string | null;
   onInitialPromptConsumed?: () => void;
+  onNavigateTab?: (tabId: string) => void;
 }
 
 const GREETINGS = [
@@ -73,6 +96,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
   targetSessionId,
   initialPrompt,
   onInitialPromptConsumed,
+  onNavigateTab,
 }) => {
   const { assistantName } = useAssistantIdentity();
   const [input, setInput] = useState('');
@@ -88,6 +112,30 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     typeof window !== 'undefined' ? window.innerWidth < 960 : false
   );
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+
+  // Studio Productivity & Organization State
+  const [preflight, setPreflight] = useState<ChatPreflightStatus | null>(null);
+  const [activeStudioProject, setActiveStudioProject] = useState<StudioProjectItem | null>(null);
+  const [studioProjectModalOpen, setStudioProjectModalOpen] = useState(false);
+  const [editingStudioProject, setEditingStudioProject] = useState<StudioProjectItem | null>(null);
+  const [railRefreshTick, setRailRefreshTick] = useState(0);
+  const [compareMode, setCompareMode] = useState(false);
+  const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
+  const [sessionSettingsOpen, setSessionSettingsOpen] = useState(false);
+  const [sessionSettings, setSessionSettings] = useState<ChatSessionSettings>({});
+  const [inspectedCitation, setInspectedCitation] = useState<MessageCitation | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchChatPreflight()
+      .then((status) => {
+        if (active) setPreflight(status);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onResize = () => {
@@ -183,11 +231,16 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     handleNewChat,
     handleExportChat,
     handleSubmit: submitStream,
+    handleEditAndResend,
+    handleRegenerate,
+    handleAdoptComparison,
   } = useChatStream(
     activeProjectId,
     activeProject?.name || null,
     (art) => {
       setWorkspaceOpen(false);
+      setSessionSettingsOpen(false);
+      setInspectedCitation(null);
       setActiveArtifact(art);
     },
     () => loadProjects(),
@@ -425,6 +478,9 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
       if (details) {
         let reconstructed: ChatMessage[] = [];
         const tasksList = Array.isArray(details.tasks) ? details.tasks : [];
+        if (details.settings) {
+          setSessionSettings(details.settings);
+        }
         if (details.messages && details.messages.length > 0) {
           let assistantIdx = 0;
           reconstructed = details.messages.map((m: any) => {
@@ -445,9 +501,17 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
               assistantIdx += 1;
             }
             return {
+              id: m.id !== undefined ? String(m.id) : undefined,
               sender: isUser ? 'user' : 'jarvis',
               text: m.content || '',
               taskData: matchedTaskData,
+              parentMessageId: m.parent_message_id ?? null,
+              branchIndex: typeof m.branch_index === 'number' ? m.branch_index : 1,
+              branchCount: typeof m.branch_count === 'number' ? m.branch_count : 1,
+              siblingIds: Array.isArray(m.sibling_ids) ? m.sibling_ids : undefined,
+              attachments: Array.isArray(m.attachments) ? m.attachments : undefined,
+              telemetry: m.telemetry || null,
+              citations: Array.isArray(m.citations) ? m.citations : undefined,
               timestamp: m.created_at
                 ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                 : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -579,37 +643,102 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     setActiveTabId(newId);
   };
 
-  const handleFormSubmit = useCallback((overrideText?: string, modelOverride?: string) => {
-    const textToSend = overrideText || input;
-    if (!textToSend.trim() || loading) return;
-    if (!overrideText || overrideText === input) {
-      setInput('');
-    }
+  const handleFormSubmit = useCallback(
+    (overrideText?: string, modelOverride?: string, attachments?: ChatAttachmentItem[]) => {
+      const textToSend = overrideText !== undefined ? overrideText : input;
+      const hasAtt = Boolean(attachments && attachments.length > 0);
+      if ((!textToSend.trim() && !hasAtt) || loading) return;
+      if (overrideText === undefined || overrideText === input) {
+        setInput('');
+      }
 
-    // Atualiza título da aba ativa caso ainda seja o nome genérico inicial
-    setTabs((prev) =>
-      prev.map((t) =>
-        t.id === activeTabId &&
-        (t.title === assistantName ||
-          t.title === 'Calmon IA' ||
-          t.title === 'Novo Chat' ||
-          t.title === 'Calmon Dev' ||
-          t.title.startsWith('Chat sess_'))
-          ? { ...t, title: textToSend.slice(0, 24) + (textToSend.length > 24 ? '...' : '') }
-          : t
-      )
-    );
+      const displaySnippet = textToSend.trim() || (attachments?.[0]?.name ? `Anexo: ${attachments[0].name}` : 'Novo Chat');
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === activeTabId &&
+          (t.title === assistantName ||
+            t.title === 'Calmon IA' ||
+            t.title === 'Novo Chat' ||
+            t.title === 'Calmon Dev' ||
+            t.title.startsWith('Chat sess_'))
+            ? { ...t, title: displaySnippet.slice(0, 24) + (displaySnippet.length > 24 ? '...' : '') }
+            : t
+        )
+      );
 
-    const rawChosenModel = modelOverride ?? selectedModel;
-    const effectiveModelOverride =
-      rawChosenModel && rawChosenModel !== 'auto' ? rawChosenModel : undefined;
+      const rawChosenModel = modelOverride ?? selectedModel;
+      const effectiveModelOverride =
+        rawChosenModel && rawChosenModel !== 'auto'
+          ? rawChosenModel
+          : activeStudioProject?.default_model && activeStudioProject.default_model !== 'auto'
+            ? activeStudioProject.default_model
+            : undefined;
 
-    submitStream(textToSend, effectiveModelOverride, {
-      enableWebSearch: webSearchEnabled,
+      submitStream(textToSend, effectiveModelOverride, {
+        enableWebSearch: webSearchEnabled,
+        assistantName,
+        onRunEvent: handleRunStreamEvent,
+        attachments,
+        studioProjectId: activeStudioProject?.id || null,
+        sessionSettings,
+        onSessionSynced: () => setRailRefreshTick((t) => t + 1),
+      });
+    },
+    [
+      input,
+      loading,
+      activeTabId,
+      submitStream,
+      selectedModel,
+      webSearchEnabled,
       assistantName,
-      onRunEvent: handleRunStreamEvent,
-    });
-  }, [input, loading, activeTabId, submitStream, selectedModel, webSearchEnabled, assistantName, handleRunStreamEvent]);
+      handleRunStreamEvent,
+      activeStudioProject,
+      sessionSettings,
+    ]
+  );
+
+  const handleForkFromMessage = useCallback(
+    async (messageId?: string) => {
+      try {
+        const res = await forkChatSession(sessionId, messageId || null);
+        setRailRefreshTick((t) => t + 1);
+        notify(`Conversa ramificada: "${res.session.title}".`, 'success');
+        await loadSessionMessages(res.session.session_id, res.session.title);
+      } catch (err: any) {
+        notify(err?.message || 'Não foi possível ramificar esta conversa.', 'error');
+      }
+    },
+    [sessionId, loadSessionMessages]
+  );
+
+  const handleSwitchMessageBranch = useCallback(
+    async (targetMessageId: string) => {
+      try {
+        await switchChatBranch(sessionId, targetMessageId);
+        await loadSessionMessages(sessionId);
+      } catch (err: any) {
+        notify(err?.message || 'Erro ao alternar versão da mensagem.', 'error');
+      }
+    },
+    [sessionId, loadSessionMessages]
+  );
+
+  const handleSelectStudioProject = useCallback(
+    (proj: StudioProjectItem | null) => {
+      setActiveStudioProject(proj);
+      if (proj) {
+        if (proj.default_model && proj.default_model !== 'auto') {
+          handleSelectModel(proj.default_model);
+        }
+        if (sessionId && !sessionId.startsWith('new_') && sessionId !== 'default') {
+          void patchChatSession(sessionId, { studio_project_id: proj.id }).catch(() => {});
+        }
+        notify(`Projeto "${proj.name}" ativo neste chat.`, 'info');
+      }
+    },
+    [handleSelectModel, sessionId]
+  );
 
   // Consome prompt inicial enviado a partir da Visão Geral
   useEffect(() => {
@@ -640,7 +769,13 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
       ? 'var(--danger-color)'
       : contextUsagePercent >= 80
         ? 'var(--warning-color)'
-        : 'var(--accent-color)';
+        : contextUsagePercent >= 50
+          ? 'var(--accent-color)'
+          : 'var(--text-muted)';
+  const formattedContextTokens =
+    estimatedContextTokens >= 1000
+      ? `${(estimatedContextTokens / 1000).toFixed(1).replace('.', ',')}k`
+      : String(estimatedContextTokens);
 
   return (
     <div
@@ -652,28 +787,38 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
         backgroundColor: 'var(--bg-primary)',
       }}
     >
-      {/* Sub-rail Esquerdo de Conversas (auto-oculta quando Artefatos ou Workspace está aberto, ou em telas estreitas) */}
+      {/* Sub-rail Esquerdo de Conversas, Pastas e Projetos */}
       <OpenBotConversationRail
         activeSessionId={sessionId}
         onSelectSession={handleSelectSession}
         onNewChat={handleOpenNewChatTab}
         isCollapsed={!isRailOpen || Boolean(activeArtifact) || Boolean(workspaceOpen)}
+        activeStudioProjectId={activeStudioProject?.id || null}
+        onSelectStudioProject={handleSelectStudioProject}
+        onOpenStudioProjectModal={(proj) => {
+          setEditingStudioProject(proj);
+          setStudioProjectModalOpen(true);
+        }}
+        refreshTick={railRefreshTick}
       />
 
       {/* Coluna Principal do Chat */}
       <div
         style={{
-          flex: activeArtifact || workspaceOpen ? '1 1 55%' : '1 1 auto',
+          flex: activeArtifact || workspaceOpen || sessionSettingsOpen || inspectedCitation ? '1 1 55%' : '1 1 auto',
           minWidth: 0,
           display: 'flex',
           flexDirection: 'column',
           height: '100%',
           overflow: 'hidden',
           transition: 'flex 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
-          borderRight: activeArtifact || workspaceOpen ? '1px solid var(--border-color)' : 'none',
+          borderRight:
+            activeArtifact || workspaceOpen || sessionSettingsOpen || inspectedCitation
+              ? '1px solid var(--border-color)'
+              : 'none',
         }}
       >
-        {/* Header do Chat no Padrão OpenBot com Abas e Seletor de Modelo */}
+        {/* Header enxuto do Chat */}
         <OpenBotChatHeader
           tabs={tabs}
           activeTabId={activeTabId}
@@ -697,15 +842,27 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           selectedModel={selectedModel}
           onSelectModel={handleSelectModel}
           availableModels={availableModels}
-          activeProjectId={activeProjectId}
-          activeProjectName={activeProject?.name}
-          onDetachProject={handleDetachProject}
-          onOpenProjectModal={() => setShowProjectModal(true)}
-          onExportChat={handleExportChat}
-          webSearchEnabled={webSearchEnabled}
-          onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
+          activeStudioProjectName={activeStudioProject?.name || null}
+          onClearStudioProject={() => setActiveStudioProject(null)}
+          compareMode={compareMode}
+          onToggleCompare={() => setCompareMode((prev) => !prev)}
+          onOpenPromptLibrary={() => setPromptLibraryOpen(true)}
+          sessionSettingsOpen={sessionSettingsOpen}
+          hasCustomSettings={Boolean(
+            (sessionSettings.thinking_level && sessionSettings.thinking_level !== 'AUTO') ||
+              sessionSettings.system_prompt_override ||
+              (sessionSettings.memory_scope && sessionSettings.memory_scope !== 'auto')
+          )}
+          onToggleSessionSettings={() => {
+            setActiveArtifact(null);
+            setWorkspaceOpen(false);
+            setInspectedCitation(null);
+            setSessionSettingsOpen((prev) => !prev);
+          }}
           onOpenArtifactStudio={() => {
             setWorkspaceOpen(false);
+            setSessionSettingsOpen(false);
+            setInspectedCitation(null);
             setActiveArtifact((prev) =>
               prev?.studioMode
                 ? prev
@@ -719,6 +876,8 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           workspaceOpen={workspaceOpen && !activeArtifact}
           onToggleWorkspace={() => {
             setActiveArtifact(null);
+            setSessionSettingsOpen(false);
+            setInspectedCitation(null);
             setWorkspaceOpen((prev) => {
               const next = !prev;
               if (next && sessionId) {
@@ -733,8 +892,62 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           compactHeader={Boolean(activeArtifact || workspaceOpen || isNarrowViewport)}
         />
 
-        {/* Tela inicial do Chat */}
-        {!hasUserMessages ? (
+        {/* Banner Pre-flight discreto exibido APENAS se nenhum provedor de IA estiver pronto */}
+        {preflight && !preflight.ready && (
+          <div
+            role="status"
+            data-testid="chat-preflight-banner"
+            style={{
+              margin: '10px 16px 0',
+              padding: '9px 14px',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'var(--warning-soft)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              flexWrap: 'wrap',
+              fontSize: '0.8rem',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <AlertTriangle size={15} color="#f59e0b" />
+              <span>{preflight.guidance}</span>
+            </div>
+            {onNavigateTab && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('models')}
+                  className="btn btn-secondary btn-xs"
+                >
+                  Diagnóstico de Provedores
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('settings')}
+                  className="btn btn-secondary btn-xs"
+                >
+                  Configurações › Provedores
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Modo Comparação Lado a Lado ou Chat Principal */}
+        {compareMode ? (
+          <CompareSplitView
+            availableModels={availableModels}
+            systemPrompt={activeStudioProject?.system_instructions || sessionSettings.system_prompt_override}
+            onAdoptResponse={(promptText, modelUsed, answerText, telemetry) => {
+              handleAdoptComparison(promptText, modelUsed, answerText, telemetry);
+            }}
+            onClose={() => setCompareMode(false)}
+          />
+        ) : !hasUserMessages ? (
           <div
             style={{
               flex: 1,
@@ -816,10 +1029,26 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
               activeProjectName={activeProject?.name}
               onDetachProject={handleDetachProject}
               onOpenProjectModal={() => setShowProjectModal(true)}
+              onOpenPromptLibrary={() => setPromptLibraryOpen(true)}
               isFloatingCenter={true}
               selectedModelId={selectedModel}
               onSelectModelId={handleSelectModel}
               availableModels={availableModels}
+              agents={myAgents}
+              webSearchEnabled={webSearchEnabled}
+              onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
+              workspaceOpen={workspaceOpen && !activeArtifact}
+              onToggleWorkspace={() => {
+                setActiveArtifact(null);
+                setWorkspaceOpen((prev) => {
+                  const next = !prev;
+                  if (next && sessionId) {
+                    void loadSessionRuns(sessionId, activeRunDetail?.run?.id);
+                  }
+                  return next;
+                });
+              }}
+              onExportChat={handleExportChat}
             />
 
             {/* Sugestões clicáveis para descoberta imediata */}
@@ -875,12 +1104,35 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           </div>
         ) : (
           <>
+            {/* Anunciador discreto para leitores de tela (evita spam por token no stream) */}
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              style={{
+                position: 'absolute',
+                width: '1px',
+                height: '1px',
+                padding: 0,
+                margin: '-1px',
+                overflow: 'hidden',
+                clip: 'rect(0, 0, 0, 0)',
+                whiteSpace: 'nowrap',
+                border: 0,
+              }}
+            >
+              {loading
+                ? 'Processando resposta do assistente...'
+                : messages.length > 0
+                  ? `Conversa atualizada (${messages.length} mensagens).`
+                  : ''}
+            </div>
+
             {/* Área de Mensagens centralizada para leitura confortável */}
             <div
               ref={messagesScrollRef}
               role="log"
-              aria-live="polite"
-              aria-relevant="additions text"
+              aria-live="off"
               aria-label="Mensagens da conversa"
               onScroll={handleMessagesScroll}
               onWheel={pauseAutoScroll}
@@ -907,9 +1159,49 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
               >
                 {messages.map((m, idx) => (
                   <MessageBubble
-                    key={`${m.timestamp}-${idx}`}
+                    key={`${m.id || m.timestamp}-${idx}`}
                     message={m}
-                    onOpenArtifact={(art) => setActiveArtifact(art)}
+                    messageIndex={idx}
+                    availableModels={availableModels.map((mod) => ({ id: mod.id, label: mod.label }))}
+                    onOpenArtifact={(art) => {
+                      setWorkspaceOpen(false);
+                      setSessionSettingsOpen(false);
+                      setInspectedCitation(null);
+                      setActiveArtifact(art);
+                    }}
+                    onEditMessage={(index, newText) => {
+                      const rawChosenModel = selectedModel;
+                      const effectiveModelOverride =
+                        rawChosenModel && rawChosenModel !== 'auto' ? rawChosenModel : undefined;
+                      void handleEditAndResend(index, newText, effectiveModelOverride, {
+                        enableWebSearch: webSearchEnabled,
+                        assistantName,
+                        onRunEvent: handleRunStreamEvent,
+                        studioProjectId: activeStudioProject?.id || null,
+                        sessionSettings,
+                        onSessionSynced: () => setRailRefreshTick((t) => t + 1),
+                      });
+                    }}
+                    onRegenerate={(index, modelSwap) => {
+                      const chosen = modelSwap || selectedModel;
+                      const effectiveModelOverride = chosen && chosen !== 'auto' ? chosen : undefined;
+                      void handleRegenerate(index, effectiveModelOverride, {
+                        enableWebSearch: webSearchEnabled,
+                        assistantName,
+                        onRunEvent: handleRunStreamEvent,
+                        studioProjectId: activeStudioProject?.id || null,
+                        sessionSettings,
+                        onSessionSynced: () => setRailRefreshTick((t) => t + 1),
+                      });
+                    }}
+                    onForkConversation={(msgId) => void handleForkFromMessage(msgId)}
+                    onSwitchBranch={(targetMsgId) => void handleSwitchMessageBranch(targetMsgId)}
+                    onInspectCitation={(cit) => {
+                      setActiveArtifact(null);
+                      setWorkspaceOpen(false);
+                      setSessionSettingsOpen(false);
+                      setInspectedCitation(cit);
+                    }}
                   />
                 ))}
                 <div ref={messagesEndRef} />
@@ -919,30 +1211,10 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             {/* Cápsula de Entrada Fixada na Base */}
             <div
               style={{
-                padding: '8px 24px calc(18px + var(--jarvis-dock-clearance, 0px))',
+                padding: '8px 24px calc(16px + var(--jarvis-dock-clearance, 0px))',
                 backgroundColor: 'var(--bg-primary)',
               }}
             >
-              <div
-                className="jarvis-context-usage"
-                role="status"
-                aria-live="off"
-                title={`~${estimatedContextTokens.toLocaleString('pt-BR')} tokens estimados na janela de contexto`}
-              >
-                <span>Contexto</span>
-                <div className="jarvis-context-usage__track" aria-hidden="true">
-                  <div
-                    className="jarvis-context-usage__fill"
-                    style={{
-                      width: `${Math.max(2, contextUsagePercent)}%`,
-                      backgroundColor: contextUsageColor,
-                    }}
-                  />
-                </div>
-                <span className="jarvis-tabular" style={{ color: contextUsageColor }}>
-                  {contextUsagePercent}%
-                </span>
-              </div>
               <ChatInput
                 input={input}
                 onInputChange={(val) => setInput(val)}
@@ -963,21 +1235,80 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                 activeProjectName={activeProject?.name}
                 onDetachProject={handleDetachProject}
                 onOpenProjectModal={() => setShowProjectModal(true)}
+                onOpenPromptLibrary={() => setPromptLibraryOpen(true)}
                 isFloatingCenter={false}
                 selectedModelId={selectedModel}
                 onSelectModelId={handleSelectModel}
                 availableModels={availableModels}
+                agents={myAgents}
+                webSearchEnabled={webSearchEnabled}
+                onToggleWebSearch={() => setWebSearchEnabled((prev) => !prev)}
+                workspaceOpen={workspaceOpen && !activeArtifact}
+                onToggleWorkspace={() => {
+                  setActiveArtifact(null);
+                  setWorkspaceOpen((prev) => {
+                    const next = !prev;
+                    if (next && sessionId) {
+                      void loadSessionRuns(sessionId, activeRunDetail?.run?.id);
+                    }
+                    return next;
+                  });
+                }}
+                onExportChat={handleExportChat}
               />
+              <div
+                className="jarvis-context-usage"
+                role="status"
+                aria-live="off"
+                title={`~${estimatedContextTokens.toLocaleString('pt-BR')} de 128.000 tokens estimados na janela de contexto`}
+              >
+                <span>Contexto</span>
+                <span className="jarvis-tabular tabular-nums" style={{ opacity: 0.85 }}>
+                  {formattedContextTokens} / 128k
+                </span>
+                <div className="jarvis-context-usage__track" aria-hidden="true">
+                  <div
+                    className="jarvis-context-usage__fill"
+                    style={{
+                      width: estimatedContextTokens > 0 ? `${Math.max(1.5, contextUsagePercent)}%` : '0%',
+                      backgroundColor: contextUsageColor,
+                    }}
+                  />
+                </div>
+                <span
+                  className="jarvis-tabular tabular-nums"
+                  style={{
+                    color: contextUsagePercent >= 50 ? contextUsageColor : 'var(--text-muted)',
+                    fontWeight: contextUsagePercent >= 80 ? 600 : 500,
+                  }}
+                >
+                  {contextUsagePercent}%
+                </span>
+              </div>
             </div>
           </>
         )}
       </div>
 
-      {/* Coluna Direita: Live Artifact Canvas ou Workspace Vivo do Agente */}
+      {/* Coluna Direita: Canvas de Artefatos, Workspace, Ajustes da Sessão ou Inspetor de Citação */}
       {activeArtifact ? (
         <ArtifactCanvas
           artifact={activeArtifact}
+          sessionId={sessionId}
           onClose={() => setActiveArtifact(null)}
+        />
+      ) : inspectedCitation ? (
+        <CitationInspectorDrawer
+          citation={inspectedCitation}
+          onClose={() => setInspectedCitation(null)}
+        />
+      ) : sessionSettingsOpen ? (
+        <ChatSessionSettingsDrawer
+          isOpen={sessionSettingsOpen}
+          sessionId={sessionId}
+          settings={sessionSettings}
+          onChange={setSessionSettings}
+          onClose={() => setSessionSettingsOpen(false)}
         />
       ) : workspaceOpen ? (
         <AgentRunWorkspacePanel
@@ -1000,7 +1331,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
         />
       ) : null}
 
-      {/* Modal para Anexar / Selecionar Projeto no Chat */}
+      {/* Modal para Anexar / Selecionar Projeto do Workspace no Chat */}
       <ChatProjectModal
         isOpen={showProjectModal}
         onClose={() => setShowProjectModal(false)}
@@ -1008,6 +1339,35 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
         activeProjectId={activeProjectId}
         onSelectProject={(pId) => setActiveProjectId(pId)}
         onProjectsReload={loadProjects}
+      />
+
+      {/* Modal de Projeto do Estúdio (Instruções + RAG) */}
+      <StudioProjectModal
+        isOpen={studioProjectModalOpen}
+        project={editingStudioProject}
+        availableModels={availableModels}
+        onClose={() => setStudioProjectModalOpen(false)}
+        onSaved={(savedProj) => {
+          setRailRefreshTick((t) => t + 1);
+          if (activeStudioProject?.id === savedProj.id || !editingStudioProject) {
+            setActiveStudioProject(savedProj);
+          }
+        }}
+        onDeleted={(deletedId) => {
+          setRailRefreshTick((t) => t + 1);
+          if (activeStudioProject?.id === deletedId) {
+            setActiveStudioProject(null);
+          }
+        }}
+      />
+
+      {/* Modal de Biblioteca de Prompts Versionada */}
+      <PromptLibraryModal
+        isOpen={promptLibraryOpen}
+        onClose={() => setPromptLibraryOpen(false)}
+        onInsertPrompt={(rendered) => {
+          setInput((prev) => (prev.trim() ? `${prev}\n${rendered}` : rendered));
+        }}
       />
     </div>
   );

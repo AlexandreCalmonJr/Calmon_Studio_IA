@@ -32,11 +32,11 @@ if (process.env.CALMON_DISABLE_GPU === '1') {
   app.disableHardwareAcceleration();
 }
 
-/** Valida URLs externas sem depender de `.startsWith()` ingênuo. */
+/** Valida URLs externas (HTTPS estrito) sem depender de `.startsWith()` ingênuo. */
 function isSafeExternalUrl(raw) {
   try {
     const parsed = new URL(String(raw || ''));
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    return parsed.protocol === 'https:';
   } catch {
     return false;
   }
@@ -53,6 +53,24 @@ function isInternalAppUrl(raw, port) {
   } catch {
     return false;
   }
+}
+
+/** Aplica bloqueio de navegação externa e popups em todas as janelas Electron. */
+function attachWindowNavigationGuards(win, port) {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isSafeExternalUrl(url) && !isInternalAppUrl(url, port)) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (isInternalAppUrl(url, port)) return;
+    event.preventDefault();
+    if (isSafeExternalUrl(url)) {
+      void shell.openExternal(url);
+    }
+  });
 }
 
 function startOptionalPythonWorker(appRoot) {
@@ -280,20 +298,7 @@ async function bootDesktopApp() {
     },
   });
 
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSafeExternalUrl(url) && !isInternalAppUrl(url, port)) {
-      void shell.openExternal(url);
-    }
-    return { action: 'deny' };
-  });
-
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (isInternalAppUrl(url, port)) return;
-    event.preventDefault();
-    if (isSafeExternalUrl(url)) {
-      void shell.openExternal(url);
-    }
-  });
+  attachWindowNavigationGuards(mainWindow, port);
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     console.error('[Calmon Studio Desktop] Renderer encerrado:', details?.reason);
@@ -359,8 +364,12 @@ async function bootDesktopApp() {
           sandbox: true,
         },
       });
+      attachWindowNavigationGuards(spotlightWindow, port);
       spotlightWindow.on('blur', () => {
         if (spotlightWindow && !spotlightWindow.isDestroyed()) spotlightWindow.hide();
+      });
+      spotlightWindow.on('closed', () => {
+        spotlightWindow = null;
       });
       void spotlightWindow.loadURL(`http://127.0.0.1:${port}/chat`);
     });

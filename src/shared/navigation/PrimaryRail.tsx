@@ -35,6 +35,7 @@ import {
   AppWindow,
   GitBranch,
   EyeOff,
+  Layers,
 } from 'lucide-react';
 import {
   type WorkspaceExperienceMode,
@@ -220,8 +221,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
       }
     } catch {}
     return {
-      'Engenharia & Ecossistema': false,
-      'Estúdios & Governança': false,
+      'Estúdios & Extensões': false,
     };
   });
 
@@ -235,6 +235,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
     });
   };
 
+  // 4 pilares limpos: Principal, Inteligência, Estúdios & Extensões (Hub + atalhos), Sistema (rodapé)
   const navGroups: (NavGroup & { collapsible?: boolean })[] = [
     {
       title: 'Principal',
@@ -242,35 +243,30 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
       items: [
         { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
         { id: 'chat', label: 'Chat e Conversas', icon: MessageSquare },
-        { id: 'creative_studio', label: 'Estúdio Criativo', icon: Wand2 },
-        { id: 'office', label: 'Escritório Isométrico', icon: Building2 },
         { id: 'tasks', label: 'Tarefas', icon: ListTodo },
-        { id: 'workflows', label: 'Monitor de Fluxos', icon: Workflow },
+        { id: 'workflows', label: 'Fluxos & Automações', icon: Workflow },
       ],
     },
     {
-      title: 'Inteligência & Recursos',
+      title: 'Inteligência',
       collapsible: false,
       items: [
         { id: 'agents', label: 'Central de Agentes', icon: Bot },
-        { id: 'knowledge', label: 'Habilidades & Conhecimentos', icon: BookOpen },
+        { id: 'knowledge', label: 'Base de Conhecimento', icon: BookOpen },
+        { id: 'studios_hub', label: 'Hub de Estúdios', icon: Layers },
       ],
     },
     {
-      title: 'Engenharia & Ecossistema',
+      title: 'Estúdios & Extensões',
       collapsible: true,
       items: [
-        { id: 'workspace', label: 'Projetos', icon: FolderKanban },
+        { id: 'creative_studio', label: 'Estúdio Criativo', icon: Wand2 },
+        { id: 'workspace', label: 'Projetos do Workspace', icon: FolderKanban },
         { id: 'coding', label: 'IDE & Código', icon: Code2 },
+        { id: 'approvals', label: 'Aprovações', icon: CheckSquare, badge: pendingApprovalsCount },
+        { id: 'office', label: 'Escritório Isométrico', icon: Building2 },
         { id: 'app_builder', label: 'Construtor de Apps', icon: AppWindow },
         { id: 'github_import', label: 'Importar GitHub', icon: GitBranch },
-      ],
-    },
-    {
-      title: 'Estúdios & Governança',
-      collapsible: true,
-      items: [
-        { id: 'approvals', label: 'Aprovações', icon: CheckSquare, badge: pendingApprovalsCount },
         { id: 'backend_studio', label: 'Backend Studio', icon: Wrench },
         { id: 'quality', label: 'Qualidade QA', icon: CheckSquare },
         { id: 'design', label: 'Design Studio', icon: Palette },
@@ -281,17 +277,22 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
 
   const simpleNavGroups: (NavGroup & { collapsible?: boolean })[] = [
     {
-      title: 'Meu Espaço',
+      title: 'Principal',
       collapsible: false,
       items: [
         { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
         { id: 'chat', label: `Conversar com ${assistantName}`, icon: MessageSquare },
-        { id: 'creative_studio', label: 'Estúdio Criativo', icon: Wand2 },
-        { id: 'office', label: 'Escritório Isométrico', icon: Building2 },
         { id: 'tasks', label: 'Tarefas', icon: ListTodo },
-        { id: 'workflows', label: 'Monitor de Fluxos', icon: Workflow },
+        { id: 'workflows', label: 'Fluxos & Automações', icon: Workflow },
+      ],
+    },
+    {
+      title: 'Inteligência',
+      collapsible: false,
+      items: [
         { id: 'agents', label: 'Central de Agentes', icon: Bot },
-        { id: 'knowledge', label: 'Habilidades & Conhecimentos', icon: BookOpen },
+        { id: 'knowledge', label: 'Base de Conhecimento', icon: BookOpen },
+        { id: 'studios_hub', label: 'Hub de Estúdios', icon: Layers },
       ],
     },
   ];
@@ -387,9 +388,13 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                     color: 'var(--text-muted)',
                     fontFamily: 'var(--font-mono)',
                     lineHeight: 1.2,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    maxWidth: '126px',
                   }}
                 >
-                  {isSimpleMode ? 'Modo Simples' : 'Calmon Studio · Completo'}
+                  {isSimpleMode ? 'Modo Simples' : 'Calmon Studio'}
                 </div>
               </div>
             </button>

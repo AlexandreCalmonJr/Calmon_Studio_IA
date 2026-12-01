@@ -38,6 +38,7 @@ export const TAB_PATHS: Record<string, string> = {
   brain_server: '/brain-server',
   architecture: '/architecture',
   pack_studio: '/pack-studio',
+  studios_hub: '/studios',
 };
 
 const PATH_TABS: Record<string, string> = {
@@ -118,6 +119,9 @@ const PATH_TABS: Record<string, string> = {
   pack_studio: 'pack_studio',
   'studio-pacotes': 'pack_studio',
   'pacotes-admin': 'pack_studio',
+  studios: 'studios_hub',
+  'hub-estudios': 'studios_hub',
+  studios_hub: 'studios_hub',
 };
 
 export const KNOWN_TABS = new Set(Object.keys(TAB_PATHS));

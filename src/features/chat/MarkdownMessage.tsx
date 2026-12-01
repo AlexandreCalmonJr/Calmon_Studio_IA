@@ -67,9 +67,9 @@ export const MarkdownMessage: React.FC<MarkdownMessageProps> = React.memo(({ con
             style={{
               padding: '10px 14px',
               borderRadius: '8px',
-              backgroundColor: 'rgba(239, 68, 68, 0.1)',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              color: '#fca5a5',
+              backgroundColor: 'var(--danger-soft)',
+              border: '1px solid var(--danger-color)',
+              color: 'var(--danger-text)',
               fontSize: '0.86rem',
               margin: '8px 0',
               display: 'flex',
@@ -90,7 +90,7 @@ export const MarkdownMessage: React.FC<MarkdownMessageProps> = React.memo(({ con
             key={key}
             style={{
               border: 'none',
-              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+              borderTop: '1px solid var(--border-subtle)',
               margin: '16px 0',
             }}
           />
@@ -436,10 +436,10 @@ const CodeBlockItem: React.FC<{ language: string; code: string; isStreaming?: bo
       style={{
         margin: '12px 0 16px',
         borderRadius: '10px',
-        backgroundColor: '#161514',
+        backgroundColor: 'var(--code-bg)',
         border: '1px solid var(--border-color)',
         overflow: 'hidden',
-        boxShadow: '0 4px 18px rgba(0, 0, 0, 0.4)',
+        boxShadow: 'var(--shadow-md)',
       }}
     >
       <div

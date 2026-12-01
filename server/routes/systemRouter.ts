@@ -451,6 +451,18 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     }
   });
 
+  // Endpoint usado pelo UpdateBanner do frontend (evita 404 no console do navegador)
+  router.get('/system/update-check', (_req: Request, res: Response) => {
+    const currentVersion = process.env.CALMON_APP_VERSION || '3.9.0';
+    res.json({
+      current_version: currentVersion,
+      latest_version: currentVersion,
+      update_available: false,
+      channel: 'stable',
+      status: 'ok',
+    });
+  });
+
   router.post('/system/client-errors', requireAuth, (req: Request, res: Response) => {
     const source = String(req.body?.source || 'mobile_client').slice(0, 64);
     const message = String(req.body?.message || 'Erro desconhecido no cliente').slice(0, 500);

@@ -17,6 +17,7 @@ import {
 import { fetchUserProfileApi, saveUserProfileApi, createSystemBackup } from '../../api';
 import { getAccountStorageKey } from '../../services/accountScope';
 import { API_BASE } from '../../services/api/client';
+import { apiFetch } from '../../services/sessionTransport';
 import { notify } from './Toast';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
@@ -138,7 +139,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     let cancelled = false;
     setIsAdmin(false);
     setCanEditProfile(false);
-    fetch(`${API_BASE}/auth/me`, { credentials: 'include' })
+    apiFetch(`${API_BASE}/auth/me`, { credentials: 'include' })
       .then(async (response) => (response.ok ? response.json() : null))
       .then((principal) => {
         if (!cancelled) {

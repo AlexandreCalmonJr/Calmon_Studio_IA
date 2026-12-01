@@ -162,6 +162,7 @@
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #64748b;
+  --btn-primary-text: #ffffff;
 
   /* Vibrant, Cheerful Light-Mode Semantic Colors (WCAG AA compliant) */
   --success-color: #10b981;
@@ -282,8 +283,9 @@
   --accent-soft-hover: rgba(99, 102, 241, 0.24);
   --accent-glow: rgba(99, 102, 241, 0.28);
   --border-accent: rgba(99, 102, 241, 0.45);
-  --btn-primary-bg: #6366f1;
-  --btn-primary-hover: #818cf8;
+  --btn-primary-bg: #4f46e5;
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover: #6366f1;
 }
 :root[data-theme='friendly_light'][data-accent='indigo'] {
   --accent-color: #4f46e5;
@@ -291,6 +293,7 @@
   --accent-soft: rgba(79, 70, 229, 0.1);
   --border-accent: rgba(79, 70, 229, 0.34);
   --btn-primary-bg: #4f46e5;
+  --btn-primary-text: #ffffff;
   --btn-primary-hover: #4338ca;
 }
 
@@ -303,8 +306,9 @@
   --accent-soft-hover: rgba(59, 130, 246, 0.24);
   --accent-glow: rgba(59, 130, 246, 0.28);
   --border-accent: rgba(59, 130, 246, 0.45);
-  --btn-primary-bg: #3b82f6;
-  --btn-primary-hover: #60a5fa;
+  --btn-primary-bg: #2563eb;
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover: #3b82f6;
 }
 :root[data-theme='friendly_light'][data-accent='blue'] {
   --accent-color: #2563eb;
@@ -312,6 +316,7 @@
   --accent-soft: rgba(37, 99, 235, 0.1);
   --border-accent: rgba(37, 99, 235, 0.34);
   --btn-primary-bg: #2563eb;
+  --btn-primary-text: #ffffff;
   --btn-primary-hover: #1d4ed8;
 }
 
@@ -345,8 +350,9 @@
   --accent-soft-hover: rgba(244, 63, 94, 0.24);
   --accent-glow: rgba(244, 63, 94, 0.28);
   --border-accent: rgba(244, 63, 94, 0.45);
-  --btn-primary-bg: #f43f5e;
-  --btn-primary-hover: #fb7185;
+  --btn-primary-bg: #e11d48;
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover: #f43f5e;
 }
 :root[data-theme='friendly_light'][data-accent='rose'] {
   --accent-color: #e11d48;
@@ -354,6 +360,7 @@
   --accent-soft: rgba(225, 29, 72, 0.1);
   --border-accent: rgba(225, 29, 72, 0.34);
   --btn-primary-bg: #e11d48;
+  --btn-primary-text: #ffffff;
   --btn-primary-hover: #be123c;
 }
 

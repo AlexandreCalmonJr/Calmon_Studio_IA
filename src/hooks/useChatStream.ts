@@ -6,7 +6,7 @@ import {
   exportChatSessionMarkdown,
   transcribeAudio,
 } from '../api';
-import { ChatMessage } from '../types';
+import { ChatMessage, ChatAttachmentItem, ChatSessionSettings, MessageTelemetry } from '../types';
 import { buildCompletedTaskData, detectStreamArtifacts } from './chatStreamHelpers';
 import { getAccountStorageKey } from '../services/accountScope';
 import { subscribeAppEvent } from '../shared/state/appBus';
@@ -30,6 +30,39 @@ export const INITIAL_GREETING: ChatMessage = {
 
 export function generateSessionId(): string {
   return 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+}
+
+function extractReadableProviderError(raw: string): string {
+  let text = String(raw || '').trim();
+  if (!text) return 'Falha inesperada na comunicação com o provedor de IA.';
+
+  // Desembrulha JSON aninhado retornado por gateways (Google/OpenAI/NVIDIA)
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (!(text.startsWith('{') || text.startsWith('['))) break;
+    try {
+      const parsed = JSON.parse(text);
+      const next =
+        parsed?.error?.message ??
+        parsed?.detail ??
+        parsed?.message ??
+        (typeof parsed?.error === 'string' ? parsed.error : null);
+      if (typeof next === 'string' && next.trim()) {
+        text = next.trim();
+        continue;
+      }
+      break;
+    } catch {
+      break;
+    }
+  }
+
+  if (/UNAUTHENTICATED|API key not valid|invalid api key|incorrect api key|401/i.test(text)) {
+    return 'Credenciais do provedor inválidas ou expiradas. Verifique sua chave em Modelos & Chaves.';
+  }
+  if (/quota|rate limit|429|resource_exhausted/i.test(text)) {
+    return 'Limite de requisições ou cota do provedor atingido no momento. Tente novamente em instantes ou troque o modelo.';
+  }
+  return text.length > 280 ? `${text.slice(0, 277)}...` : text;
 }
 
 export function useChatStream(
@@ -437,10 +470,17 @@ export function useChatStream(
       enableWebSearch?: boolean;
       assistantName?: string;
       onRunEvent?: (ev: StreamRunEventPayload) => void;
+      attachments?: ChatAttachmentItem[];
+      studioProjectId?: string | null;
+      parentMessageId?: string | null;
+      sessionSettings?: ChatSessionSettings;
+      onSessionSynced?: () => void;
     }
   ) => {
-    const trimmed = promptToSend.trim();
-    if (!trimmed || loading) return;
+    const rawTrimmed = promptToSend.trim();
+    const hasAttachments = Boolean(options?.attachments && options.attachments.length > 0);
+    if ((!rawTrimmed && !hasAttachments) || loading) return;
+    const trimmed = rawTrimmed || 'Analise os arquivos anexados e me ajude com eles.';
 
     const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const lowerCmd = trimmed.toLowerCase();
@@ -630,7 +670,13 @@ export function useChatStream(
 
     setMessages((prev) => [
       ...prev,
-      { sender: 'user', text: finalPrompt, timestamp: timeStr },
+      {
+        sender: 'user',
+        text: finalPrompt,
+        timestamp: timeStr,
+        parentMessageId: options?.parentMessageId ?? null,
+        attachments: options?.attachments,
+      },
       { sender: 'jarvis', text: '', timestamp: timeStr },
     ]);
     setLoading(true);
@@ -698,10 +744,19 @@ export function useChatStream(
           setMessages((prev) => {
             const next = [...prev];
             const lastIdx = next.length - 1;
+            if (lastIdx >= 1 && next[lastIdx - 1].sender === 'user' && done.user_message_id) {
+              next[lastIdx - 1] = {
+                ...next[lastIdx - 1],
+                id: String(done.user_message_id),
+              };
+            }
             if (lastIdx >= 0 && next[lastIdx].sender === 'jarvis') {
               next[lastIdx] = {
                 ...next[lastIdx],
+                id: done.assistant_message_id ? String(done.assistant_message_id) : next[lastIdx].id,
                 text: finalText,
+                telemetry: done.telemetry || next[lastIdx].telemetry || null,
+                citations: Array.isArray(done.citations) ? done.citations : next[lastIdx].citations,
                 taskData: buildCompletedTaskData(done, metaInfo, finalText),
               };
             }
@@ -715,6 +770,7 @@ export function useChatStream(
           if (projectsNeedRefresh && onProjectsNeedRefresh) {
             onProjectsNeedRefresh();
           }
+          options?.onSessionSynced?.();
         },
         (errStr: string, code?: string) => {
           finishStream();
@@ -725,13 +781,14 @@ export function useChatStream(
               : code === 'policy_denied'
                 ? 'Ação bloqueada por política'
                 : 'Erro interno';
+          const readableError = extractReadableProviderError(errStr);
           setMessages((prev) => {
             const next = [...prev];
             const lastIdx = next.length - 1;
             if (lastIdx >= 0 && next[lastIdx].sender === 'jarvis') {
               next[lastIdx] = {
                 ...next[lastIdx],
-                text: `[${errorLabel}]: ${errStr}`,
+                text: `[${errorLabel}]: ${readableError}`,
               };
             }
             return next;
@@ -786,6 +843,83 @@ export function useChatStream(
     }
   };
 
+  const handleEditAndResend = async (
+    messageIndex: number,
+    newText: string,
+    modelOverride?: string,
+    options?: Parameters<typeof handleSubmit>[2]
+  ) => {
+    const cleaned = newText.trim();
+    if (!cleaned || loading) return;
+    const prevMessageId = messageIndex > 0 ? messages[messageIndex - 1]?.id ?? null : null;
+    const originalAttachments = messages[messageIndex]?.attachments;
+    setMessages((prev) => prev.slice(0, messageIndex));
+    await handleSubmit(cleaned, modelOverride, {
+      ...options,
+      attachments: options?.attachments ?? originalAttachments,
+      parentMessageId: prevMessageId,
+    });
+  };
+
+  const handleRegenerate = async (
+    assistantIndex: number,
+    modelOverride?: string,
+    options?: Parameters<typeof handleSubmit>[2]
+  ) => {
+    if (loading) return;
+    let userIdx = -1;
+    for (let i = Math.min(assistantIndex - 1, messages.length - 1); i >= 0; i -= 1) {
+      if (messages[i]?.sender === 'user') {
+        userIdx = i;
+        break;
+      }
+    }
+    if (userIdx < 0) {
+      notify('Não há mensagem do usuário anterior para regenerar.', 'info');
+      return;
+    }
+    const userMsg = messages[userIdx];
+    const prevMessageId = userIdx > 0 ? messages[userIdx - 1]?.id ?? null : null;
+    setMessages((prev) => prev.slice(0, userIdx));
+    await handleSubmit(userMsg.text, modelOverride, {
+      ...options,
+      attachments: userMsg.attachments,
+      parentMessageId: prevMessageId,
+    });
+  };
+
+  const handleAdoptComparison = (
+    promptText: string,
+    modelUsed: string,
+    answerText: string,
+    telemetry?: MessageTelemetry | null
+  ) => {
+    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setMessages((prev) => [
+      ...prev,
+      { sender: 'user', text: promptText, timestamp: timeStr },
+      {
+        sender: 'jarvis',
+        text: answerText,
+        timestamp: timeStr,
+        telemetry: telemetry || null,
+        taskData: {
+          task_id: `cmp_${Date.now()}`,
+          session_id: sessionId,
+          user_prompt: promptText,
+          plan_steps: [],
+          selected_agents: [],
+          policy_verified: true,
+          policy_violations: [],
+          approval_required: false,
+          is_completed: true,
+          model_used: modelUsed,
+          final_summary: answerText,
+        },
+      },
+    ]);
+  };
+
   return {
     messages,
     setMessages,
@@ -798,5 +932,8 @@ export function useChatStream(
     handleNewChat,
     handleExportChat,
     handleSubmit,
+    handleEditAndResend,
+    handleRegenerate,
+    handleAdoptComparison,
   };
 }

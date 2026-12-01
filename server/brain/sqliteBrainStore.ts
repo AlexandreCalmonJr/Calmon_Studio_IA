@@ -76,6 +76,7 @@ import { VaultRepository } from './repos/vaultRepo.ts';
 import { PacksRepository } from './repos/packsRepo.ts';
 import { AgentsRepository } from './repos/agentsRepo.ts';
 import { DurableRunsRepository } from './repos/durableRunsRepo.ts';
+import { StudioExtensionsRepository } from './repos/studioExtensionsRepo.ts';
 
 export interface LocalSqliteStoreOptions {
   dataDir?: string;
@@ -142,6 +143,7 @@ export class LocalSqliteBrainStore {
   private readonly packsRepo: PacksRepository;
   private readonly agentsRepo: AgentsRepository;
   private readonly durableRunsRepo: DurableRunsRepository;
+  public readonly studioExtRepo: StudioExtensionsRepository;
   private readonly stmtCache = new Map<string, ReturnType<DatabaseSync['prepare']>>();
 
   /** Prepared statement cache por conexão (evita recompilar SQL em loops). */
@@ -312,6 +314,7 @@ export class LocalSqliteBrainStore {
     this.db = this.openAndInitializeDatabase();
     this.runSchemaMigrations();
     this.ensureProviderVaultColumns();
+    this.ensureChatStudioColumns();
     try {
       // Atualiza estatísticas de índices sem custo de ANALYZE completo.
       this.db.exec('PRAGMA optimize;');
@@ -327,6 +330,7 @@ export class LocalSqliteBrainStore {
     this.packsRepo = new PacksRepository(this.db, auditLogger);
     this.agentsRepo = new AgentsRepository(this.db, this.workspacesDir, auditLogger);
     this.durableRunsRepo = new DurableRunsRepository(this.db);
+    this.studioExtRepo = new StudioExtensionsRepository(this.db, () => this.closed);
 
     this.ensureInitialRecords(options);
     this.ensureDefaultWorkspaceAndMcp();
@@ -341,12 +345,14 @@ export class LocalSqliteBrainStore {
     const currentVersion = (this.stmt('PRAGMA user_version').get() as { user_version: number }).user_version;
     if (currentVersion >= SCHEMA_USER_VERSION) return;
 
-    // Backup automático antes de qualquer alteração de schema em banco existente
+    // Backup online consistente (VACUUM INTO) antes de qualquer alteração de schema em banco existente
     if (currentVersion > 0) {
       try {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         const backupPath = path.join(this.backupsDir, `pre-migration-v${currentVersion}-to-v${SCHEMA_USER_VERSION}-${stamp}.db`);
-        fs.copyFileSync(this.dbPath, backupPath);
+        const escapedBackupPath = backupPath.replace(/'/g, "''");
+        this.db.exec('PRAGMA wal_checkpoint(PASSIVE);');
+        this.db.exec(`VACUUM INTO '${escapedBackupPath}'`);
       } catch {
         // Não bloqueia a migration se o backup falhar (ex: disco cheio temporário)
       }
@@ -382,6 +388,51 @@ export class LocalSqliteBrainStore {
       }
       if (!colNames.has('enabled_models_json')) {
         this.db.exec(`ALTER TABLE provider_vault_keys ADD COLUMN enabled_models_json TEXT NOT NULL DEFAULT '[]'`);
+      }
+    } catch {
+      // Não bloqueia se a tabela ainda não existir
+    }
+  }
+
+  /** Garante colunas aditivas em chat_sessions e chat_messages para bancos existentes (Fases 1–4). */
+  private ensureChatStudioColumns(): void {
+    try {
+      const sessCols = new Set(
+        (this.stmt('PRAGMA table_info(chat_sessions)').all() as Array<{ name: string }>).map((c) => c.name)
+      );
+      if (!sessCols.has('pinned')) {
+        this.db.exec(`ALTER TABLE chat_sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`);
+      }
+      if (!sessCols.has('folder_id')) {
+        this.db.exec(`ALTER TABLE chat_sessions ADD COLUMN folder_id TEXT`);
+      }
+      if (!sessCols.has('project_id')) {
+        this.db.exec(`ALTER TABLE chat_sessions ADD COLUMN project_id TEXT`);
+      }
+      if (!sessCols.has('settings_json')) {
+        this.db.exec(`ALTER TABLE chat_sessions ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'`);
+      }
+
+      const msgCols = new Set(
+        (this.stmt('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>).map((c) => c.name)
+      );
+      if (!msgCols.has('parent_message_id')) {
+        this.db.exec(`ALTER TABLE chat_messages ADD COLUMN parent_message_id TEXT`);
+      }
+      if (!msgCols.has('branch_index')) {
+        this.db.exec(`ALTER TABLE chat_messages ADD COLUMN branch_index INTEGER NOT NULL DEFAULT 0`);
+      }
+      if (!msgCols.has('is_active_branch')) {
+        this.db.exec(`ALTER TABLE chat_messages ADD COLUMN is_active_branch INTEGER NOT NULL DEFAULT 1`);
+      }
+      if (!msgCols.has('attachments_json')) {
+        this.db.exec(`ALTER TABLE chat_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'`);
+      }
+      if (!msgCols.has('telemetry_json')) {
+        this.db.exec(`ALTER TABLE chat_messages ADD COLUMN telemetry_json TEXT`);
+      }
+      if (!msgCols.has('citations_json')) {
+        this.db.exec(`ALTER TABLE chat_messages ADD COLUMN citations_json TEXT NOT NULL DEFAULT '[]'`);
       }
     } catch {
       // Não bloqueia se a tabela ainda não existir
@@ -1759,30 +1810,56 @@ export class LocalSqliteBrainStore {
     return this.chatRepo.purgeOldTaskRecords(daysRetention);
   }
 
-  public upsertChatSessionRecord(session: {
-    id: string;
-    user_id?: string;
-    title: string;
-    mode?: string;
-    created_at?: string;
-    updated_at?: string;
-  }): void {
+  public upsertChatSessionRecord(session: Parameters<ChatRepository['upsertChatSessionRecord']>[0]): void {
     this.chatRepo.upsertChatSessionRecord(session);
   }
 
-  public appendChatMessageRecord(msg: {
-    id: string;
-    session_id: string;
-    role: string;
-    content: string;
-    agent_role?: string | null;
-    created_at?: string;
-  }): void {
-    this.chatRepo.appendChatMessageRecord(msg);
+  public appendChatMessageRecord(msg: Parameters<ChatRepository['appendChatMessageRecord']>[0]) {
+    return this.chatRepo.appendChatMessageRecord(msg);
   }
 
   public listChatSessionsRelational(limit = 100) {
     return this.chatRepo.listChatSessionsRelational(limit);
+  }
+
+  public listChatSessionsForUser(
+    ownerUserId: string,
+    options?: Parameters<ChatRepository['listChatSessionsForUser']>[1]
+  ) {
+    return this.chatRepo.listChatSessionsForUser(ownerUserId, options);
+  }
+
+  public getChatSessionForUser(sessionId: string, ownerUserId: string) {
+    return this.chatRepo.getChatSessionForUser(sessionId, ownerUserId);
+  }
+
+  public patchChatSessionForUser(
+    sessionId: string,
+    ownerUserId: string,
+    patch: Parameters<ChatRepository['patchChatSessionForUser']>[2]
+  ) {
+    return this.chatRepo.patchChatSessionForUser(sessionId, ownerUserId, patch);
+  }
+
+  public deleteChatSessionForUser(sessionId: string, ownerUserId: string): boolean {
+    return this.chatRepo.deleteChatSessionForUser(sessionId, ownerUserId);
+  }
+
+  public searchChatForUser(ownerUserId: string, query: string, limit = 30) {
+    return this.chatRepo.searchChatForUser(ownerUserId, query, limit);
+  }
+
+  public switchMessageBranchForUser(sessionId: string, ownerUserId: string, targetMessageId: string): boolean {
+    return this.chatRepo.switchMessageBranchForUser(sessionId, ownerUserId, targetMessageId);
+  }
+
+  public forkChatSessionForUser(
+    sourceSessionId: string,
+    ownerUserId: string,
+    upToMessageId?: string | null,
+    newTitle?: string
+  ) {
+    return this.chatRepo.forkChatSessionForUser(sourceSessionId, ownerUserId, upToMessageId, newTitle);
   }
 
   public getChatSessionMessagesRelational(sessionId: string, limit = 250) {
