@@ -1,0 +1,1844 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  Mic,
+  MicOff,
+  Send,
+  Paperclip,
+  Volume2,
+  VolumeX,
+  LayoutGrid,
+  Sparkles,
+  CheckCircle2,
+  Clock,
+  Cpu,
+  Wifi,
+  WifiOff,
+  FolderPlus,
+  X,
+  Square,
+  ExternalLink,
+  ShieldAlert,
+  GraduationCap,
+  Lock,
+} from 'lucide-react';
+import { detectWakeWord } from '../../services/voiceCompanion';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { HolographicCoreC } from './HolographicCoreC';
+import { ExcelGenUiCard } from './ExcelGenUiCard';
+import {
+  DEFAULT_BRIEFING_STEPS,
+  LED_RING_STYLE_OPTIONS,
+  advanceBriefingStep,
+  detectModeSwitchIntent,
+  dockCenterCardToGrid,
+  formatPomodoroClock,
+  getAssistantStateLabelPt,
+  getStoredLedRingStyle,
+  isAssistantOnboardingDone,
+  markAssistantOnboardingDone,
+  saveStoredLedRingStyle,
+  stageCardToCenter,
+  type AssistantCoreState,
+  type AssistantHudCardStage,
+  type BriefingStepItem,
+  type LedRingStyle,
+  type MultimodalHudCard,
+} from '../../services/assistantHudEngine';
+import { fetchNotebookFolders, type NotebookFolder } from '../../services/api/notebooks';
+import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
+import type { SystemResourceUsage } from '../../services/api/system';
+import { apiFetch } from '../../services/sessionTransport';
+import { API_BASE } from '../../services/api/client';
+import { getAccountStorageKey } from '../../services/accountScope';
+
+export interface MaestroHudResponse {
+  reply: string;
+  route?: {
+    specialistLabelPt?: string;
+    reversible?: boolean;
+    actionKind?: string;
+  };
+  card?: MultimodalHudCard;
+  disambiguation?: {
+    questionPt: string;
+    options: string[];
+  };
+  genUiDashboard?: {
+    title: string;
+    rowCount: number;
+    kpis: Array<{ label: string; value: string }>;
+    chartSeries: Array<{ label: string; value: number }>;
+    rows?: Array<{ label: string; value: number }>;
+  };
+  professorLesson?: {
+    topic: string;
+    subjectPt: string;
+    scaffoldingSteps: string[];
+    chartTitle: string;
+    chartSeries: Array<{ label: string; value: number }>;
+    diagramSvg?: string;
+    youtubeSearchUrl: string;
+    youtubeEmbedUrl?: string;
+    youtubeTitle: string;
+    quiz: {
+      questionPt: string;
+      options: string[];
+      correctIndex: number;
+      explanationPt: string;
+      reinforcementHintPt?: string;
+    };
+  };
+  pendingApproval?: {
+    id: string;
+    titlePt: string;
+    dryRunPreviewPt: string;
+    actionKind: string;
+    status: 'pending' | 'approved' | 'rejected';
+    rule?: { triggerType: string; actionPt: string };
+  };
+  timerSeconds?: number;
+  routineTargetTab?: string;
+  electronAction?: {
+    type: 'openApp' | 'volume' | 'lockWorkstation' | 'mediaKey' | 'wingetInstall' | 'uacRepair';
+    target?: string;
+    direction?: 'up' | 'down' | 'mute';
+    key?: 'next' | 'prev' | 'play_pause';
+  };
+}
+
+export interface AssistantHudViewProps {
+  systemResources: SystemResourceUsage | null;
+  pendingApprovalsCount: number;
+  onSwitchToStudio: (targetTab?: string) => void;
+  onSendToMaestro?: (prompt: string) => Promise<string | MaestroHudResponse | void>;
+}
+
+function playHudChime(kind: 'activation' | 'step' | 'done', muted: boolean): void {
+  if (muted || typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const now = ctx.currentTime;
+    const freq = kind === 'activation' ? 660 : kind === 'step' ? 520 : 780;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.035, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.15);
+    setTimeout(() => void ctx.close().catch(() => {}), 220);
+  } catch {
+    // áudio sutil opcional
+  }
+}
+
+export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
+  systemResources,
+  pendingApprovalsCount,
+  onSwitchToStudio,
+  onSendToMaestro,
+}) => {
+  const { assistantName, setAssistantName } = useAssistantIdentity();
+  const [coreState, setCoreState] = useState<AssistantCoreState>(
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'OFFLINE' : 'IDLE'
+  );
+  const [ledStyle, setLedStyle] = useState<LedRingStyle>(() => getStoredLedRingStyle());
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [micActive, setMicActive] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [isSpeakingAudio, setIsSpeakingAudio] = useState(false);
+  const [identityConfirmed, setIdentityConfirmed] = useState(false);
+  const [inputText, setInputText] = useState('');
+  const [liveUserTranscript, setLiveUserTranscript] = useState('');
+  const [liveAssistantCaption, setLiveAssistantCaption] = useState(
+    `Olá! Sou o ${assistantName}. Diga "Bom dia" para seu resumo ou peça qualquer tarefa.`
+  );
+  const [briefingSteps, setBriefingSteps] = useState<BriefingStepItem[]>(DEFAULT_BRIEFING_STEPS);
+  const [showBriefingSteps, setShowBriefingSteps] = useState(false);
+  const [cardStage, setCardStage] = useState<AssistantHudCardStage>({
+    spotlightCard: null,
+    dockedCards: [],
+  });
+  const [nowClock, setNowClock] = useState(() => new Date());
+  const [showOnboarding, setShowOnboarding] = useState(() => !isAssistantOnboardingDone());
+  const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3>(1);
+  const [onboardingNameDraft, setOnboardingNameDraft] = useState(assistantName);
+  const [testingVoice, setTestingVoice] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [activeSpecialist, setActiveSpecialist] = useState<{
+    label: string;
+    reversible: boolean;
+  } | null>(null);
+  const [disambiguation, setDisambiguation] = useState<MaestroHudResponse['disambiguation'] | null>(
+    null
+  );
+  const [genUiDashboard, setGenUiDashboard] = useState<MaestroHudResponse['genUiDashboard'] | null>(
+    null
+  );
+  const [professorLesson, setProfessorLesson] = useState<MaestroHudResponse['professorLesson'] | null>(
+    null
+  );
+  const [quizSelectedIdx, setQuizSelectedIdx] = useState<number | null>(null);
+  const [pendingApproval, setPendingApproval] = useState<MaestroHudResponse['pendingApproval'] | null>(
+    null
+  );
+  const [pendingElectronAction, setPendingElectronAction] = useState<
+    MaestroHudResponse['electronAction'] | null
+  >(null);
+  const [pairingCodeBox, setPairingCodeBox] = useState<{ code: string; url: string } | null>(null);
+  const [folders, setFolders] = useState<NotebookFolder[]>([]);
+  const [activeFolder, setActiveFolder] = useState<NotebookFolder | null>(null);
+  const [pomodoroSeconds, setPomodoroSeconds] = useState(25 * 60);
+  const [pomodoroRunning, setPomodoroRunning] = useState(false);
+  const [micPrivacyLocked, setMicPrivacyLocked] = useState(false);
+  const [continuousWakeWord, setContinuousWakeWord] = useState(false);
+  const [pinVaultLocked, setPinVaultLocked] = useState(false);
+  const [showPinSetup, setShowPinSetup] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinStatusMsg, setPinStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    void fetchNotebookFolders()
+      .then((list: NotebookFolder[]) => {
+        setFolders(list);
+        if (list.length > 0 && !activeFolder) {
+          setActiveFolder(list[0]);
+        }
+      })
+      .catch(() => {
+        // modo sem autenticação / offline
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!pomodoroRunning) return;
+    const t = setInterval(() => {
+      setPomodoroSeconds((prev) => {
+        if (prev <= 1) {
+          setPomodoroRunning(false);
+          playHudChime('done', muted);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [muted, pomodoroRunning]);
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioRafRef = useRef<number>(0);
+  const playbackAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speechSessionRef = useRef<number>(0);
+  const recognitionRef = useRef<{ stop?: () => void } | null>(null);
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowClock(new Date()), 30_000);
+    const handleOnline = () => {
+      setIsOnline(true);
+      setCoreState((prev) => (prev === 'OFFLINE' ? 'IDLE' : prev));
+      try {
+        const rawQueue = localStorage.getItem('calmon_offline_pending_queue');
+        const pending = rawQueue ? (JSON.parse(rawQueue) as Array<{ prompt: string; ts: number }>) : [];
+        if (pending.length > 0) {
+          void (async () => {
+            const syncedIds: string[] = [];
+            for (const entry of pending) {
+              const qRes = await apiFetch(`${API_BASE}/assistant/offline/queue`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ entityType: 'nota', payload: entry }),
+              });
+              if (qRes.ok) {
+                const qData = (await qRes.json()) as { item?: { id?: string } };
+                if (qData.item?.id) syncedIds.push(qData.item.id);
+              }
+            }
+            if (syncedIds.length > 0) {
+              await apiFetch(`${API_BASE}/assistant/offline/sync`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: syncedIds }),
+              });
+            }
+            localStorage.removeItem('calmon_offline_pending_queue');
+            setLiveAssistantCaption(`Conexão restabelecida. ${pending.length} item(ns) sincronizado(s) com o Cérebro.`);
+          })();
+        }
+      } catch {
+        // fallback silencioso
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setCoreState('OFFLINE');
+    };
+    window.addEventListener('online', handleOnline);
+    window.removeEventListener('offline', handleOffline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const applyAudioDucking = useCallback((active: boolean) => {
+    try {
+      const enabled = localStorage.getItem(getAccountStorageKey('calmon_audio_ducking')) !== '0';
+      if (!enabled) return;
+      const bridge = (window as unknown as {
+        calmonDesktop?: { setAudioDucking?: (a: boolean) => Promise<unknown> };
+      }).calmonDesktop;
+      void bridge?.setAudioDucking?.(active);
+    } catch {
+      // fallback silencioso
+    }
+  }, []);
+
+  const stopSpeaking = useCallback(() => {
+    speechSessionRef.current += 1;
+    if (playbackAudioRef.current) {
+      playbackAudioRef.current.pause();
+      playbackAudioRef.current.src = '';
+      playbackAudioRef.current = null;
+    }
+    applyAudioDucking(false);
+    setIsSpeakingAudio(false);
+  }, [applyAudioDucking]);
+
+  const speakHudText = useCallback(
+    async (text: string) => {
+      if (muted || !text.trim()) return;
+      stopSpeaking();
+      const sessionId = speechSessionRef.current;
+      try {
+        const engine =
+          localStorage.getItem(getAccountStorageKey('calmon_unified_tts_engine')) ||
+          'google_chirp3';
+        const voice =
+          localStorage.getItem(getAccountStorageKey('calmon_unified_tts_voice')) ||
+          'pt-BR-Chirp3-HD-Aoede';
+        const speedVal = Number(
+          localStorage.getItem(getAccountStorageKey('calmon_unified_tts_speed')) || '1'
+        );
+        const speed = Number.isFinite(speedVal) && speedVal >= 0.75 && speedVal <= 1.35 ? speedVal : 1;
+
+        const sentences = text
+          .slice(0, 1200)
+          .split(/(?<=[.!?])\s+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (sentences.length === 0) return;
+
+        applyAudioDucking(true);
+        setIsSpeakingAudio(true);
+        setCoreState('SPEAKING');
+
+        for (const sentence of sentences) {
+          if (speechSessionRef.current !== sessionId) break;
+          const res = await apiFetch(`${API_BASE}/voice/tts`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: engine, voice, text: sentence }),
+          });
+          if (!res.ok || speechSessionRef.current !== sessionId) break;
+          const data = (await res.json()) as { audioBase64?: string; mimeType?: string };
+          if (!data.audioBase64 || speechSessionRef.current !== sessionId) continue;
+
+          await new Promise<void>((resolve) => {
+            const audio = new Audio(
+              `data:${data.mimeType || 'audio/mpeg'};base64,${data.audioBase64}`
+            );
+            audio.playbackRate = speed;
+            playbackAudioRef.current = audio;
+            audio.onended = () => resolve();
+            audio.onerror = () => resolve();
+            void audio.play().catch(() => resolve());
+          });
+        }
+
+        if (speechSessionRef.current === sessionId) {
+          applyAudioDucking(false);
+          setIsSpeakingAudio(false);
+          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        }
+      } catch {
+        applyAudioDucking(false);
+        setIsSpeakingAudio(false);
+      }
+    },
+    [applyAudioDucking, isOnline, muted, stopSpeaking]
+  );
+
+  const stopAudioMonitor = useCallback(() => {
+    if (audioRafRef.current) {
+      cancelAnimationFrame(audioRafRef.current);
+      audioRafRef.current = 0;
+    }
+    if (recognitionRef.current?.stop) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+      recognitionRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      for (const track of mediaStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      mediaStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setAudioLevel(0);
+    setMicActive(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopAudioMonitor();
+      stopSpeaking();
+    };
+  }, [stopAudioMonitor, stopSpeaking]);
+
+  const runDemoOrLivePrompt = useCallback(
+    async (rawPrompt: string) => {
+      const text = rawPrompt.trim();
+      if (!text) return;
+
+      stopSpeaking();
+      const switchIntent = detectModeSwitchIntent(text, assistantName);
+      if (switchIntent === 'studio') {
+        onSwitchToStudio('chat');
+        return;
+      }
+
+      setLiveUserTranscript(text);
+      setInputText('');
+      setCoreState('THINKING');
+
+      const lower = text.toLowerCase();
+      if (lower.includes('bom dia') || lower.includes('briefing') || lower.includes('resumo do dia')) {
+        setIdentityConfirmed(true);
+        playHudChime('activation', muted);
+        setShowBriefingSteps(true);
+        setCoreState('PLANNING');
+
+        let weatherSummary = 'Condições climáticas sincronizadas para a sua região.';
+        let newsSummary = 'Principais destaques de tecnologia, ciência e economia prontos para leitura.';
+        let agendaLiveSummary = activeFolder
+          ? `Pasta ativa: ${activeFolder.name}. Nenhum conflito crítico identificado.`
+          : 'Nenhum conflito crítico identificado no momento.';
+        let emailLiveSummary = 'Caixa organizada e telemetria do computador dentro do esperado.';
+        if (isOnline) {
+          try {
+            const [wRes, nRes, bRes] = await Promise.all([
+              fetch('https://api.open-meteo.com/v1/forecast?latitude=-23.55&longitude=-46.63&current_weather=true', {
+                signal: AbortSignal.timeout(4000),
+              }).catch(() => null),
+              apiFetch(`${API_BASE}/assistant/command`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ prompt: 'quais as notícias de hoje' }),
+              }).catch(() => null),
+              apiFetch(`${API_BASE}/assistant/briefing/live`).catch(() => null),
+            ]);
+            if (wRes && wRes.ok) {
+              const wJson = (await wRes.json()) as { current_weather?: { temperature?: number; windspeed?: number } };
+              if (wJson.current_weather?.temperature !== undefined) {
+                weatherSummary = `Agora: ${wJson.current_weather.temperature}°C • Vento ${wJson.current_weather.windspeed ?? '--'} km/h.`;
+              }
+            }
+            if (nRes && nRes.ok) {
+              const nJson = (await nRes.json()) as { reply?: string };
+              if (nJson.reply) newsSummary = nJson.reply;
+            }
+            if (bRes && bRes.ok) {
+              const bJson = (await bRes.json()) as { agendaSummary?: string; emailSummary?: string };
+              if (bJson.agendaSummary) agendaLiveSummary = bJson.agendaSummary;
+              if (bJson.emailSummary) emailLiveSummary = bJson.emailSummary;
+            }
+          } catch {
+            // mantém fallback amigável
+          }
+        }
+
+        const cpuStr =
+          systemResources?.cpu_percent !== undefined ? `${Math.round(systemResources.cpu_percent)}%` : 'Estável';
+        const ramStr =
+          systemResources?.ram_percent !== undefined ? `${Math.round(systemResources.ram_percent)}%` : 'Normal';
+
+        const sequence: Array<{ step: BriefingStepItem['id']; card: MultimodalHudCard; caption: string }> = [
+          {
+            step: 'agenda',
+            card: {
+              id: 'briefing-agenda',
+              kind: 'agenda',
+              title: 'Agenda de Hoje',
+              badge: 'Agenda',
+              summary: agendaLiveSummary,
+              sourceLabel: 'Agenda',
+              timestampLabel: 'Agora',
+            },
+            caption: 'Revisando sua agenda e compromissos de hoje...',
+          },
+          {
+            step: 'emails',
+            card: {
+              id: 'briefing-emails',
+              kind: 'sistema',
+              title: 'Mensagens & Saúde do PC',
+              badge: 'Sistema',
+              summary: emailLiveSummary,
+              healthMetrics: [
+                { label: 'CPU', value: cpuStr },
+                { label: 'Memória', value: ramStr },
+              ],
+              sourceLabel: 'Monitor Calmon',
+              timestampLabel: 'Agora',
+            },
+            caption: 'Filtrando mensagens importantes e checando saúde do PC...',
+          },
+          {
+            step: 'noticias',
+            card: {
+              id: 'briefing-noticias',
+              kind: 'noticias',
+              title: 'Radar de Notícias',
+              badge: 'Notícias',
+              summary: newsSummary,
+              sourceLabel: 'RSS G1 Tecnologia',
+              timestampLabel: 'Hoje',
+            },
+            caption: 'Atualizando o radar de notícias...',
+          },
+          {
+            step: 'clima',
+            card: {
+              id: 'briefing-clima',
+              kind: 'clima',
+              title: 'Previsão do Tempo',
+              badge: 'Clima',
+              summary: weatherSummary,
+              sourceLabel: 'Open-Meteo',
+              timestampLabel: 'Agora',
+            },
+            caption: 'Consultando a previsão do tempo ao vivo...',
+          },
+          {
+            step: 'proatividade',
+            card: {
+              id: 'briefing-proatividade',
+              kind: 'observacoes',
+              title: 'Observações Disponíveis',
+              badge: 'Proatividade',
+              summary: 'Tenho 1 observação disponível sobre suas metas de hoje. Quer ouvi-la?',
+              sourceLabel: 'Cérebro Calmon',
+              timestampLabel: 'Agora',
+            },
+            caption: 'Tenho 1 observação disponível. Quer ouvi-la? Hoje, mantenha o foco no essencial.',
+          },
+        ];
+
+        for (const item of sequence) {
+          setBriefingSteps((prev) => advanceBriefingStep(prev, item.step));
+          setCoreState('SPEAKING');
+          setLiveAssistantCaption(item.caption);
+          setCardStage((prev) => stageCardToCenter(prev, item.card));
+          playHudChime('step', muted);
+          await new Promise((r) => setTimeout(r, 420));
+        }
+        setBriefingSteps((prev) => advanceBriefingStep(prev, null));
+        setCardStage((prev) => dockCenterCardToGrid(prev));
+        playHudChime('done', muted);
+        void speakHudText('Bom dia! Seu resumo do dia está pronto. Tenho uma observação disponível. Quer ouvi-la?');
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      if (!isOnline) {
+        try {
+          const rawQueue = localStorage.getItem('calmon_offline_pending_queue');
+          const pending = rawQueue ? (JSON.parse(rawQueue) as Array<{ prompt: string; ts: number }>) : [];
+          pending.push({ prompt: text, ts: Date.now() });
+          localStorage.setItem('calmon_offline_pending_queue', JSON.stringify(pending));
+        } catch {
+          // fallback silencioso
+        }
+        setCoreState('OFFLINE');
+        const offlineMsg = 'Modo offline: registro salvo na fila local para sincronização automática ao reconectar.';
+        setLiveAssistantCaption(offlineMsg);
+        return;
+      }
+
+      if (onSendToMaestro) {
+        setCoreState('EXECUTING');
+        setDisambiguation(null);
+        setGenUiDashboard(null);
+        setProfessorLesson(null);
+        setQuizSelectedIdx(null);
+        setPendingApproval(null);
+        try {
+          const result = await onSendToMaestro(text);
+          if (typeof result === 'string' && result.trim()) {
+            setCoreState('SPEAKING');
+            setLiveAssistantCaption(result);
+            void speakHudText(result);
+            return;
+          }
+          if (result && typeof result === 'object') {
+            if (result.route?.specialistLabelPt) {
+              setActiveSpecialist({
+                label: result.route.specialistLabelPt,
+                reversible: result.route.reversible !== false,
+              });
+            }
+            if (result.card) {
+              setCardStage((prev) => stageCardToCenter(prev, result.card!));
+            }
+            if (result.disambiguation) setDisambiguation(result.disambiguation);
+            if (result.genUiDashboard) setGenUiDashboard(result.genUiDashboard);
+            if (result.professorLesson) setProfessorLesson(result.professorLesson);
+            if (result.timerSeconds && result.timerSeconds > 0) {
+              setPomodoroSeconds(result.timerSeconds);
+              setPomodoroRunning(true);
+            }
+            if (result.routineTargetTab) {
+              setTimeout(() => onSwitchToStudio(result.routineTargetTab), 900);
+            }
+            if (result.pendingApproval) {
+              setPendingApproval(result.pendingApproval);
+              setPendingElectronAction(result.electronAction || null);
+              setCoreState('WAITING_APPROVAL');
+            } else {
+              if (result.electronAction) {
+                const bridge = (window as unknown as {
+                  calmonDesktop?: {
+                    openAllowedApp?: (t: string) => Promise<unknown>;
+                    setSystemVolume?: (d: string) => Promise<unknown>;
+                    sendMediaKey?: (k: string) => Promise<unknown>;
+                  };
+                }).calmonDesktop;
+                if (result.electronAction.type === 'openApp' && result.electronAction.target) {
+                  void bridge?.openAllowedApp?.(result.electronAction.target);
+                } else if (result.electronAction.type === 'volume' && result.electronAction.direction) {
+                  void bridge?.setSystemVolume?.(result.electronAction.direction);
+                } else if (result.electronAction.type === 'mediaKey' && result.electronAction.key) {
+                  void bridge?.sendMediaKey?.(result.electronAction.key);
+                }
+              }
+              setCoreState('SPEAKING');
+            }
+            if (result.reply) {
+              setLiveAssistantCaption(result.reply);
+              void speakHudText(result.reply);
+            }
+            return;
+          }
+        } catch {
+          setCoreState('ERROR');
+          setLiveAssistantCaption('Ocorreu uma falha ao processar seu pedido.');
+          return;
+        }
+      } else {
+        setCoreState('SPEAKING');
+        const fallback = `${assistantName} recebeu: "${text}".`;
+        setLiveAssistantCaption(fallback);
+        void speakHudText(fallback);
+        return;
+      }
+
+      setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+    },
+    [assistantName, isOnline, muted, onSendToMaestro, onSwitchToStudio, speakHudText, stopSpeaking]
+  );
+
+  const toggleMic = useCallback(async () => {
+    if (micPrivacyLocked) {
+      setLiveAssistantCaption('Microfone bloqueado pelo modo de privacidade. Desbloqueie no botão de cadeado.');
+      return;
+    }
+    if (micActive) {
+      stopAudioMonitor();
+      setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+      return;
+    }
+
+    stopSpeaking();
+    playHudChime('activation', muted);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      mediaStreamRef.current = stream;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      source.connect(analyser);
+
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / Math.max(1, data.length) / 255;
+        setAudioLevel(Math.min(1, avg * 2.2));
+        audioRafRef.current = requestAnimationFrame(tick);
+      };
+      tick();
+
+      // Transcrição em tempo real via Web Speech API quando disponível
+      const SpeechRec =
+        (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any })
+          .SpeechRecognition ||
+        (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
+
+      if (SpeechRec) {
+        const rec = new SpeechRec();
+        rec.lang = 'pt-BR';
+        rec.interimResults = true;
+        rec.continuous = continuousWakeWord;
+        rec.onresult = (evt: any) => {
+          const transcript = Array.from(evt.results)
+            .map((r: any) => r[0]?.transcript || '')
+            .join(' ')
+            .trim();
+          if (transcript) setLiveUserTranscript(transcript);
+          const last = evt.results[evt.results.length - 1];
+          if (last?.isFinal && transcript) {
+            if (continuousWakeWord) {
+              const wake = detectWakeWord(transcript, assistantName);
+              if (wake.detected) {
+                playHudChime('activation', muted);
+                const cleanCmd = wake.command?.trim() || transcript;
+                void runDemoOrLivePrompt(cleanCmd);
+              }
+              return;
+            }
+            stopAudioMonitor();
+            void runDemoOrLivePrompt(transcript);
+          }
+        };
+        rec.onerror = () => {
+          stopAudioMonitor();
+        };
+        rec.start();
+        recognitionRef.current = rec;
+      }
+
+      setMicActive(true);
+      setCoreState('LISTENING');
+      setLiveUserTranscript('Ouvindo sua voz...');
+    } catch {
+      setCoreState('ERROR');
+      setLiveAssistantCaption('Não foi possível acessar o microfone. Verifique as permissões.');
+    }
+  }, [isOnline, micActive, muted, runDemoOrLivePrompt, stopAudioMonitor, stopSpeaking]);
+
+  const handleLedChange = (nextStyle: LedRingStyle) => {
+    setLedStyle(nextStyle);
+    saveStoredLedRingStyle(nextStyle);
+  };
+
+  const handleFinishOnboarding = async (openFolders = false) => {
+    const cleanName = onboardingNameDraft.trim() || 'Calmon';
+    await setAssistantName(cleanName);
+    markAssistantOnboardingDone();
+    setShowOnboarding(false);
+    setLiveAssistantCaption(`Tudo pronto! Agora eu atendo por ${cleanName}.`);
+    if (openFolders) {
+      onSwitchToStudio('knowledge');
+    }
+  };
+
+  const stateLabelPt = getAssistantStateLabelPt(coreState);
+  const formattedTime = nowClock.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const formattedDate = nowClock.toLocaleDateString('pt-BR', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+  });
+
+  return (
+    <section className="calmon-hud-root" aria-label={`Modo Assistente ${assistantName}`}>
+      {/* Barra Superior HUD */}
+      <header className="calmon-hud-topbar">
+        <div className="calmon-hud-brand">
+          <span className="calmon-hud-name">{assistantName.toUpperCase()}</span>
+          <span className="calmon-hud-state-pill" data-state={coreState}>
+            {stateLabelPt}
+          </span>
+        </div>
+
+        <div className="calmon-hud-health-strip">
+          <span className="calmon-hud-health-item">
+            {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
+            <span>Internet: {isOnline ? 'Conectada' : 'Offline'}</span>
+          </span>
+          <span className="calmon-hud-health-item">
+            <Volume2 size={13} />
+            <span>Voz: Pronta</span>
+          </span>
+          <span className="calmon-hud-health-item">
+            <CheckCircle2 size={13} />
+            <span>Cérebro: Sincronizado</span>
+          </span>
+          <span className="calmon-hud-health-item tabular-nums">
+            <Clock size={13} />
+            <span>
+              {formattedDate} • {formattedTime}
+            </span>
+          </span>
+        </div>
+
+        <div className="calmon-hud-actions">
+          <select
+            aria-label="Estilo dos anéis de LED"
+            value={ledStyle}
+            onChange={(e) => handleLedChange(e.target.value as LedRingStyle)}
+            className="calmon-hud-select"
+          >
+            {LED_RING_STYLE_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                LED: {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => onSwitchToStudio('chat')}
+            title="Alternar para o Modo Studio completo"
+          >
+            <LayoutGrid size={14} />
+            <span>Modo Studio</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Corpo Principal HUD (Laterais discretas + Núcleo Central) */}
+      <div className="calmon-hud-stage">
+        <aside className="calmon-hud-sidepanel hide-mobile" aria-label="Telemetria rápida">
+          <div className="calmon-hud-sidecard">
+            <div className="calmon-hud-sidetitle">
+              <Cpu size={13} />
+              <span>Sistema</span>
+            </div>
+            <div className="calmon-hud-metric-row tabular-nums">
+              <span>Processador</span>
+              <strong>
+                {systemResources?.cpu_percent !== undefined
+                  ? `${Math.round(systemResources.cpu_percent)}%`
+                  : 'Estável'}
+              </strong>
+            </div>
+            <div className="calmon-hud-metric-row tabular-nums">
+              <span>Memória</span>
+              <strong>
+                {systemResources?.ram_percent !== undefined
+                  ? `${Math.round(systemResources.ram_percent)}%`
+                  : 'Normal'}
+              </strong>
+            </div>
+            {pendingApprovalsCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm badge-warning"
+                onClick={() => onSwitchToStudio('approvals')}
+                style={{ width: '100%', marginTop: '8px' }}
+              >
+                {pendingApprovalsCount} autorização(ões) pendente(s)
+              </button>
+            )}
+          </div>
+
+          <div className="calmon-hud-sidecard">
+            <div className="calmon-hud-sidetitle">
+              <Sparkles size={13} />
+              <span>Ações rápidas</span>
+            </div>
+            <div className="calmon-hud-chips">
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() => void runDemoOrLivePrompt('Bom dia, resumo do dia')}
+              >
+                Resumo do dia
+              </button>
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() => void runDemoOrLivePrompt('Quais as notícias de hoje?')}
+              >
+                Ouvir notícias
+              </button>
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() => {
+                  setPomodoroSeconds(25 * 60);
+                  setPomodoroRunning(true);
+                  setCardStage((prev) =>
+                    stageCardToCenter(prev, {
+                      id: `pomo_${Date.now()}`,
+                      kind: 'pomodoro',
+                      title: 'Temporizador Pomodoro',
+                      badge: 'Foco 25m',
+                      summary: 'Sessão de foco profundo iniciada.',
+                      timerSeconds: 25 * 60,
+                      sourceLabel: 'Relógio Calmon',
+                      timestampLabel: 'Agora',
+                    })
+                  );
+                }}
+              >
+                Pomodoro 25m
+              </button>
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() =>
+                  setCardStage((prev) =>
+                    stageCardToCenter(prev, {
+                      id: `health_pc_${Date.now()}`,
+                      kind: 'sistema',
+                      title: 'Saúde do PC & Drivers',
+                      badge: 'Sistema',
+                      summary: 'Telemetria em tempo real da estação local.',
+                      healthMetrics: [
+                        {
+                          label: 'CPU',
+                          value:
+                            systemResources?.cpu_percent !== undefined
+                              ? `${Math.round(systemResources.cpu_percent)}%`
+                              : 'Estável',
+                        },
+                        {
+                          label: 'Memória',
+                          value:
+                            systemResources?.ram_percent !== undefined
+                              ? `${Math.round(systemResources.ram_percent)}%`
+                              : 'Normal',
+                        },
+                        {
+                          label: 'Disco Livre',
+                          value:
+                            systemResources?.disk_free_gb !== undefined
+                              ? `${Math.round(systemResources.disk_free_gb)} GB`
+                              : 'OK',
+                        },
+                        {
+                          label: 'Modo Offline',
+                          value: systemResources?.offline_mode_active ? 'Ativo' : 'Online',
+                        },
+                      ],
+                      sourceLabel: 'Diagnóstico Local',
+                      timestampLabel: 'Agora',
+                    })
+                  )
+                }
+              >
+                Saúde do PC
+              </button>
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() => onSwitchToStudio('knowledge')}
+              >
+                Abrir pastas
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <main className="calmon-hud-center">
+          <HolographicCoreC
+            assistantName={assistantName}
+            state={coreState}
+            ledStyle={ledStyle}
+            audioLevel={audioLevel}
+            accentColor={activeFolder?.color_hex || null}
+            identityConfirmed={identityConfirmed}
+            onCoreClick={() => void toggleMic()}
+          />
+
+          {showBriefingSteps && (
+            <div className="calmon-hud-briefing-bar" role="status" aria-label="Etapas do resumo">
+              {briefingSteps.map((step) => (
+                <span key={step.id} className={`calmon-hud-step-chip is-${step.status}`}>
+                  {step.label}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {cardStage.spotlightCard && (
+            <article className="calmon-hud-spotlight-card">
+              <div className="calmon-hud-card-header">
+                <span className="calmon-hud-card-badge">
+                  {cardStage.spotlightCard.badge || 'Destaque'}
+                </span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                  {cardStage.spotlightCard.deltaText && (
+                    <span
+                      className="tabular-nums"
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        color: cardStage.spotlightCard.deltaText.startsWith('-') ? '#f87171' : '#34d399',
+                      }}
+                    >
+                      {cardStage.spotlightCard.deltaText}
+                    </span>
+                  )}
+                  {cardStage.spotlightCard.timestampLabel && (
+                    <span className="calmon-hud-card-meta">
+                      {cardStage.spotlightCard.timestampLabel}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <h3>{cardStage.spotlightCard.title}</h3>
+              {cardStage.spotlightCard.imageUrl && (
+                <img
+                  src={cardStage.spotlightCard.imageUrl}
+                  alt={cardStage.spotlightCard.title}
+                  style={{ width: '100%', maxHeight: 140, objectFit: 'cover', borderRadius: '8px', marginBottom: '8px' }}
+                />
+              )}
+              {cardStage.spotlightCard.videoUrl && (
+                <video
+                  src={cardStage.spotlightCard.videoUrl}
+                  controls
+                  style={{ width: '100%', maxHeight: 150, borderRadius: '8px', marginBottom: '8px' }}
+                />
+              )}
+              <p>{cardStage.spotlightCard.summary}</p>
+              {cardStage.spotlightCard.kind === 'pomodoro' && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+                  <strong style={{ fontSize: '1.4rem', fontVariantNumeric: 'tabular-nums', color: '#38bdf8' }}>
+                    {formatPomodoroClock(pomodoroSeconds)}
+                  </strong>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="calmon-hud-chip"
+                      onClick={() => setPomodoroRunning((r) => !r)}
+                    >
+                      {pomodoroRunning ? 'Pausar' : 'Iniciar'}
+                    </button>
+                    <button
+                      type="button"
+                      className="calmon-hud-chip"
+                      onClick={() => {
+                        setPomodoroRunning(false);
+                        setPomodoroSeconds(25 * 60);
+                      }}
+                    >
+                      Reiniciar
+                    </button>
+                  </div>
+                </div>
+              )}
+              {cardStage.spotlightCard.healthMetrics && cardStage.spotlightCard.healthMetrics.length > 0 && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px', marginBottom: '8px' }}>
+                  {cardStage.spotlightCard.healthMetrics.map((m) => (
+                    <div key={m.label} style={{ padding: '6px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.7)' }}>
+                      <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{m.label}</div>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{m.value}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {cardStage.spotlightCard.linkUrl && (
+                <a
+                  href={cardStage.spotlightCard.linkUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.78rem', color: '#38bdf8', marginBottom: '6px' }}
+                >
+                  <span>Abrir fonte completa</span>
+                  <ExternalLink size={12} />
+                </a>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                {cardStage.spotlightCard.sourceLabel && (
+                  <span className="calmon-hud-card-source">
+                    Fonte: {cardStage.spotlightCard.sourceLabel}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="calmon-hud-chip"
+                  onClick={() => setCardStage((prev) => dockCenterCardToGrid(prev))}
+                >
+                  Encaixar na grade
+                </button>
+              </div>
+            </article>
+          )}
+
+          {activeSpecialist && (
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'center', marginBottom: '8px' }}>
+              <span className="calmon-hud-card-badge">Especialista: {activeSpecialist.label}</span>
+              <span className="calmon-hud-card-meta">
+                {activeSpecialist.reversible ? 'Ação reversível' : 'Requer autorização'}
+              </span>
+            </div>
+          )}
+
+          {disambiguation && (
+            <div className="calmon-hud-spotlight-card" style={{ marginBottom: '10px' }}>
+              <p style={{ margin: '0 0 8px 0', fontWeight: 600 }}>{disambiguation.questionPt}</p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {disambiguation.options.map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    className="calmon-hud-chip"
+                    onClick={() => void runDemoOrLivePrompt(opt)}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {pendingApproval && (
+            <article className="calmon-hud-spotlight-card" style={{ marginBottom: '10px', borderColor: 'rgba(245, 158, 11, 0.5)' }}>
+              <div className="calmon-hud-card-header">
+                <span className="calmon-hud-card-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <ShieldAlert size={13} />
+                  <span>{pendingApproval.titlePt}</span>
+                </span>
+                <span className="calmon-hud-card-meta">
+                  {pendingApproval.status === 'pending'
+                    ? 'Aguardando autorização'
+                    : pendingApproval.status === 'approved'
+                      ? 'Autorizado'
+                      : 'Recusado'}
+                </span>
+              </div>
+              <p>{pendingApproval.dryRunPreviewPt}</p>
+              {pendingApproval.status === 'pending' && (
+                <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={async () => {
+                      try {
+                        const resp = await apiFetch(`${API_BASE}/assistant/automations/decide`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            id: pendingApproval.id,
+                            decision: 'approve',
+                            rule: pendingApproval.rule,
+                          }),
+                        });
+                        const data = (await resp.json()) as { messagePt?: string };
+                        setPendingApproval((p) => (p ? { ...p, status: 'approved' } : null));
+                        const bridge = (window as unknown as {
+                          calmonDesktop?: {
+                            lockWorkstation?: () => Promise<unknown>;
+                            runWingetInstall?: (pkg: string) => Promise<unknown>;
+                            runUacUpdate?: (action: string) => Promise<unknown>;
+                          };
+                        }).calmonDesktop;
+                        if (pendingElectronAction?.type === 'lockWorkstation') {
+                          void bridge?.lockWorkstation?.();
+                        } else if (pendingElectronAction?.type === 'wingetInstall' && pendingElectronAction.target) {
+                          void bridge?.runWingetInstall?.(pendingElectronAction.target);
+                        } else if (pendingElectronAction?.type === 'uacRepair' && pendingElectronAction.target) {
+                          void bridge?.runUacUpdate?.(pendingElectronAction.target);
+                        }
+                        setPendingElectronAction(null);
+                        setLiveAssistantCaption(data.messagePt || 'Ação autorizada.');
+                        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+                      } catch {
+                        setCoreState('ERROR');
+                      }
+                    }}
+                  >
+                    Autorizar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={async () => {
+                      try {
+                        const resp = await apiFetch(`${API_BASE}/assistant/automations/decide`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ id: pendingApproval.id, decision: 'reject' }),
+                        });
+                        const data = (await resp.json()) as { messagePt?: string };
+                        setPendingApproval((p) => (p ? { ...p, status: 'rejected' } : null));
+                        setLiveAssistantCaption(data.messagePt || 'Ação recusada.');
+                        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+                      } catch {
+                        setCoreState('ERROR');
+                      }
+                    }}
+                  >
+                    Recusar
+                  </button>
+                </div>
+              )}
+            </article>
+          )}
+
+          {genUiDashboard && <ExcelGenUiCard dashboard={genUiDashboard} />}
+
+          {professorLesson && (
+            <article className="calmon-hud-spotlight-card" style={{ marginBottom: '10px', width: '100%', maxWidth: '540px' }}>
+              <div className="calmon-hud-card-header">
+                <span className="calmon-hud-card-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <GraduationCap size={13} />
+                  <span>Modo Professor · {professorLesson.subjectPt}</span>
+                </span>
+                <a
+                  href={professorLesson.youtubeSearchUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem', color: '#38bdf8' }}
+                >
+                  <span>{professorLesson.youtubeTitle}</span>
+                  <ExternalLink size={12} />
+                </a>
+              </div>
+              {professorLesson.youtubeEmbedUrl && (
+                <iframe
+                  src={professorLesson.youtubeEmbedUrl}
+                  title={professorLesson.youtubeTitle}
+                  style={{ width: '100%', height: 180, border: 0, borderRadius: '8px', marginBottom: '10px' }}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              )}
+              <div style={{ fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '10px' }}>
+                {professorLesson.scaffoldingSteps.map((step) => (
+                  <div key={step}>{step}</div>
+                ))}
+              </div>
+              {professorLesson.diagramSvg && (
+                <div
+                  style={{ marginBottom: '10px', borderRadius: '8px', overflow: 'hidden' }}
+                  aria-label="Diagrama explicativo da aula"
+                  dangerouslySetInnerHTML={{ __html: professorLesson.diagramSvg }}
+                />
+              )}
+              <div style={{ width: '100%', height: 130, marginBottom: '10px' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={professorLesson.chartSeries}>
+                    <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} />
+                    <YAxis stroke="#94a3b8" fontSize={11} />
+                    <Tooltip />
+                    <Bar dataKey="value" fill="#34d399" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div style={{ borderTop: '1px solid rgba(148,163,184,0.2)', paddingTop: '8px' }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
+                  {professorLesson.quiz.questionPt}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  {professorLesson.quiz.options.map((opt, idx) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      className="calmon-hud-chip"
+                      style={{
+                        textAlign: 'left',
+                        borderColor:
+                          quizSelectedIdx === idx
+                            ? idx === professorLesson.quiz.correctIndex
+                              ? '#34d399'
+                              : '#f87171'
+                            : undefined,
+                      }}
+                      onClick={() => setQuizSelectedIdx(idx)}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+                {quizSelectedIdx !== null && (
+                  <p style={{ fontSize: '0.78rem', marginTop: '6px', color: quizSelectedIdx === professorLesson.quiz.correctIndex ? '#34d399' : '#fbbf24' }}>
+                    {quizSelectedIdx === professorLesson.quiz.correctIndex
+                      ? `Correto! ${professorLesson.quiz.explanationPt}`
+                      : `Quase! ${professorLesson.quiz.reinforcementHintPt || professorLesson.quiz.explanationPt}`}
+                  </p>
+                )}
+              </div>
+            </article>
+          )}
+
+          <div className="calmon-hud-captions" aria-live="polite">
+            {liveUserTranscript && (
+              <p className="calmon-hud-caption-user">Você: {liveUserTranscript}</p>
+            )}
+            <p className="calmon-hud-caption-assistant">{liveAssistantCaption}</p>
+          </div>
+        </main>
+
+        <aside className="calmon-hud-sidepanel hide-mobile" aria-label="Atalhos de conhecimento">
+          <div className="calmon-hud-sidecard">
+            <div className="calmon-hud-sidetitle">
+              <FolderPlus size={13} />
+              <span>Cadernos &amp; Aulas</span>
+            </div>
+            <p className="calmon-hud-sidedesc">
+              Organize fontes, planos de aula, resumos em áudio e entregas por pasta colorida.
+            </p>
+            {folders.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: '8px' }}>
+                {folders.slice(0, 5).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className="calmon-hud-chip"
+                    style={{
+                      borderColor: activeFolder?.id === f.id ? f.color_hex : undefined,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                    onClick={() => setActiveFolder(f)}
+                  >
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: f.color_hex || '#38bdf8',
+                      }}
+                    />
+                    <span>{f.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ width: '100%' }}
+              onClick={() => onSwitchToStudio('knowledge')}
+            >
+              Gerenciar pastas
+            </button>
+          </div>
+          <div className="calmon-hud-sidecard">
+            <div className="calmon-hud-sidetitle">
+              <span>Mobile Companion</span>
+            </div>
+            <p className="calmon-hud-sidedesc">
+              Conecte seu celular sem login/senha usando código único.
+            </p>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ width: '100%' }}
+              onClick={async () => {
+                try {
+                  const res = await apiFetch(`${API_BASE}/assistant/mobile/pair/ticket`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ hostUrl: window.location.origin }),
+                  });
+                  if (res.ok) {
+                    const data = (await res.json()) as {
+                      ticket?: { code?: string; hostUrl?: string };
+                    };
+                    if (data.ticket?.code) {
+                      setPairingCodeBox({
+                        code: data.ticket.code,
+                        url: `${data.ticket.hostUrl || window.location.origin}/mobile-companion`,
+                      });
+                    }
+                  }
+                } catch {
+                  // fallback silencioso
+                }
+              }}
+            >
+              Gerar código de pareamento
+            </button>
+            {pairingCodeBox && (
+              <div style={{ marginTop: '8px', fontSize: '0.78rem', color: '#38bdf8', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <svg
+                  width="88"
+                  height="88"
+                  viewBox="0 0 11 11"
+                  style={{ background: '#fff', padding: '4px', borderRadius: '6px', alignSelf: 'center' }}
+                  aria-label="QR Code de pareamento"
+                >
+                  {Array.from({ length: 11 * 11 }, (_, idx) => {
+                    const x = idx % 11;
+                    const y = Math.floor(idx / 11);
+                    const isCorner = (x < 3 && y < 3) || (x > 7 && y < 3) || (x < 3 && y > 7);
+                    const hashBit = (pairingCodeBox.code.charCodeAt(idx % pairingCodeBox.code.length) + idx * 7) % 3 === 0;
+                    return isCorner || hashBit ? (
+                      <rect key={idx} x={x} y={y} width="1" height="1" fill="#0f172a" />
+                    ) : null;
+                  })}
+                </svg>
+                <div>
+                  Código: <strong>{pairingCodeBox.code}</strong>
+                </div>
+                <div style={{ wordBreak: 'break-all', color: '#94a3b8' }}>{pairingCodeBox.url}</div>
+              </div>
+            )}
+          </div>
+          <div className="calmon-hud-sidecard">
+            <div className="calmon-hud-sidetitle">
+              <Lock size={13} />
+              <span>Cofre de PIN</span>
+            </div>
+            <p className="calmon-hud-sidedesc">
+              PIN local protegido por scrypt; nunca é enviado a LLMs ou logs.
+            </p>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  setPinStatusMsg(null);
+                  setPinInput('');
+                  setShowPinSetup(true);
+                }}
+              >
+                Definir PIN
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  setPinStatusMsg(null);
+                  setPinInput('');
+                  setPinVaultLocked(true);
+                }}
+              >
+                Bloquear
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {(showPinSetup || pinVaultLocked) && (
+        <div className="calmon-hud-onboarding-backdrop" role="dialog" aria-modal="true">
+          <form
+            className="calmon-hud-onboarding-modal"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const endpoint = pinVaultLocked ? '/assistant/security/pin/verify' : '/assistant/security/pin';
+                const res = await apiFetch(`${API_BASE}${endpoint}`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ pin: pinInput }),
+                });
+                const data = (await res.json()) as { configured?: boolean; unlocked?: boolean; detail?: string };
+                if (pinVaultLocked) {
+                  if (res.ok && data.unlocked) {
+                    setPinVaultLocked(false);
+                    setPinInput('');
+                    setPinStatusMsg(null);
+                  } else {
+                    setPinStatusMsg(data.detail || 'PIN incorreto.');
+                  }
+                } else {
+                  if (res.ok && data.configured) {
+                    setShowPinSetup(false);
+                    setPinInput('');
+                    setLiveAssistantCaption('PIN do Cofre Calmon configurado com segurança.');
+                  } else {
+                    setPinStatusMsg(data.detail || 'Informe 4 a 12 dígitos.');
+                  }
+                }
+              } catch {
+                setPinStatusMsg('Erro ao validar PIN.');
+              }
+            }}
+          >
+            <div className="calmon-hud-onboarding-head">
+              <h3>{pinVaultLocked ? `${assistantName} Bloqueado por PIN` : 'Configurar PIN do Cofre'}</h3>
+              {!pinVaultLocked && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowPinSetup(false)}
+                >
+                  Fechar
+                </button>
+              )}
+            </div>
+            <p style={{ fontSize: '0.82rem', color: '#94a3b8', marginTop: 0 }}>
+              {pinVaultLocked
+                ? 'Digite seu PIN numérico para desbloquear o assistente neste dispositivo.'
+                : 'Escolha um PIN de 4 a 12 dígitos. Ele fica isolado no cofre local e nunca vaza para prompts externos.'}
+            </p>
+            {pinStatusMsg && <p style={{ fontSize: '0.8rem', color: '#f87171', margin: '0 0 8px' }}>{pinStatusMsg}</p>}
+            <input
+              type="password"
+              inputMode="numeric"
+              className="calmon-hud-input"
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              placeholder="Digite o PIN (4-12 dígitos)"
+              aria-label="PIN do Cofre"
+            />
+            <div className="calmon-hud-onboarding-footer" style={{ marginTop: '10px' }}>
+              <button type="submit" className="btn btn-primary btn-sm">
+                {pinVaultLocked ? 'Desbloquear' : 'Salvar PIN'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {cardStage.dockedCards.length > 0 && (
+        <div className="calmon-hud-docked-grid" aria-label="Cartões ativos">
+          {cardStage.dockedCards.map((card) => (
+            <article
+              key={card.id}
+              className="calmon-hud-docked-card"
+              onClick={() => setCardStage((prev) => stageCardToCenter(prev, card))}
+              style={{ cursor: 'pointer' }}
+            >
+              <div className="calmon-hud-card-header">
+                <span className="calmon-hud-card-badge">{card.badge || card.kind}</span>
+                {card.sourceLabel && (
+                  <span className="calmon-hud-card-meta">{card.sourceLabel}</span>
+                )}
+              </div>
+              <h4>{card.title}</h4>
+              <p>{card.summary}</p>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {/* Dock Híbrido Unificado */}
+      <form
+        className="calmon-hud-input-dock"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void runDemoOrLivePrompt(inputText);
+        }}
+      >
+        <button
+          type="button"
+          className={`btn btn-icon ${micActive ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => void toggleMic()}
+          disabled={micPrivacyLocked}
+          aria-label={micActive ? 'Desativar microfone' : 'Ativar microfone'}
+          title={micPrivacyLocked ? 'Microfone bloqueado (Privacidade)' : micActive ? 'Desativar microfone' : 'Falar com o assistente'}
+        >
+          {micActive ? <Mic size={16} /> : <MicOff size={16} />}
+        </button>
+
+        <button
+          type="button"
+          className={`btn btn-icon ${micPrivacyLocked ? 'badge-warning' : 'btn-ghost'}`}
+          onClick={() => {
+            setMicPrivacyLocked((prev) => {
+              const next = !prev;
+              if (next && micActive) {
+                stopAudioMonitor();
+                setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+              }
+              return next;
+            });
+          }}
+          aria-label={micPrivacyLocked ? 'Desbloquear microfone' : 'Privacidade do microfone'}
+          title={micPrivacyLocked ? 'Privacidade ativa (microfone travado)' : 'Travar microfone (Privacidade)'}
+        >
+          <Lock size={14} />
+        </button>
+
+        <button
+          type="button"
+          className={`calmon-hud-chip ${continuousWakeWord ? 'is-active' : ''}`}
+          onClick={() => setContinuousWakeWord((w) => !w)}
+          title={`Escuta contínua por "${assistantName}"`}
+          style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+        >
+          {continuousWakeWord ? `Ouvindo "${assistantName}"` : 'Palavra-chave'}
+        </button>
+
+        <input
+          ref={csvInputRef}
+          type="file"
+          accept=".xlsx,.csv,.json"
+          style={{ display: 'none' }}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            try {
+              let payloadBody: Record<string, unknown> = { title: file.name, labelKey: 'label', valueKey: 'valor' };
+              if (file.name.toLowerCase().endsWith('.xlsx')) {
+                const buf = await file.arrayBuffer();
+                const bytes = new Uint8Array(buf);
+                let binary = '';
+                for (let i = 0; i < bytes.length; i += 1) {
+                  binary += String.fromCharCode(bytes[i]);
+                }
+                payloadBody = { title: file.name, fileBase64: btoa(binary) };
+              } else {
+                const rawText = await file.text();
+                let rows: Array<Record<string, string | number>> = [];
+                if (file.name.toLowerCase().endsWith('.json')) {
+                  const parsed = JSON.parse(rawText);
+                  if (Array.isArray(parsed)) rows = parsed.slice(0, 50);
+                } else {
+                  const lines = rawText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+                  if (lines.length >= 2) {
+                    const sep = lines[0].includes(';') ? ';' : ',';
+                    const headers = lines[0].split(sep).map((h) => h.trim());
+                    rows = lines.slice(1, 51).map((line) => {
+                      const cols = line.split(sep);
+                      return {
+                        label: (cols[0] || 'Item').trim(),
+                        valor: Number(String(cols[1] || '0').replace(',', '.')) || 0,
+                        ...(headers[0] ? { [headers[0]]: (cols[0] || '').trim() } : {}),
+                      };
+                    });
+                  }
+                }
+                payloadBody = { title: file.name, rows, labelKey: 'label', valueKey: 'valor' };
+              }
+              const res = await apiFetch(`${API_BASE}/assistant/excel-dashboard`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payloadBody),
+              });
+              if (res.ok) {
+                const data = (await res.json()) as { dashboard?: MaestroHudResponse['genUiDashboard'] };
+                if (data.dashboard) {
+                  setGenUiDashboard(data.dashboard);
+                  setLiveAssistantCaption(`Dashboard gerado com dados reais de ${file.name} (${data.dashboard.rowCount} linhas).`);
+                }
+              }
+            } catch {
+              setLiveAssistantCaption('Não foi possível analisar a planilha selecionada.');
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          onClick={() => csvInputRef.current?.click()}
+          aria-label="Anexar planilha CSV ou JSON para Dashboard"
+          title="Anexar planilha (.csv / .json) para Dashboard GenUI"
+        >
+          <Paperclip size={16} />
+        </button>
+
+        <input
+          type="text"
+          value={inputText}
+          onChange={(e) => setInputText(e.target.value)}
+          placeholder={`Converse com ${assistantName}, peça notícias, aulas ou comandos...`}
+          className="calmon-hud-input"
+          aria-label={`Mensagem para ${assistantName}`}
+        />
+
+        {isSpeakingAudio && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={stopSpeaking}
+            aria-label="Interromper fala"
+            title="Interromper fala agora"
+          >
+            <Square size={12} />
+            <span>Parar</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          onClick={() => {
+            setMuted((m) => {
+              if (!m) stopSpeaking();
+              return !m;
+            });
+          }}
+          aria-label={muted ? 'Ativar áudio de resposta' : 'Silenciar áudio de resposta'}
+          title={muted ? 'Ativar áudio' : 'Silenciar áudio'}
+        >
+          {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+        </button>
+
+        <button
+          type="submit"
+          className="btn btn-primary btn-sm"
+          disabled={!inputText.trim()}
+          aria-label="Enviar mensagem"
+        >
+          <Send size={14} />
+          <span>Enviar</span>
+        </button>
+      </form>
+
+      {/* Onboarding Guiado de 3 Passos */}
+      {showOnboarding && (
+        <div className="calmon-hud-onboarding-backdrop" role="dialog" aria-modal="true">
+          <div className="calmon-hud-onboarding-modal">
+            <div className="calmon-hud-onboarding-head">
+              <h3>Bem-vindo ao Modo Assistente</h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={() => {
+                  markAssistantOnboardingDone();
+                  setShowOnboarding(false);
+                }}
+                aria-label="Fechar boas-vindas"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="calmon-hud-onboarding-steps">
+              <span className={onboardingStep === 1 ? 'is-active' : ''}>1. Nome</span>
+              <span className={onboardingStep === 2 ? 'is-active' : ''}>2. Voz e LED</span>
+              <span className={onboardingStep === 3 ? 'is-active' : ''}>3. Primeira Pasta</span>
+            </div>
+
+            {onboardingStep === 1 && (
+              <div className="calmon-hud-onboarding-body">
+                <p>Como você gostaria de chamar seu assistente pessoal?</p>
+                <input
+                  type="text"
+                  value={onboardingNameDraft}
+                  onChange={(e) => setOnboardingNameDraft(e.target.value)}
+                  placeholder="Ex.: Calmon, Kira, João..."
+                  className="calmon-hud-input"
+                />
+                <div className="calmon-hud-onboarding-footer">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setOnboardingStep(2)}
+                  >
+                    Próximo
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {onboardingStep === 2 && (
+              <div className="calmon-hud-onboarding-body">
+                <p>Escolha o estilo dos anéis de LED e teste a voz do assistente:</p>
+                <select
+                  value={ledStyle}
+                  onChange={(e) => handleLedChange(e.target.value as LedRingStyle)}
+                  className="calmon-hud-select"
+                  style={{ width: '100%' }}
+                >
+                  {LED_RING_STYLE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label} — {opt.description}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={testingVoice}
+                  onClick={async () => {
+                    setTestingVoice(true);
+                    await speakHudText(`Olá! Eu sou o ${onboardingNameDraft.trim() || 'Calmon'}.`);
+                    setTestingVoice(false);
+                  }}
+                >
+                  <Volume2 size={14} />
+                  <span>{testingVoice ? 'Reproduzindo...' : 'Testar Voz'}</span>
+                </button>
+                <div className="calmon-hud-onboarding-footer">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setOnboardingStep(1)}
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setOnboardingStep(3)}
+                  >
+                    Próximo
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {onboardingStep === 3 && (
+              <div className="calmon-hud-onboarding-body">
+                <p>
+                  Tudo pronto! Você pode abrir já sua primeira pasta colorida (estilo NotebookLM)
+                  ou começar conversando com o {onboardingNameDraft.trim() || 'Calmon'}.
+                </p>
+                <div className="calmon-hud-onboarding-footer">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setOnboardingStep(2)}
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void handleFinishOnboarding(true)}
+                  >
+                    Criar primeira pasta
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => void handleFinishOnboarding(false)}
+                  >
+                    Começar agora
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

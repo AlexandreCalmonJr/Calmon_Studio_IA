@@ -54,6 +54,9 @@ import {
   createStudiosRouter,
   createMediaRouter,
 } from './server/routes/index.ts';
+import { createNotebooksRouter } from './server/routes/notebooksRouter.ts';
+import { createMaestroRouter } from './server/routes/maestroRouter.ts';
+import { createAssistantRouter } from './server/routes/assistantRouter.ts';
 
 export function buildApiRouter(options?: {
   store?: LocalSqliteBrainStore;
@@ -163,6 +166,9 @@ export function buildApiRouter(options?: {
   api.use(createMediaRouter({ store: localBrainStore }));
   api.use(createRemoteControlRouter({ store: localBrainStore }));
   api.use(createSyncRouter({ store: localBrainStore }));
+  api.use(createNotebooksRouter({ store: localBrainStore }));
+  api.use(createMaestroRouter({ store: localBrainStore }));
+  api.use(createAssistantRouter({ store: localBrainStore }));
 
   // Roteador dedicado do Segundo Cérebro (Brain)
   api.use(

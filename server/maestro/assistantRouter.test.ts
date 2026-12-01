@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
+import { createAssistantRouter } from '../routes/assistantRouter.ts';
+import { users, sessions, SESSION_COOKIE } from '../serverState.ts';
+
+function ensureAdminSession(): string {
+  if (!users.has('admin')) {
+    users.set('admin', {
+      id: 'u_admin',
+      username: 'admin',
+      display_name: 'admin',
+      role: 'admin',
+      permissions: ['*'],
+      is_active: true,
+      password_hash: 'test_hash',
+      created_at: new Date().toISOString(),
+    });
+  }
+  const sid = `test_sid_admin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  sessions.set(sid, {
+    session_id: sid,
+    username: 'admin',
+    role: 'admin',
+    kind: 'human',
+    created_at: Date.now(),
+  });
+  return sid;
+}
+
+test('assistantRouter integra 18 playbooks, comandos Maestro, Excel .xlsx real e ciclo de automações', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-assistant-test-'));
+  const store = createLocalSqliteBrainStore({
+    dataDir: tmpDir,
+    brainName: 'Test Brain',
+    assistantName: 'Calmon',
+  });
+
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+  app.use('/api', createAssistantRouter({ store }));
+
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = server.address() as import('node:net').AddressInfo;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const sid = ensureAdminSession();
+  const headers = {
+    'Content-Type': 'application/json',
+    Cookie: `${SESSION_COOKIE}=${sid}`,
+  };
+
+  try {
+    // 1. 18+ playbooks
+    const pbRes = await fetch(`${baseUrl}/api/assistant/playbooks`, { headers });
+    assert.equal(pbRes.status, 200);
+    const pbData = (await pbRes.json()) as { playbooks: unknown[] };
+    assert.ok(pbData.playbooks.length >= 18);
+
+    // 2. Cálculo rápido + Timer por voz + Rotina encadeada + Criação de workspace
+    const calcRes = await fetch(`${baseUrl}/api/assistant/command`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: 'Quanto é 12 + 8?' }),
+    });
+    const calcData = (await calcRes.json()) as { reply: string; cascadeTier: string };
+    assert.equal(calcData.reply, 'Resultado: 20.');
+    assert.equal(calcData.cascadeTier, 'local_fast');
+
+    const timerRes = await fetch(`${baseUrl}/api/assistant/command`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: 'Calmon, cria um timer de 10 minutos' }),
+    });
+    const timerData = (await timerRes.json()) as { timerSeconds: number };
+    assert.equal(timerData.timerSeconds, 600);
+
+    const routineRes = await fetch(`${baseUrl}/api/assistant/command`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: 'Ativa o Modo Aula' }),
+    });
+    const routineData = (await routineRes.json()) as { routineTargetTab: string };
+    assert.equal(routineData.routineTargetTab, 'knowledge');
+
+    const wsRes = await fetch(`${baseUrl}/api/assistant/command`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: 'Calmon, cria um projeto chamado Loja Teste' }),
+    });
+    const wsData = (await wsRes.json()) as { reply: string };
+    assert.ok(wsData.reply.includes('Loja Teste'));
+
+    // 3. Ciclo de automação (rascunho -> bloqueado no webhook -> aprovar -> dispara no webhook)
+    const autoRes = await fetch(`${baseUrl}/api/assistant/command`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: 'Cria uma automação: todo dia às 8h abrir resumo' }),
+    });
+    const autoData = (await autoRes.json()) as {
+      pendingApproval: { id: string; rule?: { triggerType: string; actionPt: string } };
+    };
+    const autoId = autoData.pendingApproval.id;
+
+    const blockedHook = await fetch(`${baseUrl}/api/assistant/automations/webhook/${autoId}`, {
+      method: 'POST',
+    });
+    assert.equal(blockedHook.status, 403);
+
+    const approveRes = await fetch(`${baseUrl}/api/assistant/automations/decide`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: autoId, decision: 'approve', rule: autoData.pendingApproval.rule }),
+    });
+    assert.equal(approveRes.status, 200);
+
+    const okHook = await fetch(`${baseUrl}/api/assistant/automations/webhook/${autoId}`, {
+      method: 'POST',
+    });
+    assert.equal(okHook.status, 200);
+
+    // 4. Dashboard GenUI com arquivo .xlsx real gerado via exceljs
+    const ExcelJS = await import('exceljs');
+    const WorkbookCtor =
+      (ExcelJS as unknown as { Workbook?: new () => any; default?: { Workbook?: new () => any } }).Workbook ||
+      (ExcelJS as unknown as { default?: { Workbook?: new () => any } }).default?.Workbook;
+    assert.ok(WorkbookCtor);
+    const wb = new WorkbookCtor();
+    const sheet = wb.addWorksheet('Vendas');
+    sheet.addRow(['Mes', 'Valor']);
+    sheet.addRow(['Jan', 100]);
+    sheet.addRow(['Fev', 300]);
+    const xlsxBuf = Buffer.from(await wb.xlsx.writeBuffer());
+
+    const dashRes = await fetch(`${baseUrl}/api/assistant/excel-dashboard`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ title: 'vendas.xlsx', fileBase64: xlsxBuf.toString('base64') }),
+    });
+    assert.equal(dashRes.status, 200);
+    const dashData = (await dashRes.json()) as {
+      dashboard: { rowCount: number; kpis: Array<{ value: string }>; rows: Array<{ label: string; value: number }> };
+    };
+    assert.equal(dashData.dashboard.rowCount, 2);
+    assert.equal(dashData.dashboard.kpis[0].value, '400.00');
+    assert.equal(dashData.dashboard.rows.length, 2);
+
+    // 5. Geração de mídia salvando na pasta ativa
+    const mediaRes = await fetch(`${baseUrl}/api/assistant/command`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: 'Calmon, gera uma imagem de um foguete espacial' }),
+    });
+    assert.equal(mediaRes.status, 200);
+    const mediaData = (await mediaRes.json()) as { reply: string; card: { imageUrl?: string } };
+    assert.ok(mediaData.reply.includes('salva na pasta'));
+    assert.ok(mediaData.card.imageUrl?.startsWith('data:image/'));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
