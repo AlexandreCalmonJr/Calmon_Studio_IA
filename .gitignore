@@ -15,4 +15,6 @@ __pycache__/
 .jarvis-brain/workspaces/*/*.db-wal
 .jarvis-brain/workspaces/*/*.db-shm
 test-results/
+models/*.onnx
+models/*.bin
 

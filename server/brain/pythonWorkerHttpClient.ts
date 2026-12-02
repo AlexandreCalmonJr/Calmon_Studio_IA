@@ -8,6 +8,12 @@
 
 import { resolvePythonWorkerUrl } from '../python_sidecar/workerEndpoint.ts';
 import { readWorkerToken } from '../python_sidecar/workerToken.ts';
+import type {
+  PythonWorkerMethod,
+  PythonWorkerRequest,
+  PythonWorkerResponse,
+  PythonWorkerRoute,
+} from '../../src/shared/contracts/pythonWorker.ts';
 
 export interface PythonWorkerMetrics {
   calls: number;
@@ -36,6 +42,26 @@ export function resetPythonWorkerMetrics(): void {
 
 export function getPythonWorkerBaseUrl(): string {
   return resolvePythonWorkerUrl();
+}
+
+/**
+ * Chamada tipada pelo contrato gerado (`src/shared/contracts/pythonWorker.ts`).
+ * O compilador impede usar uma rota inexistente ou o corpo errado; se o worker
+ * mudar o schema e o contrato não for regenerado, `npm run contract:check` falha.
+ */
+export async function callPythonWorkerRoute<R extends PythonWorkerRoute>(
+  route: R,
+  options: {
+    method?: PythonWorkerMethod<R>;
+    body?: PythonWorkerRequest<R>;
+    timeoutMs?: number;
+  } = {}
+): Promise<PythonWorkerResponse<R> | null> {
+  return callPythonWorkerJson<PythonWorkerResponse<R>>(route, {
+    method: options.method as 'GET' | 'POST' | undefined,
+    body: options.body,
+    timeoutMs: options.timeoutMs,
+  });
 }
 
 export async function callPythonWorkerJson<T = Record<string, unknown>>(

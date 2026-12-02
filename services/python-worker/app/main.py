@@ -175,14 +175,44 @@ class TtsRequest(BaseModel):
     engine: str = Field(default="kokoro_local", max_length=32)
 
 
-@app.post("/embeddings", dependencies=[Depends(verify_internal_token)])
-def create_embeddings(payload: EmbeddingRequest) -> dict[str, Any]:
+class EmbeddingsResponse(BaseModel):
+    model: str
+    dimensions: int
+    vectors: list[list[float]]
+
+
+class TtsResponse(BaseModel):
+    audioBase64: str
+    mimeType: str
+    provider: str
+
+
+class VoiceTranscribeResponse(BaseModel):
+    ok: bool
+    available: bool
+    text: str | None = None
+    language: str | None = None
+    confidence: float | None = None
+    duration_seconds: float | None = None
+    error: str | None = None
+
+
+@app.post(
+    "/embeddings",
+    dependencies=[Depends(verify_internal_token)],
+    response_model=EmbeddingsResponse,
+)
+def create_embeddings(payload: EmbeddingRequest) -> EmbeddingsResponse:
     """Vetores locais (ONNX all-MiniLM-L6-v2) com fallback determinístico."""
-    return voice_sidecar.embed_texts(payload.texts)
+    return EmbeddingsResponse(**voice_sidecar.embed_texts(payload.texts))
 
 
-@app.post("/tts", dependencies=[Depends(verify_internal_token)])
-def synthesize_tts(payload: TtsRequest) -> dict[str, Any]:
+@app.post(
+    "/tts",
+    dependencies=[Depends(verify_internal_token)],
+    response_model=TtsResponse,
+)
+def synthesize_tts(payload: TtsRequest) -> TtsResponse:
     """Síntese local opcional via Kokoro-82M ONNX ou Piper CLI."""
     result = voice_sidecar.synthesize(
         payload.text,
@@ -195,7 +225,7 @@ def synthesize_tts(payload: TtsRequest) -> dict[str, Any]:
             status_code=503,
             detail="Nenhum motor TTS local instalado; use Edge Neural/Web Speech como fallback.",
         )
-    return result
+    return TtsResponse(**result)
 
 
 @app.get("/hardware/scan", dependencies=[Depends(verify_internal_token)])
@@ -203,9 +233,15 @@ def hardware_scan() -> dict[str, Any]:
     return scan_hardware()
 
 
-@app.post("/voice/transcribe", dependencies=[Depends(verify_internal_token)])
-def voice_transcribe(payload: VoiceTranscribeRequest) -> dict[str, Any]:
-    return stt_adapter.transcribe_base64(payload.audio_base64, language=payload.language)
+@app.post(
+    "/voice/transcribe",
+    dependencies=[Depends(verify_internal_token)],
+    response_model=VoiceTranscribeResponse,
+)
+def voice_transcribe(payload: VoiceTranscribeRequest) -> VoiceTranscribeResponse:
+    return VoiceTranscribeResponse(
+        **stt_adapter.transcribe_base64(payload.audio_base64, language=payload.language)
+    )
 
 
 @app.post("/code/symbols", dependencies=[Depends(verify_internal_token)])

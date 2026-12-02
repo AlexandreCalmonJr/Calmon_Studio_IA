@@ -49,6 +49,8 @@ import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { callPythonWorkerJson } from '../brain/pythonWorkerHttpClient.ts';
 import { expressRateLimit, RATE_LIMITS } from '../security/rateLimiter.ts';
 
+let sidecarTtsUnavailableUntilMs = 0;
+
 function makePairingCode(): string {
   const seg = () => crypto.randomBytes(2).toString('hex').toUpperCase();
   return `JRVS-${seg()}`;
@@ -341,36 +343,41 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
       }
 
       const sidecarUrl = resolvePythonWorkerUrl();
-      try {
-        const sidecarResp = await fetch(`${sidecarUrl}/tts`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(process.env.INTERNAL_WORKER_TOKEN
-              ? { 'X-Worker-Token': process.env.INTERNAL_WORKER_TOKEN }
-              : {}),
-          },
-          body: JSON.stringify({
-            text,
-            voice: requestedVoice || 'pf_dora',
-            speed: requestedSpeed,
-            engine: requestedEngine,
-          }),
-          signal: AbortSignal.timeout(6000),
-        });
-        if (sidecarResp.ok) {
-          const sidecarData = (await sidecarResp.json()) as {
-            audioBase64?: string;
-            mimeType?: string;
-            provider?: string;
-          };
-          if (sidecarData.audioBase64) {
-            sendTts(sidecarData as Record<string, unknown>);
-            return;
+      if (Date.now() >= sidecarTtsUnavailableUntilMs) {
+        try {
+          const sidecarResp = await fetch(`${sidecarUrl}/tts`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(process.env.INTERNAL_WORKER_TOKEN
+                ? { 'X-Worker-Token': process.env.INTERNAL_WORKER_TOKEN }
+                : {}),
+            },
+            body: JSON.stringify({
+              text,
+              voice: requestedVoice || 'pf_dora',
+              speed: requestedSpeed,
+              engine: requestedEngine,
+            }),
+            signal: AbortSignal.timeout(6000),
+          });
+          if (sidecarResp.ok) {
+            const sidecarData = (await sidecarResp.json()) as {
+              audioBase64?: string;
+              mimeType?: string;
+              provider?: string;
+            };
+            if (sidecarData.audioBase64) {
+              sendTts(sidecarData as Record<string, unknown>);
+              return;
+            }
+          } else if (sidecarResp.status === 503) {
+            // Evita spam de 503 a cada frase quando Kokoro/Piper ainda não têm modelo configurado
+            sidecarTtsUnavailableUntilMs = Date.now() + 60_000;
           }
+        } catch {
+          // segue para próximo motor / Edge Neural
         }
-      } catch {
-        // segue para próximo motor / Edge Neural
       }
     }
 

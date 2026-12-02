@@ -116,9 +116,30 @@ jobs:
           name: Calmon-Studio-Android
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
+  verify-python-contract:
+    name: Python Worker Contract & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: npm ci
+      - name: Install worker dependencies
+        run: pip install -r services/python-worker/requirements-dev.txt
+      - name: Contract is up to date
+        run: npm run contract:check
+      - name: Worker unit tests
+        run: npm run test:python
+
   release:
     name: Create GitHub Release
-    needs: [build-windows, build-linux, build-macos, build-android]
+    needs: [build-windows, build-linux, build-macos, build-android, verify-python-contract]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
