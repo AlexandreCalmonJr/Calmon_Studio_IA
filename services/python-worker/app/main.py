@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import hmac
 import sys
+import threading
 import time
 from typing import Any
 
@@ -20,12 +22,6 @@ from .vector_store import OpenClawVectorStore
 from .voice_transcribe import LocalSTTAdapter
 from . import voice_sidecar
 
-app = FastAPI(
-    title="JARVIS Python 3.11 RAG & Compute Worker",
-    version=__version__,
-    description="Serviço FastAPI + LangChain/LangGraph + ChromaDB + Hardware/Voice/AST Worker.",
-)
-
 # Garante que os diretórios existem antes de abrir SQLite/ChromaDB.
 settings.ensure_dirs()
 
@@ -33,6 +29,29 @@ store = OpenClawVectorStore()
 rag_graph = OpenClawRagGraph(store)
 stt_adapter = LocalSTTAdapter()
 STARTED_AT = time.time()
+
+# PY-09: Semáforos de concorrência para proteger CPU/RAM em TTS e STT
+_TTS_SEMAPHORE = threading.BoundedSemaphore(2)
+_STT_SEMAPHORE = threading.BoundedSemaphore(2)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """PY-10: Warmup leve na inicialização e encerramento gracioso no shutdown."""
+    settings.ensure_dirs()
+    voice_sidecar.warmup()
+    try:
+        yield
+    finally:
+        pass
+
+
+app = FastAPI(
+    title="JARVIS Python 3.11 RAG & Compute Worker",
+    version=__version__,
+    description="Serviço FastAPI + LangChain/LangGraph + ChromaDB + Hardware/Voice/AST Worker.",
+    lifespan=lifespan,
+)
 
 
 @app.middleware("http")
@@ -215,18 +234,26 @@ def create_embeddings(payload: EmbeddingRequest) -> EmbeddingsResponse:
 )
 def synthesize_tts(payload: TtsRequest) -> TtsResponse:
     """Síntese local opcional via Kokoro-82M ONNX ou Piper CLI."""
-    result = voice_sidecar.synthesize(
-        payload.text,
-        voice=payload.voice,
-        speed=payload.speed,
-        engine=payload.engine,
-    )
-    if result is None:
+    if not _TTS_SEMAPHORE.acquire(blocking=False):
         raise HTTPException(
             status_code=503,
-            detail="Nenhum motor TTS local instalado; use Edge Neural/Web Speech como fallback.",
+            detail="Worker de TTS ocupado no momento; tente novamente ou use fallback.",
         )
-    return TtsResponse(**result)
+    try:
+        result = voice_sidecar.synthesize(
+            payload.text,
+            voice=payload.voice,
+            speed=payload.speed,
+            engine=payload.engine,
+        )
+        if result is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Nenhum motor TTS local instalado; use Edge Neural/Web Speech como fallback.",
+            )
+        return TtsResponse(**result)
+    finally:
+        _TTS_SEMAPHORE.release()
 
 
 @app.get("/hardware/scan", dependencies=[Depends(verify_internal_token)])
@@ -240,9 +267,17 @@ def hardware_scan() -> dict[str, Any]:
     response_model=VoiceTranscribeResponse,
 )
 def voice_transcribe(payload: VoiceTranscribeRequest) -> VoiceTranscribeResponse:
-    return VoiceTranscribeResponse(
-        **stt_adapter.transcribe_base64(payload.audio_base64, language=payload.language)
-    )
+    if not _STT_SEMAPHORE.acquire(blocking=False):
+        raise HTTPException(
+            status_code=503,
+            detail="Worker de STT ocupado no momento; tente novamente em instantes.",
+        )
+    try:
+        return VoiceTranscribeResponse(
+            **stt_adapter.transcribe_base64(payload.audio_base64, language=payload.language)
+        )
+    finally:
+        _STT_SEMAPHORE.release()
 
 
 @app.post("/code/symbols", dependencies=[Depends(verify_internal_token)])

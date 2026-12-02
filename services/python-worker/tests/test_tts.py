@@ -10,7 +10,8 @@ client = TestClient(app)
 AUTH = {"X-Worker-Token": settings.internal_worker_token}
 
 
-def test_tts_sem_motor_local_responde_503() -> None:
+def test_tts_sem_motor_local_responde_503(monkeypatch) -> None:
+    monkeypatch.setattr(voice_sidecar, "synthesize", lambda *args, **kwargs: None)
     response = client.post("/tts", headers=AUTH, json={"text": "ola mundo"})
     # Sem Kokoro/Piper instalados o endpoint sinaliza indisponibilidade.
     assert response.status_code == 503

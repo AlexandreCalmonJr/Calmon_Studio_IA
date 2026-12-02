@@ -30,10 +30,10 @@ test('isSidecarAutostartEnabled respeita CALMON_ENABLE_PYTHON_WORKER', () => {
 
 test('nextRestartDelay aplica backoff e satura no último degrau', () => {
   assert.equal(nextRestartDelay(0), 1000);
-  assert.equal(nextRestartDelay(1), 2000);
-  assert.equal(nextRestartDelay(2), 5000);
-  assert.equal(nextRestartDelay(3), 10000);
-  assert.equal(nextRestartDelay(99), 10000);
+  assert.equal(nextRestartDelay(1), 5000);
+  assert.equal(nextRestartDelay(2), 15000);
+  assert.equal(nextRestartDelay(3), 60000);
+  assert.equal(nextRestartDelay(99), 60000);
   assert.equal(nextRestartDelay(-5), 1000);
 });
 

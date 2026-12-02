@@ -1020,6 +1020,7 @@ CREATE INDEX IF NOT EXISTS idx_app_tasks_created ON app_tasks(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_coding_messages_session ON coding_session_messages(session_id, id ASC);
 CREATE INDEX IF NOT EXISTS idx_agent_history_role_session ON agent_conversation_history(agent_role, session_id, id ASC);
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated ON chat_sessions(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_category ON knowledge_documents(category, indexed_at DESC);
 `;
 
 export const CORE_SQLITE_TABLES = [
