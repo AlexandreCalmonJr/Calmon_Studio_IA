@@ -23,6 +23,7 @@ import {
   startStudioVideoJob,
 } from '../mediaEngine.ts';
 import { isGeminiApiConfigured } from '../hybridAiEngine.ts';
+import { resolveYouTubeTrack } from '../musicResolver.ts';
 
 export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Router {
   const router = express.Router();
@@ -116,6 +117,28 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
     const id = String(req.params.id || '');
     const deleted = serverState.spreadsheetStore.delete(id);
     res.json({ deleted, id });
+  });
+
+  // Player de música: resolve um termo em um vídeo do YouTube e devolve a URL
+  // de embed com autoplay para o HUD tocar sem sair do app.
+  router.get('/media/youtube/search', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const query = String(req.query.q || req.query.query || '').trim();
+      if (!query) {
+        res.status(400).json({ error: 'Informe o termo de busca (q).' });
+        return;
+      }
+      const track = await resolveYouTubeTrack(query);
+      if (!track) {
+        res.status(404).json({ error: `Nenhum vídeo encontrado para "${query}".` });
+        return;
+      }
+      res.json({ track });
+    } catch (err: any) {
+      res.status(502).json({
+        error: err?.message || 'Não foi possível consultar o YouTube agora.',
+      });
+    }
   });
 
   router.get('/media/assets', requireAuth, (_req: Request, res: Response) => {

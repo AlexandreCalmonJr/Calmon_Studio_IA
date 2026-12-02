@@ -10,6 +10,8 @@
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
     "sidecar:python": "uvicorn server.python_sidecar.main:app --host 127.0.0.1 --port 8001",
+    "sidecar:worker": "uvicorn --app-dir services/python-worker app.main:app --host 127.0.0.1 --port 8001",
+    "sidecar:install": "python -m pip install -r services/python-worker/requirements.txt",
     "build": "tsc && vite build",
     "build:analyze": "tsc && vite build",
     "build:server": "esbuild server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist-server/server.mjs --packages=external --external:vite --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\"",

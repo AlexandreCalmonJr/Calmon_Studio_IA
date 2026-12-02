@@ -39,6 +39,7 @@ import { notify } from '../../shared/common/Toast';
 import { getAccountStorageKey } from '../../services/accountScope';
 import { KeyVaultManager } from '../models/KeyVaultManager';
 import { ThirdPartyApiKeysCard } from './ThirdPartyApiKeysCard';
+import { PythonSidecarCard } from './PythonSidecarCard';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import {
@@ -2161,6 +2162,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </button>
                       </div>
                     </div>
+                  </section>
+
+                  <section className="jarvis-settings-section">
+                    <h3 className="jarvis-settings-section__title">Python Worker / Sidecar de Voz &amp; Embeddings</h3>
+                    <PythonSidecarCard />
                   </section>
 
                   <section className="jarvis-settings-section">

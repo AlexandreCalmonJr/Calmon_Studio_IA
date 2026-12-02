@@ -17,6 +17,7 @@ import {
 } from './server/brain/sqliteBrainStore.ts';
 import { createBrainRouter } from './server/brain/brainRouter.ts';
 import { startRemoteDiscoveryBeacon } from './server/remoteDiscovery.ts';
+import { startPythonSidecarSupervisor } from './server/pythonSidecarSupervisor.ts';
 import { createRemoteControlRouter, executeRemoteInput } from './server/routes/remoteControlRouter.ts';
 import { createSyncRouter } from './server/routes/syncRouter.ts';
 import { createStudioExtensionsRouter } from './server/routes/studioExtensionsRouter.ts';
@@ -506,11 +507,20 @@ export async function startServer() {
   const discoveryBeacon =
     process.env.NODE_ENV === 'test' ? null : startRemoteDiscoveryBeacon(actualPort);
 
+  // Node + Python no mesmo comando: sobe o sidecar (ou reutiliza um já ativo).
+  // Desative com CALMON_ENABLE_PYTHON_WORKER=0.
+  const sidecarSupervisor =
+    process.env.NODE_ENV === 'test'
+      ? null
+      : startPythonSidecarSupervisor({
+          appRoot: process.env.CALMON_APP_ROOT || process.cwd(),
+        });
+
   return {
     server,
     port: actualPort,
-    close: () =>
-      new Promise<void>((resolve) => {
+    close: async () => {
+      await new Promise<void>((resolve) => {
         if (isShuttingDown) {
           resolve();
           return;
@@ -553,7 +563,11 @@ export async function startServer() {
 
         server.close(finish);
         server.closeIdleConnections?.();
-      }),
+      });
+
+      // Fase 4: encerra o sidecar Python iniciado por este processo.
+      await sidecarSupervisor?.stop();
+    },
   };
 }
 

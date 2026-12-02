@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   GraduationCap,
   Lock,
+  Music2,
 } from 'lucide-react';
 import { detectWakeWord } from '../../services/voiceCompanion';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -50,6 +51,18 @@ import type { SystemResourceUsage } from '../../services/api/system';
 import { apiFetch } from '../../services/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import { getAccountStorageKey } from '../../services/accountScope';
+import {
+  cancelBrowserSpeech,
+  extractTtsAudio,
+  isBrowserSpeechAvailable,
+  playAudioBase64,
+  primeAudioPlayback,
+  speakWithBrowserSynthesis,
+  stopAudioPlayback,
+} from '../../services/browserSpeech';
+import { MusicPlayerCard } from './MusicPlayerCard';
+import { extractMusicQuery, isMusicStopCommand } from '../../services/musicIntent';
+import { resolveMusicTrack, type MusicTrack } from '../../services/api/creativeStudio';
 
 export interface MaestroHudResponse {
   reply: string;
@@ -113,6 +126,20 @@ export interface AssistantHudViewProps {
   onSendToMaestro?: (prompt: string) => Promise<string | MaestroHudResponse | void>;
 }
 
+function describeCardForSpeech(card: MultimodalHudCard): string {
+  const parts: string[] = [];
+  if (card.title) parts.push(card.title);
+  if (card.summary) parts.push(card.summary);
+  if (card.healthMetrics?.length) {
+    parts.push(
+      `Indicadores: ${card.healthMetrics.map((m) => `${m.label} ${m.value}`).join(', ')}.`
+    );
+  }
+  if (card.deltaText) parts.push(`Variação: ${card.deltaText}.`);
+  if (card.sourceLabel) parts.push(`Fonte: ${card.sourceLabel}.`);
+  return parts.filter(Boolean).join('. ');
+}
+
 function playHudChime(kind: 'activation' | 'step' | 'done', muted: boolean): void {
   if (muted || typeof window === 'undefined') return;
   try {
@@ -153,7 +180,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [audioLevel, setAudioLevel] = useState(0);
   const [micActive, setMicActive] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [voiceState, setVoiceState] = useState<'ready' | 'speaking' | 'fallback' | 'error'>('ready');
   const [isSpeakingAudio, setIsSpeakingAudio] = useState(false);
+  const [musicTrack, setMusicTrack] = useState<MusicTrack | null>(null);
+  const [musicStatus, setMusicStatus] = useState<'idle' | 'loading' | 'playing' | 'error'>('idle');
+  const [musicError, setMusicError] = useState<string | null>(null);
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
   const [inputText, setInputText] = useState('');
   const [liveUserTranscript, setLiveUserTranscript] = useState('');
@@ -313,8 +344,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       playbackAudioRef.current.src = '';
       playbackAudioRef.current = null;
     }
+    stopAudioPlayback();
+    cancelBrowserSpeech();
     applyAudioDucking(false);
     setIsSpeakingAudio(false);
+    setVoiceState((prev) => (prev === 'speaking' ? 'ready' : prev));
   }, [applyAudioDucking]);
 
   const speakHudText = useCallback(
@@ -322,6 +356,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       if (muted || !text.trim()) return;
       stopSpeaking();
       const sessionId = speechSessionRef.current;
+      let usedFallback = false;
       try {
         const engine =
           localStorage.getItem(getAccountStorageKey('calmon_unified_tts_engine')) ||
@@ -343,43 +378,133 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
         applyAudioDucking(true);
         setIsSpeakingAudio(true);
+        setVoiceState('speaking');
         setCoreState('SPEAKING');
 
         for (const sentence of sentences) {
-          if (speechSessionRef.current !== sessionId) break;
-          const res = await apiFetch(`${API_BASE}/voice/tts`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: engine, voice, text: sentence }),
-          });
-          if (!res.ok || speechSessionRef.current !== sessionId) break;
-          const data = (await res.json()) as { audioBase64?: string; mimeType?: string };
-          if (!data.audioBase64 || speechSessionRef.current !== sessionId) continue;
-
-          await new Promise<void>((resolve) => {
-            const audio = new Audio(
-              `data:${data.mimeType || 'audio/mpeg'};base64,${data.audioBase64}`
-            );
-            audio.playbackRate = speed;
-            playbackAudioRef.current = audio;
-            audio.onended = () => resolve();
-            audio.onerror = () => resolve();
-            void audio.play().catch(() => resolve());
-          });
+          if (speechSessionRef.current !== sessionId) return;
+          let handled = false;
+          try {
+            const res = await apiFetch(`${API_BASE}/voice/tts`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ model: engine, voice, text: sentence }),
+            });
+            if (res.ok) {
+              const { audioBase64, mimeType } = extractTtsAudio(await res.json());
+              if (audioBase64) {
+                // WebAudio desbloqueado por gesto reproduz sem esbarrar na
+                // política de autoplay; o elemento <audio> fica como reserva.
+                handled = await playAudioBase64(audioBase64, mimeType, speed);
+                if (!handled) {
+                  handled = await new Promise<boolean>((resolve) => {
+                    const audio = new Audio(`data:${mimeType};base64,${audioBase64}`);
+                    audio.playbackRate = speed;
+                    playbackAudioRef.current = audio;
+                    audio.onended = () => resolve(true);
+                    audio.onerror = () => resolve(false);
+                    void audio.play().catch(() => resolve(false));
+                  });
+                }
+              }
+            }
+          } catch {
+            handled = false;
+          }
+          if (speechSessionRef.current !== sessionId) return;
+          if (!handled) {
+            // Servidor sem áudio, erro HTTP ou bloqueio de autoplay:
+            // garante a fala com a voz nativa do sistema.
+            usedFallback = true;
+            setVoiceState('fallback');
+            await speakWithBrowserSynthesis(sentence, { rate: speed });
+          }
         }
 
         if (speechSessionRef.current === sessionId) {
           applyAudioDucking(false);
           setIsSpeakingAudio(false);
+          setVoiceState(isBrowserSpeechAvailable() ? (usedFallback ? 'fallback' : 'ready') : 'error');
           setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
         }
       } catch {
         applyAudioDucking(false);
         setIsSpeakingAudio(false);
+        if (speechSessionRef.current === sessionId) {
+          await speakWithBrowserSynthesis(text.slice(0, 800), { rate: 1 });
+          setVoiceState(isBrowserSpeechAvailable() ? 'fallback' : 'error');
+          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        }
       }
     },
     [applyAudioDucking, isOnline, muted, stopSpeaking]
   );
+
+  const stopMusic = useCallback(
+    (announce = true) => {
+      setMusicTrack(null);
+      setMusicStatus('idle');
+      setMusicError(null);
+      if (announce) {
+        const message = 'Música pausada.';
+        setLiveAssistantCaption(message);
+        void speakHudText(message);
+      }
+    },
+    [speakHudText]
+  );
+
+  const playMusic = useCallback(
+    async (query: string) => {
+      setMusicStatus('loading');
+      setMusicError(null);
+      setCoreState('EXECUTING');
+      setLiveAssistantCaption(`Procurando "${query}" no YouTube...`);
+      try {
+        const track = await resolveMusicTrack(query);
+        setMusicTrack(track);
+        setMusicStatus('playing');
+        setCoreState('SPEAKING');
+        const caption = `Tocando ${track.title}, de ${track.author}.`;
+        setLiveAssistantCaption(caption);
+        void speakHudText(caption);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Não consegui tocar essa música agora.';
+        setMusicStatus('error');
+        setMusicError(message);
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        setLiveAssistantCaption(message);
+        void speakHudText(message);
+      }
+    },
+    [isOnline, speakHudText]
+  );
+
+  const readCard = useCallback(
+    (card: MultimodalHudCard) => {
+      const text = describeCardForSpeech(card);
+      if (!text) return;
+      setLiveAssistantCaption(text);
+      void speakHudText(text);
+    },
+    [speakHudText]
+  );
+
+  const readAllCards = useCallback(() => {
+    const all = [cardStage.spotlightCard, ...cardStage.dockedCards].filter(
+      Boolean
+    ) as MultimodalHudCard[];
+    if (all.length === 0) {
+      const message = 'Nenhum cartão na tela agora.';
+      setLiveAssistantCaption(message);
+      void speakHudText(message);
+      return;
+    }
+    const text = all.map(describeCardForSpeech).join(' ... ');
+    setLiveAssistantCaption(text);
+    void speakHudText(text);
+  }, [cardStage, speakHudText]);
 
   const stopAudioMonitor = useCallback(() => {
     if (audioRafRef.current) {
@@ -428,6 +553,21 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       setLiveUserTranscript(text);
       setInputText('');
       setCoreState('THINKING');
+
+      // Gestos do usuário (enviar/clicar) liberam a reprodução de áudio no
+      // navegador, permitindo manter a voz neural em vez da voz nativa.
+      primeAudioPlayback();
+
+      if (isMusicStopCommand(text)) {
+        stopMusic();
+        return;
+      }
+
+      const musicQuery = extractMusicQuery(text);
+      if (musicQuery) {
+        await playMusic(musicQuery);
+        return;
+      }
 
       const lower = text.toLowerCase();
       if (lower.includes('bom dia') || lower.includes('briefing') || lower.includes('resumo do dia')) {
@@ -558,12 +698,14 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           setLiveAssistantCaption(item.caption);
           setCardStage((prev) => stageCardToCenter(prev, item.card));
           playHudChime('step', muted);
-          await new Promise((r) => setTimeout(r, 420));
+          // Narra o conteúdo real do cartão (não só a etapa), para o usuário
+          // ouvir exatamente o que está na tela.
+          await speakHudText(describeCardForSpeech(item.card) || item.caption);
         }
         setBriefingSteps((prev) => advanceBriefingStep(prev, null));
         setCardStage((prev) => dockCenterCardToGrid(prev));
         playHudChime('done', muted);
-        void speakHudText('Bom dia! Seu resumo do dia está pronto. Tenho uma observação disponível. Quer ouvi-la?');
+        await speakHudText('Seu resumo do dia está pronto. Quer detalhar algum item?');
         setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
         return;
       }
@@ -580,6 +722,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         setCoreState('OFFLINE');
         const offlineMsg = 'Modo offline: registro salvo na fila local para sincronização automática ao reconectar.';
         setLiveAssistantCaption(offlineMsg);
+        void speakHudText(offlineMsg);
         return;
       }
 
@@ -641,15 +784,29 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               }
               setCoreState('SPEAKING');
             }
-            if (result.reply) {
-              setLiveAssistantCaption(result.reply);
-              void speakHudText(result.reply);
+            // Narração/descrição: sempre verbaliza o conteúdo apresentado,
+            // mesmo quando o backend devolve apenas cartão/lição/desambiguação.
+            const spokenSummary =
+              result.reply?.trim() ||
+              (result.card ? describeCardForSpeech(result.card) : '') ||
+              result.disambiguation?.questionPt?.trim() ||
+              result.pendingApproval?.dryRunPreviewPt?.trim() ||
+              result.professorLesson?.scaffoldingSteps?.[0]?.trim() ||
+              (result.genUiDashboard?.title
+                ? `Dashboard ${result.genUiDashboard.title} com ${result.genUiDashboard.rowCount} linhas.`
+                : '') ||
+              '';
+            if (spokenSummary) {
+              setLiveAssistantCaption(spokenSummary);
+              void speakHudText(spokenSummary);
             }
             return;
           }
         } catch {
           setCoreState('ERROR');
-          setLiveAssistantCaption('Ocorreu uma falha ao processar seu pedido.');
+          const errorMsg = 'Ocorreu uma falha ao processar seu pedido.';
+          setLiveAssistantCaption(errorMsg);
+          void speakHudText(errorMsg);
           return;
         }
       } else {
@@ -662,7 +819,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
       setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
     },
-    [assistantName, isOnline, muted, onSendToMaestro, onSwitchToStudio, speakHudText, stopSpeaking]
+    [assistantName, isOnline, muted, onSendToMaestro, onSwitchToStudio, playMusic, speakHudText, stopMusic, stopSpeaking]
   );
 
   const toggleMic = useCallback(async () => {
@@ -797,9 +954,22 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
             <span>Internet: {isOnline ? 'Conectada' : 'Offline'}</span>
           </span>
-          <span className="calmon-hud-health-item">
-            <Volume2 size={13} />
-            <span>Voz: Pronta</span>
+          <span className="calmon-hud-health-item" data-voice={voiceState}>
+            {voiceState === 'error' ? (
+              <VolumeX size={13} />
+            ) : (
+              <Volume2 size={13} className={voiceState === 'speaking' ? 'calmon-hud-voice-pulse' : undefined} />
+            )}
+            <span>
+              Voz:{' '}
+              {voiceState === 'speaking'
+                ? 'Falando'
+                : voiceState === 'fallback'
+                  ? 'Nativa'
+                  : voiceState === 'error'
+                    ? 'Indisponível'
+                    : 'Pronta'}
+            </span>
           </span>
           <span className="calmon-hud-health-item">
             <CheckCircle2 size={13} />
@@ -814,6 +984,33 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         </div>
 
         <div className="calmon-hud-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() =>
+              void speakHudText(
+                `Olá! Sou o ${assistantName}. Esta é uma amostra da minha voz unificada no modo Assistente.`
+              )
+            }
+            title="Reproduzir uma amostra da voz do assistente"
+          >
+            <Volume2 size={14} />
+            <span>Testar voz</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              primeAudioPlayback();
+              readAllCards();
+            }}
+            title="Ler em voz alta todos os cartões visíveis"
+          >
+            <LayoutGrid size={14} />
+            <span>Ler cards</span>
+          </button>
+
           <select
             aria-label="Estilo dos anéis de LED"
             value={ledStyle}
@@ -894,6 +1091,32 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 onClick={() => void runDemoOrLivePrompt('Quais as notícias de hoje?')}
               >
                 Ouvir notícias
+              </button>
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() => void runDemoOrLivePrompt('toca lofi para estudar')}
+              >
+                🎵 Tocar lofi
+              </button>
+              {musicTrack && (
+                <button
+                  type="button"
+                  className="calmon-hud-chip is-danger"
+                  onClick={() => stopMusic()}
+                >
+                  Parar música
+                </button>
+              )}
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() => {
+                  primeAudioPlayback();
+                  readAllCards();
+                }}
+              >
+                Ler cards
               </button>
               <button
                 type="button"
@@ -984,6 +1207,30 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             identityConfirmed={identityConfirmed}
             onCoreClick={() => void toggleMic()}
           />
+
+          {musicTrack && (
+            <MusicPlayerCard
+              track={musicTrack}
+              onStop={() => stopMusic()}
+              onSpeak={() =>
+                void speakHudText(
+                  `Tocando ${musicTrack.title}, de ${musicTrack.author}. Pedido: ${musicTrack.query}.`
+                )
+              }
+            />
+          )}
+
+          {musicStatus === 'loading' && (
+            <div className="calmon-hud-music-loading" role="status">
+              <Music2 size={14} /> Buscando música no YouTube…
+            </div>
+          )}
+
+          {musicStatus === 'error' && musicError && (
+            <div className="calmon-hud-music-error" role="alert">
+              {musicError}
+            </div>
+          )}
 
           {showBriefingSteps && (
             <div className="calmon-hud-briefing-bar" role="status" aria-label="Etapas do resumo">
@@ -1090,6 +1337,17 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                     Fonte: {cardStage.spotlightCard.sourceLabel}
                   </span>
                 )}
+                <button
+                  type="button"
+                  className="calmon-hud-chip"
+                  onClick={() => {
+                    primeAudioPlayback();
+                    readCard(cardStage.spotlightCard!);
+                  }}
+                  title="Ler este cartão em voz alta"
+                >
+                  <Volume2 size={11} /> Ler
+                </button>
                 <button
                   type="button"
                   className="calmon-hud-chip"
@@ -1302,7 +1560,17 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             {liveUserTranscript && (
               <p className="calmon-hud-caption-user">Você: {liveUserTranscript}</p>
             )}
-            <p className="calmon-hud-caption-assistant">{liveAssistantCaption}</p>
+            <p className="calmon-hud-caption-assistant">
+              {voiceState === 'speaking' && (
+                <span className="calmon-hud-speaking-bars" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              )}
+              {liveAssistantCaption}
+            </p>
           </div>
         </main>
 
@@ -1541,6 +1809,31 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               </div>
               <h4>{card.title}</h4>
               <p>{card.summary}</p>
+              <div className="calmon-hud-docked-card__actions">
+                <button
+                  type="button"
+                  className="calmon-hud-chip"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    primeAudioPlayback();
+                    readCard(card);
+                  }}
+                  title="Ler este cartão em voz alta"
+                >
+                  <Volume2 size={11} /> Ler
+                </button>
+                <button
+                  type="button"
+                  className="calmon-hud-chip"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCardStage((prev) => stageCardToCenter(prev, card));
+                  }}
+                  title="Abrir este cartão em destaque"
+                >
+                  Ver
+                </button>
+              </div>
             </article>
           ))}
         </div>

@@ -160,6 +160,24 @@ export function splitSpeechSentences(text: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+/**
+ * Normaliza a resposta de síntese para o contrato camelCase usado pelo frontend,
+ * mantendo aliases snake_case (compatibilidade com clientes legados/Edge/OpenAI).
+ */
+export function normalizeTtsAudioPayload(
+  payload: Record<string, unknown>
+): Record<string, unknown> {
+  const audioBase64 = (payload.audioBase64 ?? payload.audio_base64 ?? null) as string | null;
+  const mimeType = String(payload.mimeType ?? payload.mime_type ?? 'audio/mpeg');
+  return {
+    ...payload,
+    audioBase64,
+    audio_base64: audioBase64,
+    mimeType,
+    mime_type: mimeType,
+  };
+}
+
 export function resolveVoiceFallbackChain(preferred: VoiceEngineId): VoiceEngineId[] {
   const order: VoiceEngineId[] = [
     preferred,

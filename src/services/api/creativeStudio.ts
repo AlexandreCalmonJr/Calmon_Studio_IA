@@ -2,6 +2,28 @@ import { apiFetch } from '../sessionTransport';
 import { API_BASE } from './client';
 import { SpreadsheetPresetInfo, SpreadsheetSpec } from '../spreadsheetEngine';
 
+/** Faixa do YouTube resolvida pelo servidor para tocar embutida no HUD. */
+export interface MusicTrack {
+  videoId: string;
+  title: string;
+  author: string;
+  watchUrl: string;
+  embedUrl: string;
+  query: string;
+}
+
+/** Busca a primeira faixa do YouTube para o termo informado. */
+export async function resolveMusicTrack(query: string): Promise<MusicTrack> {
+  const res = await apiFetch(`${API_BASE}/media/youtube/search?q=${encodeURIComponent(query)}`, {
+    credentials: 'include',
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload?.track) {
+    throw new Error(payload?.error || 'Não foi possível encontrar a música.');
+  }
+  return payload.track as MusicTrack;
+}
+
 export interface StudioImageAsset {
   id: string;
   kind: 'image';

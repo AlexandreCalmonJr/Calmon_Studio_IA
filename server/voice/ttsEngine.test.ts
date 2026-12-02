@@ -4,6 +4,7 @@ import {
   LOCAL_VOICE_MODEL_MANIFEST,
   VOICE_CATALOG_PT_BR,
   formatTextForNaturalSpeech,
+  normalizeTtsAudioPayload,
   resolveVoiceFallbackChain,
   splitSpeechSentences,
   verifyBufferSha256,
@@ -44,4 +45,24 @@ test('LOCAL_VOICE_MODEL_MANIFEST lista Kokoro/Piper e verifyBufferSha256 valida 
   const emptyHash = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
   assert.equal(verifyBufferSha256(Buffer.from(''), emptyHash), true);
   assert.equal(verifyBufferSha256(Buffer.from('modelo'), emptyHash), false);
+});
+
+test('normalizeTtsAudioPayload expõe camelCase e snake_case para qualquer provedor', () => {
+  const fromEdge = normalizeTtsAudioPayload({
+    audio_base64: 'AAA',
+    mime_type: 'audio/mpeg',
+    provider: 'edge-neural-tts',
+  });
+  assert.equal(fromEdge.audioBase64, 'AAA');
+  assert.equal(fromEdge.audio_base64, 'AAA');
+  assert.equal(fromEdge.mimeType, 'audio/mpeg');
+  assert.equal(fromEdge.mime_type, 'audio/mpeg');
+
+  const fromGoogle = normalizeTtsAudioPayload({ audioBase64: 'BBB' });
+  assert.equal(fromGoogle.audio_base64, 'BBB');
+  assert.equal(fromGoogle.mimeType, 'audio/mpeg');
+
+  const empty = normalizeTtsAudioPayload({ audio_base64: null, fallback: true });
+  assert.equal(empty.audioBase64, null);
+  assert.equal(empty.fallback, true);
 });

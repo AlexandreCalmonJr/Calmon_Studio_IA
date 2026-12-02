@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ShieldAlert,
   ChevronDown,
@@ -45,6 +45,14 @@ import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { getDefaultMascotForRole } from '../../services/mascots';
 import { distillToBrain } from '../../services/api/brain';
 import { notify } from '../../shared/common/Toast';
+import { apiFetch } from '../../services/sessionTransport';
+import { API_BASE } from '../../services/api/client';
+import { getAccountStorageKey } from '../../services/accountScope';
+import {
+  cancelBrowserSpeech,
+  extractTtsAudio,
+  speakWithBrowserSynthesis,
+} from '../../services/browserSpeech';
 
 const INTENT_LABELS: Record<string, string> = {
   conversation: 'Conversação & Assistente',
@@ -105,6 +113,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
   const isJarvis = message.sender === 'jarvis';
   const [showReasoning, setShowReasoning] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const speechAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speechSessionRef = useRef(0);
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.text);
@@ -123,6 +133,17 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
     : assistantName;
   const speakerMascot =
     activeAgentMeta?.mascot || getDefaultMascotForRole(activeAgentMeta?.role || 'jarvis_master');
+
+  useEffect(() => {
+    return () => {
+      speechSessionRef.current += 1;
+      if (speechAudioRef.current) {
+        speechAudioRef.current.pause();
+        speechAudioRef.current = null;
+      }
+      cancelBrowserSpeech();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -159,28 +180,75 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
   const displayText = parsedJson?.chat_response || message.text;
   const agentMode = parsedJson?.active_agent_mode;
 
-  const handleToggleSpeech = () => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const handleToggleSpeech = async () => {
     if (isSpeaking) {
-      window.speechSynthesis.cancel();
+      speechSessionRef.current += 1;
+      if (speechAudioRef.current) {
+        speechAudioRef.current.pause();
+        speechAudioRef.current.src = '';
+        speechAudioRef.current = null;
+      }
+      cancelBrowserSpeech();
       setIsSpeaking(false);
       return;
     }
-    window.speechSynthesis.cancel();
+
     const cleanText = displayText
       .replace(/```[\s\S]*?```/g, 'Bloco de código omitido da leitura.')
       .replace(/[*#_`>]/g, '')
       .trim();
-
     if (!cleanText) return;
 
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang = 'pt-BR';
-    utterance.rate = 1.05;
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
+    const session = speechSessionRef.current + 1;
+    speechSessionRef.current = session;
     setIsSpeaking(true);
-    window.speechSynthesis.speak(utterance);
+
+    try {
+      const engine =
+        localStorage.getItem(getAccountStorageKey('calmon_unified_tts_engine')) || 'google_chirp3';
+      const voice =
+        localStorage.getItem(getAccountStorageKey('calmon_unified_tts_voice')) ||
+        'pt-BR-Chirp3-HD-Aoede';
+      const sentences = cleanText
+        .slice(0, 1200)
+        .split(/(?<=[.!?])\s+/)
+        .map((part: string) => part.trim())
+        .filter(Boolean);
+
+      for (const sentence of sentences.length > 0 ? sentences : [cleanText]) {
+        if (speechSessionRef.current !== session) return;
+        let handled = false;
+        try {
+          const res = await apiFetch(`${API_BASE}/voice/tts`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: engine, voice, text: sentence }),
+          });
+          if (res.ok) {
+            const { audioBase64, mimeType } = extractTtsAudio(await res.json());
+            if (audioBase64) {
+              handled = true;
+              await new Promise<void>((resolve) => {
+                const audio = new Audio(`data:${mimeType};base64,${audioBase64}`);
+                speechAudioRef.current = audio;
+                audio.onended = () => resolve();
+                audio.onerror = () => resolve();
+                void audio.play().catch(() => resolve());
+              });
+            }
+          }
+        } catch {
+          handled = false;
+        }
+        if (speechSessionRef.current !== session) return;
+        if (!handled) {
+          // Voz nativa do sistema: o Studio nunca fica mudo.
+          await speakWithBrowserSynthesis(sentence);
+        }
+      }
+    } finally {
+      if (speechSessionRef.current === session) setIsSpeaking(false);
+    }
   };
 
   const handleSaveToBrain = async () => {
@@ -392,7 +460,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   type="button"
                   onClick={handleToggleSpeech}
                   className={`btn btn-ghost btn-xs ${isSpeaking ? 'is-active' : ''}`}
-                  title={isSpeaking ? 'Parar leitura da resposta' : 'Ouvir resposta em voz alta (Offline)'}
+                  title={isSpeaking ? 'Parar leitura da resposta' : 'Ouvir resposta em voz alta'}
                 >
                   {isSpeaking ? <VolumeX size={12} /> : <Volume2 size={12} />}
                   <span>{isSpeaking ? 'Parar' : 'Ouvir'}</span>

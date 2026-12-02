@@ -26,6 +26,7 @@ import {
   VOICE_CATALOG_PT_BR,
   VOICE_ENGINE_LABELS_PT,
   formatTextForNaturalSpeech,
+  normalizeTtsAudioPayload,
   splitSpeechSentences,
 } from '../voice/ttsEngine.ts';
 import { validateSafeExternalUrl } from '../serverHardening.ts';
@@ -239,6 +240,8 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
     const sidecarUrl = (process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001').replace(/\/+$/, '');
     let kokoroOnline = false;
     let sidecarOnline = false;
+    let sidecarEmbeddings = 'fallback';
+    let sidecarTts: { kokoro_onnx?: boolean; piper?: boolean } = {};
     try {
       const probe = await fetch(`${kokoroUrl}/health`, { signal: AbortSignal.timeout(800) });
       kokoroOnline = probe.ok;
@@ -248,6 +251,17 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
     try {
       const sidecarProbe = await fetch(`${sidecarUrl}/health`, { signal: AbortSignal.timeout(600) });
       sidecarOnline = sidecarProbe.ok;
+      if (sidecarOnline) {
+        const payload = (await sidecarProbe.json()) as {
+          embeddings?: string;
+          tts?: { kokoro_onnx?: boolean; piper?: boolean };
+          sidecar?: { embeddings?: string; tts?: { kokoro_onnx?: boolean; piper?: boolean } };
+        };
+        // Aceita o contrato aninhado (worker) e o plano (sidecar leve).
+        sidecarEmbeddings =
+          payload.sidecar?.embeddings || payload.embeddings || 'fallback';
+        sidecarTts = payload.sidecar?.tts || payload.tts || {};
+      }
     } catch {
       sidecarOnline = false;
     }
@@ -255,9 +269,11 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
       engines: VOICE_ENGINE_LABELS_PT,
       voices: VOICE_CATALOG_PT_BR,
       localStatus: {
-        kokoro_local: kokoroOnline ? 'online' : 'nao_iniciado',
-        piper_local: process.env.PIPER_BIN_PATH ? 'configurado' : 'nao_configurado',
+        kokoro_local: kokoroOnline || sidecarTts.kokoro_onnx ? 'online' : 'nao_iniciado',
+        piper_local:
+          process.env.PIPER_BIN_PATH || sidecarTts.piper ? 'configurado' : 'nao_configurado',
         python_sidecar: sidecarOnline ? 'online' : 'nao_iniciado',
+        embeddings: sidecarEmbeddings,
       },
       manifest: LOCAL_VOICE_MODEL_MANIFEST,
     });
@@ -289,6 +305,8 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
     const requestedEngine = String(req.body?.model || '').trim();
     const requestedVoice = String(req.body?.voice || 'female_1').trim();
     const requestedSpeed = Math.max(0.75, Math.min(1.8, Number(req.body?.speed || 1.0)));
+    const sendTts = (payload: Record<string, unknown>) =>
+      res.json(normalizeTtsAudioPayload(payload));
 
     // Kokoro-82M Local (OpenAI-compatible /v1/audio/speech) ou Sidecar Python FastAPI opcional
     if (requestedEngine === 'kokoro_local' || requestedEngine === 'piper_local') {
@@ -309,7 +327,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
           });
           if (resp.ok) {
             const buf = Buffer.from(await resp.arrayBuffer());
-            res.json({
+            sendTts({
               audioBase64: buf.toString('base64'),
               mimeType: 'audio/mpeg',
               provider: 'kokoro-82m-local',
@@ -325,7 +343,12 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
       try {
         const sidecarResp = await fetch(`${sidecarUrl}/tts`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(process.env.INTERNAL_WORKER_TOKEN
+              ? { 'X-Worker-Token': process.env.INTERNAL_WORKER_TOKEN }
+              : {}),
+          },
           body: JSON.stringify({
             text,
             voice: requestedVoice || 'pf_dora',
@@ -341,7 +364,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
             provider?: string;
           };
           if (sidecarData.audioBase64) {
-            res.json(sidecarData);
+            sendTts(sidecarData as Record<string, unknown>);
             return;
           }
         }
@@ -586,7 +609,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
         });
         if (resp.ok) {
           const arr = Buffer.from(await resp.arrayBuffer());
-          res.json({
+          sendTts({
             audio_base64: arr.toString('base64'),
             mime_type: 'audio/mpeg',
             provider: 'openai',
@@ -619,7 +642,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
       }
       const audioBuf = Buffer.concat(chunks);
       if (audioBuf.length > 0) {
-        res.json({
+        sendTts({
           audio_base64: audioBuf.toString('base64'),
           mime_type: 'audio/mpeg',
           provider: 'edge-neural-tts',
@@ -632,7 +655,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
       // Fallback para speechSynthesis do navegador caso esteja offline
     }
 
-    res.json({ audio_base64: null, fallback: true });
+    sendTts({ audio_base64: null, audioBase64: null, fallback: true });
   });
 
   // --- TRANSCRIÇÃO DE ÁUDIO VIA BACKEND (FALLBACK PARA CHROMIUM / DESKTOP) ---
