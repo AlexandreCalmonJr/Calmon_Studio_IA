@@ -20,9 +20,33 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Calmon Studio Python Sidecar", version="1.0.0")
+
+_MAX_BODY_BYTES = int(
+    os.environ.get("PYTHON_WORKER_MAX_BODY_BYTES", str(16 * 1024 * 1024))
+)
+
+
+@app.middleware("http")
+async def limit_request_body(request, call_next):
+    """Mesmo limite do worker completo, para o fallback não virar porta aberta."""
+    raw_length = request.headers.get("content-length")
+    if raw_length:
+        try:
+            length = int(raw_length)
+        except ValueError:
+            return JSONResponse(
+                status_code=400, content={"detail": "Content-Length inválido."}
+            )
+        if length > _MAX_BODY_BYTES:
+            return JSONResponse(
+                status_code=413,
+                content={"detail": f"Payload acima do limite de {_MAX_BODY_BYTES} bytes."},
+            )
+    return await call_next(request)
 
 
 def _expected_token() -> str:
@@ -129,7 +153,9 @@ def health():
     piper_ready = bool(piper_bin and os.path.exists(piper_bin))
     return {
         "ok": True,
+        "kind": "light",
         "service": "calmon-python-sidecar",
+        "max_body_bytes": _MAX_BODY_BYTES,
         "embeddings": "all-MiniLM-L6-v2" if embedder_ready else "deterministic-384-fallback",
         "tts": {
             "kokoro_onnx": kokoro_ready,

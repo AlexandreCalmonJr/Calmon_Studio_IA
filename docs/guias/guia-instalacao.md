@@ -35,6 +35,15 @@
 - Status em tempo real: `GET /api/v1/system/sidecar` (também aparece em `/api/v1/system/health/details` e em `/api/v1/voice/engines`).
 - Controle pela interface: **Configurações → Modelos & Provedores → Provedores & API Keys → “Python Worker / Sidecar”** com botões **Iniciar / Parar / Atualizar** (perfil admin ou developer).
 - O desktop (Electron) também inicia o worker automaticamente.
+- **Contrato Node ↔ Python:** o worker é a fonte da verdade.
+  ```cmd
+  npm run contract:gen     # regenera services/python-worker/openapi.json + src/shared/contracts/pythonWorker.ts
+  npm run contract:check   # falha se os artefatos estiverem desatualizados (usado no CI)
+  npm run test:python      # pytest do worker (instala requirements-dev na primeira vez)
+  ```
+  Ao mudar um modelo/rota no FastAPI, rode `contract:gen` e faça commit dos dois artefatos.
+- **Limites de payload:** a API Node aceita 2 MB por padrão e 15 MB em `/voice/*`, `/media/*` e `/assistant/excel-dashboard`. O worker Python tem teto próprio de 16 MB (configurável por `PYTHON_WORKER_MAX_BODY_BYTES`).
+- **Sidecar leve:** `npm run sidecar:python` sobe um fallback sem LangChain/Chroma. O `/health` dele responde `kind: "light"` (o completo responde `kind: "full"`). O supervisor prefere sempre o worker completo; o leve só é usado se for o único disponível.
 
 ### Rodar o Python separadamente (opcional)
   ```cmd

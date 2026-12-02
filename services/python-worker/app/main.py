@@ -94,6 +94,7 @@ class OpenClawSyncRequest(BaseModel):
 def health() -> dict[str, Any]:
     return {
         "status": "online",
+        "kind": "full",
         "service": settings.service_name,
         "version": __version__,
         "python_version": sys.version.split()[0],
