@@ -30,6 +30,7 @@ import {
   splitSpeechSentences,
 } from '../voice/ttsEngine.ts';
 import { validateSafeExternalUrl } from '../security/serverHardening.ts';
+import { resolvePythonWorkerUrl } from '../python_sidecar/workerEndpoint.ts';
 import {
   buildContextualGreeting,
   detectWakeWord,
@@ -237,7 +238,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
   // --- CATÁLOGO DE VOZES NATURAIS UNIFICADO (ASSISTENTE + STUDIO) ---
   router.get('/voice/engines', requireAuth, async (_req: Request, res: Response) => {
     const kokoroUrl = (process.env.KOKORO_TTS_URL || 'http://127.0.0.1:8880').replace(/\/+$/, '');
-    const sidecarUrl = (process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001').replace(/\/+$/, '');
+    const sidecarUrl = resolvePythonWorkerUrl();
     let kokoroOnline = false;
     let sidecarOnline = false;
     let sidecarEmbeddings = 'fallback';
@@ -339,7 +340,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
         }
       }
 
-      const sidecarUrl = (process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001').replace(/\/+$/, '');
+      const sidecarUrl = resolvePythonWorkerUrl();
       try {
         const sidecarResp = await fetch(`${sidecarUrl}/tts`, {
           method: 'POST',

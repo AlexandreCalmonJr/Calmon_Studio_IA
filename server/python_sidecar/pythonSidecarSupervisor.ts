@@ -14,6 +14,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  DEFAULT_PYTHON_WORKER_URL,
+  normalizeWorkerUrl,
+  resolvePythonWorkerUrl,
+} from './workerEndpoint.ts';
+import { ensureWorkerToken } from './workerToken.ts';
 
 export type SidecarState =
   | 'disabled'
@@ -46,7 +52,7 @@ export interface SidecarSupervisorOptions {
   probeTimeoutMs?: number;
 }
 
-export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8001';
+export const DEFAULT_SIDECAR_URL = DEFAULT_PYTHON_WORKER_URL;
 
 let registeredStatusSource: (() => SidecarStatus) | null = null;
 let registeredSupervisor: SidecarSupervisor | null = null;
@@ -157,10 +163,7 @@ export function startPythonSidecarSupervisor(
   options: SidecarSupervisorOptions = {}
 ): SidecarSupervisor {
   const appRoot = options.appRoot || process.env.CALMON_APP_ROOT || process.cwd();
-  const url = (options.url || process.env.PYTHON_SIDECAR_URL || DEFAULT_SIDECAR_URL).replace(
-    /\/+$/,
-    ''
-  );
+  const url = options.url ? normalizeWorkerUrl(options.url) : resolvePythonWorkerUrl();
   const log = options.log || ((line: string) => console.log(`[python-sidecar] ${line}`));
   const maxRestarts = Math.max(0, options.maxRestarts ?? 3);
   const probeTimeoutMs = Math.max(200, options.probeTimeoutMs ?? 700);
@@ -215,13 +218,16 @@ export function startPythonSidecarSupervisor(
 
   const spawnOnce = (): void => {
     if (!entry || !pythonBin) return;
+    // Mesmo token dos dois lados: o arquivo compartilhado evita worker aberto
+    // quando ninguém configurou INTERNAL_WORKER_TOKEN.
+    const workerToken = ensureWorkerToken(appRoot);
     let stderrBuffer = '';
     const proc = spawn(
       pythonBin,
       ['-m', 'uvicorn', entry.module, '--host', '127.0.0.1', '--port', String(port)],
       {
         cwd: entry.cwd,
-        env: { ...process.env, PYTHONUNBUFFERED: '1' },
+        env: { ...process.env, PYTHONUNBUFFERED: '1', INTERNAL_WORKER_TOKEN: workerToken },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       }

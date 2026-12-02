@@ -8,7 +8,8 @@ import time
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, field_validator
 
 from . import __version__
 from .config import settings
@@ -25,16 +26,45 @@ app = FastAPI(
     description="Serviço FastAPI + LangChain/LangGraph + ChromaDB + Hardware/Voice/AST Worker.",
 )
 
+# Garante que os diretórios existem antes de abrir SQLite/ChromaDB.
+settings.ensure_dirs()
+
 store = OpenClawVectorStore()
 rag_graph = OpenClawRagGraph(store)
 stt_adapter = LocalSTTAdapter()
 STARTED_AT = time.time()
 
 
+@app.middleware("http")
+async def limit_request_body(request, call_next):
+    """Rejeita payloads acima do limite antes de carregar tudo em memória."""
+    raw_length = request.headers.get("content-length")
+    if raw_length:
+        try:
+            length = int(raw_length)
+        except ValueError:
+            return JSONResponse(
+                status_code=400, content={"detail": "Content-Length inválido."}
+            )
+        if length > settings.max_request_bytes:
+            return JSONResponse(
+                status_code=413,
+                content={
+                    "detail": (
+                        f"Payload acima do limite de {settings.max_request_bytes} bytes."
+                    )
+                },
+            )
+    return await call_next(request)
+
+
 def verify_internal_token(x_worker_token: str | None = Header(default=None)) -> None:
     expected = settings.internal_worker_token
     if not expected:
-        return
+        # Nunca aceitar requisições sem token configurado (falha fechada).
+        raise HTTPException(
+            status_code=503, detail="Token interno do worker não configurado."
+        )
     if not x_worker_token or not hmac.compare_digest(x_worker_token, expected):
         raise HTTPException(status_code=401, detail="Token interno do worker inválido.")
 
@@ -69,6 +99,8 @@ def health() -> dict[str, Any]:
         "python_version": sys.version.split()[0],
         "graph_engine": rag_graph.engine_name,
         "uptime_seconds": int(time.time() - STARTED_AT),
+        "data_dir": str(settings.data_dir),
+        "max_body_bytes": settings.max_request_bytes,
         "storage": store.diagnostics(),
         "providers_configured": settings.configured_providers(),
         "sidecar": voice_sidecar.capabilities(),
@@ -115,7 +147,8 @@ def openclaw_sync(payload: OpenClawSyncRequest) -> dict[str, Any]:
 
 
 class VoiceTranscribeRequest(BaseModel):
-    audio_base64: str = Field(default="")
+    # ~10 MB de áudio decodificado: evita que um upload gigante trave o worker.
+    audio_base64: str = Field(default="", max_length=14_000_000)
     language: str = Field(default="pt", min_length=2, max_length=12)
 
 
@@ -126,6 +159,13 @@ class SymbolIndexRequest(BaseModel):
 
 class EmbeddingRequest(BaseModel):
     texts: list[str] = Field(..., min_length=1, max_length=64)
+
+    @field_validator("texts")
+    @classmethod
+    def _limit_each_text(cls, value: list[str]) -> list[str]:
+        if any(len(item) > 8_000 for item in value):
+            raise ValueError("Cada texto deve ter no máximo 8000 caracteres.")
+        return value
 
 
 class TtsRequest(BaseModel):

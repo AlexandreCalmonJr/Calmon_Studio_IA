@@ -12,6 +12,7 @@ import {
 } from '../state/serverState.ts';
 import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
 import { requireRole, validateSafeExternalUrl } from '../security/serverHardening.ts';
+import { resolvePythonWorkerUrl } from '../python_sidecar/workerEndpoint.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { getRegisteredSidecarStatus, getRegisteredSidecarSupervisor } from '../python_sidecar/pythonSidecarSupervisor.ts';
 
@@ -55,7 +56,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     res.json(
       sidecar || {
         state: 'unavailable',
-        url: process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001',
+        url: resolvePythonWorkerUrl(),
         pid: null,
         restarts: 0,
         lastError: 'supervisor não iniciado',
