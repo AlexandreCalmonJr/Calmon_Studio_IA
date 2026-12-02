@@ -35,7 +35,7 @@ import {
   GeneratedAndroidFile,
   PairedDeviceRecord,
   PairingSessionInfo,
-} from '../../services/androidAppEngine';
+} from '../../services/studios/androidAppEngine';
 import {
   confirmDevicePairingApi,
   downloadAndroidAppZipApi,

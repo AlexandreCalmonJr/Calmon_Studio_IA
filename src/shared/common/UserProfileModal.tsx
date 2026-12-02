@@ -15,9 +15,9 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { fetchUserProfileApi, saveUserProfileApi, createSystemBackup } from '../../api';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import { API_BASE } from '../../services/api/client';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { notify } from './Toast';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
@@ -26,7 +26,7 @@ import {
   WorkspaceExperienceMode,
   normalizeAssistantName,
   normalizeExperienceMode,
-} from '../../services/assistantIdentity';
+} from '../../services/assistant/assistantIdentity';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import {
   getVoiceAutoSpeakPref,
@@ -40,7 +40,7 @@ import {
   getUserProfile,
   saveUserProfile,
   type UserProfileData,
-} from '../../services/userProfile';
+} from '../../services/security/userProfile';
 
 export { USER_PROFILE_STORAGE_KEY, getUserProfile, saveUserProfile, type UserProfileData };
 

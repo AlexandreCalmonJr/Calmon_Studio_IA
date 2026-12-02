@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { fetchChatSessions, deleteChatSession, fetchChatSessionTasks } from '../../api';
 import { ChatSessionItem, ChatMessage } from '../../types';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 
 export interface LocalSessionMeta {

@@ -21,7 +21,7 @@ import { notify } from '../../shared/common/Toast';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { API_BASE } from '../../services/api/client';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { KnowledgeSearchBar } from './KnowledgeSearchBar';
 import { DocumentListGrid } from './DocumentListGrid';
 import { FolderIndexModal, TextSnippetModal } from './DocumentModals';

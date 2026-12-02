@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { API_BASE } from '../../services/api/client';
-import { apiFetch } from '../../services/sessionTransport';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { apiFetch } from '../../services/chat/sessionTransport';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import {
   Bug,
   Flame,

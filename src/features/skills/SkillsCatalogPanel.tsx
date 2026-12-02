@@ -17,7 +17,7 @@ import {
   toggleSkill,
 } from '../../api';
 import { API_BASE } from '../../services/api/client';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import type { AgentInfo, SkillInfo } from '../../types';
 import {
   countStoreSkillsByCategory,
@@ -25,7 +25,7 @@ import {
   isSkillActive,
   type SkillCategoryFilter,
   type SkillStatusFilter,
-} from '../../services/unifiedStoreEngine';
+} from '../../services/store/unifiedStoreEngine';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { SkillCard } from './SkillCard';
 import { SkillAgentModal } from './SkillAgentModal';

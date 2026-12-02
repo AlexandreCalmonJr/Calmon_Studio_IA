@@ -31,7 +31,7 @@ import {
   Workflow,
   Wrench,
 } from 'lucide-react';
-import type { NavIconKey } from '../../services/navigationShell';
+import type { NavIconKey } from '../../services/system/navigationShell';
 
 interface NavIconProps {
   iconKey: NavIconKey;

@@ -3,7 +3,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
-import type { NotebookHardwareProfile } from '../../src/services/hardwareAdvisor.ts';
+import type { NotebookHardwareProfile } from '../../src/services/providers/hardwareAdvisor.ts';
 
 export function detectRealMachineHardwareProfile(): NotebookHardwareProfile {
   const cpus = os.cpus();

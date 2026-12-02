@@ -5,14 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import express, { Request, Response, Router } from 'express';
-import { expressRateLimit } from '../rateLimiter.ts';
+import { expressRateLimit } from '../security/rateLimiter.ts';
 import {
   requireAuth,
   serverState,
   broadcastRealtimeEvent,
   nowIso,
   UserAccount,
-} from '../serverState.ts';
+} from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 const execFileAsync = promisify(execFile);

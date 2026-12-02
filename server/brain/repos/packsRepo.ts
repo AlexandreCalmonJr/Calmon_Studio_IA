@@ -10,7 +10,7 @@ import {
   sanitizeCustomPackInput,
   type CustomPackDraftInput,
   type ModulePackDefinition,
-} from '../../../src/services/modulePackEngine.ts';
+} from '../../../src/services/store/modulePackEngine.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 import type { AuditLogAppender } from './vaultRepo.ts';
 

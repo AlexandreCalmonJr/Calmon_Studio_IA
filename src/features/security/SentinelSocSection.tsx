@@ -20,7 +20,7 @@ import {
   scanWithSentinel,
   updateSentinelControls,
 } from '../../services/api';
-import type { ThreatScanResult } from '../../services/sentinelSecurity';
+import type { ThreatScanResult } from '../../services/security/sentinelSecurity';
 import { notify } from '../../shared/common/Toast';
 
 const SCAN_PRESETS = [

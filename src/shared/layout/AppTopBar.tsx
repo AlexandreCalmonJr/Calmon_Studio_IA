@@ -14,7 +14,7 @@ import {
 import { DynamicIsland } from '../navigation/DynamicIsland';
 import { LaunchpadGlyph } from '../navigation/NavIcon';
 import type { SystemResourceUsage } from '../../services/api/system';
-import type { ThemeMode } from '../../services/themeEngine';
+import type { ThemeMode } from '../../services/system/themeEngine';
 
 export interface AppTopBarProps {
   isSidebarHidden: boolean;

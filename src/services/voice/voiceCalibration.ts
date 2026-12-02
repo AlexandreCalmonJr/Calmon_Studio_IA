@@ -1,4 +1,4 @@
-import { getAccountStorageKey } from './accountScope';
+import { getAccountStorageKey } from '../security/accountScope';
 import { detectWakeWord } from './voiceCompanion';
 
 export const VOICE_CALIBRATION_STORAGE_KEY = 'jarvis_voice_calibration_profile';

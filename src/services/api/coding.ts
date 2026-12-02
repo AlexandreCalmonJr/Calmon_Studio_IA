@@ -1,5 +1,5 @@
 import { API_BASE } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 
 const requestOptions: RequestInit = { credentials: 'include' };
 

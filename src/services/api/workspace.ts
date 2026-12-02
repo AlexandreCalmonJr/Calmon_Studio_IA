@@ -1,5 +1,5 @@
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 
 async function requestWithHumanApproval<T>(
   url: string,

@@ -16,7 +16,7 @@ import { AgentTemplateStoreGrid } from './AgentTemplateStoreGrid';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
-import { AGENT_TEMPLATE_LIBRARY, canUninstallAgent } from '../../services/agentTemplates';
+import { AGENT_TEMPLATE_LIBRARY, canUninstallAgent } from '../../services/agents/agentTemplates';
 import {
   fetchAllAgentCores,
   PACKS_UPDATED_EVENT,

@@ -18,7 +18,7 @@ import {
   calculateFrequencyVolume,
   normalizeVolumeLevel,
   isVoiceActive,
-} from '../../services/voiceCalibration';
+} from '../../services/voice/voiceCalibration';
 import { setWakeWordEnabledPref } from '../../hooks/useWakeWordListener';
 import { transcribeVoiceAudio } from '../../services/api';
 import { notify } from '../../shared/common/Toast';

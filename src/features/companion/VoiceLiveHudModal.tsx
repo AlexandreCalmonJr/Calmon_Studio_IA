@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { sendVoiceTurn, synthesizeVoiceAudio, transcribeVoiceAudio } from '../../services/api';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { useOfflineQueue } from '../../shared/network/useOfflineQueue';
 import { notify } from '../../shared/common/Toast';

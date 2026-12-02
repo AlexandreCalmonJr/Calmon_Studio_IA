@@ -11,7 +11,7 @@ import {
   SKILL_QUICK_TEMPLATES,
   SkillQuickTemplate,
   normalizeCustomAreaId,
-} from '../../services/domainCatalog';
+} from '../../services/store/domainCatalog';
 
 interface CreateSkillModalProps {
   isOpen: boolean;

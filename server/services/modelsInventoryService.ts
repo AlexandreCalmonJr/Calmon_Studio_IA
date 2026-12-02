@@ -4,8 +4,8 @@ import {
   getActiveHardwareProfile,
   getOwnerUserId,
   serverState,
-} from '../serverState.ts';
-import { fetchOllamaLocalModels, isGeminiApiConfigured } from '../hybridAiEngine.ts';
+} from '../state/serverState.ts';
+import { fetchOllamaLocalModels, isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 /**

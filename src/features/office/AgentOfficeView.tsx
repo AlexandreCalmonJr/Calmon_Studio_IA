@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { API_BASE } from '../../services/api/client';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import {
   Bot,
   Code2,
@@ -24,7 +24,7 @@ import {
   LiveOfficeAgentStatus,
   subscribeJarvisRealtime,
 } from '../../api';
-import type { RoundtableSession } from '../../../server/artifactEngine';
+import type { RoundtableSession } from '../../../server/studios/artifactEngine';
 import { getAgentLabel, getModelLabel, humanizeLabel } from '../../types';
 import type { AgentInfo } from '../../types';
 import { notify } from '../../shared/common/Toast';

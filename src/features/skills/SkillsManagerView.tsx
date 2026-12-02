@@ -34,8 +34,8 @@ import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { Modal } from '../../shared/common/Modal';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { API_BASE } from '../../services/api/client';
-import { apiFetch } from '../../services/sessionTransport';
-import { AGENT_TEMPLATE_LIBRARY } from '../../services/agentTemplates';
+import { apiFetch } from '../../services/chat/sessionTransport';
+import { AGENT_TEMPLATE_LIBRARY } from '../../services/agents/agentTemplates';
 import { AgentTemplateStoreGrid } from '../agents/AgentTemplateStoreGrid';
 import {
   STORE_APPS,
@@ -47,7 +47,7 @@ import {
   saveCustomStoreApps,
   type StoreAppItem,
   type StoreAppsUpdatedDetail,
-} from '../../services/storeAppsCatalog';
+} from '../../services/store/storeAppsCatalog';
 import { StoreAppIcon } from '../store/StoreAppIcon';
 
 export type { StoreAppItem };

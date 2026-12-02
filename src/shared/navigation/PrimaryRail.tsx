@@ -39,9 +39,9 @@ import {
 } from 'lucide-react';
 import {
   type WorkspaceExperienceMode,
-} from '../../services/assistantIdentity';
-import { isTabUnlockedByPacks, type ModulePackDefinition } from '../../services/modulePackEngine';
-import { SIDEBAR_PINNED_STORAGE_KEY } from '../../services/navigationShell';
+} from '../../services/assistant/assistantIdentity';
+import { isTabUnlockedByPacks, type ModulePackDefinition } from '../../services/store/modulePackEngine';
+import { SIDEBAR_PINNED_STORAGE_KEY } from '../../services/system/navigationShell';
 
 export interface NavRailItem {
   id: string;

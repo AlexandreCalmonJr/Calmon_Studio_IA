@@ -30,15 +30,15 @@ import {
   BookMarked,
 } from 'lucide-react';
 import { fetchAgents, fetchModels } from '../../api';
-import { FormattedChatModel, parseChatModelOptions } from '../../services/chatModels';
+import { FormattedChatModel, parseChatModelOptions } from '../../services/chat/chatModels';
 import { notify } from '../../shared/common/Toast';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import { ALL_26_AGENTS } from '../../data/agentsCatalog';
 import { AgentInfo, ChatAttachmentItem, humanizeLabel } from '../../types';
-import { getAgentDisplayColor, getAgentProperName } from '../../services/agentSync';
+import { getAgentDisplayColor, getAgentProperName } from '../../services/agents/agentSync';
 import { subscribeAppEvent } from '../../shared/state/appBus';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
-import { formatAssistantPlaceholder } from '../../services/assistantIdentity';
+import { formatAssistantPlaceholder } from '../../services/assistant/assistantIdentity';
 
 export type RealChatModel = FormattedChatModel;
 

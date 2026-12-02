@@ -6,15 +6,15 @@ import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
-import { buildApiRouter } from '../server.ts';
-import { createLocalSqliteBrainStore } from './brain/sqliteBrainStore.ts';
+import { buildApiRouter } from '../../server.ts';
+import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   serverState,
   users,
   sessions,
   SESSION_COOKIE,
   createSessionForUser,
-} from './serverState.ts';
+} from '../state/serverState.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

@@ -36,7 +36,7 @@ import {
   setPairedHostUrl,
   setSelectedLocalMobileModel,
   syncDeltaWithDesktop,
-} from '../../services/localMobileAi';
+} from '../../services/mobile/localMobileAi';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { notify } from '../../shared/common/Toast';
 

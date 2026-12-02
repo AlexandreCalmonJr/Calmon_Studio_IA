@@ -5,7 +5,7 @@ import {
   checkAppUpdateNative,
   downloadAndInstallApkNative,
   isNativeMobileRuntime,
-} from '../../services/localMobileAi';
+} from '../../services/mobile/localMobileAi';
 
 export const UpdateBanner: React.FC = () => {
   const [updateInfo, setUpdateInfo] = useState<{

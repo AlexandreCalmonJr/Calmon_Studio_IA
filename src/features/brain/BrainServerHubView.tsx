@@ -37,7 +37,7 @@ import {
   type BrainDeploymentOptions,
   type BrainMode,
   type GeneratedServerArtifact,
-} from '../../services/brainArchitectureEngine';
+} from '../../services/brain/brainArchitectureEngine';
 import { BrainDualModePanel } from './BrainDualModePanel';
 import { BrainApiMapPanel, BrainFilesPanel } from './BrainFilesAndApiPanel';
 import {
@@ -64,20 +64,20 @@ import {
   type ModulePacksPayload,
   type VersionCheckReport,
 } from '../../services/api/packs';
-import type { ModulePackWithState } from '../../services/modulePackEngine';
+import type { ModulePackWithState } from '../../services/store/modulePackEngine';
 import {
   evaluateSyncFreshness,
   reconcileLocalPacksWithServerMetadata,
   type SyncFreshnessState,
   type UpdateBadgeState,
-} from '../../services/packageVersionEngine';
+} from '../../services/store/packageVersionEngine';
 
 import { BrainMemoryPanel } from './BrainMemoryPanel';
 import { BrainPythonLanesPanel } from './BrainPythonLanesPanel';
 import { BrainMcpPanel } from './BrainMcpPanel';
 import { BrainUpdatesPanel } from './BrainUpdatesPanel';
 import { BrainInfraRuntimePanel } from './BrainInfraRuntimePanel';
-import { hubStore } from '../../services/hubStore';
+import { hubStore } from '../../services/store/hubStore';
 
 type BrainHubTab =
   | 'multi_brain'

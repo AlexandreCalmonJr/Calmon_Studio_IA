@@ -1,10 +1,10 @@
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import { API_BASE } from './client';
 import {
   CuratedGitHubExample,
   GitHubIncorporationMode,
   GitHubRepoInspection,
-} from '../githubImporterEngine';
+} from '../studios/githubImporterEngine';
 
 async function parseJsonOrThrow<T>(res: Response, fallbackMsg: string): Promise<T> {
   const payload = await res.json().catch(() => ({}));

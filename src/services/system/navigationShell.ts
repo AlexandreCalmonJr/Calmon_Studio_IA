@@ -1,5 +1,5 @@
-import { getAccountStorageKey } from './accountScope';
-import { isTabUnlockedByPacks, type ModulePackDefinition } from './modulePackEngine';
+import { getAccountStorageKey } from '../security/accountScope';
+import { isTabUnlockedByPacks, type ModulePackDefinition } from '../store/modulePackEngine';
 
 export type NavGroupId =
   | 'principal'

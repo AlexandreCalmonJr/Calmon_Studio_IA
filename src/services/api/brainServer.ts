@@ -3,7 +3,7 @@
  * Inclui Multi-Cérebros, Perfis Isolados, Memória Markdown (SOUL/MEMORY/USER.md),
  * Busca Híbrida FTS5 + Vetores (RRF), Worker Python 3.11, Filas Seriais e Gateway MCP.
  */
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import { API_BASE } from './client';
 import type {
   BrainConnectionProfile,
@@ -11,7 +11,7 @@ import type {
   BrainMode,
   GeneratedServerArtifact,
   JarvisBrainPack,
-} from '../brainArchitectureEngine';
+} from '../brain/brainArchitectureEngine';
 
 export interface WorkspaceIndexStats {
   db_path: string;

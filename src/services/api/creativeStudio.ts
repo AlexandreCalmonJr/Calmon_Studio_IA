@@ -1,6 +1,6 @@
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import { API_BASE } from './client';
-import { SpreadsheetPresetInfo, SpreadsheetSpec } from '../spreadsheetEngine';
+import { SpreadsheetPresetInfo, SpreadsheetSpec } from '../studios/spreadsheetEngine';
 
 /** Faixa do YouTube resolvida pelo servidor para tocar embutida no HUD. */
 export interface MusicTrack {

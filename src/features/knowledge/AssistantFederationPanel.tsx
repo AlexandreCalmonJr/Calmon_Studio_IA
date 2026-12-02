@@ -18,7 +18,7 @@ import {
   togglePeerSharedMemory,
   subscribeJarvisRealtime,
 } from '../../services/api/brain';
-import type { AssistantPeer, AssistantRelayMessage, SharedAssetTransfer } from '../../services/secondBrain';
+import type { AssistantPeer, AssistantRelayMessage, SharedAssetTransfer } from '../../services/brain/secondBrain';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { notify } from '../../shared/common/Toast';
 

@@ -3,7 +3,7 @@ import { Check, Copy, FileCode2, FolderOpen, Search } from 'lucide-react';
 import {
   UNIFIED_SCHEMA_TABLES,
   type GeneratedServerArtifact,
-} from '../../services/brainArchitectureEngine';
+} from '../../services/brain/brainArchitectureEngine';
 import type { BrainSchemaResponse } from '../../services/api/brainServer';
 
 export interface BrainFilesPanelProps {

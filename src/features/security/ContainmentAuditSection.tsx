@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { triggerKillSwitch, fetchAuditLogs } from '../../api';
 import { API_BASE } from '../../services/api/client';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { getOperationLabel, getSeverityLabel, getStatusLabel } from '../../types';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 

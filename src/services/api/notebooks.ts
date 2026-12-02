@@ -1,4 +1,4 @@
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import { API_BASE } from './client';
 
 export interface NotebookFolder {

@@ -12,7 +12,7 @@ import {
   buildDualModeBundleZip,
   probeBrainHealth,
   resolveDeploymentOptions,
-} from '../brainServer.ts';
+} from './brainServer.ts';
 import type { LocalSqliteBrainStore } from './sqliteBrainStore.ts';
 import { SessionLaneQueue } from './sessionLaneQueue.ts';
 import { createPythonWorkerBridge, type PythonWorkerBridge } from './pythonWorkerBridge.ts';
@@ -22,7 +22,7 @@ import {
   type MemoryFilename,
   type MemoryScope,
 } from './models.ts';
-import type { JarvisBrainPack } from '../../src/services/brainArchitectureEngine.ts';
+import type { JarvisBrainPack } from '../../src/services/brain/brainArchitectureEngine.ts';
 import { createHubRepositoryAdapter } from '../infra/databaseAdapter.ts';
 import { createArtifactStorageAdapter } from '../infra/storageAdapter.ts';
 import { createDurableQueueAdapter } from '../infra/queueAdapter.ts';
@@ -35,7 +35,7 @@ import {
   PersistentSchedulerService,
   verifyChannelWebhookToken,
 } from '../infra/channelsAndScheduler.ts';
-import { runHybridInference } from '../hybridAiEngine.ts';
+import { runHybridInference } from '../providers/hybridAiEngine.ts';
 
 export interface BrainRouterDeps {
   store: LocalSqliteBrainStore;

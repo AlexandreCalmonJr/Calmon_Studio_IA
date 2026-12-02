@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Volume2, CheckCircle2, AlertCircle } from 'lucide-react';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
-import { getAccountStorageKey } from '../../services/accountScope';
-import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/browserSpeech';
+import { getAccountStorageKey } from '../../services/security/accountScope';
+import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/voice/browserSpeech';
 import { notify } from '../../shared/common/Toast';
 
 interface VoiceOptionItem {

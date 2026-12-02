@@ -1,12 +1,12 @@
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import type {
   AgentPermissionRule,
   PermissionMode,
   PermissionAction,
   ThreatScanResult,
   ThreatSeverity,
-} from '../sentinelSecurity';
+} from '../security/sentinelSecurity';
 
 export interface IdeWorkspaceFile {
   path: string;

@@ -19,9 +19,9 @@ import {
   createSessionForUser,
   requireAuth,
   persistAllUsersAndProfiles,
-} from '../serverState.ts';
-import { isBootstrapAdminUser } from '../serverHardening.ts';
-import { serverRateLimit, RATE_LIMITS, getClientIp } from '../rateLimiter.ts';
+} from '../state/serverState.ts';
+import { isBootstrapAdminUser } from '../security/serverHardening.ts';
+import { serverRateLimit, RATE_LIMITS, getClientIp } from '../security/rateLimiter.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface AuthRouterDeps {

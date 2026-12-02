@@ -9,21 +9,21 @@ import {
   getActiveHardwareProfile,
   persistStateNamespace,
   UserAccount,
-} from '../serverState.ts';
+} from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   BrainMemoryItem,
   computeTextEmbedding,
-} from '../../src/services/secondBrain.ts';
+} from '../../src/services/brain/secondBrain.ts';
 import {
   parseWorkflowPromptToGraph,
   validateCronSchedule,
-} from '../../src/services/multiOrchestrator.ts';
-import { runHybridInference } from '../hybridAiEngine.ts';
+} from '../../src/services/agents/multiOrchestrator.ts';
+import { runHybridInference } from '../providers/hybridAiEngine.ts';
 import {
   runRoundtableDeliberation,
   generateStructuredArtifact,
-} from '../artifactEngine.ts';
+} from '../studios/artifactEngine.ts';
 
 export interface WorkflowsRouterDeps {
   store?: LocalSqliteBrainStore;

@@ -26,7 +26,7 @@ import {
   AppPresetId,
   AppPresetInfo,
   AppTargetPlatform,
-} from '../../services/appBuilderEngine';
+} from '../../services/studios/appBuilderEngine';
 import {
   ScaffoldedAppResult,
   deleteGeneratedAppApi,

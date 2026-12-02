@@ -4,7 +4,7 @@ import {
   buildAgentModelRecommendations,
   isChatCapableModelId,
   type AgentRecommendationCategory,
-} from '../../services/modelRecommendationEngine';
+} from '../../services/providers/modelRecommendationEngine';
 import { applyAgentModelRecommendations } from '../../services/api/models';
 import { notify } from '../../shared/common/Toast';
 

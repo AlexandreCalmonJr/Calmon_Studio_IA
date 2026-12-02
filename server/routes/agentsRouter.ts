@@ -10,18 +10,18 @@ import {
   persistStateNamespace,
   nowIso,
   AgentServerRecord,
-} from '../serverState.ts';
-import { isGeminiModelId, runHybridInference } from '../hybridAiEngine.ts';
-import { inferExternalProviderFromModel } from '../providerEngine.ts';
-import { buildAgentRuntimeContext, type AgentRouteEntry } from '../agentRuntime.ts';
-import { searchBrainMemories } from '../../src/services/secondBrain.ts';
-import { canAgentAccessResource } from '../../src/services/integrationsCatalog.ts';
+} from '../state/serverState.ts';
+import { isGeminiModelId, runHybridInference } from '../providers/hybridAiEngine.ts';
+import { inferExternalProviderFromModel } from '../providers/providerEngine.ts';
+import { buildAgentRuntimeContext, type AgentRouteEntry } from '../agents/agentRuntime.ts';
+import { searchBrainMemories } from '../../src/services/brain/secondBrain.ts';
+import { canAgentAccessResource } from '../../src/services/store/integrationsCatalog.ts';
 import {
   evaluateAgentCoreReadiness,
   isValidAgentRoleSlug,
   normalizeAgentRoleSlug,
-} from '../../src/services/agentCoreEngine.ts';
-import { getModulePackById } from '../../src/services/modulePackEngine.ts';
+} from '../../src/services/agents/agentCoreEngine.ts';
+import { getModulePackById } from '../../src/services/store/modulePackEngine.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface AgentsRouterDeps {

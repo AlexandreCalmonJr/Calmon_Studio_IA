@@ -1,4 +1,4 @@
-import type { AgentInfo } from '../types';
+import type { AgentInfo } from '../../types';
 import { canUninstallAgent } from './agentRules';
 
 export interface UnifiedDockAgent {

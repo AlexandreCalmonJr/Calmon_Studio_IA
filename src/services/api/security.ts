@@ -1,6 +1,6 @@
 import { ApprovalRequestItem } from '../../types';
 import { API_BASE } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 
 export async function fetchApprovals(): Promise<ApprovalRequestItem[]> {
   const res = await apiFetch(`${API_BASE}/approvals`);

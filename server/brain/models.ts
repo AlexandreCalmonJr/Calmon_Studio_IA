@@ -9,7 +9,7 @@
  *     filas seriais por sessão (session_lane_jobs) e Gateway MCP nativo (mcp_servers / mcp_tool_logs).
  */
 
-import type { BrainMode } from '../../src/services/brainArchitectureEngine.ts';
+import type { BrainMode } from '../../src/services/brain/brainArchitectureEngine.ts';
 
 export interface BrainIdentityModel {
   id: string;

@@ -20,7 +20,7 @@ import {
   HardwareAdvisorPayload,
   API_BASE,
 } from '../../api';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { notify } from '../../shared/common/Toast';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { HuggingFaceHubSection } from './HuggingFaceHubSection';

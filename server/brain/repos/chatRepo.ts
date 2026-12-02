@@ -3,8 +3,8 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { createStatementCache, type CachedStatement } from './statementCache.ts';
-import { redactSecrets } from '../../redaction.ts';
-import { normalizeAgentRoleSlug } from '../../../src/services/agentCoreEngine.ts';
+import { redactSecrets } from '../../security/redaction.ts';
+import { normalizeAgentRoleSlug } from '../../../src/services/agents/agentCoreEngine.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 
 export class ChatRepository {

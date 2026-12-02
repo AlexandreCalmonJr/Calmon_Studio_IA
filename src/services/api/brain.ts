@@ -1,5 +1,5 @@
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import type {
   AssistantPeer,
   AssistantRelayMessage,
@@ -7,7 +7,7 @@ import type {
   BrainMemoryItem,
   BrainSearchHit,
   SharedAssetTransfer,
-} from '../secondBrain';
+} from '../brain/secondBrain';
 
 export interface BrainOverviewResponse {
   memories: BrainSearchHit[];

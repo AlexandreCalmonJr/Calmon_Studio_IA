@@ -17,11 +17,11 @@ import {
   getActiveHardwareProfile,
   resolveExternalCredentialForRequest,
   UserAccount,
-} from '../serverState.ts';
-import { runHybridInference, isGeminiApiConfigured } from '../hybridAiEngine.ts';
-import { computeSimpleLineDiff } from '../chatStudioLogic.ts';
-import { redactSecrets } from '../redaction.ts';
-import { extractProjectDocumentText } from '../projectSemanticRag.ts';
+} from '../state/serverState.ts';
+import { runHybridInference, isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
+import { computeSimpleLineDiff } from '../studios/chatStudioLogic.ts';
+import { redactSecrets } from '../security/redaction.ts';
+import { extractProjectDocumentText } from '../brain/projectSemanticRag.ts';
 import {
   PGVECTOR_MIGRATION_SQL,
   PGVECTOR_SCHEMA_VERSION,

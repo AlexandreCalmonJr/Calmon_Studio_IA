@@ -38,11 +38,11 @@ import {
 } from '../../services/api/notebooks';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { notify } from '../../shared/common/Toast';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
-import { getAccountStorageKey } from '../../services/accountScope';
-import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/browserSpeech';
-import { exportArtifactToPdf, exportArtifactToPptx } from '../../services/artifactExporters';
+import { getAccountStorageKey } from '../../services/security/accountScope';
+import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/voice/browserSpeech';
+import { exportArtifactToPdf, exportArtifactToPptx } from '../../services/studios/artifactExporters';
 
 const FOLDER_COLORS = ['#10b981', '#38bdf8', '#8b5cf6', '#f59e0b', '#ec4899', '#06b6d4'];
 

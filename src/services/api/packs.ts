@@ -1,18 +1,18 @@
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import type {
   AgentCoreConfig,
   AgentCorePatch,
   AgentCoreReadiness,
-} from '../agentCoreEngine';
+} from '../agents/agentCoreEngine';
 import type {
   CustomPackDraftInput,
   InstalledPackSummary,
   ModulePackDefinition,
   ModulePackWithState,
-} from '../modulePackEngine';
-import type { ProjectArchitectureReport } from '../../../server/architectureAnalyzer';
-import type { VersionCheckReport } from '../packageVersionEngine';
+} from '../store/modulePackEngine';
+import type { ProjectArchitectureReport } from '../../../server/brain/architectureAnalyzer';
+import type { VersionCheckReport } from '../store/packageVersionEngine';
 
 export type { ProjectArchitectureReport, VersionCheckReport };
 

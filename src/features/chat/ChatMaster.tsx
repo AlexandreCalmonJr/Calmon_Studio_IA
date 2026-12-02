@@ -11,7 +11,7 @@ import {
   switchChatBranch,
   patchChatSession,
 } from '../../api';
-import { FormattedChatModel, parseChatModelOptions } from '../../services/chatModels';
+import { FormattedChatModel, parseChatModelOptions } from '../../services/chat/chatModels';
 import { useChatStream } from '../../hooks/useChatStream';
 import { ArtifactCanvas, CanvasArtifact } from './ArtifactCanvas';
 import { MessageBubble } from './MessageBubble';
@@ -25,8 +25,8 @@ import { ChatSessionSettingsDrawer } from './ChatSessionSettingsDrawer';
 import { getLocalSessionsCatalog, getSessionMessagesLocally, saveSessionMessagesLocally } from './ChatHistoryDrawer';
 import { OpenBotConversationRail } from './OpenBotConversationRail';
 import { OpenBotChatHeader, ChatTabItem } from './OpenBotChatHeader';
-import { getAccountStorageKey } from '../../services/accountScope';
-import { getAgentDisplayColor, getAgentProperName } from '../../services/agentSync';
+import { getAccountStorageKey } from '../../services/security/accountScope';
+import { getAgentDisplayColor, getAgentProperName } from '../../services/agents/agentSync';
 import {
   AgentInfo,
   ChatAttachmentItem,
@@ -39,7 +39,7 @@ import {
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { AgentRunWorkspacePanel } from './AgentRunWorkspacePanel';
 import { ExcelGenUiCard, type ExcelGenUiDashboardData } from '../assistant/ExcelGenUiCard';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import {
   fetchAgentRunDetail,

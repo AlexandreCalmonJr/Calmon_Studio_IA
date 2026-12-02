@@ -7,20 +7,20 @@ import {
   MockEndpointRecord,
   getActiveHardwareProfile,
   persistStateNamespace,
-} from '../serverState.ts';
+} from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import { runHybridInference } from '../hybridAiEngine.ts';
+import { runHybridInference } from '../providers/hybridAiEngine.ts';
 import {
   APP_BUILDER_PRESETS,
   AppBlueprintSpec,
   AppPresetId,
   AppTargetPlatform,
   GeneratedProjectFile,
-} from '../../src/services/appBuilderEngine.ts';
+} from '../../src/services/studios/appBuilderEngine.ts';
 import {
   generateAppBlueprint,
   packageProjectToZipBuffer,
-} from '../appBuilderServer.ts';
+} from '../studios/appBuilderServer.ts';
 
 const sqlSampleTables: Record<string, { columns: string[]; rows: Record<string, unknown>[] }> = {
   sqlite_master: {

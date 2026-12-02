@@ -4,8 +4,8 @@ import {
   getAssistantStateLabelPt,
   type AssistantCoreState,
   type LedRingStyle,
-} from '../../services/assistantHudEngine';
-import { getAssistantInitial } from '../../services/assistantIdentity';
+} from '../../services/assistant/assistantHudEngine';
+import { getAssistantInitial } from '../../services/assistant/assistantIdentity';
 
 export interface HolographicCoreCProps {
   assistantName: string;

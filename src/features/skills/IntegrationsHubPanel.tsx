@@ -28,7 +28,7 @@ import type {
   FigmaDesignTokenPack,
   IntegrationConnectorRecord,
   IntegrationProviderId,
-} from '../../services/integrationsCatalog';
+} from '../../services/store/integrationsCatalog';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { Modal } from '../../shared/common/Modal';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';

@@ -27,7 +27,7 @@ import {
   CuratedGitHubExample,
   GitHubIncorporationMode,
   GitHubRepoInspection,
-} from '../../services/githubImporterEngine';
+} from '../../services/studios/githubImporterEngine';
 import {
   fetchGitHubHistoryApi,
   incorporateGitHubRepoApi,

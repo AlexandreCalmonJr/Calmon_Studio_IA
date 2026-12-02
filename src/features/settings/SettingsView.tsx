@@ -36,7 +36,7 @@ import {
 } from 'lucide-react';
 import { getUserProfile, UserProfileData } from '../../shared/common/UserProfileModal';
 import { notify } from '../../shared/common/Toast';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import { KeyVaultManager } from '../models/KeyVaultManager';
 import { ThirdPartyApiKeysCard } from './ThirdPartyApiKeysCard';
 import { PythonSidecarCard } from './PythonSidecarCard';
@@ -46,7 +46,7 @@ import {
   ASSISTANT_NAME_PRESETS,
   DEFAULT_ASSISTANT_NAME,
   normalizeAssistantName,
-} from '../../services/assistantIdentity';
+} from '../../services/assistant/assistantIdentity';
 import {
   getVoiceAutoSpeakPref,
   getWakeWordEnabledPref,
@@ -64,7 +64,7 @@ import {
   type AccentColor,
   type ThemeMode,
   type UiDensity,
-} from '../../services/themeEngine';
+} from '../../services/system/themeEngine';
 import {
   DOCK_MINIMIZED_UPDATED_EVENT,
   SIDEBAR_HIDDEN_UPDATED_EVENT,
@@ -72,7 +72,7 @@ import {
   loadSidebarHidden,
   saveDockMinimized,
   saveSidebarHidden,
-} from '../../services/navigationShell';
+} from '../../services/system/navigationShell';
 import { UnifiedVoiceCatalogPanel } from './UnifiedVoiceCatalogPanel';
 import { GovernancePrivacyPanel } from './GovernancePrivacyPanel';
 

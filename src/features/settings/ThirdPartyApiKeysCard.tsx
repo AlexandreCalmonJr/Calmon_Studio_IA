@@ -31,14 +31,14 @@ import {
   isWebCryptoAvailable,
   saveEncryptedSessionVaultMeta,
   scrubLegacyPlaintextApiKeys,
-} from '../../services/secureVaultCrypto';
+} from '../../services/security/secureVaultCrypto';
 import {
   ProviderPingRecord,
   buildDraftKeyFingerprint,
   formatPingBadgeLabel,
   isDraftPingVerified,
   shouldRunPingBeforeSave,
-} from '../../services/providerPingValidation';
+} from '../../services/providers/providerPingValidation';
 import {
   ProviderConnectionHealthStrip,
   ProviderInlineHealthBar,

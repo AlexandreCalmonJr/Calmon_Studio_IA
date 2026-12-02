@@ -1,5 +1,5 @@
 import { API_BASE } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 
 // Cache curto para evitar refetch de /models ao alternar sub-abas do Studio.
 // Mutações relevantes podem chamar invalidateModelsCache() explicitamente.

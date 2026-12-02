@@ -2,13 +2,13 @@ import type { Request } from 'express';
 import {
   resolveExternalCredentialForRequest,
   serverState,
-} from '../serverState.ts';
-import { generateStudioImage, startStudioVideoJob } from '../mediaEngine.ts';
+} from '../state/serverState.ts';
+import { generateStudioImage, startStudioVideoJob } from '../media/mediaEngine.ts';
 import {
   generateSpreadsheetSpec,
   renderSpreadsheetToXlsxBuffer,
-} from '../spreadsheetServer.ts';
-import { detectNaturalMediaIntent } from '../../src/services/multiOrchestrator.ts';
+} from '../studios/spreadsheetServer.ts';
+import { detectNaturalMediaIntent } from '../../src/services/agents/multiOrchestrator.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface ChatMediaAssetPayload {

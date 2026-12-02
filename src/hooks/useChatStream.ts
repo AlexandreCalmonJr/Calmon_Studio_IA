@@ -8,7 +8,7 @@ import {
 } from '../api';
 import { ChatMessage, ChatAttachmentItem, ChatSessionSettings, MessageTelemetry } from '../types';
 import { buildCompletedTaskData, detectStreamArtifacts } from './chatStreamHelpers';
-import { getAccountStorageKey } from '../services/accountScope';
+import { getAccountStorageKey } from '../services/security/accountScope';
 import { subscribeAppEvent } from '../shared/state/appBus';
 import { notify } from '../shared/common/Toast';
 import { CanvasArtifact } from '../features/chat/ArtifactCanvas';

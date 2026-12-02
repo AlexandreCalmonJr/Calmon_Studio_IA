@@ -1,4 +1,4 @@
-import type { StructuredArtifactPayload } from '../../server/artifactEngine';
+import type { StructuredArtifactPayload } from '../../../server/studios/artifactEngine';
 
 function slugifyFilename(title: string, ext: string): string {
   const base = (title || 'artefato-jarvis')

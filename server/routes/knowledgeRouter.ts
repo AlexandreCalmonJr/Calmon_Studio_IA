@@ -10,8 +10,8 @@ import {
   broadcastRealtimeEvent,
   UserAccount,
   persistStateNamespace,
-} from '../serverState.ts';
-import { resolveSafeProjectFilePath } from '../serverHardening.ts';
+} from '../state/serverState.ts';
+import { resolveSafeProjectFilePath } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   AssistantPeer,
@@ -22,7 +22,7 @@ import {
   computeTextEmbedding,
   distillConversationToMemory,
   searchBrainMemories,
-} from '../../src/services/secondBrain.ts';
+} from '../../src/services/brain/secondBrain.ts';
 
 export interface KnowledgeRouterDeps {
   store?: LocalSqliteBrainStore;

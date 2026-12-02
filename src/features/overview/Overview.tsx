@@ -24,9 +24,9 @@ import {
 import { SystemHealth, ApprovalRequestItem, getStatusLabel } from '../../types';
 import { fetchVoiceBriefing, VoiceBriefingResponse } from '../../services/api';
 import { ModelUsageCharts } from './ModelUsageCharts';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
-import { formatAssistantPlaceholder, getTimeBasedGreeting } from '../../services/assistantIdentity';
+import { formatAssistantPlaceholder, getTimeBasedGreeting } from '../../services/assistant/assistantIdentity';
 
 interface OverviewProps {
   health: SystemHealth | null;

@@ -44,8 +44,8 @@ import {
   exportArtifactToPptx,
   exportArtifactToPdf,
   exportSvgArtifactToPng,
-} from '../../services/artifactExporters';
-import type { StructuredArtifactPayload } from '../../../server/artifactEngine';
+} from '../../services/studios/artifactExporters';
+import type { StructuredArtifactPayload } from '../../../server/studios/artifactEngine';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { notify } from '../../shared/common/Toast';
 

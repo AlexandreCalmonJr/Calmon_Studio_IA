@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { exportArtifactToPdf, exportArtifactToPptx } from './artifactExporters';
-import type { StructuredArtifactPayload } from '../../server/artifactEngine';
+import type { StructuredArtifactPayload } from '../../../server/studios/artifactEngine';
 
 test('exportArtifactToPdf dynamically imports jspdf and generates deterministic pdf', async () => {
   const dummyPayload: StructuredArtifactPayload = {

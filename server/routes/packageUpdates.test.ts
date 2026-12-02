@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { createLocalSqliteBrainStore } from './brain/sqliteBrainStore.ts';
-import { createPacksRouter } from './routes/packsRouter.ts';
-import { serverState, sessions, users } from './serverState.ts';
+import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
+import { createPacksRouter } from './packsRouter.ts';
+import { serverState, sessions, users } from '../state/serverState.ts';
 
 async function withTestServer(fn: (baseUrl: string, tokens: { admin: string; auditor: string }) => Promise<void>) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pack-updates-test-'));

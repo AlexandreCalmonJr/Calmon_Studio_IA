@@ -23,7 +23,7 @@ import { notify } from '../../shared/common/Toast';
 import { Modal } from '../../shared/common/Modal';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { API_BASE } from '../../services/api/client';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { humanizeLabel } from '../../types';
 import { ALL_26_AGENTS } from '../../data/agentsCatalog';
 

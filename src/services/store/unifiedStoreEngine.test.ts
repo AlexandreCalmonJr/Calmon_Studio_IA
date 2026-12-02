@@ -24,13 +24,13 @@ import {
   saveConnectedAppIds,
   saveCustomStoreApps,
 } from './storeAppsCatalog';
-import { PackStoreView } from '../features/store/PackStoreView';
-import { StoreAppIcon } from '../features/store/StoreAppIcon';
-import { SkillsCatalogPanel } from '../features/skills/SkillsCatalogPanel';
-import { SkillCard } from '../features/skills/SkillCard';
-import { SkillsManagerView } from '../features/skills/SkillsManagerView';
-import { AgentTemplateStoreGrid } from '../features/agents/AgentTemplateStoreGrid';
-import type { SkillInfo } from '../types';
+import { PackStoreView } from '../../features/store/PackStoreView';
+import { StoreAppIcon } from '../../features/store/StoreAppIcon';
+import { SkillsCatalogPanel } from '../../features/skills/SkillsCatalogPanel';
+import { SkillCard } from '../../features/skills/SkillCard';
+import { SkillsManagerView } from '../../features/skills/SkillsManagerView';
+import { AgentTemplateStoreGrid } from '../../features/agents/AgentTemplateStoreGrid';
+import type { SkillInfo } from '../../types';
 import type { ModulePackWithState } from './modulePackEngine';
 
 const makeSkill = (overrides: Partial<SkillInfo>): SkillInfo => ({

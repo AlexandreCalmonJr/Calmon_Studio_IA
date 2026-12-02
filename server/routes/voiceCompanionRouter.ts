@@ -19,8 +19,8 @@ import {
   RemoteCommandServer,
   PushNotificationServerItem,
   CompanionDeviceServer,
-} from '../serverState.ts';
-import { getEnvProviderCredential } from '../providerEngine.ts';
+} from '../state/serverState.ts';
+import { getEnvProviderCredential } from '../providers/providerEngine.ts';
 import {
   LOCAL_VOICE_MODEL_MANIFEST,
   VOICE_CATALOG_PT_BR,
@@ -29,24 +29,24 @@ import {
   normalizeTtsAudioPayload,
   splitSpeechSentences,
 } from '../voice/ttsEngine.ts';
-import { validateSafeExternalUrl } from '../serverHardening.ts';
+import { validateSafeExternalUrl } from '../security/serverHardening.ts';
 import {
   buildContextualGreeting,
   detectWakeWord,
   generateCompanionBridgeScript,
-} from '../../src/services/voiceCompanion.ts';
-import { runHybridInference } from '../hybridAiEngine.ts';
+} from '../../src/services/voice/voiceCompanion.ts';
+import { runHybridInference } from '../providers/hybridAiEngine.ts';
 import {
   buildAndroidMobilePreviewHtml,
   PairedDeviceRecord,
-} from '../../src/services/androidAppEngine.ts';
+} from '../../src/services/studios/androidAppEngine.ts';
 import {
   packageAndroidProjectToZip,
   resolveAndroidMobileConfig,
-} from '../androidAppServer.ts';
+} from '../studios/androidAppServer.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { callPythonWorkerJson } from '../brain/pythonWorkerHttpClient.ts';
-import { expressRateLimit, RATE_LIMITS } from '../rateLimiter.ts';
+import { expressRateLimit, RATE_LIMITS } from '../security/rateLimiter.ts';
 
 function makePairingCode(): string {
   const seg = () => crypto.randomBytes(2).toString('hex').toUpperCase();

@@ -11,8 +11,8 @@ import {
   classifyProviderHealth,
   formatRelativeCheckTime,
   summarizeProvidersHealth,
-} from '../../services/providerHealthMetrics';
-import { ProviderPingRecord } from '../../services/providerPingValidation';
+} from '../../services/providers/providerHealthMetrics';
+import { ProviderPingRecord } from '../../services/providers/providerPingValidation';
 
 interface SignalBarsProps {
   bars: 0 | 1 | 2 | 3 | 4;

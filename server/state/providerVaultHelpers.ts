@@ -13,7 +13,7 @@ import {
   parseCookieHeader,
   sealVaultCookieEnvelope,
   unsealVaultCookieEnvelope,
-} from '../providerEngine.ts';
+} from '../providers/providerEngine.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type { UserAccount } from './types.ts';
 import { selectLeastUsedKeyCandidate } from './tokenQuotaManager.ts';

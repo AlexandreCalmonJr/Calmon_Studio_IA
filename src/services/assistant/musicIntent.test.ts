@@ -26,7 +26,7 @@ test('isMusicStopCommand detecta pausa e troca de faixa', () => {
 
 test('buildYouTubeEmbedUrl valida o id e ativa autoplay', () => {
   const url = buildYouTubeEmbedUrl('dQw4w9WgXcQ');
-  assert.ok(url.startsWith('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?'));
+  assert.ok(url.startsWith('https://www.youtube.com/embed/dQw4w9WgXcQ?'));
   assert.match(url, /autoplay=1/);
   assert.equal(buildYouTubeEmbedUrl('curto'), '');
   assert.equal(buildYouTubeEmbedUrl(''), '');

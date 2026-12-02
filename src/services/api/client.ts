@@ -1,4 +1,4 @@
-import { getPairedHostUrl } from '../localMobileAi';
+import { getPairedHostUrl } from '../mobile/localMobileAi';
 
 export function getApiBase(): string {
   const pairedHost = typeof window !== 'undefined' ? getPairedHostUrl() : '';

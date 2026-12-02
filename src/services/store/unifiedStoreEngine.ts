@@ -1,5 +1,5 @@
 import type { ModulePackCategory, ModulePackWithState } from './modulePackEngine';
-import type { SkillInfo } from '../types';
+import type { SkillInfo } from '../../types';
 
 export type UnifiedStoreSection = 'packs' | 'skills' | 'templates' | 'apps';
 

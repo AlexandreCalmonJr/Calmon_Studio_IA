@@ -5,8 +5,8 @@ import {
   WorkspaceExperienceMode,
   normalizeAssistantName,
   normalizeExperienceMode,
-} from '../services/assistantIdentity';
-import { getAccountStorageKey } from '../services/accountScope';
+} from '../services/assistant/assistantIdentity';
+import { getAccountStorageKey } from '../services/security/accountScope';
 import { fetchUserProfileApi, saveUserProfileApi } from '../services/api/profile';
 import {
   getUserProfile,
@@ -18,7 +18,7 @@ import {
   subscribeUserIdentity,
   upsertUserIdentity,
   upsertUserPrivateProfile,
-} from '../services/firebase';
+} from '../services/security/firebase';
 
 export interface AssistantIdentityContextValue {
   assistantName: string;

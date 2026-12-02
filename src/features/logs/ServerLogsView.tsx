@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Pause, Play, Copy, Check, Trash2, Download, FileJson, FileSpreadsheet } from 'lucide-react';
 import { API_BASE } from '../../services/api/client';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { fetchServerLogs, clearServerLogs } from '../../api';
 import { fetchOverviewTelemetry } from '../../services/api/system';
 import { PageHeader } from '../../shared/layout/PageHeader';
@@ -20,7 +20,7 @@ import {
   triggerTextFileDownload,
   type LogExportFormat,
   type ServerLogRecord,
-} from '../../services/logExportEngine';
+} from '../../services/system/logExportEngine';
 
 interface ModelMetrics {
   total_inferences: number;

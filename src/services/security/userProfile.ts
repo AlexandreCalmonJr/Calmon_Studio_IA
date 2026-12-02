@@ -4,7 +4,7 @@ import {
   WorkspaceExperienceMode,
   normalizeAssistantName,
   normalizeExperienceMode,
-} from './assistantIdentity';
+} from '../assistant/assistantIdentity';
 
 export interface UserProfileData {
   displayName: string;

@@ -14,11 +14,11 @@ import {
 } from 'lucide-react';
 import { fetchAgents, deleteAgent } from '../../api';
 import { AgentInfo } from '../../types';
-import { resolveDockAgents, UnifiedDockAgent } from '../../services/agentSync';
+import { resolveDockAgents, UnifiedDockAgent } from '../../services/agents/agentSync';
 import {
   MAX_DOCK_AGENTS,
   type NavigationModuleItem,
-} from '../../services/navigationShell';
+} from '../../services/system/navigationShell';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { notify } from '../common/Toast';
 import { LaunchpadGlyph, NavIcon } from './NavIcon';

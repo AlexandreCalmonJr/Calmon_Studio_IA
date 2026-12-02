@@ -1,6 +1,6 @@
 import { SkillInfo } from '../../types';
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 
 export async function fetchSkills(): Promise<SkillInfo[]> {
   const res = await apiFetch(`${API_BASE}/skills`, { credentials: 'include' });

@@ -16,20 +16,20 @@ import { useWakeWordListener } from './hooks/useWakeWordListener';
 import { useShellPreferences } from './hooks/useShellPreferences';
 import { useSystemPolling } from './hooks/useSystemPolling';
 import { subscribeAppEvent } from './shared/state/appBus';
-import { getUserProfile, type UserProfileData } from './services/userProfile';
+import { getUserProfile, type UserProfileData } from './services/security/userProfile';
 import { ToastContainer } from './shared/common/Toast';
 import { ApprovalPromptHost } from './shared/common/ApprovalPromptHost';
 import {
   computeDockClearancePx,
   resolveDockFavoriteItems,
   resolveVisibleNavModules,
-} from './services/navigationShell';
+} from './services/system/navigationShell';
 import { OfflineIndicator } from './shared/network/OfflineIndicator';
 import { UpdateBanner } from './shared/common/UpdateBanner';
 import { ErrorBanner } from './shared/layout/StateFeedback';
 import { pathForTab, tabFromLocation } from './router';
 import { API_BASE } from './services/api/client';
-import { apiFetch } from './services/sessionTransport';
+import { apiFetch } from './services/chat/sessionTransport';
 import {
   AssistantIdentityProvider,
   useAssistantIdentity,
@@ -44,7 +44,7 @@ import {
   findPackProvidingTab,
   isTabUnlockedByPacks,
   type ModulePackDefinition,
-} from './services/modulePackEngine';
+} from './services/store/modulePackEngine';
 
 const LaunchpadOverlay = lazy(() =>
   import('./shared/navigation/LaunchpadOverlay').then((m) => ({ default: m.LaunchpadOverlay }))

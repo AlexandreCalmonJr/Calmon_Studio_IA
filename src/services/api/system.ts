@@ -1,6 +1,6 @@
 import { SystemHealth } from '../../types';
 import { API_BASE } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 
 export async function fetchHealth(): Promise<SystemHealth> {
   const res = await apiFetch(`${API_BASE}/system/health`);

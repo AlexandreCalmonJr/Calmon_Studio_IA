@@ -1,7 +1,7 @@
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
-import type { RoundtableSession, StructuredArtifactPayload } from '../../../server/artifactEngine';
-import type { GeneratedWorkflowConnection, GeneratedWorkflowNode } from '../multiOrchestrator';
+import { apiFetch } from '../chat/sessionTransport';
+import type { RoundtableSession, StructuredArtifactPayload } from '../../../server/studios/artifactEngine';
+import type { GeneratedWorkflowConnection, GeneratedWorkflowNode } from '../agents/multiOrchestrator';
 
 export interface LiveOfficeAgentStatus {
   agent_role: string;

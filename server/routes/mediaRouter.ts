@@ -4,27 +4,27 @@ import {
   requireAuth,
   getOwnerUserId,
   resolveExternalCredentialForRequest,
-} from '../serverState.ts';
+} from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   SPREADSHEET_PRESETS,
   SpreadsheetPresetInfo,
   SpreadsheetSpec,
   spreadsheetToCsv,
-} from '../../src/services/spreadsheetEngine.ts';
+} from '../../src/services/studios/spreadsheetEngine.ts';
 import {
   generateSpreadsheetSpec,
   renderSpreadsheetToXlsxBuffer,
-} from '../spreadsheetServer.ts';
+} from '../studios/spreadsheetServer.ts';
 import {
   GeneratedImageAsset,
   VideoJobStoreEntry,
   generateStudioImage,
   startStudioVideoJob,
-} from '../mediaEngine.ts';
-import { isGeminiApiConfigured } from '../hybridAiEngine.ts';
-import { isYouTubePlaybackBlocked, resolveYouTubeTrack } from '../musicResolver.ts';
-import { searchDeezerPreviews } from '../musicPreview.ts';
+} from '../media/mediaEngine.ts';
+import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
+import { isYouTubePlaybackBlocked, resolveYouTubeTrack } from '../media/musicResolver.ts';
+import { searchDeezerPreviews } from '../media/musicPreview.ts';
 
 export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Router {
   const router = express.Router();
@@ -138,13 +138,13 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
       }
 
       const playbackBlocked = await isYouTubePlaybackBlocked(track.videoId);
+      // Sempre busca as prévias: além de servirem de fallback quando o
+      // YouTube bloqueia, deixam o botão "Prévia 30s" disponível no player.
       let previews: Awaited<ReturnType<typeof searchDeezerPreviews>> = [];
-      if (playbackBlocked || track.embeddable === false) {
-        try {
-          previews = await searchDeezerPreviews(query, 10);
-        } catch {
-          previews = [];
-        }
+      try {
+        previews = await searchDeezerPreviews(query, 10);
+      } catch {
+        previews = [];
       }
 
       res.json({ track: { ...track, playbackBlocked }, previews });

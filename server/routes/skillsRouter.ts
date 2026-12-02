@@ -5,7 +5,7 @@ import {
   requireAuth,
   nowIso,
   persistStateNamespace,
-} from '../serverState.ts';
+} from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface SkillsRouterDeps {

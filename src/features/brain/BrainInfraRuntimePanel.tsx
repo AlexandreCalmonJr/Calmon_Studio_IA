@@ -38,7 +38,7 @@ import {
   type ScheduledJobItem,
   type SchedulerDaemonStatus,
 } from '../../services/api/brainServer';
-import { hubStore } from '../../services/hubStore';
+import { hubStore } from '../../services/store/hubStore';
 import { notify } from '../../shared/common/Toast';
 
 export const BrainInfraRuntimePanel: React.FC = () => {

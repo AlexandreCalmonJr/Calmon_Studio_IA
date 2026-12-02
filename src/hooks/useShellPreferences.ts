@@ -5,7 +5,7 @@ import {
   saveAndApplyThemePreferences,
   THEME_CHANGED_EVENT,
   type ThemeMode,
-} from '../services/themeEngine';
+} from '../services/system/themeEngine';
 import {
   DOCK_FAVORITES_UPDATED_EVENT,
   DOCK_MINIMIZED_UPDATED_EVENT,
@@ -18,8 +18,8 @@ import {
   shouldAutoMinimizeDockForTab,
   SIDEBAR_HIDDEN_UPDATED_EVENT,
   toggleDockFavorite,
-} from '../services/navigationShell';
-import { getAccountStorageKey } from '../services/accountScope';
+} from '../services/system/navigationShell';
+import { getAccountStorageKey } from '../services/security/accountScope';
 import { notify } from '../shared/common/Toast';
 
 interface UseShellPreferencesOptions {

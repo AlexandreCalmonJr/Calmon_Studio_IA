@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { compactHistory } from './contextBudget.ts';
-import type { AgentServerRecord } from './serverState.ts';
-import type { AgentCoreConfig as AgentCoreRecord } from '../src/services/agentCoreEngine.ts';
-import type { BrainSearchHit as BrainMemorySearchHit } from '../src/services/secondBrain.ts';
-import type { ContextSetRecord } from '../src/services/integrationsCatalog.ts';
+import type { AgentServerRecord } from '../state/serverState.ts';
+import type { AgentCoreConfig as AgentCoreRecord } from '../../src/services/agents/agentCoreEngine.ts';
+import type { BrainSearchHit as BrainMemorySearchHit } from '../../src/services/brain/secondBrain.ts';
+import type { ContextSetRecord } from '../../src/services/store/integrationsCatalog.ts';
 
 export interface ChatHistoryTurn {
   role: 'user' | 'assistant';

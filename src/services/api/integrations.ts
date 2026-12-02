@@ -1,11 +1,11 @@
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import type {
   ContextSetRecord,
   FigmaDesignTokenPack,
   IntegrationConnectorRecord,
   IntegrationProviderId,
-} from '../integrationsCatalog';
+} from '../store/integrationsCatalog';
 
 export interface IntegrationsHubPayload {
   connectors: IntegrationConnectorRecord[];
