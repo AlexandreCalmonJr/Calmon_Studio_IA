@@ -5,6 +5,10 @@
  * (HUD do Assistente, Studio e Companion).
  */
 
+import { buildYouTubeEmbedUrl } from '../../shared/media/youtubeEmbed.ts';
+
+export { buildYouTubeEmbedUrl };
+
 const PLAY_VERBS = /\b(toca|toque|tocar|coloca|coloque|colocar|bota|botte|ponha|poe|põe|play|reproduz|reproduza|reproduzir|quero ouvir|queria ouvir|ouvir)\b/i;
 
 const MUSIC_WORDS =
@@ -50,37 +54,8 @@ export function isMusicStopCommand(rawText: string): boolean {
 }
 
 /**
- * URL de embed com autoplay.
- *
- * Usa `www.youtube.com` (e não `youtube-nocookie`) para aproveitar a sessão
- * do Google quando existir: no modo nocookie o embed nunca envia cookies e o
- * YouTube costuma exibir o aviso de "faça login para confirmar que você não é
- * um bot".
+ * URL de embed com autoplay — reexportada de `src/shared/media/youtubeEmbed.ts`.
  */
-export function buildYouTubeEmbedUrl(
-  videoId: string,
-  autoplay = true,
-  origin?: string,
-  host: 'youtube' | 'nocookie' = 'youtube'
-): string {
-  const clean = String(videoId || '').trim();
-  if (!/^[a-zA-Z0-9_-]{11}$/.test(clean)) return '';
-  const params = new URLSearchParams({
-    autoplay: autoplay ? '1' : '0',
-    rel: '0',
-    modestbranding: '1',
-    playsinline: '1',
-    enablejsapi: '1',
-    hl: 'pt',
-  });
-  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)) {
-    params.set('origin', origin);
-    params.set('widget_referrer', origin);
-  }
-  const base =
-    host === 'nocookie' ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
-  return `${base}/embed/${clean}?${params.toString()}`;
-}
 
 /** Extrai o `videoId` de URLs do YouTube (watch, youtu.be, shorts, embed). */
 export function extractYouTubeVideoId(rawUrl: string): string | null {

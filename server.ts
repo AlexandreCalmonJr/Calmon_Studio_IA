@@ -4,6 +4,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+try {
+  if (process.env.NODE_ENV !== 'test' && fs.existsSync(path.resolve(process.cwd(), '.env'))) {
+    process.loadEnvFile?.();
+  }
+} catch {
+  // .env opcional
+}
 import express, { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { isGeminiApiConfigured } from './server/providers/hybridAiEngine.ts';
@@ -24,8 +32,6 @@ import { createStudioExtensionsRouter } from './server/routes/studioExtensionsRo
 import { createHubInfraRegistry } from './server/infra/infraRegistry.ts';
 import { validateSandboxCommand } from './server/infra/sandboxRunner.ts';
 import { redactSecrets } from './server/security/redaction.ts';
-import { securityHeaders } from './server/security/securityHeaders.ts';
-import { jsonGzip } from './server/security/httpCompression.ts';
 import {
   PORT,
   appendServerLog,
@@ -66,8 +72,9 @@ export function buildApiRouter(options?: {
   onStoreReady?: (store: LocalSqliteBrainStore) => void;
 }) {
   const api = express.Router();
-  api.use(express.json({ limit: '15mb' }));
-  api.use(express.urlencoded({ extended: true, limit: '15mb' }));
+  // Limite por rota: 2 MB padrão; 15 MB apenas em áudio/mídia/planilhas.
+  api.use(jsonBodyLimits());
+  api.use(express.urlencoded({ extended: true, limit: DEFAULT_JSON_LIMIT }));
 
   // Padroniza erros da API em { detail/error, code } sem vazar stack traces.
   api.use((_req: Request, res: Response, next: NextFunction) => {
@@ -292,6 +299,9 @@ export function buildApiRouter(options?: {
     });
   });
 
+  // Erros de body parser (413/400) em JSON, não HTML.
+  api.use(payloadErrorHandler);
+
   return api;
 }
 
@@ -301,8 +311,6 @@ export async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(securityHeaders());
-  app.use(jsonGzip());
 
   isShuttingDown = false;
   let localStore: LocalSqliteBrainStore | null = null;
@@ -537,8 +545,8 @@ export async function startServer() {
     process.env.NODE_ENV === 'test'
       ? null
       : startPythonSidecarSupervisor({
-          appRoot: process.env.CALMON_APP_ROOT || process.cwd(),
-        });
+        appRoot: process.env.CALMON_APP_ROOT || process.cwd(),
+      });
 
   return {
     server,

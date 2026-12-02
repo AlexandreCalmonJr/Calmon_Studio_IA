@@ -1,0 +1,4 @@
+# Dependências de teste do worker (não vão para produção).
+# Instale com: npm run test:python (automático) ou pip install -r requirements-dev.txt
+-r requirements-core.txt
+pytest==8.3.4

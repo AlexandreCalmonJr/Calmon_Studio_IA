@@ -82,8 +82,8 @@ def try_load_kokoro():
     global _KOKORO
     if _KOKORO is not None:
         return _KOKORO
-    model_path = os.getenv("KOKORO_ONNX_MODEL", "")
-    voices_path = os.getenv("KOKORO_VOICES_BIN", "")
+    model_path = os.getenv("KOKORO_ONNX_MODEL", "") or os.path.join("models", "kokoro-v1.0.onnx")
+    voices_path = os.getenv("KOKORO_VOICES_BIN", "") or os.path.join("models", "voices-v1.0.bin")
     if not (
         model_path
         and voices_path
