@@ -38,7 +38,14 @@ O projeto já tem uma arquitetura **híbrida correta**: Node como orquestrador/B
 | ND-05 dedupe YouTube | ✅ Concluído | `src/shared/media/youtubeEmbed.ts` |
 | ND-06 limite de body por rota | ✅ Concluído | 2 MB padrão / 15 MB áudio e mídia |
 | PY-06 sidecar leve declarado | ✅ Concluído | `/health` → `kind: "light"` |
-| Ondas 2–3 | ⏳ Pendente | — |
+| PY-07 decisão RAG (ADR-004) | ✅ Concluído | chat usa SQLite/FTS5 nativo; `/rag/query` mantido opt-in p/ perfil `full` |
+| PY-08 cache LRU embeddings + warmup | ✅ Concluído | `@lru_cache(maxsize=512)` + `voice_sidecar.warmup()` |
+| PY-09 semáforo concorrência TTS/STT | ✅ Concluído | `BoundedSemaphore(2)` em `/tts` e `/voice/transcribe` |
+| PY-10 `lifespan` + graceful shutdown | ✅ Concluído | `@asynccontextmanager lifespan` no FastAPI |
+| ND-07 probe contínuo + `degraded` | ✅ Concluído | probe 30s, backoff `1→5→15→60s`, reset 5 min saudável |
+| ND-08 índices + PRAGMAs SQLite | ✅ Concluído | `temp_store=MEMORY`, `mmap_size`, `idx_knowledge_docs_category` |
+| ND-09 integração RAG no chat | ✅ Concluído | RAG nativo SQLite/FTS5 ativo (conforme ADR-004) |
+| Onda 3 | ⏳ Pendente | — |
 
 ---
 
