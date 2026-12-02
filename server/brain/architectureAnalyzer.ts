@@ -292,25 +292,25 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
     });
   }
 
-  if (relSet.has('src/services/modulePackEngine.ts')) {
+  if (relSet.has('src/services/store/modulePackEngine.ts')) {
     patterns.push({
       id: 'modular_pack_plugin',
       name: 'Modular Capability Pack System (Plugin-Like)',
       category: 'agents',
       confidence: 'alta',
       summary: 'Módulos da sidebar, agentes especialistas, skills e trilhas de estudo são empacotados e instalados sob demanda.',
-      evidencePaths: ['src/services/modulePackEngine.ts', 'src/features/store/PackStoreView.tsx'],
+      evidencePaths: ['src/services/store/modulePackEngine.ts', 'src/features/store/PackStoreView.tsx'],
     });
   }
 
-  if (relSet.has('src/services/agentCoreEngine.ts')) {
+  if (relSet.has('src/services/agents/agentCoreEngine.ts')) {
     patterns.push({
       id: 'isolated_agent_core',
       name: 'Isolated Agent Core Schema (SOUL / MEMORY / MCP)',
       category: 'agents',
       confidence: 'alta',
       summary: 'Cada agente mantém núcleo próprio com loop de orquestração, provedor/fallback, orçamento diário e arquivos Markdown isolados.',
-      evidencePaths: ['src/services/agentCoreEngine.ts', 'src/features/agents/AgentCoreInspectorModal.tsx'],
+      evidencePaths: ['src/services/agents/agentCoreEngine.ts', 'src/features/agents/AgentCoreInspectorModal.tsx'],
     });
   }
 
@@ -325,14 +325,14 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
     });
   }
 
-  if (relSet.has('server/providerEngine.ts')) {
+  if (relSet.has('server/providers/providerEngine.ts')) {
     patterns.push({
       id: 'server_side_secret_proxy',
       name: 'Server-Side Credential Vault & API Proxy',
       category: 'security',
       confidence: 'alta',
       summary: 'Chaves de provedores externos ficam cifradas no servidor com AES-256-GCM e jamais são expostas em texto claro ao cliente.',
-      evidencePaths: ['server/providerEngine.ts', 'server/hybridAiEngine.ts'],
+      evidencePaths: ['server/providers/providerEngine.ts', 'server/providers/hybridAiEngine.ts'],
     });
   }
 
@@ -424,7 +424,7 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
       'Usar o Estúdio de Pacotes (Dev/Admin) para versionar pacotes customizados em `custom_packs` com exportação JSON.',
       'Permitir que o executor de chat leia diretamente `agent_cores` (`orchestration_mode`, `SOUL.md`, `daily_budget_usd`) a cada invocação.',
     ],
-    targetPaths: ['src/services/modulePackEngine.ts', 'src/services/agentCoreEngine.ts'],
+    targetPaths: ['src/services/store/modulePackEngine.ts', 'src/services/agents/agentCoreEngine.ts'],
   });
 
   suggestions.push({
