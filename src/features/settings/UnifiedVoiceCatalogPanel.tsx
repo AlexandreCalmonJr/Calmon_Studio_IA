@@ -3,6 +3,7 @@ import { Volume2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../../services/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import { getAccountStorageKey } from '../../services/accountScope';
+import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/browserSpeech';
 import { notify } from '../../shared/common/Toast';
 
 interface VoiceOptionItem {
@@ -119,13 +120,18 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
         }),
       });
       if (!res.ok) throw new Error('Falha ao testar voz.');
-      const payload = (await res.json()) as { audioBase64?: string; mimeType?: string; provider?: string };
-      if (payload.audioBase64) {
-        const audio = new Audio(`data:${payload.mimeType || 'audio/mpeg'};base64,${payload.audioBase64}`);
+      const { audioBase64, mimeType } = extractTtsAudio(await res.json());
+      if (audioBase64) {
+        const audio = new Audio(`data:${mimeType};base64,${audioBase64}`);
         audio.playbackRate = speechSpeed;
         void audio.play().catch(() => {});
+      } else {
+        await speakWithBrowserSynthesis(
+          'Olá! Esta é a voz unificada ativa para o seu Assistente Pessoal e para o Studio.',
+          { rate: speechSpeed }
+        );
       }
-      notify(`Teste concluído (${payload.provider || selectedEngine}).`, 'success');
+      notify(`Teste concluído (${selectedEngine}).`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Erro ao testar voz.', 'error');
     } finally {

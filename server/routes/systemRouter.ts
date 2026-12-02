@@ -13,6 +13,7 @@ import {
 import { isGeminiApiConfigured } from '../hybridAiEngine.ts';
 import { requireRole, validateSafeExternalUrl } from '../serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
+import { getRegisteredSidecarStatus, getRegisteredSidecarSupervisor } from '../pythonSidecarSupervisor.ts';
 
 export interface SystemRouterDeps {
   store: LocalSqliteBrainStore;
@@ -45,8 +46,52 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
       arch: os.arch(),
       kill_switch: serverState.killSwitchActive,
       network_isolated: serverState.networkIsolated,
+      python_sidecar: getRegisteredSidecarStatus(),
     });
   });
+
+  router.get('/system/sidecar', requireAuth, (_req: Request, res: Response) => {
+    const sidecar = getRegisteredSidecarStatus();
+    res.json(
+      sidecar || {
+        state: 'unavailable',
+        url: process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001',
+        pid: null,
+        restarts: 0,
+        lastError: 'supervisor não iniciado',
+      }
+    );
+  });
+
+  router.post(
+    '/system/sidecar/start',
+    requireAuth,
+    requireRole('admin', 'developer'),
+    async (_req: Request, res: Response) => {
+      const supervisor = getRegisteredSidecarSupervisor();
+      if (!supervisor) {
+        res.status(503).json({ detail: 'Supervisor do sidecar não está ativo.', code: 'sidecar_unavailable' });
+        return;
+      }
+      const started = await supervisor.start();
+      res.status(started ? 200 : 503).json(supervisor.status());
+    }
+  );
+
+  router.post(
+    '/system/sidecar/stop',
+    requireAuth,
+    requireRole('admin', 'developer'),
+    async (_req: Request, res: Response) => {
+      const supervisor = getRegisteredSidecarSupervisor();
+      if (!supervisor) {
+        res.status(503).json({ detail: 'Supervisor do sidecar não está ativo.', code: 'sidecar_unavailable' });
+        return;
+      }
+      await supervisor.stop();
+      res.json(supervisor.status());
+    }
+  );
 
   router.get('/system/resources', requireAuth, (_req: Request, res: Response) => {
     const totalMb = Math.round(os.totalmem() / (1024 * 1024));

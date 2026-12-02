@@ -41,6 +41,7 @@ import { notify } from '../../shared/common/Toast';
 import { apiFetch } from '../../services/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import { getAccountStorageKey } from '../../services/accountScope';
+import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/browserSpeech';
 import { exportArtifactToPdf, exportArtifactToPptx } from '../../services/artifactExporters';
 
 const FOLDER_COLORS = ['#10b981', '#38bdf8', '#8b5cf6', '#f59e0b', '#ec4899', '#06b6d4'];
@@ -317,15 +318,15 @@ export const NotebookWorkspaceView: React.FC = () => {
         body: JSON.stringify({ model: engine, voice, text: deliv.content.slice(0, 900) }),
       });
       if (!res.ok) throw new Error('Falha ao sintetizar áudio.');
-      const payload = (await res.json()) as { audioBase64?: string; mimeType?: string };
-      if (payload.audioBase64) {
-        const audio = new Audio(
-          `data:${payload.mimeType || 'audio/mpeg'};base64,${payload.audioBase64}`
-        );
+      const { audioBase64, mimeType } = extractTtsAudio(await res.json());
+      if (audioBase64) {
+        const audio = new Audio(`data:${mimeType};base64,${audioBase64}`);
         audioRef.current = audio;
         audio.onended = () => setPlayingId(null);
         await audio.play().catch(() => setPlayingId(null));
       } else {
+        // Sem áudio do servidor: usa a voz nativa do sistema.
+        await speakWithBrowserSynthesis(deliv.content.slice(0, 900));
         setPlayingId(null);
       }
     } catch (err) {

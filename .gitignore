@@ -4,6 +4,9 @@ dist-server
 release
 dev-dist
 .env
+__pycache__/
+*.pyc
+.venv/
 .jarvis-brain/*.db-wal
 .jarvis-brain/*.db-shm
 .jarvis-brain/backups

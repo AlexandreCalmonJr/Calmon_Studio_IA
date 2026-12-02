@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import math
 import os
 import subprocess
+import wave
 from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException
@@ -35,6 +37,18 @@ def _try_load_embedder():
         return _EMBEDDER
     except Exception:
         return None
+
+
+def _wrap_pcm16_in_wav(pcm: bytes, sample_rate: Optional[int] = None, channels: int = 1) -> bytes:
+    """Empacota PCM 16-bit mono em WAV para o navegador conseguir reproduzir."""
+    rate = sample_rate or int(os.environ.get("PIPER_SAMPLE_RATE", "22050"))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(channels)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(pcm)
+    return buf.getvalue()
 
 
 def _deterministic_384_embedding(text: str) -> List[float]:
@@ -140,8 +154,10 @@ def synthesize_tts(payload: TtsRequest):
         )
         if proc.returncode == 0 and proc.stdout:
             return {
-                "audioBase64": base64.b64encode(proc.stdout).decode("ascii"),
-                "mimeType": "audio/raw",
+                "audioBase64": base64.b64encode(
+                    _wrap_pcm16_in_wav(proc.stdout)
+                ).decode("ascii"),
+                "mimeType": "audio/wav",
                 "provider": "python-sidecar-piper",
             }
 

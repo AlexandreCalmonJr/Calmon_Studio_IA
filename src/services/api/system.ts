@@ -29,6 +29,48 @@ export async function fetchResources(): Promise<SystemResourceUsage> {
   return res.json();
 }
 
+/** Estado do sidecar Python gerenciado pelo servidor Node. */
+export interface PythonSidecarStatus {
+  state: 'disabled' | 'external' | 'starting' | 'running' | 'unavailable' | 'stopped';
+  url: string;
+  pid: number | null;
+  restarts: number;
+  lastError: string | null;
+}
+
+export async function fetchPythonSidecarStatus(): Promise<PythonSidecarStatus> {
+  const res = await apiFetch(`${API_BASE}/system/sidecar`, { credentials: 'include' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Falha ao consultar o sidecar Python.' }));
+    throw new Error(err.detail || 'Falha ao consultar o sidecar Python.');
+  }
+  return res.json();
+}
+
+export async function startPythonSidecar(): Promise<PythonSidecarStatus> {
+  const res = await apiFetch(`${API_BASE}/system/sidecar/start`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload?.detail || 'Não foi possível iniciar o sidecar Python.');
+  }
+  return payload as PythonSidecarStatus;
+}
+
+export async function stopPythonSidecar(): Promise<PythonSidecarStatus> {
+  const res = await apiFetch(`${API_BASE}/system/sidecar/stop`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload?.detail || 'Não foi possível parar o sidecar Python.');
+  }
+  return payload as PythonSidecarStatus;
+}
+
 export async function fetchServerLogs(
   limit: number = 200,
   level?: string,

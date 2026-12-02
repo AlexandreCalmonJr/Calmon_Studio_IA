@@ -17,6 +17,7 @@ from .rag_graph import OpenClawRagGraph, extract_hermes_facts
 from .symbol_indexer import index_workspace_symbols
 from .vector_store import OpenClawVectorStore
 from .voice_transcribe import LocalSTTAdapter
+from . import voice_sidecar
 
 app = FastAPI(
     title="JARVIS Python 3.11 RAG & Compute Worker",
@@ -70,6 +71,7 @@ def health() -> dict[str, Any]:
         "uptime_seconds": int(time.time() - STARTED_AT),
         "storage": store.diagnostics(),
         "providers_configured": settings.configured_providers(),
+        "sidecar": voice_sidecar.capabilities(),
     }
 
 
@@ -120,6 +122,40 @@ class VoiceTranscribeRequest(BaseModel):
 class SymbolIndexRequest(BaseModel):
     project_path: str = Field(min_length=1, max_length=512)
     max_files: int = Field(default=300, ge=10, le=2000)
+
+
+class EmbeddingRequest(BaseModel):
+    texts: list[str] = Field(..., min_length=1, max_length=64)
+
+
+class TtsRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1200)
+    voice: str = Field(default="pf_dora", max_length=64)
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    engine: str = Field(default="kokoro_local", max_length=32)
+
+
+@app.post("/embeddings", dependencies=[Depends(verify_internal_token)])
+def create_embeddings(payload: EmbeddingRequest) -> dict[str, Any]:
+    """Vetores locais (ONNX all-MiniLM-L6-v2) com fallback determinístico."""
+    return voice_sidecar.embed_texts(payload.texts)
+
+
+@app.post("/tts", dependencies=[Depends(verify_internal_token)])
+def synthesize_tts(payload: TtsRequest) -> dict[str, Any]:
+    """Síntese local opcional via Kokoro-82M ONNX ou Piper CLI."""
+    result = voice_sidecar.synthesize(
+        payload.text,
+        voice=payload.voice,
+        speed=payload.speed,
+        engine=payload.engine,
+    )
+    if result is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Nenhum motor TTS local instalado; use Edge Neural/Web Speech como fallback.",
+        )
+    return result
 
 
 @app.get("/hardware/scan", dependencies=[Depends(verify_internal_token)])
