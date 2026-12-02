@@ -142,7 +142,7 @@ export const DIRTY_DOZEN_PAYLOADS: DirtyDozenCase[] = [
 ];
 
 test('firestore.rules enforces all 12 Dirty Dozen security invariants', () => {
-  const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
+  const rulesPath = path.resolve(process.cwd(), 'firebase', 'firestore.rules');
   const draftPath = path.resolve(process.cwd(), 'DRAFT_firestore.rules');
   const target = fs.existsSync(rulesPath) ? rulesPath : draftPath;
   assert.ok(fs.existsSync(target), 'Expected firestore.rules or DRAFT_firestore.rules to exist');
