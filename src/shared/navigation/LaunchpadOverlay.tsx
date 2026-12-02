@@ -10,12 +10,12 @@ import {
   X,
 } from 'lucide-react';
 import type { AgentInfo } from '../../types';
-import { resolveDockAgents } from '../../services/agentSync';
+import { resolveDockAgents } from '../../services/agents/agentSync';
 import {
   NAV_GROUPS_META,
   filterLaunchpadModules,
   type NavigationModuleItem,
-} from '../../services/navigationShell';
+} from '../../services/system/navigationShell';
 import { LaunchpadGlyph, NavIcon } from './NavIcon';
 
 export interface LaunchpadOverlayProps {

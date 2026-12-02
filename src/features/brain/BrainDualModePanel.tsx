@@ -3,7 +3,7 @@ import { Check, Cloud, Download, HardDrive } from 'lucide-react';
 import {
   SERVER_LANGUAGE_COMPARISON,
   type BrainDeploymentOptions,
-} from '../../services/brainArchitectureEngine';
+} from '../../services/brain/brainArchitectureEngine';
 
 export interface BrainDualModePanelProps {
   deployOpts: BrainDeploymentOptions;

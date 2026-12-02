@@ -14,19 +14,19 @@ import {
 import {
   buildGeminiContents,
   resolveGeminiModelChoice,
-} from './hybridAiEngine.ts';
+} from '../providers/hybridAiEngine.ts';
 import {
   parseMarkdownBlocks,
   splitCodeFenceSegments,
-} from '../src/features/chat/markdownParser.ts';
-import { createLocalSqliteBrainStore } from './brain/sqliteBrainStore.ts';
+} from '../../src/features/chat/markdownParser.ts';
+import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   hydrateServerStateFromSqlite,
   serverState,
   sessions,
   users,
-} from './serverState.ts';
-import { createAgentsRouter } from './routes/agentsRouter.ts';
+} from '../state/serverState.ts';
+import { createAgentsRouter } from '../routes/agentsRouter.ts';
 
 test('resolveActiveSkillsForAgent filters approved, non-revoked skills assigned to the role', () => {
   const skills = [

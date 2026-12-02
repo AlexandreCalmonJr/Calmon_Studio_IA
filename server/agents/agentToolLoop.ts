@@ -11,11 +11,11 @@
  *     no contexto de síntese do modelo.
  */
 
-import type { LocalSqliteBrainStore } from './brain/sqliteBrainStore.ts';
-import type { AgentRunStepModel, McpServerModel, RunArtifactModel } from './brain/models.ts';
+import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
+import type { AgentRunStepModel, McpServerModel, RunArtifactModel } from '../brain/models.ts';
 import type { DurableRunEngine } from './durableRunEngine.ts';
-import type { PluggableSandboxRunner } from './infra/sandboxRunner.ts';
-import type { McpRuntimeSupervisor } from './infra/mcpSupervisor.ts';
+import type { PluggableSandboxRunner } from '../infra/sandboxRunner.ts';
+import type { McpRuntimeSupervisor } from '../infra/mcpSupervisor.ts';
 
 export type PlannedToolAction =
   | {

@@ -12,7 +12,7 @@
 import zlib from 'node:zlib';
 import JSZip from 'jszip';
 import { GoogleGenAI } from '@google/genai';
-import type { ProjectCitation } from './chatStudioLogic.ts';
+import type { ProjectCitation } from '../studios/chatStudioLogic.ts';
 
 export const MAX_PROJECT_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_DOCX_XML_UNCOMPRESSED_BYTES = 5 * 1024 * 1024; // 5 MB anti zip-bomb

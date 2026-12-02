@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useMemo } from 'react';
 import { Terminal, Search, ArrowDown, X } from 'lucide-react';
-import { filterServerLogs, type ServerLogRecord } from '../../services/logExportEngine';
+import { filterServerLogs, type ServerLogRecord } from '../../services/system/logExportEngine';
 
 interface TerminalLogConsoleProps {
   logs: ServerLogRecord[];

@@ -6,7 +6,7 @@ import {
   readMobileStorageSync,
   removeMobileStorage,
   writeMobileStorage,
-} from '../../services/mobileStorage';
+} from '../../services/mobile/mobileStorage';
 
 export interface MobileCompanionShellProps {
   onOpenStudio?: (tab?: string) => void;

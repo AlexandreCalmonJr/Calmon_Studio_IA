@@ -11,9 +11,9 @@ import {
   MAX_PERSISTED_CATALOG_ITEMS,
   STORAGE_CATALOG_KEY,
   LocalSessionMeta,
-} from '../features/chat/ChatHistoryDrawer';
-import { ChatMessage } from '../types';
-import { getAccountStorageKey } from './accountScope';
+} from '../../features/chat/ChatHistoryDrawer';
+import { ChatMessage } from '../../types';
+import { getAccountStorageKey } from '../security/accountScope';
 
 function setupMockLocalStorage() {
   const store = new Map<string, string>();

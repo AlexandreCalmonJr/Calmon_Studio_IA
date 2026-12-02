@@ -19,7 +19,7 @@ import {
   Smartphone,
   X,
 } from 'lucide-react';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import { API_BASE } from '../../services/api/client';
 import { fetchAgents } from '../../api';
 import type { AgentInfo } from '../../types';

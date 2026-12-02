@@ -17,7 +17,7 @@ import {
   rollbackAgentVersion,
   updateAgentConfig,
 } from '../../api';
-import { parseChatModelOptions } from '../../services/chatModels';
+import { parseChatModelOptions } from '../../services/chat/chatModels';
 import {
   MASCOT_ACCESSORY_LABELS,
   MASCOT_CATALOG,
@@ -27,10 +27,10 @@ import {
   MascotId,
   MascotMood,
   getDefaultMascotForRole,
-} from '../../services/mascots';
+} from '../../services/assistant/mascots';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { notify } from '../../shared/common/Toast';
-import { canUninstallAgent } from '../../services/agentRules';
+import { canUninstallAgent } from '../../services/agents/agentRules';
 
 interface AgentCreatorModalProps {
   isOpen: boolean;

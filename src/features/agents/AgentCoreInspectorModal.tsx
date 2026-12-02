@@ -12,7 +12,7 @@ import {
   type AgentCoreConfig,
   type AgentCoreReadiness,
   type AgentOrchestrationMode,
-} from '../../services/agentCoreEngine';
+} from '../../services/agents/agentCoreEngine';
 import { fetchAgentCore, saveAgentCore } from '../../services/api/packs';
 
 interface AgentCoreInspectorModalProps {

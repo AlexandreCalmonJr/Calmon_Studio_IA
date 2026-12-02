@@ -17,7 +17,7 @@ import {
   type ApplyPackageUpdateResponse,
   type VersionCheckReport,
 } from '../../services/api/packs';
-import { resolvePackageCacheStatusMeta } from '../../services/packageVersionEngine';
+import { resolvePackageCacheStatusMeta } from '../../services/store/packageVersionEngine';
 
 interface PackStudioUpdatesPanelProps {
   onUpdateApplied?: (res: ApplyPackageUpdateResponse) => void;

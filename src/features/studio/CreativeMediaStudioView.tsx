@@ -24,7 +24,7 @@ import {
   SpreadsheetSpec,
   formatCellForPreview,
   isFormulaCell,
-} from '../../services/spreadsheetEngine';
+} from '../../services/studios/spreadsheetEngine';
 import {
   StudioImageAsset,
   StudioVideoJob,

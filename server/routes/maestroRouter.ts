@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { getOwnerUserId, requireAuth } from '../serverState.ts';
+import { getOwnerUserId, requireAuth } from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   ENRICHED_AGENT_PLAYBOOKS,

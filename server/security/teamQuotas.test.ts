@@ -12,8 +12,8 @@ import {
   PGVECTOR_MIGRATION_SQL,
   PGVECTOR_SCHEMA_VERSION,
   inspectPostgresReadiness,
-} from './brain/pgvectorSchema.ts';
-import { createLocalSqliteBrainStore } from './brain/sqliteBrainStore.ts';
+} from '../brain/pgvectorSchema.ts';
+import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 test('evaluateUserQuotaStatus enforces daily limits, monthly USD budget, warnings, and warn_only mode', () => {
   const ok = evaluateUserQuotaStatus(

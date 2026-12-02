@@ -22,9 +22,9 @@ import {
   saveSidebarHidden,
   toggleDockFavorite,
 } from './navigationShell';
-import { PrimaryRail } from '../shared/navigation/PrimaryRail';
-import { AgentDock } from '../shared/navigation/AgentDock';
-import { LaunchpadOverlay } from '../shared/navigation/LaunchpadOverlay';
+import { PrimaryRail } from '../../shared/navigation/PrimaryRail';
+import { AgentDock } from '../../shared/navigation/AgentDock';
+import { LaunchpadOverlay } from '../../shared/navigation/LaunchpadOverlay';
 
 test('sanitizeDockFavorites deduplicates, drops invalid ids, and caps at MAX_DOCK_FAVORITES', () => {
   assert.deepEqual(sanitizeDockFavorites(null), [...DEFAULT_DOCK_FAVORITES]);

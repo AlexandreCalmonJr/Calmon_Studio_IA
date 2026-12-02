@@ -3,7 +3,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import {
   runExternalProviderChat,
   type ResolvedExternalCredential,
-} from './providerEngine.ts';
+} from '../providers/providerEngine.ts';
 import {
   SpreadsheetCellValue,
   SpreadsheetColumn,
@@ -14,7 +14,7 @@ import {
   detectPresetFromPrompt,
   isFormulaCell,
   sanitizeSheetName,
-} from '../src/services/spreadsheetEngine.ts';
+} from '../../src/services/studios/spreadsheetEngine.ts';
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();

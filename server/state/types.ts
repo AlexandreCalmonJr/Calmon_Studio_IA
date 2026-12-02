@@ -1,7 +1,7 @@
 /**
  * Tipos e interfaces compartilhados pelo estado do servidor (serverState).
  */
-import type { ThreatScanResult, ThreatSeverity } from '../../src/services/sentinelSecurity.ts';
+import type { ThreatScanResult, ThreatSeverity } from '../../src/services/security/sentinelSecurity.ts';
 
 export interface UserAccount {
   username: string;

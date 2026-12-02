@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { AgentInfo } from '../types';
+import type { AgentInfo } from '../../types';
 import { resolveDockAgents, resolveQuickChatAgents } from './agentSync';
 
 const sampleAgents: AgentInfo[] = [

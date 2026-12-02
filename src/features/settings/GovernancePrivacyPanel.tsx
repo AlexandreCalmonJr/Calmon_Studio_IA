@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Shield, Download, Upload, Trash2 } from 'lucide-react';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import { notify } from '../../shared/common/Toast';
 

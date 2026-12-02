@@ -1,5 +1,5 @@
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 
 export async function fetchKnowledgeDocuments(): Promise<any[]> {
   const res = await apiFetch(`${API_BASE}/knowledge/documents`, { credentials: 'include' });

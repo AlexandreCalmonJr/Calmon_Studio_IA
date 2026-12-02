@@ -6,18 +6,18 @@ import {
   NotebookHardwareProfile,
   ProviderConnectivity,
   computeAgentRecommendations,
-} from '../src/services/hardwareAdvisor.ts';
+} from '../../src/services/providers/hardwareAdvisor.ts';
 import {
   fetchOllamaLocalModels,
   isGeminiApiConfigured,
-} from './hybridAiEngine.ts';
+} from '../providers/hybridAiEngine.ts';
 import {
   isValidAgentRoleSlug,
   normalizeAgentRoleSlug,
-} from '../src/services/agentCoreEngine.ts';
+} from '../../src/services/agents/agentCoreEngine.ts';
 import {
   type ModulePackDefinition,
-} from '../src/services/modulePackEngine.ts';
+} from '../../src/services/store/modulePackEngine.ts';
 import {
   EXTERNAL_PROVIDERS,
   EXTERNAL_PROVIDER_IDS,
@@ -31,11 +31,11 @@ import {
   testExternalProviderConnection,
   testGeminiServerConnection,
   validateProviderBaseUrl,
-} from './providerEngine.ts';
+} from '../providers/providerEngine.ts';
 import {
   isBootstrapAdminUser,
   parseCookies,
-} from './serverHardening.ts';
+} from '../security/serverHardening.ts';
 import {
   AssistantPeer,
   AssistantRelayMessage,
@@ -43,55 +43,55 @@ import {
   BrainMemoryItem,
   SharedAssetTransfer,
   computeTextEmbedding,
-} from '../src/services/secondBrain.ts';
+} from '../../src/services/brain/secondBrain.ts';
 import {
   ContextSetRecord,
   IntegrationConnectorRecord,
   IntegrationProviderId,
   maskSecret,
-} from '../src/services/integrationsCatalog.ts';
+} from '../../src/services/store/integrationsCatalog.ts';
 import {
   parseWorkflowPromptToGraph,
-} from '../src/services/multiOrchestrator.ts';
+} from '../../src/services/agents/multiOrchestrator.ts';
 import {
   RoundtableSession,
-} from './artifactEngine.ts';
+} from '../studios/artifactEngine.ts';
 import {
   AgentPermissionRule,
   ThreatScanResult,
   ThreatSeverity,
-} from '../src/services/sentinelSecurity.ts';
+} from '../../src/services/security/sentinelSecurity.ts';
 import {
   buildContextualGreeting,
-} from '../src/services/voiceCompanion.ts';
+} from '../../src/services/voice/voiceCompanion.ts';
 import {
   SpreadsheetPresetInfo,
   SpreadsheetSpec,
-} from '../src/services/spreadsheetEngine.ts';
+} from '../../src/services/studios/spreadsheetEngine.ts';
 import {
   GeneratedImageAsset,
   VideoJobStoreEntry,
-} from './mediaEngine.ts';
+} from '../media/mediaEngine.ts';
 import {
   AppBlueprintSpec,
   GeneratedProjectFile,
-} from '../src/services/appBuilderEngine.ts';
+} from '../../src/services/studios/appBuilderEngine.ts';
 import {
   GitHubRepoInspection,
-} from '../src/services/githubImporterEngine.ts';
+} from '../../src/services/studios/githubImporterEngine.ts';
 import {
   PairedDeviceRecord,
   PairingSessionInfo,
   buildPairingQrPayload,
   validateBrainServerUrl,
-} from '../src/services/androidAppEngine.ts';
-import type { LocalSqliteBrainStore } from './brain/sqliteBrainStore.ts';
+} from '../../src/services/studios/androidAppEngine.ts';
+import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 // Re-exporta tipos e módulos extraídos na Fase 3 (modularização)
-export * from './state/types.ts';
-export * from './state/authSessionManager.ts';
-export { detectRealMachineHardwareProfile } from './state/hardwareDetector.ts';
-export { realtimeClients, broadcastRealtimeEvent, createServerLogEntry } from './state/telemetryLogger.ts';
+export * from './types.ts';
+export * from './authSessionManager.ts';
+export { detectRealMachineHardwareProfile } from './hardwareDetector.ts';
+export { realtimeClients, broadcastRealtimeEvent, createServerLogEntry } from './telemetryLogger.ts';
 
 import type {
   UserAccount,
@@ -106,7 +106,7 @@ import type {
   CompanionDeviceServer,
   RemoteCommandServer,
   MockEndpointRecord,
-} from './state/types.ts';
+} from './types.ts';
 import {
   SESSION_COOKIE,
   VALID_ADMIN_TOKENS,
@@ -126,13 +126,13 @@ import {
   createSessionForUser,
   requireAuth,
   requirePackStudioRole,
-} from './state/authSessionManager.ts';
-import { detectRealMachineHardwareProfile } from './state/hardwareDetector.ts';
+} from './authSessionManager.ts';
+import { detectRealMachineHardwareProfile } from './hardwareDetector.ts';
 import {
   realtimeClients,
   broadcastRealtimeEvent,
   createServerLogEntry,
-} from './state/telemetryLogger.ts';
+} from './telemetryLogger.ts';
 
 // ==================== CONSTANTS & BASICS ====================
 
@@ -1458,11 +1458,11 @@ export {
   readVaultCookieEnvelope,
   syncVaultHttpOnlyCookie,
   resolveExternalCredentialForRequest,
-} from './state/providerVaultHelpers.ts';
+} from './providerVaultHelpers.ts';
 import {
   readVaultCookieEnvelope,
-} from './state/providerVaultHelpers.ts';
-import { getKeyTokenUsageSnapshot } from './state/tokenQuotaManager.ts';
+} from './providerVaultHelpers.ts';
+import { getKeyTokenUsageSnapshot } from './tokenQuotaManager.ts';
 
 export const buildSessionProviderKeysPayload = (
   req: Request,
@@ -1648,7 +1648,7 @@ import {
   persistStateNamespace,
   persistAllUsersAndProfiles,
   hydrateStateFromSqlite,
-} from './state/statePersistence.ts';
+} from './statePersistence.ts';
 
 export { persistStateNamespace, persistAllUsersAndProfiles };
 

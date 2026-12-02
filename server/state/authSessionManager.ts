@@ -3,7 +3,7 @@
  */
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
-import { parseCookies } from '../serverHardening.ts';
+import { parseCookies } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type { SessionRecord, UserAccount } from './types.ts';
 

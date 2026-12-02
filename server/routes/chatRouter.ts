@@ -11,52 +11,52 @@ import {
   UserAccount,
   userProfiles,
   persistStateNamespace,
-} from '../serverState.ts';
+} from '../state/serverState.ts';
 import {
   runHybridInference,
   isGeminiApiConfigured,
   type SessionThinkingOverride,
-} from '../hybridAiEngine.ts';
+} from '../providers/hybridAiEngine.ts';
 import {
   buildAgentRuntimeContext,
   type AgentRouteEntry,
-} from '../agentRuntime.ts';
-import { planMultiAgentExecution } from '../../src/services/multiOrchestrator.ts';
+} from '../agents/agentRuntime.ts';
+import { planMultiAgentExecution } from '../../src/services/agents/multiOrchestrator.ts';
 import {
   searchBrainMemories,
   distillConversationToMemory,
   BrainMemoryItem,
-} from '../../src/services/secondBrain.ts';
-import { canAgentAccessResource } from '../../src/services/integrationsCatalog.ts';
+} from '../../src/services/brain/secondBrain.ts';
+import { canAgentAccessResource } from '../../src/services/store/integrationsCatalog.ts';
 import {
   generateStructuredArtifact,
   StructuredArtifactPayload,
-} from '../artifactEngine.ts';
+} from '../studios/artifactEngine.ts';
 import {
   resolveNaturalChatMedia,
   type ChatMediaAssetPayload,
 } from '../services/chatMediaService.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import { serverRateLimit, RATE_LIMITS, getClientIp } from '../rateLimiter.ts';
-import { DurableRunEngine } from '../durableRunEngine.ts';
+import { serverRateLimit, RATE_LIMITS, getClientIp } from '../security/rateLimiter.ts';
+import { DurableRunEngine } from '../agents/durableRunEngine.ts';
 import { createHubInfraRegistry, type HubInfraRegistry } from '../infra/infraRegistry.ts';
-import { scheduleHermesDistill } from '../hermesDaemon.ts';
-import { IterationBudget } from '../iterationBudget.ts';
-import { buildProgressRecitation } from '../contextBudget.ts';
-import { redactSecrets } from '../redaction.ts';
+import { scheduleHermesDistill } from '../brain/hermesDaemon.ts';
+import { IterationBudget } from '../agents/iterationBudget.ts';
+import { buildProgressRecitation } from '../agents/contextBudget.ts';
+import { redactSecrets } from '../security/redaction.ts';
 import {
   computeRunObservabilityStats,
   executeAutonomousToolLoop,
-} from '../agentToolLoop.ts';
+} from '../agents/agentToolLoop.ts';
 import {
   validateMultimodalAttachments,
   estimateInferenceTelemetry,
   type ProjectCitation,
-} from '../chatStudioLogic.ts';
+} from '../studios/chatStudioLogic.ts';
 import {
   buildGeminiFunctionDeclarations,
   executeNativeToolCall,
-} from '../nativeToolCalling.ts';
+} from '../agents/nativeToolCalling.ts';
 
 export interface ChatRouterDeps {
   store: LocalSqliteBrainStore;

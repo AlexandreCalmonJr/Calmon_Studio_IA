@@ -9,11 +9,11 @@ import {
   nowIso,
   persistStateNamespace,
   getActiveHardwareProfile,
-} from '../serverState.ts';
-import { isGeminiApiConfigured } from '../hybridAiEngine.ts';
-import { requireRole, validateSafeExternalUrl } from '../serverHardening.ts';
+} from '../state/serverState.ts';
+import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
+import { requireRole, validateSafeExternalUrl } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import { getRegisteredSidecarStatus, getRegisteredSidecarSupervisor } from '../pythonSidecarSupervisor.ts';
+import { getRegisteredSidecarStatus, getRegisteredSidecarSupervisor } from '../python_sidecar/pythonSidecarSupervisor.ts';
 
 export interface SystemRouterDeps {
   store: LocalSqliteBrainStore;

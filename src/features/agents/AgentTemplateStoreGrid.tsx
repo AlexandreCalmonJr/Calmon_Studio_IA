@@ -19,7 +19,7 @@ import {
   filterAgentTemplates,
   findInstalledAgentForTemplate,
   isTemplateInstalled,
-} from '../../services/agentTemplates';
+} from '../../services/agents/agentTemplates';
 import { deleteAgent } from '../../services/api/agents';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';

@@ -42,17 +42,17 @@ import { fetchTaskInferenceTelemetry, submitInferenceFeedback } from '../../serv
 import type { InferenceTelemetryRecord } from '../../services/api/system';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
-import { getDefaultMascotForRole } from '../../services/mascots';
+import { getDefaultMascotForRole } from '../../services/assistant/mascots';
 import { distillToBrain } from '../../services/api/brain';
 import { notify } from '../../shared/common/Toast';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import {
   cancelBrowserSpeech,
   extractTtsAudio,
   speakWithBrowserSynthesis,
-} from '../../services/browserSpeech';
+} from '../../services/voice/browserSpeech';
 
 const INTENT_LABELS: Record<string, string> = {
   conversation: 'Conversação & Assistente',

@@ -1,4 +1,4 @@
-import { getAccountStorageKey } from './accountScope';
+import { getAccountStorageKey } from '../security/accountScope';
 
 export type AssistantCoreState =
   | 'IDLE'

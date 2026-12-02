@@ -1,11 +1,11 @@
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import { API_BASE } from './client';
 import {
   AndroidMobileConfig,
   GeneratedAndroidFile,
   PairedDeviceRecord,
   PairingSessionInfo,
-} from '../androidAppEngine';
+} from '../studios/androidAppEngine';
 
 async function parseJsonOrThrow<T>(res: Response, fallbackMsg: string): Promise<T> {
   const payload = await res.json().catch(() => ({}));

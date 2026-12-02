@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   OfflineCommandItem,
   enqueueOfflineCommand,
-} from '../../services/voiceCompanion';
+} from '../../services/voice/voiceCompanion';
 import { enqueueRemoteCommand, sendVoiceTurn } from '../../services/api';
 
 const OFFLINE_QUEUE_STORAGE_KEY = 'jarvis_offline_queue_v1';

@@ -1,6 +1,6 @@
 import React from 'react';
 import { RefreshCw, ShieldAlert, Smartphone, Trash2, WifiOff } from 'lucide-react';
-import type { OfflineCommandItem } from '../../services/voiceCompanion';
+import type { OfflineCommandItem } from '../../services/voice/voiceCompanion';
 
 interface CompanionOfflineTabProps {
   isOnline: boolean;

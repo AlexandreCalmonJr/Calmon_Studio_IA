@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAccountStorageKey } from '../services/accountScope';
-import { detectWakeWord } from '../services/voiceCompanion';
+import { getAccountStorageKey } from '../services/security/accountScope';
+import { detectWakeWord } from '../services/voice/voiceCompanion';
 import { notify } from '../shared/common/Toast';
 
 export const WAKE_WORD_PREF_KEY = 'jarvis_pref_wake_word_enabled';

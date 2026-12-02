@@ -26,7 +26,7 @@ import {
 import {
   type ModulePackCategory,
   type ModulePackWithState,
-} from '../../services/modulePackEngine';
+} from '../../services/store/modulePackEngine';
 import {
   PACKS_UPDATED_EVENT,
   fetchModulePacks,
@@ -36,14 +36,14 @@ import {
 } from '../../services/api/packs';
 import { fetchAgents, fetchSkills } from '../../api';
 import type { AgentInfo, SkillInfo } from '../../types';
-import { AGENT_TEMPLATE_LIBRARY } from '../../services/agentTemplates';
+import { AGENT_TEMPLATE_LIBRARY } from '../../services/agents/agentTemplates';
 import {
   computeUnifiedStoreSummary,
   countPacksByFilter,
   isSkillActive,
   type PackStoreFilter,
   type UnifiedStoreSection,
-} from '../../services/unifiedStoreEngine';
+} from '../../services/store/unifiedStoreEngine';
 import {
   APP_CATEGORY_LABELS,
   APP_CATEGORY_SHORT_LABELS,
@@ -59,7 +59,7 @@ import {
   type StoreAppCategory,
   type StoreAppItem,
   type StoreAppsUpdatedDetail,
-} from '../../services/storeAppsCatalog';
+} from '../../services/store/storeAppsCatalog';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { Modal } from '../../shared/common/Modal';
 import { notify } from '../../shared/common/Toast';

@@ -4,7 +4,7 @@
  * sem bloquear o tempo de resposta do chat.
  */
 
-import { broadcastRealtimeEvent, nowIso, serverState } from './serverState.ts';
+import { broadcastRealtimeEvent, nowIso, serverState } from '../state/serverState.ts';
 
 const _pendingQueue: Array<{ sessionId: string; userPrompt: string; assistantReply: string }> = [];
 let _draining = false;

@@ -16,7 +16,7 @@ import {
   AgentTemplate,
   buildInstallPayloadFromTemplate,
   canUninstallAgent,
-} from '../../services/agentTemplates';
+} from '../../services/agents/agentTemplates';
 import { createAgent, deleteAgent } from '../../services/api/agents';
 import { Modal } from '../../shared/common/Modal';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';

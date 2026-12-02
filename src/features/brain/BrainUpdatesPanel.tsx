@@ -16,7 +16,7 @@ import {
   resolvePackageCacheStatusMeta,
   type SyncFreshnessState,
   type VersionCheckReport,
-} from '../../services/packageVersionEngine';
+} from '../../services/store/packageVersionEngine';
 
 interface BrainUpdatesPanelProps {
   report: VersionCheckReport | null;

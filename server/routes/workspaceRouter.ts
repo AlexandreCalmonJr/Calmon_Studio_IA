@@ -13,17 +13,17 @@ import {
   IdeCheckpointServer,
   SentinelIncidentServer,
   persistStateNamespace,
-} from '../serverState.ts';
-import { resolveSafeProjectFilePath } from '../serverHardening.ts';
+} from '../state/serverState.ts';
+import { resolveSafeProjectFilePath } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { callPythonWorkerJson } from '../brain/pythonWorkerHttpClient.ts';
-import { analyzeProjectArchitecture } from '../architectureAnalyzer.ts';
-import { runHybridInference } from '../hybridAiEngine.ts';
+import { analyzeProjectArchitecture } from '../brain/architectureAnalyzer.ts';
+import { runHybridInference } from '../providers/hybridAiEngine.ts';
 import {
   evaluateAgentFolderPermission,
   isProtectedSecretPath,
   buildSimpleUnifiedDiff,
-} from '../../src/services/sentinelSecurity.ts';
+} from '../../src/services/security/sentinelSecurity.ts';
 
 function buildDeterministicIdeProposal(
   filePath: string,

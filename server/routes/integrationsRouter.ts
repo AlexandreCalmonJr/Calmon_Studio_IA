@@ -7,27 +7,27 @@ import {
   recordAgentVersion,
   persistStateNamespace,
   AgentServerRecord,
-} from '../serverState.ts';
+} from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import { validateSafeExternalUrl } from '../serverHardening.ts';
+import { validateSafeExternalUrl } from '../security/serverHardening.ts';
 import {
   ContextSetRecord,
   IntegrationConnectorRecord,
   IntegrationProviderId,
   maskSecret,
-} from '../../src/services/integrationsCatalog.ts';
+} from '../../src/services/store/integrationsCatalog.ts';
 import {
   buildImportedSkillFromGitHub,
   inspectGitHubRepository,
   syncFigmaDesignTokens,
-} from '../integrationsEngine.ts';
+} from '../integrations/integrationsEngine.ts';
 import {
   CURATED_GITHUB_EXAMPLES,
   GitHubIncorporationMode,
   GitHubRepoInspection,
   buildGitHubKnowledgeMarkdown,
-} from '../../src/services/githubImporterEngine.ts';
-import { inspectGitHubRepository as inspectGitHubRepoDetailed } from '../githubImporterServer.ts';
+} from '../../src/services/studios/githubImporterEngine.ts';
+import { inspectGitHubRepository as inspectGitHubRepoDetailed } from '../studios/githubImporterServer.ts';
 
 export interface IntegrationsRouterDeps {
   store?: LocalSqliteBrainStore;

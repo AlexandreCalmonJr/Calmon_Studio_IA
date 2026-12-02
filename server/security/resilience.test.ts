@@ -9,10 +9,10 @@ import {
   withRetry,
 } from './resilience.ts';
 import { redactDeep, redactSecrets } from './redaction.ts';
-import { compactHistory, estimateHistoryTokens, estimateTokens } from './contextBudget.ts';
-import { IterationBudget } from './iterationBudget.ts';
-import { buildAgentRuntimeContext } from './agentRuntime.ts';
-import { reasoningEffortForComplexity } from './hybridAiEngine.ts';
+import { compactHistory, estimateHistoryTokens, estimateTokens } from '../agents/contextBudget.ts';
+import { IterationBudget } from '../agents/iterationBudget.ts';
+import { buildAgentRuntimeContext } from '../agents/agentRuntime.ts';
+import { reasoningEffortForComplexity } from '../providers/hybridAiEngine.ts';
 
 test('Circuit breaker: CLOSED abre em falhas, HALF_OPEN sonda e volta a CLOSED', () => {
   let now = 1_000;

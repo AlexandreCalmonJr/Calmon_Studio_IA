@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Columns2, Play, Loader2, Check, X, AlertCircle } from 'lucide-react';
 import { compareChatModels } from '../../api';
 import { CompareModelSideResult, MessageTelemetry } from '../../types';
-import { FormattedChatModel } from '../../services/chatModels';
+import { FormattedChatModel } from '../../services/chat/chatModels';
 import { MarkdownMessage } from './MarkdownMessage';
 import { notify } from '../../shared/common/Toast';
 

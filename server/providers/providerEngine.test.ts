@@ -16,13 +16,13 @@ import {
   unsealVaultCookieEnvelope,
   validateProviderBaseUrl,
 } from './providerEngine.ts';
-import { createLocalSqliteBrainStore } from './brain/sqliteBrainStore.ts';
+import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   decryptWithPassphraseWebCrypto,
   decryptWithRuntimeWebCrypto,
   encryptWithPassphraseWebCrypto,
   encryptWithRuntimeWebCrypto,
-} from '../src/services/secureVaultCrypto.ts';
+} from '../../src/services/security/secureVaultCrypto.ts';
 
 test('AES-256-GCM provider secret round-trip and tamper rejection', () => {
   const master = 'test-master-key-with-sufficient-entropy-2026';

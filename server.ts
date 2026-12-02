@@ -6,24 +6,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import { isGeminiApiConfigured } from './server/hybridAiEngine.ts';
+import { isGeminiApiConfigured } from './server/providers/hybridAiEngine.ts';
 import {
   handleGlobalServerError,
   verifyWebSocketUpgrade,
-} from './server/serverHardening.ts';
+} from './server/security/serverHardening.ts';
 import {
   createLocalSqliteBrainStore,
   type LocalSqliteBrainStore,
 } from './server/brain/sqliteBrainStore.ts';
 import { createBrainRouter } from './server/brain/brainRouter.ts';
-import { startRemoteDiscoveryBeacon } from './server/remoteDiscovery.ts';
-import { startPythonSidecarSupervisor } from './server/pythonSidecarSupervisor.ts';
+import { startRemoteDiscoveryBeacon } from './server/mobile/remoteDiscovery.ts';
+import { startPythonSidecarSupervisor } from './server/python_sidecar/pythonSidecarSupervisor.ts';
 import { createRemoteControlRouter, executeRemoteInput } from './server/routes/remoteControlRouter.ts';
 import { createSyncRouter } from './server/routes/syncRouter.ts';
 import { createStudioExtensionsRouter } from './server/routes/studioExtensionsRouter.ts';
 import { createHubInfraRegistry } from './server/infra/infraRegistry.ts';
 import { validateSandboxCommand } from './server/infra/sandboxRunner.ts';
-import { redactSecrets } from './server/redaction.ts';
+import { redactSecrets } from './server/security/redaction.ts';
 import {
   PORT,
   appendServerLog,
@@ -37,7 +37,7 @@ import {
   createFreshPairingSession,
   hydrateServerStateFromSqlite,
   SessionRecord,
-} from './server/serverState.ts';
+} from './server/state/serverState.ts';
 import {
   createAuthRouter,
   createSystemRouter,
@@ -191,7 +191,7 @@ export function buildApiRouter(options?: {
       onPackImported: (pack) => {
         for (const a of pack.agents) {
           if (!serverState.agentsList.some((existing) => existing.role === a.role)) {
-            const created: import('./server/serverState.ts').AgentServerRecord = {
+            const created: import('./server/state/serverState.ts').AgentServerRecord = {
               role: a.role,
               name: a.name,
               proper_name: a.name,

@@ -10,7 +10,7 @@ import {
   deleteStudioProjectDocument,
 } from '../../api';
 import { StudioProjectItem, StudioProjectDocumentItem } from '../../types';
-import { FormattedChatModel } from '../../services/chatModels';
+import { FormattedChatModel } from '../../services/chat/chatModels';
 import { notify } from '../../shared/common/Toast';
 
 interface StudioProjectModalProps {

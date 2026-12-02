@@ -12,7 +12,7 @@ import {
   type AgentCoreConfig,
   type AgentCorePatch,
   type AgentCoreSeedMeta,
-} from '../../../src/services/agentCoreEngine.ts';
+} from '../../../src/services/agents/agentCoreEngine.ts';
 import { resolveConfinedPath, sanitizeWorkspaceSlug } from '../workspaceMemoryStore.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 import type { AuditLogAppender } from './vaultRepo.ts';

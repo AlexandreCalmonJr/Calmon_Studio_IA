@@ -10,13 +10,13 @@ import {
   parseRetryAfterMs,
   providerCircuits,
   withRetry,
-} from './resilience.ts';
-import { redactSecrets } from './redaction.ts';
+} from '../security/resilience.ts';
+import { redactSecrets } from '../security/redaction.ts';
 import {
   markKeyRateLimited,
   recordKeyTokenUsage,
-} from './state/tokenQuotaManager.ts';
-import type { ValidatedMultimodalAttachment } from './chatStudioLogic.ts';
+} from '../state/tokenQuotaManager.ts';
+import type { ValidatedMultimodalAttachment } from '../studios/chatStudioLogic.ts';
 import net from 'node:net';
 
 export type ExternalProviderId =

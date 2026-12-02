@@ -12,7 +12,7 @@ import {
   computeSimpleLineDiff,
   MAX_ATTACHMENTS_PER_MESSAGE,
 } from './chatStudioLogic';
-import { LocalSqliteBrainStore } from './brain/sqliteBrainStore';
+import { LocalSqliteBrainStore } from '../brain/sqliteBrainStore';
 
 const TINY_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';

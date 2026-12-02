@@ -10,7 +10,7 @@ import {
   validateBrainProfileUrl,
   type BrainDeploymentOptions,
   type GeneratedServerArtifact,
-} from '../src/services/brainArchitectureEngine.ts';
+} from '../../src/services/brain/brainArchitectureEngine.ts';
 
 export function resolveDeploymentOptions(body: Record<string, unknown>): BrainDeploymentOptions {
   const rawMode = String(body?.mode || DEFAULT_DEPLOYMENT_OPTIONS.mode);

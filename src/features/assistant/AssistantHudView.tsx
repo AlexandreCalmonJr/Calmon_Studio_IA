@@ -22,7 +22,7 @@ import {
   Lock,
   Music2,
 } from 'lucide-react';
-import { detectWakeWord } from '../../services/voiceCompanion';
+import { detectWakeWord } from '../../services/voice/voiceCompanion';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { HolographicCoreC } from './HolographicCoreC';
 import { ExcelGenUiCard } from './ExcelGenUiCard';
@@ -44,13 +44,13 @@ import {
   type BriefingStepItem,
   type LedRingStyle,
   type MultimodalHudCard,
-} from '../../services/assistantHudEngine';
+} from '../../services/assistant/assistantHudEngine';
 import { fetchNotebookFolders, type NotebookFolder } from '../../services/api/notebooks';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import type { SystemResourceUsage } from '../../services/api/system';
-import { apiFetch } from '../../services/sessionTransport';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
-import { getAccountStorageKey } from '../../services/accountScope';
+import { getAccountStorageKey } from '../../services/security/accountScope';
 import {
   cancelBrowserSpeech,
   extractTtsAudio,
@@ -59,9 +59,9 @@ import {
   primeAudioPlayback,
   speakWithBrowserSynthesis,
   stopAudioPlayback,
-} from '../../services/browserSpeech';
+} from '../../services/voice/browserSpeech';
 import { MusicPlayerCard } from './MusicPlayerCard';
-import { extractMusicQuery, isMusicStopCommand } from '../../services/musicIntent';
+import { extractMusicQuery, isMusicStopCommand } from '../../services/assistant/musicIntent';
 import { resolveMusicTrack, type MusicPreview, type MusicTrack } from '../../services/api/creativeStudio';
 
 export interface MaestroHudResponse {
@@ -467,6 +467,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     async (query: string) => {
       setMusicStatus('loading');
       setMusicError(null);
+      setMusicTrack(null);
+      setMusicPreviews([]);
       setCoreState('EXECUTING');
       setLiveAssistantCaption(`Procurando "${query}" no YouTube...`);
       try {
@@ -1224,6 +1226,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
           {musicTrack && (
             <MusicPlayerCard
+              key={musicTrack.videoId}
               track={musicTrack}
               previews={musicPreviews}
               onStop={() => stopMusic()}

@@ -19,22 +19,22 @@ import {
   Moon,
   Monitor,
 } from 'lucide-react';
-import { clearActiveAccountScope, setActiveAccountScope } from '../../services/accountScope';
-import { apiFetch, clearClientSessionToken, setClientSessionToken } from '../../services/sessionTransport';
+import { clearActiveAccountScope, setActiveAccountScope } from '../../services/security/accountScope';
+import { apiFetch, clearClientSessionToken, setClientSessionToken } from '../../services/chat/sessionTransport';
 import { getUserRoleLabel } from '../../types';
-import { signInWithGooglePopup, signOutFirebase } from '../../services/firebase';
+import { signInWithGooglePopup, signOutFirebase } from '../../services/security/firebase';
 import {
   ASSISTANT_NAME_PRESETS,
   WorkspaceExperienceMode,
   normalizeAssistantName,
-} from '../../services/assistantIdentity';
+} from '../../services/assistant/assistantIdentity';
 import {
   getNextQuickTheme,
   loadThemePreferences,
   saveAndApplyThemePreferences,
   THEME_CHANGED_EVENT,
   type ThemeMode,
-} from '../../services/themeEngine';
+} from '../../services/system/themeEngine';
 
 type PrimaryTab = 'login' | 'register';
 type AdvancedMode = 'bootstrap' | 'admin';

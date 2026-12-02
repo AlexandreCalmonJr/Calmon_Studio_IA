@@ -10,15 +10,15 @@ import {
   getActiveHardwareProfile,
   recordAgentVersion,
   nowIso,
-} from '../serverState.ts';
-import { requireRole } from '../serverHardening.ts';
+} from '../state/serverState.ts';
+import { requireRole } from '../security/serverHardening.ts';
 import {
   fetchOllamaLocalModels,
   getCuratedHuggingFaceForHardware,
   isGeminiApiConfigured,
   runHybridInference,
   searchRealHuggingFace,
-} from '../hybridAiEngine.ts';
+} from '../providers/hybridAiEngine.ts';
 import {
   EXTERNAL_PROVIDERS,
   ExternalProviderId,
@@ -30,8 +30,8 @@ import {
   testExternalProviderConnection,
   testGeminiServerConnection,
   validateProviderBaseUrl,
-} from '../providerEngine.ts';
-import { NotebookHardwareProfile } from '../../src/services/hardwareAdvisor.ts';
+} from '../providers/providerEngine.ts';
+import { NotebookHardwareProfile } from '../../src/services/providers/hardwareAdvisor.ts';
 import { buildModelsInventoryPayload } from '../services/modelsInventoryService.ts';
 import { setKeyDailyTokenLimit } from '../state/tokenQuotaManager.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';

@@ -4,7 +4,7 @@ import {
   NotebookHardwareProfile,
   estimateVramGbFromModelName,
   evaluateVramFit,
-} from '../src/services/hardwareAdvisor.ts';
+} from '../../src/services/providers/hardwareAdvisor.ts';
 import {
   EXTERNAL_PROVIDERS,
   inferExternalProviderFromModel,
@@ -12,8 +12,8 @@ import {
   type ExternalProviderId,
   type ResolvedExternalCredential,
 } from './providerEngine.ts';
-import type { ChatHistoryTurn } from './agentRuntime.ts';
-import type { ValidatedMultimodalAttachment } from './chatStudioLogic.ts';
+import type { ChatHistoryTurn } from '../agents/agentRuntime.ts';
+import type { ValidatedMultimodalAttachment } from '../studios/chatStudioLogic.ts';
 
 export interface HybridSource {
   title: string;

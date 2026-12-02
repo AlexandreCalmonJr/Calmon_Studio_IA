@@ -8,7 +8,7 @@ import type {
   AgentPermissionRule,
   PermissionAction,
   PermissionMode,
-} from '../../services/sentinelSecurity';
+} from '../../services/security/sentinelSecurity';
 import { notify } from '../../shared/common/Toast';
 
 const MODE_OPTIONS: { value: PermissionMode; label: string }[] = [

@@ -9,7 +9,7 @@ import {
   persistStateNamespace,
   nowIso,
   AgentServerRecord,
-} from '../serverState.ts';
+} from '../state/serverState.ts';
 import {
   MODULE_PACK_CATALOG,
   getModulePackById,
@@ -18,15 +18,15 @@ import {
   normalizePackSlug,
   summarizeInstalledPacks,
   type ModulePackDefinition,
-} from '../../src/services/modulePackEngine.ts';
+} from '../../src/services/store/modulePackEngine.ts';
 import {
   RECOMMENDED_AGENT_MODEL,
   TARGET_AGENT_RUNTIME_VERSION,
   buildVersionCheckReport,
   isLegacyAgentModel,
   resolvePackLatestRelease,
-} from '../../src/services/packageVersionEngine.ts';
-import { normalizeAgentRoleSlug } from '../../src/services/agentCoreEngine.ts';
+} from '../../src/services/store/packageVersionEngine.ts';
+import { normalizeAgentRoleSlug } from '../../src/services/agents/agentCoreEngine.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface PacksRouterDeps {

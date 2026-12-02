@@ -17,7 +17,7 @@ import {
   StudioModulePreferenceItem,
 } from '../../types';
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 
 export async function sendChatMessage(
   prompt: string,

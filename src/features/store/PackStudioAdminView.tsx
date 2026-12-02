@@ -24,8 +24,8 @@ import {
   type ModulePackDefinition,
   type PackBundledAgentSpec,
   type PackStudyTrackSpec,
-} from '../../services/modulePackEngine';
-import { KNOWN_MCP_SERVERS } from '../../services/agentCoreEngine';
+} from '../../services/store/modulePackEngine';
+import { KNOWN_MCP_SERVERS } from '../../services/agents/agentCoreEngine';
 import {
   deleteAdminCustomPack,
   fetchAdminCustomPacks,

@@ -5,7 +5,7 @@ import {
   broadcastRealtimeEvent,
   nowIso,
   UserAccount,
-} from '../serverState.ts';
+} from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export function createSyncRouter(deps?: { store?: LocalSqliteBrainStore }): Router {

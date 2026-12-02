@@ -23,7 +23,7 @@ import {
   setBrainAutoDistill,
   subscribeJarvisRealtime,
 } from '../../services/api/brain';
-import type { BrainLayer, BrainMemoryItem, BrainSearchHit } from '../../services/secondBrain';
+import type { BrainLayer, BrainMemoryItem, BrainSearchHit } from '../../services/brain/secondBrain';
 import { notify } from '../../shared/common/Toast';
 import { Modal } from '../../shared/common/Modal';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';

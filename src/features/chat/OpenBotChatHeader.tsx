@@ -13,7 +13,7 @@ import {
   BookMarked,
   SlidersHorizontal,
 } from 'lucide-react';
-import { FormattedChatModel } from '../../services/chatModels';
+import { FormattedChatModel } from '../../services/chat/chatModels';
 
 export interface ChatTabItem {
   id: string;

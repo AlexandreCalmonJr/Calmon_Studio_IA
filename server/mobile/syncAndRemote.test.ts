@@ -4,7 +4,7 @@ import {
   RECOMMENDED_MOBILE_MODELS,
   getPairedHostUrl,
   setPairedHostUrl,
-} from '../src/services/localMobileAi.ts';
+} from '../../src/services/mobile/localMobileAi.ts';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map<string, string>();

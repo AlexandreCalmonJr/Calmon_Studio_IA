@@ -18,8 +18,8 @@ import {
   type BrainConnectionProfile,
   type BrainMode,
   type JarvisBrainPack,
-} from '../../src/services/brainArchitectureEngine.ts';
-import type { PairedDeviceRecord } from '../../src/services/androidAppEngine.ts';
+} from '../../src/services/brain/brainArchitectureEngine.ts';
+import type { PairedDeviceRecord } from '../../src/services/studios/androidAppEngine.ts';
 import {
   buildDefaultAgentCore,
   deriveAgentWorkspaceSlug,
@@ -28,7 +28,7 @@ import {
   type AgentCoreConfig,
   type AgentCorePatch,
   type AgentCoreSeedMeta,
-} from '../../src/services/agentCoreEngine.ts';
+} from '../../src/services/agents/agentCoreEngine.ts';
 import {
   DEFAULT_PREINSTALLED_PACK_IDS,
   getModulePackById,
@@ -36,7 +36,7 @@ import {
   sanitizeCustomPackInput,
   type CustomPackDraftInput,
   type ModulePackDefinition,
-} from '../../src/services/modulePackEngine.ts';
+} from '../../src/services/store/modulePackEngine.ts';
 import {
   BRAIN_SCHEMA_VERSION,
   CORE_SQLITE_TABLES,

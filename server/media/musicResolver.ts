@@ -53,7 +53,8 @@ export function extractYouTubeVideoIds(html: string, limit = 8): string[] {
 export function buildYouTubeEmbedUrl(
   videoId: string,
   autoplay = true,
-  origin?: string
+  origin?: string,
+  host: 'youtube' | 'nocookie' = 'youtube'
 ): string {
   const clean = String(videoId || '').trim();
   if (!/^[a-zA-Z0-9_-]{11}$/.test(clean)) return '';
@@ -63,13 +64,17 @@ export function buildYouTubeEmbedUrl(
     modestbranding: '1',
     playsinline: '1',
     enablejsapi: '1',
+    hl: 'pt',
   });
   // `origin` ajuda o YouTube a autorizar o embed fora do domínio dele
   // (localhost/Electron), evitando o aviso de "conteúdo bloqueado".
   if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)) {
     params.set('origin', origin);
+    params.set('widget_referrer', origin);
   }
-  return `https://www.youtube-nocookie.com/embed/${clean}?${params.toString()}`;
+  const base =
+    host === 'nocookie' ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
+  return `${base}/embed/${clean}?${params.toString()}`;
 }
 
 interface ResolveDeps {
@@ -127,10 +132,11 @@ export async function isYouTubePlaybackBlocked(
       playabilityStatus?: { status?: string; reason?: string };
     };
     const status = String(data?.playabilityStatus?.status || '');
-    const reason = String(data?.playabilityStatus?.reason || '');
+    // Qualquer estado diferente de OK significa que o iframe não vai tocar
+    // (login/anti-bot, embed desativado, região, idade...). Nesses casos o app
+    // troca para a prévia em vez de exibir um erro.
     const blocked =
-      status === 'LOGIN_REQUIRED' ||
-      /not a bot|não é um bot|nao e um bot|faça login|sign in to confirm/i.test(reason);
+      status !== '' && status !== 'OK';
     if (blocked) playbackBlockedUntil = Date.now() + 5 * 60_000;
     return blocked;
   } catch {

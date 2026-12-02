@@ -39,7 +39,7 @@ import type {
   WorkflowRunRecord,
   WorkflowTemplateItem,
 } from '../../services/api/orchestration';
-import { validateCronSchedule } from '../../services/multiOrchestrator';
+import { validateCronSchedule } from '../../services/agents/multiOrchestrator';
 
 export interface WorkflowNode {
   id: string;

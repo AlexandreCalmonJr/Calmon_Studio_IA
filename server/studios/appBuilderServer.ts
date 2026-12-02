@@ -11,7 +11,7 @@ import {
   buildPresetAppBlueprint,
   detectAppPresetFromPrompt,
   slugifyAppName,
-} from '../src/services/appBuilderEngine.ts';
+} from '../../src/services/studios/appBuilderEngine.ts';
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();

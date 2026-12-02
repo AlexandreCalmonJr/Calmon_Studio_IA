@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, ArrowUpRight, Layers, Star, Focus } from 'lucide-react';
-import { NAV_MODULES_CATALOG, type NavigationModuleItem } from '../../services/navigationShell';
+import { NAV_MODULES_CATALOG, type NavigationModuleItem } from '../../services/system/navigationShell';
 import { NavIcon } from '../../shared/navigation/NavIcon';
 import {
   fetchStudioPreferences,

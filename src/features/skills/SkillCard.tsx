@@ -12,8 +12,8 @@ import {
 } from 'lucide-react';
 import { SkillInfo, AgentInfo } from '../../types';
 import { ALL_26_AGENTS } from '../../data/agentsCatalog';
-import { resolveSkillDomainLabel } from '../../services/domainCatalog';
-import { classifySkillBucket, isCustomSkill } from '../../services/unifiedStoreEngine';
+import { resolveSkillDomainLabel } from '../../services/store/domainCatalog';
+import { classifySkillBucket, isCustomSkill } from '../../services/store/unifiedStoreEngine';
 
 interface SkillCardProps {
   skill: SkillInfo;

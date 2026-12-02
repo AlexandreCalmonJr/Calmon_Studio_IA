@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createLocalSqliteBrainStore } from './brain/sqliteBrainStore.ts';
+import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { DurableRunEngine } from './durableRunEngine.ts';
-import { createHubInfraRegistry } from './infra/infraRegistry.ts';
+import { createHubInfraRegistry } from '../infra/infraRegistry.ts';
 import {
   computeRunObservabilityStats,
   executeAutonomousToolLoop,

@@ -6,7 +6,7 @@ import path from 'node:path';
 import express from 'express';
 import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { createAssistantRouter } from '../routes/assistantRouter.ts';
-import { users, sessions, SESSION_COOKIE } from '../serverState.ts';
+import { users, sessions, SESSION_COOKIE } from '../state/serverState.ts';
 
 function ensureAdminSession(): string {
   if (!users.has('admin')) {

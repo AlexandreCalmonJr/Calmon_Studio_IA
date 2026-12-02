@@ -11,7 +11,7 @@ import {
   Square,
 } from 'lucide-react';
 import type { MusicPreview, MusicTrack } from '../../services/api/creativeStudio';
-import { buildYouTubeEmbedUrl } from '../../services/musicIntent';
+import { buildYouTubeEmbedUrl } from '../../services/assistant/musicIntent';
 
 export interface MusicPlayerCardProps {
   track: MusicTrack;

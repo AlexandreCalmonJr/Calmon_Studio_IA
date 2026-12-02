@@ -1,4 +1,4 @@
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 import { API_BASE } from './client';
 import {
   AppBlueprintSpec,
@@ -6,7 +6,7 @@ import {
   AppPresetInfo,
   AppTargetPlatform,
   GeneratedProjectFile,
-} from '../appBuilderEngine';
+} from '../studios/appBuilderEngine';
 
 export interface ScaffoldedAppResult {
   blueprint: AppBlueprintSpec;

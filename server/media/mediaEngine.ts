@@ -4,8 +4,8 @@ import {
   EXTERNAL_PROVIDERS,
   validateProviderBaseUrl,
   type ResolvedExternalCredential,
-} from './providerEngine.ts';
-import { extractProviderHttpError, fetchWithTimeout } from './providerHttpHelpers.ts';
+} from '../providers/providerEngine.ts';
+import { extractProviderHttpError, fetchWithTimeout } from '../providers/providerHttpHelpers.ts';
 
 export type ImageModelId = string;
 export type ImageAspectRatio = '1:1' | '16:9' | '9:16' | '4:3' | '3:4';

@@ -21,7 +21,7 @@ import {
   evaluateAgentCoreReadiness,
   type AgentCoreConfig,
   type AgentCorePatch,
-} from '../../services/agentCoreEngine';
+} from '../../services/agents/agentCoreEngine';
 import { saveAgentCore, type AgentCoreEnvelope } from '../../services/api/packs';
 import { notify } from '../../shared/common/Toast';
 

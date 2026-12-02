@@ -5,8 +5,8 @@ import { Users, Search, Check, RefreshCw, CheckSquare, Square, X } from 'lucide-
 import { SkillInfo, AgentInfo } from '../../types';
 import { assignSkillAgents } from '../../api';
 import { notify } from '../../shared/common/Toast';
-import { sortAgentsCustomFirst } from '../../services/agentSync';
-import { buildAgentFilterTabs, resolveAgentCategoryLabel } from '../../services/domainCatalog';
+import { sortAgentsCustomFirst } from '../../services/agents/agentSync';
+import { buildAgentFilterTabs, resolveAgentCategoryLabel } from '../../services/store/domainCatalog';
 
 interface SkillAgentModalProps {
   isOpen: boolean;

@@ -51,7 +51,7 @@ import {
   sendChannelOutboundReply,
   verifyChannelWebhookToken,
 } from './channelsAndScheduler.ts';
-import { DurableRunEngine } from '../durableRunEngine.ts';
+import { DurableRunEngine } from '../agents/durableRunEngine.ts';
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

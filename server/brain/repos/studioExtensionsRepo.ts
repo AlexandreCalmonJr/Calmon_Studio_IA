@@ -16,14 +16,14 @@ import {
   buildProjectRagContext,
   extractPromptVariables,
   type ProjectCitation,
-} from '../../chatStudioLogic.ts';
+} from '../../studios/chatStudioLogic.ts';
 import {
   chunkDocumentForRag,
   computeLocalHashEmbedding,
   computeSemanticEmbedding,
   rankProjectChunksHybrid,
   type StoredProjectChunk,
-} from '../../projectSemanticRag.ts';
+} from '../projectSemanticRag.ts';
 import {
   DEFAULT_USER_QUOTA,
   evaluateUserQuotaStatus,
@@ -31,7 +31,7 @@ import {
   type UserQuotaConfig,
   type UserQuotaEvaluation,
   type UserQuotaUsageSnapshot,
-} from '../../teamQuotas.ts';
+} from '../../security/teamQuotas.ts';
 
 export interface ChatFolderModel {
   id: string;

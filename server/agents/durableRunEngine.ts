@@ -6,15 +6,15 @@
  * emitindo eventos idempotentes em tempo real para o Painel Lateral Vivo do Chat.
  */
 
-import type { LocalSqliteBrainStore } from './brain/sqliteBrainStore.ts';
+import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type {
   AgentRunModel,
   AgentRunStepModel,
   AgentStepKind,
   AgentStepStatus,
   RunArtifactModel,
-} from './brain/models.ts';
-import type { ArtifactStorageAdapter } from './infra/storageAdapter.ts';
+} from '../brain/models.ts';
+import type { ArtifactStorageAdapter } from '../infra/storageAdapter.ts';
 
 export interface RunRealtimeEmitter {
   emit(eventType: string, payload: Record<string, unknown>): void;

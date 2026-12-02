@@ -31,9 +31,9 @@ import {
   LocalSessionMeta,
   STORAGE_CATALOG_KEY,
 } from './ChatHistoryDrawer';
-import { getAccountStorageKey } from '../../services/accountScope';
-import { resolveQuickChatAgents } from '../../services/agentSync';
-import { canDeleteConversationCard, filterOutDeletedSession } from '../../services/sessionHelpers';
+import { getAccountStorageKey } from '../../services/security/accountScope';
+import { resolveQuickChatAgents } from '../../services/agents/agentSync';
+import { canDeleteConversationCard, filterOutDeletedSession } from '../../services/chat/sessionHelpers';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { notify } from '../../shared/common/Toast';
 import { emitAppEvent, subscribeAppEvent } from '../../shared/state/appBus';

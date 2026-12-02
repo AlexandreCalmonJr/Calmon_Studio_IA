@@ -1,6 +1,6 @@
 import { AgentInfo, AgentMascotMeta, AgentVersionSnapshot } from '../../types';
 import { API_BASE, handleApiResponse } from './client';
-import { apiFetch } from '../sessionTransport';
+import { apiFetch } from '../chat/sessionTransport';
 
 export async function fetchAgents(): Promise<AgentInfo[]> {
   const res = await apiFetch(`${API_BASE}/agents`);

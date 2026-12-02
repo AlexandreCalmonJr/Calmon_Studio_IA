@@ -26,7 +26,11 @@ test('extractYouTubeVideoIds remove duplicatas e respeita o limite', () => {
 test('buildYouTubeEmbedUrl monta a URL de embed com autoplay', () => {
   assert.equal(
     buildYouTubeEmbedUrl('dQw4w9WgXcQ', false),
-    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=0&rel=0&modestbranding=1&playsinline=1&enablejsapi=1'
+    'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&hl=pt'
+  );
+  assert.match(
+    buildYouTubeEmbedUrl('dQw4w9WgXcQ', true, undefined, 'nocookie'),
+    /^https:\/\/www\.youtube-nocookie\.com\/embed\//
   );
 });
 
@@ -129,9 +133,20 @@ test('isYouTubePlaybackBlocked reconhece o aviso anti-bot e faz cache', async ()
   assert.equal(await isYouTubePlaybackBlocked('dQw4w9WgXcQ', blockedFetch), true);
   assert.equal(calls, 1);
 
-  // ID inválido nunca consulta a rede.
+  // ID inválido nunca consulta a rede (após limpar o cache de bloqueio).
+  resetYouTubePlaybackBlockCache();
   assert.equal(await isYouTubePlaybackBlocked('curto', blockedFetch), false);
   assert.equal(calls, 1);
+
+  resetYouTubePlaybackBlockCache();
+
+  // UNPLAYABLE (embed desativado, região, idade) também cai para a prévia.
+  const unplayableFetch = (async () =>
+    new Response(JSON.stringify({ playabilityStatus: { status: 'UNPLAYABLE' } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+  assert.equal(await isYouTubePlaybackBlocked('dQw4w9WgXcQ', unplayableFetch), true);
 
   resetYouTubePlaybackBlockCache();
 

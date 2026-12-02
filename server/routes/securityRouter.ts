@@ -12,14 +12,14 @@ import {
   UserAccount,
   SentinelIncidentServer,
   persistStateNamespace,
-} from '../serverState.ts';
-import { requireRole } from '../serverHardening.ts';
+} from '../state/serverState.ts';
+import { requireRole } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   inspectThreatArtifact,
   PermissionAction,
   PermissionMode,
-} from '../../src/services/sentinelSecurity.ts';
+} from '../../src/services/security/sentinelSecurity.ts';
 
 export interface SecurityRouterDeps {
   store?: LocalSqliteBrainStore;
