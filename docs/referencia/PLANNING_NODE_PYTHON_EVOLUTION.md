@@ -45,7 +45,12 @@ O projeto já tem uma arquitetura **híbrida correta**: Node como orquestrador/B
 | ND-07 probe contínuo + `degraded` | ✅ Concluído | probe 30s, backoff `1→5→15→60s`, reset 5 min saudável |
 | ND-08 índices + PRAGMAs SQLite | ✅ Concluído | `temp_store=MEMORY`, `mmap_size`, `idx_knowledge_docs_category` |
 | ND-09 integração RAG no chat | ✅ Concluído | RAG nativo SQLite/FTS5 ativo (conforme ADR-004) |
-| Onda 3 | ⏳ Pendente | — |
+| PY-11 fila de jobs (`/jobs`) | ✅ Concluído | `POST /jobs` + `GET /jobs/{job_id}` (`JobQueueManager`) + `test_jobs.py` |
+| ND-10 modularização incremental | ✅ Parcial / Contínuo | `telemetryLogger.ts`, `jobs.py`, `repos/*` extraídos sem quebrar contratos |
+| ND-11 code splitting + lazy loading | ✅ Concluído | `vendor-html2canvas` separado de `vendor-pdf`; chunk inicial ~65 KB gzip |
+| ND-12 métricas por rota + saúde | ✅ Concluído | `recordRouteMetric` + `GET /api/v1/system/metrics` e `/health/details` |
+| ND-13 E2E música/voz | ✅ Concluído | `tests/e2e/assistant-companion.spec.ts` cobre pedido musical no HUD |
+| ND-14 runbook operacional | ✅ Concluído | `docs/guias/runbook-operacional.md` |
 
 ---
 

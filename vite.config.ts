@@ -50,7 +50,10 @@ export default defineConfig({
             if (norm.includes('/exceljs/')) {
               return 'vendor-excel';
             }
-            if (norm.includes('/jspdf/') || norm.includes('/html2canvas/')) {
+            if (norm.includes('/html2canvas/')) {
+              return 'vendor-html2canvas';
+            }
+            if (norm.includes('/jspdf/')) {
               return 'vendor-pdf';
             }
             if (norm.includes('/pptxgenjs/')) {

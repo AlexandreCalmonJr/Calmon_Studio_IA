@@ -26,6 +26,25 @@ export interface PythonWorkerSchemas {
     source_ref: string;
     workspace_slug?: string;
   };
+  JobCreateRequest: {
+    payload?: Record<string, unknown>;
+    type: string;
+  };
+  JobCreateResponse: {
+    job_id: string;
+    status: string;
+    type: string;
+  };
+  JobStatusResponse: {
+    created_at: number;
+    error?: string | null;
+    job_id: string;
+    progress: number;
+    result?: Record<string, unknown> | null;
+    status: string;
+    type: string;
+    updated_at: number;
+  };
   OpenClawSyncRequest: {
     workspace_slug?: string;
   };
@@ -89,6 +108,16 @@ export interface PythonWorkerRoutes {
     method: "GET";
     request: undefined;
     response: Record<string, unknown>;
+  };
+  "/jobs": {
+    method: "POST";
+    request: PythonWorkerSchemas['JobCreateRequest'];
+    response: unknown;
+  };
+  "/jobs/{job_id}": {
+    method: "GET";
+    request: undefined;
+    response: PythonWorkerSchemas['JobStatusResponse'];
   };
   "/openclaw/sync": {
     method: "POST";

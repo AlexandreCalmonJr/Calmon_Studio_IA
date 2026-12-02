@@ -49,6 +49,7 @@ import {
   hydrateServerStateFromSqlite,
   SessionRecord,
 } from './server/state/serverState.ts';
+import { recordRouteMetric } from './server/state/telemetryLogger.ts';
 import {
   createAuthRouter,
   createSystemRouter,
@@ -127,6 +128,7 @@ export function buildApiRouter(options?: {
     res.on('finish', () => {
       const elapsed = Date.now() - startedAt;
       const status = res.statusCode;
+      recordRouteMetric(req.method, reqPath, status, elapsed);
       if (req.method === 'GET' && status < 400) return;
       const level = status >= 500 ? 'ERROR' : status >= 400 ? 'WARNING' : 'INFO';
       appendServerLog(level, 'api_gateway', `${req.method} ${reqPath} → ${status} (${elapsed} ms) [corr=${correlationId}]`);
