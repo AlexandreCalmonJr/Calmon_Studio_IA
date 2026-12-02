@@ -4,6 +4,8 @@ import {
   buildYouTubeEmbedUrl,
   clearYouTubeTrackCache,
   extractYouTubeVideoIds,
+  isYouTubePlaybackBlocked,
+  resetYouTubePlaybackBlockCache,
   resolveYouTubeTrack,
 } from './musicResolver.ts';
 
@@ -65,4 +67,83 @@ test('resolveYouTubeTrack devolve null quando não há vídeos', async () => {
   const fakeFetch = (async () => new Response('<html>sem resultados</html>', { status: 200 })) as typeof fetch;
   assert.equal(await resolveYouTubeTrack('consulta sem resultado', { fetchImpl: fakeFetch }), null);
   assert.equal(await resolveYouTubeTrack('   ', { fetchImpl: fakeFetch }), null);
+});
+
+test('resolveYouTubeTrack pula vídeos sem permissão de embed', async () => {
+  clearYouTubeTrackCache();
+  const oembedQueries: string[] = [];
+  const fakeFetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes('/results')) {
+      return new Response(
+        '<html>{"videoId":"aaaaaaaaaaa"} {"videoId":"bbbbbbbbbbb"}</html>',
+        { status: 200 }
+      );
+    }
+    if (url.includes('/oembed')) {
+      oembedQueries.push(url);
+      if (url.includes('aaaaaaaaaaa')) {
+        return new Response('Unauthorized', { status: 401 });
+      }
+      return new Response(
+        JSON.stringify({ title: 'Segundo vídeo', author_name: 'Canal Livre' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response('', { status: 404 });
+  }) as typeof fetch;
+
+  const track = await resolveYouTubeTrack('teste de embed', { fetchImpl: fakeFetch });
+  assert.equal(track?.videoId, 'bbbbbbbbbbb');
+  assert.equal(track?.title, 'Segundo vídeo');
+  assert.equal(track?.embeddable, true);
+  assert.equal(oembedQueries.length, 2);
+});
+
+test('buildYouTubeEmbedUrl inclui origin apenas para localhost', () => {
+  const withOrigin = buildYouTubeEmbedUrl('dQw4w9WgXcQ', true, 'http://127.0.0.1:3999');
+  assert.match(withOrigin, /origin=http%3A%2F%2F127\.0\.0\.1%3A3999/);
+
+  const external = buildYouTubeEmbedUrl('dQw4w9WgXcQ', true, 'https://evil.example.com');
+  assert.doesNotMatch(external, /origin=/);
+});
+
+test('isYouTubePlaybackBlocked reconhece o aviso anti-bot e faz cache', async () => {
+  resetYouTubePlaybackBlockCache();
+  let calls = 0;
+  const blockedFetch = (async () => {
+    calls += 1;
+    return new Response(
+      JSON.stringify({
+        playabilityStatus: {
+          status: 'LOGIN_REQUIRED',
+          reason: 'Faça login para confirmar que você não é um bot',
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  assert.equal(await isYouTubePlaybackBlocked('dQw4w9WgXcQ', blockedFetch), true);
+  // Segunda chamada usa o cache de bloqueio (evita latência por música).
+  assert.equal(await isYouTubePlaybackBlocked('dQw4w9WgXcQ', blockedFetch), true);
+  assert.equal(calls, 1);
+
+  // ID inválido nunca consulta a rede.
+  assert.equal(await isYouTubePlaybackBlocked('curto', blockedFetch), false);
+  assert.equal(calls, 1);
+
+  resetYouTubePlaybackBlockCache();
+
+  const playableFetch = (async () =>
+    new Response(JSON.stringify({ playabilityStatus: { status: 'OK' } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+  assert.equal(await isYouTubePlaybackBlocked('dQw4w9WgXcQ', playableFetch), false);
+
+  const errorFetch = (async () => {
+    throw new Error('rede indisponível');
+  }) as typeof fetch;
+  assert.equal(await isYouTubePlaybackBlocked('dQw4w9WgXcQ', errorFetch), false);
 });

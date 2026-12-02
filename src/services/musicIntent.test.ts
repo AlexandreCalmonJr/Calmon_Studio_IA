@@ -30,6 +30,11 @@ test('buildYouTubeEmbedUrl valida o id e ativa autoplay', () => {
   assert.match(url, /autoplay=1/);
   assert.equal(buildYouTubeEmbedUrl('curto'), '');
   assert.equal(buildYouTubeEmbedUrl(''), '');
+
+  const local = buildYouTubeEmbedUrl('dQw4w9WgXcQ', true, 'http://127.0.0.1:3999');
+  assert.match(local, /origin=http%3A%2F%2F127\.0\.0\.1%3A3999/);
+  const hostile = buildYouTubeEmbedUrl('dQw4w9WgXcQ', true, 'https://evil.example.com');
+  assert.doesNotMatch(hostile, /origin=/);
 });
 
 test('extractYouTubeVideoId aceita watch, youtu.be, shorts e id puro', () => {
