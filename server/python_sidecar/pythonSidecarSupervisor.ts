@@ -315,7 +315,7 @@ export function startPythonSidecarSupervisor(
       }
       if (state.state === 'external') return;
       if (
-        /address already in use|EADDRINUSE|Only one usage of each socket address/i.test(
+        /address already in use|EADDRINUSE|Errno 10048|Only one usage of each socket address|apenas uma utiliza/i.test(
           stderrBuffer
         )
       ) {

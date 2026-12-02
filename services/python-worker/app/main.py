@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import __version__
 from .config import settings
 from .hardware_scanner import scan_hardware
+from .jobs import JobQueueManager
 from .rag_graph import OpenClawRagGraph, extract_hermes_facts
 from .symbol_indexer import index_workspace_symbols
 from .vector_store import OpenClawVectorStore
@@ -28,6 +29,7 @@ settings.ensure_dirs()
 store = OpenClawVectorStore()
 rag_graph = OpenClawRagGraph(store)
 stt_adapter = LocalSTTAdapter()
+job_queue = JobQueueManager(max_workers=2, max_records=200)
 STARTED_AT = time.time()
 
 # PY-09: Semáforos de concorrência para proteger CPU/RAM em TTS e STT
@@ -43,7 +45,7 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
-        pass
+        job_queue.shutdown()
 
 
 app = FastAPI(
@@ -283,3 +285,76 @@ def voice_transcribe(payload: VoiceTranscribeRequest) -> VoiceTranscribeResponse
 @app.post("/code/symbols", dependencies=[Depends(verify_internal_token)])
 def code_symbols(payload: SymbolIndexRequest) -> dict[str, Any]:
     return index_workspace_symbols(payload.project_path, max_files=payload.max_files)
+
+
+class JobCreateRequest(BaseModel):
+    type: str = Field(..., pattern="^(voice_transcribe|rag_ingest|code_symbols)$")
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class JobCreateResponse(BaseModel):
+    job_id: str
+    type: str
+    status: str
+
+
+class JobStatusResponse(BaseModel):
+    job_id: str
+    type: str
+    status: str
+    progress: int
+    result: dict[str, Any] | None = None
+    error: str | None = None
+    created_at: float
+    updated_at: float
+
+
+@app.post(
+    "/jobs",
+    dependencies=[Depends(verify_internal_token)],
+    response_model=JobCreateResponse,
+    status_code=202,
+    operation_id="createWorkerJob",
+)
+def create_worker_job(payload: JobCreateRequest) -> JobCreateResponse:
+    """Enfileira tarefas longas (transcrição, ingestão RAG, AST) sem bloquear a request."""
+    if payload.type == "voice_transcribe":
+        req = VoiceTranscribeRequest(**payload.payload)
+        submitted = job_queue.submit(
+            payload.type,
+            lambda: stt_adapter.transcribe_base64(req.audio_base64, language=req.language),
+        )
+        return JobCreateResponse(**submitted)
+
+    if payload.type == "rag_ingest":
+        source_ref = str(payload.payload.get("source_ref") or "").strip()
+        content = str(payload.payload.get("content") or "")
+        workspace_slug = str(payload.payload.get("workspace_slug") or "default").strip() or "default"
+        metadata = payload.payload.get("metadata") if isinstance(payload.payload.get("metadata"), dict) else {}
+        if not source_ref or not content:
+            raise HTTPException(status_code=422, detail="rag_ingest exige source_ref e content.")
+        submitted = job_queue.submit(
+            payload.type,
+            lambda: store.ingest_document(workspace_slug, source_ref, content, metadata),
+        )
+        return JobCreateResponse(**submitted)
+
+    req_sym = SymbolIndexRequest(**payload.payload)
+    submitted = job_queue.submit(
+        payload.type,
+        lambda: index_workspace_symbols(req_sym.project_path, max_files=req_sym.max_files),
+    )
+    return JobCreateResponse(**submitted)
+
+
+@app.get(
+    "/jobs/{job_id}",
+    dependencies=[Depends(verify_internal_token)],
+    response_model=JobStatusResponse,
+    operation_id="getWorkerJobStatus",
+)
+def get_worker_job_status(job_id: str) -> JobStatusResponse:
+    record = job_queue.get(job_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Job não encontrado.")
+    return JobStatusResponse(**record)
