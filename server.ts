@@ -32,6 +32,9 @@ import { createStudioExtensionsRouter } from './server/routes/studioExtensionsRo
 import { createHubInfraRegistry } from './server/infra/infraRegistry.ts';
 import { validateSandboxCommand } from './server/infra/sandboxRunner.ts';
 import { redactSecrets } from './server/security/redaction.ts';
+import { securityHeaders } from './server/security/securityHeaders.ts';
+import { jsonGzip } from './server/security/httpCompression.ts';
+import { jsonBodyLimits, payloadErrorHandler, DEFAULT_JSON_LIMIT } from './server/security/bodyLimits.ts';
 import {
   PORT,
   appendServerLog,
@@ -311,6 +314,10 @@ export async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Hardening HTTP: headers em todas as respostas e gzip só para JSON grande.
+  app.use(securityHeaders());
+  app.use(jsonGzip());
 
   isShuttingDown = false;
   let localStore: LocalSqliteBrainStore | null = null;

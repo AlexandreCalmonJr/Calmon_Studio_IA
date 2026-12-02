@@ -31,7 +31,14 @@ O projeto já tem uma arquitetura **híbrida correta**: Node como orquestrador/B
 | ND-02 log/métrica de falha do worker | ✅ Concluído | `getPythonWorkerMetrics()` + `console.warn` |
 | ND-03 headers de segurança | ✅ Concluído | `X-Content-Type-Options`, `Referrer-Policy`, etc. |
 | ND-04 compressão HTTP | ✅ Concluído | gzip para JSON > 1 KB (SSE intacto) |
-| Ondas 1–3 | ⏳ Pendente | — |
+| FX-01 OpenAPI + tipos TS | ✅ Concluído | `npm run contract:gen` |
+| FX-02 cliente tipado | ✅ Concluído | `callPythonWorkerRoute()` |
+| FX-03 teste de contrato | ✅ Concluído | `contract:check` + `contract.test.ts` |
+| PY-05 pytest base | ✅ Concluído | 42 testes |
+| ND-05 dedupe YouTube | ✅ Concluído | `src/shared/media/youtubeEmbed.ts` |
+| ND-06 limite de body por rota | ✅ Concluído | 2 MB padrão / 15 MB áudio e mídia |
+| PY-06 sidecar leve declarado | ✅ Concluído | `/health` → `kind: "light"` |
+| Ondas 2–3 | ⏳ Pendente | — |
 
 ---
 
@@ -424,12 +431,13 @@ Qualquer gate vermelho bloqueia merge.
 - [x] JSON grande com `Content-Encoding`
 
 ### Onda 1
-- [ ] `npm run contract:gen` reproduzível
-- [ ] Cliente tipado sem `any`
-- [ ] Teste de contrato quebra ao renomear campo
-- [ ] ≥ 25 testes pytest verdes
-- [ ] `buildYouTubeEmbedUrl` em um único módulo
-- [ ] Limites de body por rota
+- [x] `npm run contract:gen` reproduzível
+- [x] Cliente tipado sem `any` (`callPythonWorkerRoute`)
+- [x] Teste de contrato quebra ao renomear campo (`contract:check` + `contract.test.ts`)
+- [x] ≥ 25 testes pytest verdes (42)
+- [x] `buildYouTubeEmbedUrl` em um único módulo
+- [x] Limites de body por rota (2 MB padrão / 15 MB áudio e mídia)
+- [x] Sidecar leve declarado como fallback (`kind: "light"` no `/health`)
 
 ### Onda 2
 - [ ] ADR do RAG registrado

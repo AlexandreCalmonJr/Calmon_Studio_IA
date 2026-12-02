@@ -72,7 +72,10 @@ const IGNORED_DIRS = new Set([
   'node_modules',
   '.git',
   'dist',
+  'dist-server',
   'build',
+  'release',
+  'android',
   '.playwright-cli',
   '.jarvis-brain',
   '.aistudio',
@@ -94,7 +97,7 @@ const CODE_EXTENSIONS = new Set([
   '.css',
 ]);
 
-const MAX_SCAN_FILES = 600;
+const MAX_SCAN_FILES = 1200;
 const MAX_SCAN_DEPTH = 6;
 const MAX_LINE_COUNT_FILE_BYTES = 512 * 1024;
 
