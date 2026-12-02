@@ -35,7 +35,7 @@ import { NotebookHardwareProfile } from '../../src/services/providers/hardwareAd
 import { buildModelsInventoryPayload } from '../services/modelsInventoryService.ts';
 import { setKeyDailyTokenLimit } from '../state/tokenQuotaManager.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import { callPythonWorkerJson } from '../brain/pythonWorkerHttpClient.ts';
+import { callPythonWorkerRoute } from '../brain/pythonWorkerHttpClient.ts';
 
 export interface ModelsRouterDeps {
   store: LocalSqliteBrainStore;
@@ -52,7 +52,7 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
   router.get('/models/hardware', requireAuth, async (_req: Request, res: Response) => {
     const [advisor, workerHardware] = await Promise.all([
       buildHardwareAdvisorPayload(),
-      callPythonWorkerJson('/hardware/scan', { timeoutMs: 900 }),
+      callPythonWorkerRoute('/hardware/scan', { timeoutMs: 900 }),
     ]);
     res.json(workerHardware ? { ...advisor, worker_hardware: workerHardware } : advisor);
   });

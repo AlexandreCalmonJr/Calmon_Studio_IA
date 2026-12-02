@@ -46,7 +46,7 @@ import {
   resolveAndroidMobileConfig,
 } from '../studios/androidAppServer.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import { callPythonWorkerJson } from '../brain/pythonWorkerHttpClient.ts';
+import { callPythonWorkerRoute } from '../brain/pythonWorkerHttpClient.ts';
 import { expressRateLimit, RATE_LIMITS } from '../security/rateLimiter.ts';
 
 let sidecarTtsUnavailableUntilMs = 0;
@@ -768,14 +768,11 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
         }
       }
 
-      const workerRes = await callPythonWorkerJson<{ ok?: boolean; text?: string; available?: boolean }>(
-        '/voice/transcribe',
-        {
-          method: 'POST',
-          body: { audio_base64: rawBase64, language },
-          timeoutMs: 12000,
-        }
-      );
+      const workerRes = await callPythonWorkerRoute('/voice/transcribe', {
+        method: 'POST',
+        body: { audio_base64: rawBase64, language },
+        timeoutMs: 12000,
+      });
       if (workerRes?.ok && workerRes.text) {
         res.json({ transcript: workerRes.text, provider: 'python_worker_whisper', model: 'faster-whisper' });
         return;
