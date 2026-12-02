@@ -24,6 +24,8 @@ import { createStudioExtensionsRouter } from './server/routes/studioExtensionsRo
 import { createHubInfraRegistry } from './server/infra/infraRegistry.ts';
 import { validateSandboxCommand } from './server/infra/sandboxRunner.ts';
 import { redactSecrets } from './server/security/redaction.ts';
+import { securityHeaders } from './server/security/securityHeaders.ts';
+import { jsonGzip } from './server/security/httpCompression.ts';
 import {
   PORT,
   appendServerLog,
@@ -297,11 +299,23 @@ let isShuttingDown = false;
 
 export async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(securityHeaders());
+  app.use(jsonGzip());
 
   isShuttingDown = false;
   let localStore: LocalSqliteBrainStore | null = null;
   let checkpointTimer: ReturnType<typeof setInterval> | null = null;
+
+  app.use((req, res, next) => {
+    if (isShuttingDown && req.path !== '/livez') {
+      res.setHeader('Connection', 'close');
+      res.status(503).json({ status: 'shutting_down', error: 'Servidor em encerramento gracioso.' });
+      return;
+    }
+    next();
+  });
 
   // Probes separados: liveness nunca depende do banco; readiness reflete o shutdown.
   app.get('/livez', (_req, res) => {
@@ -335,7 +349,17 @@ export async function startServer() {
     const distDir = process.env.STATIC_DIST_DIR
       ? path.resolve(process.env.STATIC_DIST_DIR)
       : path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        maxAge: '1y',
+        immutable: true,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.use((_req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {

@@ -1,5 +1,6 @@
 # JARVIS AI Hub — Worker Python 3.11 (FastAPI + LangChain/LangGraph + RAG OpenClaw)
-# Instale com: pip install --no-cache-dir -r requirements.txt
+# Perfil completo (RAG/TTS). Para subir rápido, use requirements-core.txt.
+# Instale com: npm run sidecar:install:full
 
 fastapi==0.115.6
 uvicorn[standard]==0.34.0

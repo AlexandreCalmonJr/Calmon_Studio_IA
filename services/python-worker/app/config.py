@@ -1,23 +1,117 @@
-"""Configurações centralizadas do Worker Python 3.11 (variáveis de ambiente apenas no servidor)."""
+"""Configurações centralizadas do Worker Python (variáveis de ambiente apenas no servidor).
+
+Os caminhos padrão são derivados da raiz do repositório, não de `/app/...`.
+Isso evita que o worker rode no Windows gravando em `\\app\\storage` (caminho
+relativo à unidade atual) quando não há container.
+"""
 
 from __future__ import annotations
 
 import os
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
+
+
+def _project_root() -> Path:
+    # <repo>/services/python-worker/app/config.py -> <repo>
+    return Path(__file__).resolve().parents[3]
+
+
+def _default_data_dir() -> Path:
+    explicit = os.getenv("PYTHON_WORKER_DATA_DIR", "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    return _project_root() / ".jarvis-brain" / "python-worker"
+
+
+def _resolve_path(value: str | None, default: Path) -> Path:
+    """Resolve caminho relativo à raiz do projeto; absoluto é respeitado."""
+    raw = (value or "").strip()
+    if not raw:
+        return default
+    candidate = Path(raw).expanduser()
+    if not candidate.is_absolute():
+        candidate = _project_root() / candidate
+    return candidate.resolve()
+
+
+def _sqlite_url(db_path: Path) -> str:
+    # SQLAlchemy aceita `sqlite:///C:/...` no Windows e `sqlite:////...` no POSIX.
+    return f"sqlite:///{db_path.as_posix()}"
+
+
+DATA_DIR = _default_data_dir()
+DEFAULT_DB_PATH = DATA_DIR / "brain_rag.db"
+DEFAULT_CHROMA_DIR = DATA_DIR / "chroma"
+DEFAULT_MEMORY_DIR = DATA_DIR / "workspaces" / "default"
+TOKEN_FILE = DATA_DIR / ".worker-token"
+
+
+def load_or_create_worker_token(data_dir: Path = DATA_DIR) -> str:
+    """Token interno compartilhado com o Node (env tem precedência).
+
+    Sem env, usa/cria o arquivo `.worker-token` no diretório de dados. O
+    supervisor Node lê o mesmo arquivo, então um start manual continua válido.
+    """
+    from_env = os.getenv("INTERNAL_WORKER_TOKEN", "").strip()
+    if from_env:
+        return from_env
+
+    token_file = data_dir / ".worker-token"
+    try:
+        existing = token_file.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+    except FileNotFoundError:
+        pass
+    except OSError:
+        # Sem permissão de leitura: segue com token efêmero (não persiste).
+        return secrets.token_hex(32)
+
+    token = secrets.token_hex(32)
+    try:
+        token_file.parent.mkdir(parents=True, exist_ok=True)
+        token_file.write_text(f"{token}\n", encoding="utf-8")
+        try:
+            token_file.chmod(0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+    return token
 
 
 @dataclass(frozen=True)
 class WorkerSettings:
     service_name: str = "jarvis-python-worker"
     port: int = int(os.getenv("PYTHON_WORKER_PORT", "8001"))
-    database_url: str = os.getenv("DATABASE_URL", "sqlite:////app/storage/brain_rag.db")
-    chroma_persist_dir: Path = Path(os.getenv("CHROMA_PERSIST_DIR", "/app/storage/chroma"))
-    openclaw_memory_dir: Path = Path(os.getenv("OPENCLAW_MEMORY_DIR", "/app/storage/workspaces/default"))
-    embedding_model: str = os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
-    internal_worker_token: str = os.getenv("INTERNAL_WORKER_TOKEN", "").strip()
+    data_dir: Path = DATA_DIR
+    database_url: str = (
+        os.getenv("DATABASE_URL", "").strip() or _sqlite_url(DEFAULT_DB_PATH)
+    )
+    chroma_persist_dir: Path = _resolve_path(
+        os.getenv("CHROMA_PERSIST_DIR"), DEFAULT_CHROMA_DIR
+    )
+    openclaw_memory_dir: Path = _resolve_path(
+        os.getenv("OPENCLAW_MEMORY_DIR"), DEFAULT_MEMORY_DIR
+    )
+    embedding_model: str = os.getenv(
+        "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
+    )
+    internal_worker_token: str = load_or_create_worker_token()
     chunk_size_chars: int = int(os.getenv("RAG_CHUNK_SIZE", "1200"))
     chunk_overlap_chars: int = int(os.getenv("RAG_CHUNK_OVERLAP", "180"))
+    max_request_bytes: int = int(os.getenv("PYTHON_WORKER_MAX_BODY_BYTES", str(16 * 1024 * 1024)))
+
+    def ensure_dirs(self) -> None:
+        """Cria diretórios de dados antes de abrir SQLite/ChromaDB."""
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.chroma_persist_dir.mkdir(parents=True, exist_ok=True)
+        self.openclaw_memory_dir.mkdir(parents=True, exist_ok=True)
+        if self.database_url.startswith("sqlite:///"):
+            raw_path = self.database_url.replace("sqlite:///", "", 1)
+            Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
 
     def configured_providers(self) -> dict[str, bool]:
         """Informa apenas presença booleana de chaves externas configuradas no ambiente."""

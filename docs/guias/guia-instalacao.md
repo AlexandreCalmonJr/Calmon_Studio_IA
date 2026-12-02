@@ -20,11 +20,18 @@
   2. caso contrário, o Node inicia `python -m uvicorn` usando o `.venv` do projeto quando existir (`PYTHON_BIN` sobrescreve);
   3. em caso de queda, reinicia com backoff (1s → 2s → 5s → 10s, até 3 tentativas);
   4. ao encerrar o Node (`Ctrl+C`), o Python também é encerrado.
-- Antes do primeiro uso, instale as dependências Python:
+- Antes do primeiro uso, instale as dependências Python (cria/valida o `.venv` automaticamente):
   ```cmd
-  npm run sidecar:install
+  npm run sidecar:install          # perfil core (rápido): FastAPI, SQLAlchemy, httpx
+  npm run sidecar:install:full     # perfil completo: + ChromaDB, LangGraph, embeddings, TTS
+  npm run sidecar:check            # valida o ambiente sem instalar
   ```
+  - Requer **Python 3.11 ou 3.12** (3.12 é o alvo recomendado). Versões muito novas (3.13+) podem não ter wheels para `chromadb`/`onnxruntime`.
+  - O instalador prefere `py -3.12`, depois `py -3.11`; `PYTHON_BIN` força um binário específico.
+  - Ele é idempotente: só reinstala quando o `requirements` muda (`--force` força).
 - Desativar o autostart: `CALMON_ENABLE_PYTHON_WORKER=0`.
+- **URL do worker:** `PYTHON_SIDECAR_URL` e `PYTHON_WORKER_URL` são aceitas (a primeira tem precedência). Padrão: `http://127.0.0.1:8001`.
+- **Dados e token:** o worker grava em `.jarvis-brain/python-worker/` (SQLite, ChromaDB e `.worker-token`). O token é gerado automaticamente e compartilhado com o Node — o worker recusa requisições sem ele.
 - Status em tempo real: `GET /api/v1/system/sidecar` (também aparece em `/api/v1/system/health/details` e em `/api/v1/voice/engines`).
 - Controle pela interface: **Configurações → Modelos & Provedores → Provedores & API Keys → “Python Worker / Sidecar”** com botões **Iniciar / Parar / Atualizar** (perfil admin ou developer).
 - O desktop (Electron) também inicia o worker automaticamente.
