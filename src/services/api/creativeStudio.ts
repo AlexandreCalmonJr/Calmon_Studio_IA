@@ -10,10 +10,30 @@ export interface MusicTrack {
   watchUrl: string;
   embedUrl: string;
   query: string;
+  embeddable?: boolean;
+  playbackBlocked?: boolean;
+}
+
+/** Prévia de ~30s usada quando o YouTube exige login/anti-bot. */
+export interface MusicPreview {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string;
+  coverUrl?: string;
+  previewUrl: string;
+  durationSeconds: number;
+  source: 'deezer';
+  sourceUrl: string;
+}
+
+export interface ResolvedMusic {
+  track: MusicTrack;
+  previews: MusicPreview[];
 }
 
 /** Busca a primeira faixa do YouTube para o termo informado. */
-export async function resolveMusicTrack(query: string): Promise<MusicTrack> {
+export async function resolveMusicTrack(query: string): Promise<ResolvedMusic> {
   const res = await apiFetch(`${API_BASE}/media/youtube/search?q=${encodeURIComponent(query)}`, {
     credentials: 'include',
   });
@@ -21,7 +41,10 @@ export async function resolveMusicTrack(query: string): Promise<MusicTrack> {
   if (!res.ok || !payload?.track) {
     throw new Error(payload?.error || 'Não foi possível encontrar a música.');
   }
-  return payload.track as MusicTrack;
+  return {
+    track: payload.track as MusicTrack,
+    previews: Array.isArray(payload.previews) ? (payload.previews as MusicPreview[]) : [],
+  };
 }
 
 export interface StudioImageAsset {

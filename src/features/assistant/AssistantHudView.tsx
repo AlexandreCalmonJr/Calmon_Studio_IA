@@ -62,7 +62,7 @@ import {
 } from '../../services/browserSpeech';
 import { MusicPlayerCard } from './MusicPlayerCard';
 import { extractMusicQuery, isMusicStopCommand } from '../../services/musicIntent';
-import { resolveMusicTrack, type MusicTrack } from '../../services/api/creativeStudio';
+import { resolveMusicTrack, type MusicPreview, type MusicTrack } from '../../services/api/creativeStudio';
 
 export interface MaestroHudResponse {
   reply: string;
@@ -183,6 +183,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [voiceState, setVoiceState] = useState<'ready' | 'speaking' | 'fallback' | 'error'>('ready');
   const [isSpeakingAudio, setIsSpeakingAudio] = useState(false);
   const [musicTrack, setMusicTrack] = useState<MusicTrack | null>(null);
+  const [musicPreviews, setMusicPreviews] = useState<MusicPreview[]>([]);
   const [musicStatus, setMusicStatus] = useState<'idle' | 'loading' | 'playing' | 'error'>('idle');
   const [musicError, setMusicError] = useState<string | null>(null);
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
@@ -353,7 +354,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
   const speakHudText = useCallback(
     async (text: string) => {
-      if (muted || !text.trim()) return;
+      if (muted || !text.trim()) {
+        // Sem fala: evita o núcleo travado em "Falando".
+        setCoreState((prev) => (prev === 'SPEAKING' ? (isOnline ? 'IDLE' : 'OFFLINE') : prev));
+        return;
+      }
       stopSpeaking();
       const sessionId = speechSessionRef.current;
       let usedFallback = false;
@@ -443,6 +448,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const stopMusic = useCallback(
     (announce = true) => {
       setMusicTrack(null);
+      setMusicPreviews([]);
       setMusicStatus('idle');
       setMusicError(null);
       if (announce) {
@@ -450,8 +456,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         setLiveAssistantCaption(message);
         void speakHudText(message);
       }
+      // Garante que o núcleo volte ao repouso mesmo com o assistente mudo
+      // (sem áudio, `speakHudText` retorna sem atualizar o estado).
+      setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
     },
-    [speakHudText]
+    [isOnline, speakHudText]
   );
 
   const playMusic = useCallback(
@@ -461,11 +470,16 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       setCoreState('EXECUTING');
       setLiveAssistantCaption(`Procurando "${query}" no YouTube...`);
       try {
-        const track = await resolveMusicTrack(query);
+        const resolved = await resolveMusicTrack(query);
+        const track = resolved.track;
         setMusicTrack(track);
+        setMusicPreviews(resolved.previews);
         setMusicStatus('playing');
         setCoreState('SPEAKING');
-        const caption = `Tocando ${track.title}, de ${track.author}.`;
+        const caption =
+          track.playbackBlocked && resolved.previews.length > 0
+            ? `O YouTube pediu login nesta rede. Tocando uma prévia de ${track.title}, de ${track.author}, pelo Deezer.`
+            : `Tocando ${track.title}, de ${track.author}.`;
         setLiveAssistantCaption(caption);
         void speakHudText(caption);
       } catch (err) {
@@ -1211,6 +1225,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           {musicTrack && (
             <MusicPlayerCard
               track={musicTrack}
+              previews={musicPreviews}
               onStop={() => stopMusic()}
               onSpeak={() =>
                 void speakHudText(

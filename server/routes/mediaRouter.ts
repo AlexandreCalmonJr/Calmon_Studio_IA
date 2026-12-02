@@ -23,7 +23,8 @@ import {
   startStudioVideoJob,
 } from '../mediaEngine.ts';
 import { isGeminiApiConfigured } from '../hybridAiEngine.ts';
-import { resolveYouTubeTrack } from '../musicResolver.ts';
+import { isYouTubePlaybackBlocked, resolveYouTubeTrack } from '../musicResolver.ts';
+import { searchDeezerPreviews } from '../musicPreview.ts';
 
 export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Router {
   const router = express.Router();
@@ -120,7 +121,9 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
   });
 
   // Player de música: resolve um termo em um vídeo do YouTube e devolve a URL
-  // de embed com autoplay para o HUD tocar sem sair do app.
+  // de embed com autoplay para o HUD tocar sem sair do app. Se o YouTube
+  // exigir login/anti-bot nesta rede, devolve também prévias do Deezer para o
+  // assistente não ficar mudo.
   router.get('/media/youtube/search', requireAuth, async (req: Request, res: Response) => {
     try {
       const query = String(req.query.q || req.query.query || '').trim();
@@ -133,7 +136,18 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
         res.status(404).json({ error: `Nenhum vídeo encontrado para "${query}".` });
         return;
       }
-      res.json({ track });
+
+      const playbackBlocked = await isYouTubePlaybackBlocked(track.videoId);
+      let previews: Awaited<ReturnType<typeof searchDeezerPreviews>> = [];
+      if (playbackBlocked || track.embeddable === false) {
+        try {
+          previews = await searchDeezerPreviews(query, 10);
+        } catch {
+          previews = [];
+        }
+      }
+
+      res.json({ track: { ...track, playbackBlocked }, previews });
     } catch (err: any) {
       res.status(502).json({
         error: err?.message || 'Não foi possível consultar o YouTube agora.',

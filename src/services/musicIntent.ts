@@ -49,8 +49,20 @@ export function isMusicStopCommand(rawText: string): boolean {
   return STOP_WORDS.test(String(rawText || ''));
 }
 
-/** URL de embed com autoplay e privacidade (youtube-nocookie). */
-export function buildYouTubeEmbedUrl(videoId: string, autoplay = true): string {
+/**
+ * URL de embed com autoplay.
+ *
+ * Usa `www.youtube.com` (e não `youtube-nocookie`) para aproveitar a sessão
+ * do Google quando existir: no modo nocookie o embed nunca envia cookies e o
+ * YouTube costuma exibir o aviso de "faça login para confirmar que você não é
+ * um bot".
+ */
+export function buildYouTubeEmbedUrl(
+  videoId: string,
+  autoplay = true,
+  origin?: string,
+  host: 'youtube' | 'nocookie' = 'youtube'
+): string {
   const clean = String(videoId || '').trim();
   if (!/^[a-zA-Z0-9_-]{11}$/.test(clean)) return '';
   const params = new URLSearchParams({
@@ -59,8 +71,15 @@ export function buildYouTubeEmbedUrl(videoId: string, autoplay = true): string {
     modestbranding: '1',
     playsinline: '1',
     enablejsapi: '1',
+    hl: 'pt',
   });
-  return `https://www.youtube-nocookie.com/embed/${clean}?${params.toString()}`;
+  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)) {
+    params.set('origin', origin);
+    params.set('widget_referrer', origin);
+  }
+  const base =
+    host === 'nocookie' ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
+  return `${base}/embed/${clean}?${params.toString()}`;
 }
 
 /** Extrai o `videoId` de URLs do YouTube (watch, youtu.be, shorts, embed). */

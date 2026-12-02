@@ -17,6 +17,10 @@ export interface ResolvedYouTubeTrack {
   watchUrl: string;
   embedUrl: string;
   query: string;
+  /** `true` quando o oEmbed confirmou que o vídeo permite incorporação. */
+  embeddable?: boolean;
+  /** `true` quando o YouTube exige login/anti-bot nesta rede. */
+  playbackBlocked?: boolean;
   cached?: boolean;
 }
 
@@ -46,7 +50,11 @@ export function extractYouTubeVideoIds(html: string, limit = 8): string[] {
   return ids;
 }
 
-export function buildYouTubeEmbedUrl(videoId: string, autoplay = true): string {
+export function buildYouTubeEmbedUrl(
+  videoId: string,
+  autoplay = true,
+  origin?: string
+): string {
   const clean = String(videoId || '').trim();
   if (!/^[a-zA-Z0-9_-]{11}$/.test(clean)) return '';
   const params = new URLSearchParams({
@@ -56,11 +64,84 @@ export function buildYouTubeEmbedUrl(videoId: string, autoplay = true): string {
     playsinline: '1',
     enablejsapi: '1',
   });
+  // `origin` ajuda o YouTube a autorizar o embed fora do domínio dele
+  // (localhost/Electron), evitando o aviso de "conteúdo bloqueado".
+  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)) {
+    params.set('origin', origin);
+  }
   return `https://www.youtube-nocookie.com/embed/${clean}?${params.toString()}`;
 }
 
 interface ResolveDeps {
   fetchImpl?: typeof fetch;
+}
+
+/** Chave pública do player web do YouTube (usada pelo próprio site). */
+const INNERTUBE_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+let playbackBlockedUntil = 0;
+
+/**
+ * Detecta se o YouTube está exigindo login/anti-bot para tocar nesta rede.
+ *
+ * Consulta o endpoint interno do player (o mesmo usado pela página do
+ * YouTube). Quando a resposta é `LOGIN_REQUIRED` com o aviso de "não é um
+ * bot", sabemos que o iframe também vai exibir o bloqueio — e o app pode
+ * trocar para o player de prévia em vez de mostrar um erro.
+ */
+export async function isYouTubePlaybackBlocked(
+  videoId: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<boolean> {
+  if (Date.now() < playbackBlockedUntil) return true;
+  const clean = String(videoId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(clean)) return false;
+  try {
+    const resp = await fetchImpl(
+      `https://www.youtube.com/youtubei/v1/player?key=${INNERTUBE_KEY}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+          'Accept-Language': 'pt-BR,pt;q=0.9',
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: 'WEB',
+              clientVersion: '2.20250210.01.00',
+              hl: 'pt',
+              gl: 'BR',
+            },
+          },
+          videoId: clean,
+          contentCheckOk: true,
+          racyCheckOk: true,
+        }),
+        signal: AbortSignal.timeout(6000),
+      }
+    );
+    if (!resp.ok) return false;
+    const data = (await resp.json()) as {
+      playabilityStatus?: { status?: string; reason?: string };
+    };
+    const status = String(data?.playabilityStatus?.status || '');
+    const reason = String(data?.playabilityStatus?.reason || '');
+    const blocked =
+      status === 'LOGIN_REQUIRED' ||
+      /not a bot|não é um bot|nao e um bot|faça login|sign in to confirm/i.test(reason);
+    if (blocked) playbackBlockedUntil = Date.now() + 5 * 60_000;
+    return blocked;
+  } catch {
+    // Falha de rede não deve impedir o player normal.
+    return false;
+  }
+}
+
+/** Limpa o cache do detector (usado nos testes). */
+export function resetYouTubePlaybackBlockCache(): void {
+  playbackBlockedUntil = 0;
 }
 
 function cleanQuery(query: string): string {
@@ -100,25 +181,35 @@ export async function resolveYouTubeTrack(
   }
 
   const html = await searchResp.text();
-  const [videoId] = extractYouTubeVideoIds(html, 5);
-  if (!videoId) return null;
+  const candidates = extractYouTubeVideoIds(html, 8);
+  if (candidates.length === 0) return null;
 
+  // Percorre os candidatos até achar um vídeo que permita incorporação.
+  // O oEmbed responde 401/404 para vídeos com embed desativado ou removidos,
+  // o que evita o player exibir "conteúdo bloqueado".
+  let videoId = candidates[0];
   let title = query;
   let author = 'YouTube';
-  try {
-    const oembedResp = await fetchImpl(
-      `https://www.youtube.com/oembed?url=${encodeURIComponent(
-        `https://www.youtube.com/watch?v=${videoId}`
-      )}&format=json`,
-      { signal: AbortSignal.timeout(5000) }
-    );
-    if (oembedResp.ok) {
+  let embeddable = false;
+
+  for (const candidate of candidates.slice(0, 5)) {
+    try {
+      const oembedResp = await fetchImpl(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(
+          `https://www.youtube.com/watch?v=${candidate}`
+        )}&format=json`,
+        { signal: AbortSignal.timeout(5000) }
+      );
+      if (!oembedResp.ok) continue;
       const data = (await oembedResp.json()) as { title?: string; author_name?: string };
+      videoId = candidate;
       if (data.title) title = data.title;
       if (data.author_name) author = data.author_name;
+      embeddable = true;
+      break;
+    } catch {
+      // tenta o próximo candidato
     }
-  } catch {
-    // mantém título genérico; o player ainda funciona
   }
 
   const track: ResolvedYouTubeTrack = {
@@ -128,6 +219,7 @@ export async function resolveYouTubeTrack(
     watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
     embedUrl: buildYouTubeEmbedUrl(videoId, true),
     query,
+    embeddable,
   };
 
   cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, track });
