@@ -13,6 +13,7 @@ import {
   IdeCheckpointServer,
   SentinelIncidentServer,
   persistStateNamespace,
+  recordAuditEntry,
 } from '../state/serverState.ts';
 import { resolveSafeProjectFilePath } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
@@ -521,15 +522,16 @@ ${original}
     };
     serverState.ideCheckpoints.unshift(checkpoint);
 
-    serverState.auditLogs.unshift({
-      id: serverState.auditLogs.length + 1,
-      timestamp: nowIso(),
-      actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
-      action: 'ide.apply_diff',
-      resource: filePath,
-      status: 'success',
-      details: `Checkpoint ${checkpoint.id} criado (${label})`,
-    });
+    recordAuditEntry(
+      {
+        actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
+        action: 'ide.apply_diff',
+        resource: filePath,
+        status: 'success',
+        details: `Checkpoint ${checkpoint.id} criado (${label})`,
+      },
+      store,
+    );
 
     persistWorkspace();
     broadcastRealtimeEvent('ide_checkpoint_created', { checkpoint, file_path: filePath });
@@ -564,15 +566,16 @@ ${original}
     };
     serverState.ideCheckpoints.unshift(revertCheckpoint);
 
-    serverState.auditLogs.unshift({
-      id: serverState.auditLogs.length + 1,
-      timestamp: nowIso(),
-      actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
-      action: 'ide.restore_checkpoint',
-      resource: file.path,
-      status: 'success',
-      details: `Rollback executado a partir do checkpoint ${checkpoint.id}`,
-    });
+    recordAuditEntry(
+      {
+        actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
+        action: 'ide.restore_checkpoint',
+        resource: file.path,
+        status: 'success',
+        details: `Rollback executado a partir do checkpoint ${checkpoint.id}`,
+      },
+      store,
+    );
 
     persistWorkspace();
     broadcastRealtimeEvent('ide_checkpoint_created', { checkpoint: revertCheckpoint, file_path: file.path });

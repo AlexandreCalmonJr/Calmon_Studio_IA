@@ -11,6 +11,8 @@ import {
   serverState,
   broadcastRealtimeEvent,
   nowIso,
+  recordApprovalEntry,
+  recordAuditEntry,
   UserAccount,
 } from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
@@ -256,7 +258,7 @@ public class JarvisMediaKey {
     ) {
       if (!biometricApproved || user?.role !== 'admin') {
         const approvalId = `apr_remote_${Date.now().toString(36)}`;
-        serverState.approvals.unshift({
+        recordApprovalEntry({
           id: approvalId,
           task_id: `remote_${action}`,
           agent_role: 'system_admin',
@@ -266,7 +268,7 @@ public class JarvisMediaKey {
           risk_level: 'high',
           status: 'pending',
           created_at: nowIso(),
-        } as any);
+        });
         broadcastRealtimeEvent('approval_requested', { id: approvalId, action, actor });
         res.status(202).json({
           ok: false,
@@ -278,9 +280,7 @@ public class JarvisMediaKey {
         return;
       }
 
-      serverState.auditLogs.unshift({
-        id: serverState.auditLogs.length + 1,
-        timestamp: nowIso(),
+      recordAuditEntry({
         actor,
         action: `remote.admin.${action}`,
         resource: os.hostname(),

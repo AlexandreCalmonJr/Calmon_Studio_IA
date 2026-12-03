@@ -1655,3 +1655,66 @@ export { persistStateNamespace, persistAllUsersAndProfiles };
 export function hydrateServerStateFromSqlite(store: LocalSqliteBrainStore): void {
   hydrateStateFromSqlite(store, serverState, appendServerLog);
 }
+
+export const MAX_MEMORY_AUDIT_LOGS = 2_000;
+export const MAX_MEMORY_APPROVALS = 500;
+
+export interface AuditEntryInput {
+  timestamp?: string;
+  actor: string;
+  action?: string;
+  operation?: string;
+  resource?: string;
+  status?: string;
+  severity?: string;
+  details: string;
+}
+
+/**
+ * Records an audit entry in the bounded in-memory cache (capped at 2,000)
+ * and persists it to SQLite (source of truth) when a store is provided.
+ */
+export function recordAuditEntry(entry: AuditEntryInput, store?: LocalSqliteBrainStore): void {
+  const timestamp = entry.timestamp || nowIso();
+  const action = entry.action || entry.operation || 'system_event';
+  const record = {
+    id: `aud_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    timestamp,
+    actor: entry.actor,
+    action: entry.action,
+    operation: entry.operation,
+    resource: entry.resource,
+    status: entry.status || 'recorded',
+    severity: entry.severity || 'info',
+    details: entry.details,
+  };
+  serverState.auditLogs.unshift(record);
+  if (serverState.auditLogs.length > MAX_MEMORY_AUDIT_LOGS) {
+    serverState.auditLogs.length = MAX_MEMORY_AUDIT_LOGS;
+  }
+  if (store) {
+    store.appendAuditLog({
+      action,
+      actor: entry.actor,
+      resource: entry.resource || action,
+      detail: entry.details,
+    });
+  }
+}
+
+/**
+ * Prepends an approval item to the bounded in-memory cache (capped at 500)
+ * and persists the approvals namespace to SQLite when a store is provided.
+ */
+export function recordApprovalEntry(
+  approval: Record<string, unknown>,
+  store?: LocalSqliteBrainStore,
+): void {
+  serverState.approvals.unshift(approval);
+  if (serverState.approvals.length > MAX_MEMORY_APPROVALS) {
+    serverState.approvals.length = MAX_MEMORY_APPROVALS;
+  }
+  if (store) {
+    persistStateNamespace(store, 'approvals', serverState.approvals);
+  }
+}

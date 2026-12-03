@@ -1261,10 +1261,30 @@ export class LocalSqliteBrainStore {
       .run(id, entry.action, entry.actor || 'system', entry.resource, entry.detail || '', nowIso());
   }
 
-  public listAuditLogs(limit = 30): AuditLogModel[] {
-    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 30));
-    return this.stmt('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ?')
-      .all(safeLimit) as unknown as AuditLogModel[];
+  public listAuditLogs(limit = 30, offset = 0): AuditLogModel[] {
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 30));
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    return this.stmt('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?')
+      .all(safeLimit, safeOffset) as unknown as AuditLogModel[];
+  }
+
+  public countAuditLogs(): number {
+    const row = this.stmt('SELECT COUNT(*) AS total FROM audit_logs').get() as { total: number } | undefined;
+    return Number(row?.total || 0);
+  }
+
+  public listApprovalsPaginated(
+    limit = 50,
+    offset = 0,
+  ): { total: number; items: Array<Record<string, unknown>> } {
+    const raw = this.loadStateNamespace<Array<Record<string, unknown>>>('approvals');
+    const all = Array.isArray(raw) ? raw : [];
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    return {
+      total: all.length,
+      items: all.slice(safeOffset, safeOffset + safeLimit),
+    };
   }
 
   // ==================== PERFIS ISOLADOS (HERMES / OPENCLAW) ====================

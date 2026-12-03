@@ -12,6 +12,7 @@ import {
   UserAccount,
   SentinelIncidentServer,
   persistStateNamespace,
+  recordAuditEntry,
 } from '../state/serverState.ts';
 import { requireRole } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
@@ -164,21 +165,16 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
     if (templateId === 'secret-guard') {
       serverState.vaultLocked = true;
     }
-    serverState.auditLogs.unshift({
-      id: serverState.auditLogs.length + 1,
-      timestamp: nowIso(),
-      actor,
-      action: 'security.apply_policy',
-      resource: `${projectId}:${templateId}`,
-      status: 'success',
-      details: `Política "${templateId}" aplicada ao projeto "${projectId}".`,
-    });
-    store?.appendAuditLog({
-      action: 'security.apply_policy',
-      actor,
-      resource: `${projectId}:${templateId}`,
-      detail: `Política "${templateId}" aplicada ao projeto "${projectId}".`,
-    });
+    recordAuditEntry(
+      {
+        actor,
+        action: 'security.apply_policy',
+        resource: `${projectId}:${templateId}`,
+        status: 'success',
+        details: `Política "${templateId}" aplicada ao projeto "${projectId}".`,
+      },
+      store,
+    );
     persistSecurity();
     res.json({
       status: 'applied',
@@ -219,15 +215,16 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
     }
     rule.updated_at = nowIso();
 
-    serverState.auditLogs.unshift({
-      id: serverState.auditLogs.length + 1,
-      timestamp: nowIso(),
-      actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
-      action: 'security.update_permission_matrix',
-      resource: `${rule.proper_name} (${rule.folder_scope})`,
-      status: 'success',
-      details: `Modo atualizado para ${rule.mode}`,
-    });
+    recordAuditEntry(
+      {
+        actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
+        action: 'security.update_permission_matrix',
+        resource: `${rule.proper_name} (${rule.folder_scope})`,
+        status: 'success',
+        details: `Modo atualizado para ${rule.mode}`,
+      },
+      store,
+    );
 
     persistSecurity();
     res.json(rule);
@@ -264,15 +261,16 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
       serverState.sentinelIncidents.unshift(incident);
       broadcastRealtimeEvent('sentinel_incident', incident);
 
-      serverState.auditLogs.unshift({
-        id: serverState.auditLogs.length + 1,
-        timestamp: nowIso(),
-        actor: 'kira_sentinela',
-        action: 'sentinel.threat_detected',
-        resource: sourceName,
-        status: 'warning',
-        details: `${scan.severity.toUpperCase()} (${scan.risk_score}/100): ${scan.headline}`,
-      });
+      recordAuditEntry(
+        {
+          actor: 'kira_sentinela',
+          action: 'sentinel.threat_detected',
+          resource: sourceName,
+          status: 'warning',
+          details: `${scan.severity.toUpperCase()} (${scan.risk_score}/100): ${scan.headline}`,
+        },
+        store,
+      );
       persistSecurity();
     }
 
@@ -313,15 +311,16 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
       incident.playbook_applied = 'dismiss';
     }
 
-    serverState.auditLogs.unshift({
-      id: serverState.auditLogs.length + 1,
-      timestamp: nowIso(),
-      actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
-      action: `sentinel.playbook.${playbook}`,
-      resource: incident.id,
-      status: 'success',
-      details: `Playbook ${playbook} executado para "${incident.title}"`,
-    });
+    recordAuditEntry(
+      {
+        actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
+        action: `sentinel.playbook.${playbook}`,
+        resource: incident.id,
+        status: 'success',
+        details: `Playbook ${playbook} executado para "${incident.title}"`,
+      },
+      store,
+    );
 
     persistSecurity();
     broadcastRealtimeEvent('sentinel_incident', incident);

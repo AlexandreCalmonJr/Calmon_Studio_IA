@@ -14,6 +14,7 @@ import {
   getPushConfigPayload,
   getCompanionStatePayload,
   createFreshPairingSession,
+  recordAuditEntry,
   PORT,
   UserAccount,
   RemoteCommandServer,
@@ -972,9 +973,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
     };
     serverState.remoteCommands.unshift(record);
 
-    serverState.auditLogs.unshift({
-      id: serverState.auditLogs.length + 1,
-      timestamp: nowIso(),
+    recordAuditEntry({
       actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
       action: 'companion.remote_command',
       resource: device.name,
