@@ -1,29 +1,52 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import {
-  getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut,
-  User as FirebaseUser,
-} from 'firebase/auth';
-import {
-  getFirestore,
-  doc,
-  getDoc,
-  getDocFromServer,
-  setDoc,
-  updateDoc,
-  onSnapshot,
-  serverTimestamp,
-  Unsubscribe,
-} from 'firebase/firestore';
+import type { FirebaseApp } from 'firebase/app';
+import type { Auth, GoogleAuthProvider, User as FirebaseUser } from 'firebase/auth';
+import type { Firestore, Unsubscribe } from 'firebase/firestore';
 import firebaseConfig from '../../../firebase/firebase-applet-config.json';
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const googleAuthProvider = new GoogleAuthProvider();
-googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
+let appPromise: Promise<FirebaseApp> | null = null;
+let authPromise: Promise<Auth> | null = null;
+let dbPromise: Promise<Firestore> | null = null;
+let googleProviderPromise: Promise<GoogleAuthProvider> | null = null;
+let cachedAuth: Auth | null = null;
+
+async function getFirebaseApp(): Promise<FirebaseApp> {
+  if (!appPromise) {
+    appPromise = import('firebase/app').then(({ initializeApp, getApps, getApp }) =>
+      getApps().length > 0 ? getApp() : initializeApp(firebaseConfig),
+    );
+  }
+  return appPromise;
+}
+
+export async function getFirebaseAuth(): Promise<Auth> {
+  if (!authPromise) {
+    authPromise = Promise.all([getFirebaseApp(), import('firebase/auth')]).then(([app, { getAuth }]) => {
+      cachedAuth = getAuth(app);
+      return cachedAuth;
+    });
+  }
+  return authPromise;
+}
+
+async function getGoogleProvider(): Promise<GoogleAuthProvider> {
+  if (!googleProviderPromise) {
+    googleProviderPromise = import('firebase/auth').then(({ GoogleAuthProvider }) => {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      return provider;
+    });
+  }
+  return googleProviderPromise;
+}
+
+async function getFirestoreDb(): Promise<Firestore> {
+  if (!dbPromise) {
+    dbPromise = Promise.all([getFirebaseApp(), import('firebase/firestore')]).then(([app, { getFirestore }]) =>
+      getFirestore(app, firebaseConfig.firestoreDatabaseId),
+    );
+  }
+  return dbPromise;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -54,18 +77,19 @@ export interface FirestoreErrorInfo {
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
-  path: string | null
+  path: string | null,
 ): never {
+  const currentUser = cachedAuth?.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: currentUser?.uid,
+      email: currentUser?.email,
+      emailVerified: currentUser?.emailVerified,
+      isAnonymous: currentUser?.isAnonymous,
+      tenantId: currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -76,18 +100,6 @@ export function handleFirestoreError(
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
-
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-void testConnection();
 
 export interface FirestoreUserIdentity {
   ownerId: string;
@@ -110,47 +122,81 @@ export interface FirestoreUserPrivateProfile {
 }
 
 export async function signInWithGooglePopup(): Promise<FirebaseUser> {
-  const result = await signInWithPopup(auth, googleAuthProvider);
+  const [authInstance, provider, { signInWithPopup }] = await Promise.all([
+    getFirebaseAuth(),
+    getGoogleProvider(),
+    import('firebase/auth'),
+  ]);
+  const result = await signInWithPopup(authInstance, provider);
   return result.user;
 }
 
 export async function signOutFirebase(): Promise<void> {
-  if (auth.currentUser) {
-    await signOut(auth);
-  }
+  if (!cachedAuth?.currentUser) return;
+  const { signOut } = await import('firebase/auth');
+  await signOut(cachedAuth);
+}
+
+export async function observeFirebaseAuthState(
+  callback: (user: FirebaseUser | null) => void,
+): Promise<Unsubscribe> {
+  const [authInstance, { onAuthStateChanged }] = await Promise.all([
+    getFirebaseAuth(),
+    import('firebase/auth'),
+  ]);
+  return onAuthStateChanged(authInstance, callback);
 }
 
 export function subscribeUserIdentity(
   userId: string,
   onData: (data: FirestoreUserIdentity | null) => void,
-  onError?: (err: Error) => void
+  onError?: (err: Error) => void,
 ): Unsubscribe {
-  const path = `users/${userId}`;
-  const ref = doc(db, 'users', userId);
-  return onSnapshot(
-    ref,
-    (snapshot) => {
-      if (!snapshot.exists()) {
-        onData(null);
-        return;
-      }
-      onData(snapshot.data() as FirestoreUserIdentity);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.GET, path);
-      } catch (wrapped) {
-        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
+  let cancelled = false;
+  let innerUnsub: Unsubscribe | null = null;
+
+  void Promise.all([getFirestoreDb(), import('firebase/firestore')])
+    .then(([db, { doc, onSnapshot }]) => {
+      if (cancelled) return;
+      const path = `users/${userId}`;
+      const ref = doc(db, 'users', userId);
+      innerUnsub = onSnapshot(
+        ref,
+        (snapshot) => {
+          if (!snapshot.exists()) {
+            onData(null);
+            return;
+          }
+          onData(snapshot.data() as FirestoreUserIdentity);
+        },
+        (error) => {
+          try {
+            handleFirestoreError(error, OperationType.GET, path);
+          } catch (wrapped) {
+            onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+          }
+        },
+      );
+    })
+    .catch((err) => {
+      onError?.(err instanceof Error ? err : new Error(String(err)));
+    });
+
+  return () => {
+    cancelled = true;
+    innerUnsub?.();
+  };
 }
 
 export async function upsertUserIdentity(
   userId: string,
-  data: Omit<FirestoreUserIdentity, 'ownerId'>
+  data: Omit<FirestoreUserIdentity, 'ownerId'>,
 ): Promise<void> {
   const path = `users/${userId}`;
+  const [db, { doc, getDoc, setDoc, updateDoc, serverTimestamp }] = await Promise.all([
+    getFirestoreDb(),
+    import('firebase/firestore'),
+  ]);
   const ref = doc(db, 'users', userId);
   try {
     const snap = await getDoc(ref);
@@ -184,9 +230,13 @@ export async function upsertUserIdentity(
 
 export async function upsertUserPrivateProfile(
   userId: string,
-  data: Omit<FirestoreUserPrivateProfile, 'ownerId'>
+  data: Omit<FirestoreUserPrivateProfile, 'ownerId'>,
 ): Promise<void> {
   const path = `users/${userId}/private/profile`;
+  const [db, { doc, getDoc, setDoc, updateDoc, serverTimestamp }] = await Promise.all([
+    getFirestoreDb(),
+    import('firebase/firestore'),
+  ]);
   const ref = doc(db, 'users', userId, 'private', 'profile');
   try {
     const snap = await getDoc(ref);

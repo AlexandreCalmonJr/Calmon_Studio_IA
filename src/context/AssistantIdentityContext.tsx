@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   DEFAULT_ASSISTANT_NAME,
   WorkspaceExperienceMode,
@@ -13,12 +13,6 @@ import {
   saveUserProfile,
   UserProfileData,
 } from '../shared/common/UserProfileModal';
-import {
-  auth,
-  subscribeUserIdentity,
-  upsertUserIdentity,
-  upsertUserPrivateProfile,
-} from '../services/security/firebase';
 
 export interface AssistantIdentityContextValue {
   assistantName: string;
@@ -59,7 +53,7 @@ export const AssistantIdentityProvider: React.FC<{ children: React.ReactNode }> 
   const [experienceMode, setExperienceModeState] = useState<WorkspaceExperienceMode>(() =>
     normalizeExperienceMode(getUserProfile().experienceMode || readStoredMode())
   );
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(() => auth.currentUser);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [syncedWithCloud, setSyncedWithCloud] = useState(false);
 
   // Sync dynamic document title with assistant name
@@ -112,54 +106,69 @@ export const AssistantIdentityProvider: React.FC<{ children: React.ReactNode }> 
 
   // Listen to Firebase Auth state & real-time Firestore identity document
   useEffect(() => {
+    let cancelled = false;
+    let unsubAuth: (() => void) | null = null;
     let unsubDoc: (() => void) | null = null;
 
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
-      if (unsubDoc) {
-        unsubDoc();
-        unsubDoc = null;
-      }
-      if (!user) {
-        setSyncedWithCloud(false);
-        return;
-      }
-
-      unsubDoc = subscribeUserIdentity(
-        user.uid,
-        (docData) => {
-          setSyncedWithCloud(true);
-          if (docData) {
-            const current = getUserProfile();
-            applyMergedProfile({
-              ...current,
-              displayName: docData.displayName || current.displayName,
-              assistantName: normalizeAssistantName(docData.assistantName),
-              assistantGreeting: docData.assistantGreeting ?? current.assistantGreeting,
-              experienceMode: normalizeExperienceMode(docData.experienceMode),
-              avatarIcon: docData.avatarIcon || current.avatarIcon,
-            });
-          } else if (user.emailVerified) {
-            const current = getUserProfile();
-            void upsertUserIdentity(user.uid, {
-              displayName: user.displayName || current.displayName || 'Usuário',
-              assistantName: normalizeAssistantName(current.assistantName),
-              assistantGreeting: current.assistantGreeting || '',
-              experienceMode: normalizeExperienceMode(current.experienceMode || readStoredMode()),
-              avatarIcon: current.avatarIcon || (user.displayName?.[0]?.toUpperCase() ?? 'J'),
-              accentTheme: 'orange',
-            }).catch(() => {});
+    void import('../services/security/firebase').then(
+      ({ observeFirebaseAuthState, subscribeUserIdentity, upsertUserIdentity }) => {
+        if (cancelled) return;
+        void observeFirebaseAuthState((user) => {
+          if (cancelled) return;
+          setFirebaseUser(user);
+          if (unsubDoc) {
+            unsubDoc();
+            unsubDoc = null;
           }
-        },
-        () => {
-          setSyncedWithCloud(false);
-        }
-      );
-    });
+          if (!user) {
+            setSyncedWithCloud(false);
+            return;
+          }
+
+          unsubDoc = subscribeUserIdentity(
+            user.uid,
+            (docData) => {
+              setSyncedWithCloud(true);
+              if (docData) {
+                const current = getUserProfile();
+                applyMergedProfile({
+                  ...current,
+                  displayName: docData.displayName || current.displayName,
+                  assistantName: normalizeAssistantName(docData.assistantName),
+                  assistantGreeting: docData.assistantGreeting ?? current.assistantGreeting,
+                  experienceMode: normalizeExperienceMode(docData.experienceMode),
+                  avatarIcon: docData.avatarIcon || current.avatarIcon,
+                });
+              } else if (user.emailVerified) {
+                const current = getUserProfile();
+                void upsertUserIdentity(user.uid, {
+                  displayName: user.displayName || current.displayName || 'Usuário',
+                  assistantName: normalizeAssistantName(current.assistantName),
+                  assistantGreeting: current.assistantGreeting || '',
+                  experienceMode: normalizeExperienceMode(current.experienceMode || readStoredMode()),
+                  avatarIcon: current.avatarIcon || (user.displayName?.[0]?.toUpperCase() ?? 'J'),
+                  accentTheme: 'orange',
+                }).catch(() => {});
+              }
+            },
+            () => {
+              setSyncedWithCloud(false);
+            },
+          );
+        }).then((unsub) => {
+          if (cancelled) {
+            unsub();
+          } else {
+            unsubAuth = unsub;
+          }
+        });
+      },
+    );
 
     return () => {
-      unsubAuth();
-      if (unsubDoc) unsubDoc();
+      cancelled = true;
+      unsubAuth?.();
+      unsubDoc?.();
     };
   }, [applyMergedProfile]);
 
@@ -184,19 +193,21 @@ export const AssistantIdentityProvider: React.FC<{ children: React.ReactNode }> 
       } catch {}
 
       // Persist to Firestore when signed in with a verified Firebase account
-      const activeUser = auth.currentUser;
-      if (activeUser && activeUser.emailVerified) {
+      if (firebaseUser && firebaseUser.emailVerified) {
         try {
-          await upsertUserIdentity(activeUser.uid, {
-            displayName: nextProfile.displayName || activeUser.displayName || 'Usuário',
+          const { upsertUserIdentity, upsertUserPrivateProfile } = await import(
+            '../services/security/firebase'
+          );
+          await upsertUserIdentity(firebaseUser.uid, {
+            displayName: nextProfile.displayName || firebaseUser.displayName || 'Usuário',
             assistantName: normalizeAssistantName(nextProfile.assistantName),
             assistantGreeting: nextProfile.assistantGreeting || '',
             experienceMode: normalizeExperienceMode(nextProfile.experienceMode),
             avatarIcon: nextProfile.avatarIcon || 'J',
             accentTheme: 'orange',
           });
-          await upsertUserPrivateProfile(activeUser.uid, {
-            email: activeUser.email || '',
+          await upsertUserPrivateProfile(firebaseUser.uid, {
+            email: firebaseUser.email || '',
             roleTitle: nextProfile.roleTitle,
             seniorityLevel: nextProfile.seniorityLevel,
             responseStyle: nextProfile.responseStyle,
@@ -206,7 +217,7 @@ export const AssistantIdentityProvider: React.FC<{ children: React.ReactNode }> 
         } catch {}
       }
     },
-    [applyMergedProfile]
+    [applyMergedProfile, firebaseUser]
   );
 
   const setAssistantName = useCallback(

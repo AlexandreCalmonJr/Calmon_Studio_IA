@@ -40,6 +40,9 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           const norm = id.replace(/\\/g, '/');
+          if (norm.toLowerCase().includes('commonjshelpers')) {
+            return 'vendor-react';
+          }
           if (norm.includes('node_modules')) {
             if (norm.includes('/react/') || norm.includes('/react-dom/') || norm.includes('/scheduler/')) {
               return 'vendor-react';

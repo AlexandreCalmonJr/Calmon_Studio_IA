@@ -381,11 +381,14 @@ export async function startServer() {
       : path.resolve(process.cwd(), 'dist');
     app.use(
       express.static(distDir, {
-        maxAge: '1y',
-        immutable: true,
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith('.html')) {
+          const base = path.basename(filePath);
+          if (base.endsWith('.html')) {
             res.setHeader('Cache-Control', 'no-cache');
+          } else if (/\.[0-9a-f]{8,}\./.test(base) || /-[0-9a-zA-Z_-]{8,}\./.test(base)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
           }
         },
       })
