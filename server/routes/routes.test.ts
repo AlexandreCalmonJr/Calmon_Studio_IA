@@ -242,6 +242,46 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       assert.equal((await meRes.json()).must_change_password, false);
     });
 
+    await t.test('3e. Execução no Sandbox exige perfil admin (auto-registro não vira RCE)', async () => {
+      const devSessionId = 'routes-test-dev-sandbox-session';
+      sessions.set(devSessionId, {
+        session_id: devSessionId,
+        username: 'dev',
+        role: 'developer',
+        kind: 'human',
+        created_at: Date.now(),
+      });
+
+      const devRes = await fetch(`${baseUrl}/brain/sandbox/exec`, {
+        method: 'POST',
+        headers: { 'x-jarvis-session': devSessionId, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: 'node', args: ['-v'] }),
+      });
+      assert.equal(devRes.status, 403);
+
+      const devRemote = await fetch(`${baseUrl}/remote/status`, {
+        headers: { 'x-jarvis-session': devSessionId },
+      });
+      assert.equal(devRemote.status, 403);
+
+      const anonRes = await fetch(`${baseUrl}/brain/sandbox/exec`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: 'node', args: ['-v'] }),
+      });
+      assert.equal(anonRes.status, 401);
+
+      const adminRes = await fetch(`${baseUrl}/brain/sandbox/exec`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ command: 'node', args: ['-v'] }),
+      });
+      assert.equal(adminRes.status, 200);
+      assert.equal((await adminRes.json()).allowed, true);
+
+      sessions.delete(devSessionId);
+    });
+
     await t.test('4. Todos os 15 módulos de rotas respondem corretamente para sessão autenticada', async () => {
       // 1. Auth Router
       const meRes = await fetch(`${baseUrl}/auth/me`, { headers: authHeaders });

@@ -143,9 +143,22 @@ test('PluggableSandboxRunner executes allowlisted binaries and blocks dangerous 
 
     assert.equal(validateSandboxCommand('rm', ['-rf', '/']).ok, false);
     assert.equal(validateSandboxCommand('node', ['-e', 'process.exit(1)']).ok, false);
+    assert.equal(validateSandboxCommand('node', ['-p', "require('child_process').execSync('whoami')"]).ok, false);
+    assert.equal(validateSandboxCommand('node', ['--eval=process.exit(1)']).ok, false);
+    assert.equal(validateSandboxCommand('node', ['--print=1+1']).ok, false);
+    assert.equal(validateSandboxCommand('node', ['-r', './hook.js']).ok, false);
+    assert.equal(validateSandboxCommand('node', ['script.js']).ok, false);
+    assert.equal(validateSandboxCommand('python3', ['-c', 'import os']).ok, false);
+    assert.equal(validateSandboxCommand('python3', ['script.py']).ok, false);
+    assert.equal(validateSandboxCommand('git', ['-c', 'core.pager=sh', 'log']).ok, false);
+    assert.equal(validateSandboxCommand('git', ['--exec-path=/tmp', 'log']).ok, false);
     assert.equal(validateSandboxCommand('cat', ['../../etc/passwd']).ok, false);
+    assert.equal(validateSandboxCommand('cat', ['.env']).ok, false);
     assert.equal(validateSandboxCommand('git', ['push', 'origin', 'main']).ok, false);
+    assert.equal(validateSandboxCommand('git', ['bisect', 'run', 'sh']).ok, false);
     assert.equal(validateSandboxCommand('node', ['-v']).ok, true);
+    assert.equal(validateSandboxCommand('python3', ['--version']).ok, true);
+    assert.equal(validateSandboxCommand('git', ['status', '--short']).ok, true);
 
     const blocked = await runner.execute({ userId: 'admin', command: 'rm', args: ['-rf', '.'] });
     assert.equal(blocked.allowed, false);

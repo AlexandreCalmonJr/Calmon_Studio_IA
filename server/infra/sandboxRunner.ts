@@ -45,12 +45,64 @@ export interface SandboxDiagnostics {
 }
 
 const ALLOWED_BINARIES = new Set(['node', 'python3', 'git', 'ls', 'cat', 'wc', 'pwd']);
-const BLOCKED_GIT_SUBCOMMANDS = new Set(['push', 'remote', 'config', 'clean', 'reset', 'checkout', 'clone']);
-const BLOCKED_ARG_PATTERNS = [
-  /(^|\/)\.\.(\/|$)/, // path traversal
-  /\0/, // null byte
-  /^-e$|^--eval$|^--print$|^-c$/, // bloqueia eval inline arbitrário sem aprovação dedicada
+// Somente subcomandos git estritamente de leitura. Comandos como `bisect run`,
+// `difftool`, `mergetool`, `submodule` e `commit` podem executar programas externos.
+const SAFE_GIT_SUBCOMMANDS = new Set([
+  'status',
+  'log',
+  'diff',
+  'show',
+  'rev-parse',
+  'ls-files',
+  'ls-tree',
+  'grep',
+  'blame',
+  'describe',
+  'cat-file',
+  'show-ref',
+  'for-each-ref',
+]);
+const BLOCKED_GIT_FLAGS = [
+  /^-c$/,
+  /^--exec-path(?:=|$)/,
+  /^--git-dir(?:=|$)/,
+  /^--work-tree(?:=|$)/,
+  /^--ext-diff$/,
+  /^--textconv$/,
+  /^--upload-pack(?:=|$)/,
+  /^--receive-pack(?:=|$)/,
+  /^--open-files-in-pager(?:=|$)/,
 ];
+// Flags que transformam interpretadores em execução inline de código arbitrário.
+const BLOCKED_INTERPRETER_FLAGS: Record<string, RegExp[]> = {
+  node: [
+    /^-e$/,
+    /^--eval(?:=|$)/,
+    /^-p$/,
+    /^--print(?:=|$)/,
+    /^-i$/,
+    /^--interactive$/,
+    /^-r$/,
+    /^--require(?:=|$)/,
+    /^--import(?:=|$)/,
+    /^--loader(?:=|$)/,
+    /^--experimental-loader(?:=|$)/,
+    /^--input-type(?:=|$)/,
+    /^--inspect(?:-brk)?(?:=|$)/,
+    /^--run(?:=|$)/,
+  ],
+  python3: [
+    /^-c$/,
+    /^-m$/,
+    /^--command$/,
+    /^-i$/,
+    /^--inspect(?:=|$)/,
+  ],
+};
+const PATH_TRAVERSAL_PATTERN = /(^|[\\/])\.\.([\\/]|$)/;
+const NUL_PATTERN = /\0/;
+// Caminhos relativos a drive no Windows (ex.: `C:foo`) também escapam do cwd.
+const WINDOWS_DRIVE_RELATIVE_PATTERN = /^[a-zA-Z]:[^\\/]/;
 
 // Diretórios/arquivos críticos que nunca devem ser lidos ou sobrescritos por tools.
 const PROTECTED_PATH_PATTERNS = [
@@ -128,13 +180,14 @@ export function validateSandboxCommand(
     if (arg.length > 240) {
       return { ok: false, reason: 'Argumento excede o limite de 240 caracteres.' };
     }
-    if (path.isAbsolute(arg)) {
+    if (NUL_PATTERN.test(arg)) {
+      return { ok: false, reason: 'Byte nulo bloqueado pela política do Sandbox.' };
+    }
+    if (path.isAbsolute(arg) || WINDOWS_DRIVE_RELATIVE_PATTERN.test(arg)) {
       return { ok: false, reason: 'Caminhos absolutos são bloqueados no Sandbox confinado.' };
     }
-    for (const pattern of BLOCKED_ARG_PATTERNS) {
-      if (pattern.test(arg)) {
-        return { ok: false, reason: `Argumento bloqueado pela política de segurança do Sandbox: "${arg}".` };
-      }
+    if (PATH_TRAVERSAL_PATTERN.test(arg)) {
+      return { ok: false, reason: `Path traversal bloqueado pela política de segurança do Sandbox: "${arg}".` };
     }
     for (const pattern of PROTECTED_PATH_PATTERNS) {
       if (pattern.test(arg)) {
@@ -148,8 +201,35 @@ export function validateSandboxCommand(
 
   if (binary === 'git') {
     const sub = String(safeArgs[0] || '').toLowerCase();
-    if (!sub || BLOCKED_GIT_SUBCOMMANDS.has(sub)) {
-      return { ok: false, reason: `Subcomando git "${sub || '(vazio)'}" não permitido no Sandbox somente-leitura.` };
+    if (!sub || !SAFE_GIT_SUBCOMMANDS.has(sub)) {
+      return {
+        ok: false,
+        reason: `Subcomando git "${sub || '(vazio)'}" não permitido no Sandbox somente-leitura.`,
+      };
+    }
+    for (const arg of safeArgs.slice(1)) {
+      if (BLOCKED_GIT_FLAGS.some((pattern) => pattern.test(arg))) {
+        return { ok: false, reason: `Flag git bloqueada no Sandbox: "${arg}".` };
+      }
+    }
+  }
+
+  // Interpretadores só podem ser usados para checar versão. Qualquer script,
+  // expressão inline ou flag que carregue código executa arbitrário no host
+  // quando o driver é `local_confined` e por isso é bloqueado por padrão.
+  const interpreterFlags = BLOCKED_INTERPRETER_FLAGS[binary];
+  if (interpreterFlags) {
+    for (const arg of safeArgs) {
+      if (interpreterFlags.some((pattern) => pattern.test(arg))) {
+        return { ok: false, reason: `Flag de interpretador bloqueada no Sandbox: "${arg}".` };
+      }
+    }
+    const versionFlags = new Set(['-v', '--version']);
+    if (safeArgs.length === 0 || !safeArgs.every((arg) => versionFlags.has(arg))) {
+      return {
+        ok: false,
+        reason: `Uso de ${binary} no Sandbox limitado à verificação de versão (-v / --version).`,
+      };
     }
   }
 

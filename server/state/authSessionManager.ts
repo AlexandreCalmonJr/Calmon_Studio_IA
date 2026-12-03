@@ -230,6 +230,9 @@ export const users = new Map<string, UserAccount>([
 ]);
 
 export const sessions = new Map<string, SessionRecord>();
+// Mesmo TTL usado por `auth_sessions.expires_at` no SQLite (24h). Sem esta
+// checagem o cache em memória tornaria a sessão imortal após o primeiro uso.
+const SESSION_TTL_MS = 86_400_000;
 
 export const userProfiles = new Map<string, Record<string, string>>([
   [
@@ -283,7 +286,19 @@ export function getSessionFromReq(req: Request): SessionRecord | null {
   const sid = cookies[SESSION_COOKIE] || headerToken || bearerToken;
   if (!sid) return null;
   const cached = sessions.get(sid);
-  if (cached) return cached;
+  if (cached) {
+    const createdAt = Number(cached.created_at);
+    // Sessões legadas sem created_at numérico continuam válidas; só aplicamos
+    // o TTL quando há um timestamp confiável para comparar.
+    if (!Number.isFinite(createdAt) || Date.now() - createdAt < SESSION_TTL_MS) return cached;
+    sessions.delete(sid);
+    try {
+      activeAuthStore?.deleteAuthSession(sid);
+    } catch {
+      // Banco indisponível; a remoção em memória já invalida a sessão.
+    }
+    return null;
+  }
 
   if (activeAuthStore) {
     try {

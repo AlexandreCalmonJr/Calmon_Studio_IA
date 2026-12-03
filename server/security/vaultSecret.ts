@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export type VaultSecretSource = 'env' | 'persisted' | 'generated';
@@ -14,10 +15,18 @@ export const VAULT_PIN_FILE_NAME = 'vault-pin.secret';
 /** Resolve o diretório de dados usado para persistir o PIN do Vault. */
 export function resolveVaultDataDir(): string {
   const configured = String(process.env.SQLITE_DATA_DIR || '').trim();
-  if (configured) {
-    return path.isAbsolute(configured) ? configured : path.resolve(process.cwd(), configured);
+  if (!configured) {
+    return path.join(process.cwd(), '.jarvis-brain');
   }
-  return path.join(process.cwd(), '.jarvis-brain');
+  // Mesma expansão usada pelo SQLite (`resolveSafeSqliteStorageDir`): sem ela,
+  // `~/JARVIS-Brain` virava um diretório literal `~` dentro do projeto.
+  if (configured === '~') {
+    return os.homedir();
+  }
+  const expanded = configured.startsWith('~/') || configured.startsWith('~\\')
+    ? path.join(os.homedir(), configured.slice(2))
+    : configured;
+  return path.isAbsolute(expanded) ? expanded : path.resolve(process.cwd(), expanded);
 }
 
 /** Caminho absoluto do arquivo que guarda o PIN persistido do Vault. */

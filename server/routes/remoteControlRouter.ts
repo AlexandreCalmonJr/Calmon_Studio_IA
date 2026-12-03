@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import express, { Request, Response, Router } from 'express';
 import { expressRateLimit } from '../security/rateLimiter.ts';
+import { requireRole } from '../security/serverHardening.ts';
 import { redactSecrets } from '../security/redaction.ts';
 import { sendRealtimeEventToTarget } from '../state/telemetryLogger.ts';
 import {
@@ -180,6 +181,11 @@ Add-Type -AssemblyName System.Windows.Forms
 export function createRemoteControlRouter(deps?: { store?: LocalSqliteBrainStore }): Router {
   const router = express.Router();
   void deps;
+
+  // Controle remoto executa PowerShell/entrada no host. Sem esta barreira, o
+  // auto-registro público criaria uma conta `developer` capaz de controlar a
+  // máquina (teclado, clipboard, upload e captura de tela) sem aprovação.
+  router.use('/remote', requireAuth, requireRole('admin'));
 
   router.get('/remote/status', requireAuth, (_req: Request, res: Response) => {
     res.json({

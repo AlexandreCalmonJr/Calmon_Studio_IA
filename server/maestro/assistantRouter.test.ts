@@ -21,6 +21,12 @@ function ensureAdminSession(): string {
       created_at: new Date().toISOString(),
     });
   }
+  const existingAdmin = users.get('admin');
+  if (existingAdmin) {
+    // A instalação semeia o admin com troca de senha obrigatória; o teste foca
+    // nas rotas do assistente, então libera o acesso após criar a sessão.
+    existingAdmin.must_change_password = false;
+  }
   const sid = `test_sid_admin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   sessions.set(sid, {
     session_id: sid,
