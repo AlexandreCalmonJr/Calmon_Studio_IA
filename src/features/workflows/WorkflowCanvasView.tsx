@@ -555,7 +555,6 @@ export const WorkflowCanvasView: React.FC = () => {
                       type="text"
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
-                      autoFocus
                       aria-label="Novo nome do fluxo"
                       className="jarvis-input"
                       style={{ fontSize: '0.8rem', padding: '6px 9px' }}
@@ -782,6 +781,8 @@ export const WorkflowCanvasView: React.FC = () => {
       <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative', overflow: 'hidden' }}>
         <div
           ref={canvasRef}
+          role="presentation"
+          aria-label="Canvas de fluxos de trabalho"
           onMouseDown={handleCanvasMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
@@ -858,9 +859,17 @@ export const WorkflowCanvasView: React.FC = () => {
               return (
                 <div
                   key={node.id}
+                  role="button"
+                  tabIndex={0}
                   data-testid="workflow-node"
                   data-node-status={node.status}
                   onMouseDown={(e) => handleNodeMouseDown(e, node.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedNodeId(node.id);
+                    }
+                  }}
                   style={{
                     position: 'absolute',
                     left: `${node.x}px`,

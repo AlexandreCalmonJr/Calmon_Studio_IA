@@ -768,6 +768,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
       {/* Drawer Lateral de Detalhes do Especialista */}
       {selectedAgent && (
         <div
+          role="presentation"
           style={{
             position: 'fixed',
             inset: 0,
@@ -777,9 +778,14 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
             display: 'flex',
             justifyContent: 'flex-end',
           }}
-          onClick={() => setSelectedAgent(null)}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedAgent(null);
+          }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedAgent.name}
             style={{
               width: '380px',
               maxWidth: '90vw',
@@ -792,7 +798,6 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
               gap: '18px',
               overflowY: 'auto',
             }}
-            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

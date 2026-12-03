@@ -320,7 +320,15 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
 
                 {/* Opção 100% Offline */}
                 <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setMode('local')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setMode('local');
+                    }
+                  }}
                   style={{
                     padding: '18px 20px',
                     borderRadius: '14px',

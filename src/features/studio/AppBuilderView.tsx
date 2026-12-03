@@ -1132,9 +1132,18 @@ export const AppBuilderView: React.FC = () => {
               return (
                 <div
                   key={item.blueprint.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     setActiveAppId(item.blueprint.id);
                     setSelectedFilePath(item.files[0]?.path || '');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveAppId(item.blueprint.id);
+                      setSelectedFilePath(item.files[0]?.path || '');
+                    }
                   }}
                   className="jarvis-settings-subcard"
                   style={{

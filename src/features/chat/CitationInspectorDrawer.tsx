@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { X, BookOpen, Copy, Check, FileText } from 'lucide-react';
 import { MessageCitation } from '../../types';
+import { useFocusTrap } from '../../shared/common/useFocusTrap';
 
 interface CitationInspectorDrawerProps {
   citation: MessageCitation | null;
@@ -12,6 +13,9 @@ export const CitationInspectorDrawer: React.FC<CitationInspectorDrawerProps> = (
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+
+  useFocusTrap({ isOpen: Boolean(citation), containerRef: drawerRef, onClose });
 
   if (!citation) return null;
 
@@ -27,7 +31,10 @@ export const CitationInspectorDrawer: React.FC<CitationInspectorDrawerProps> = (
 
   return (
     <aside
+      ref={drawerRef}
       role="dialog"
+      aria-modal="true"
+      tabIndex={-1}
       aria-label={`Trecho da fonte ${citation.index}: ${citation.title}`}
       style={{
         width: '360px',

@@ -396,7 +396,7 @@ export const RemoteControlView: React.FC = () => {
               className="input"
               style={{ flex: 1 }}
             />
-            <button type="submit" className="btn btn-primary btn-sm">
+            <button type="submit" className="btn btn-primary btn-sm" aria-label="Enviar texto para o computador">
               <Send size={13} />
             </button>
           </form>
@@ -550,11 +550,12 @@ export const RemoteControlView: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
-            <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <label htmlFor="remote-clipboard-textarea" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Clipboard size={13} />
               <span>Clipboard Bidirecional (PC ⇄ Celular)</span>
             </label>
             <textarea
+              id="remote-clipboard-textarea"
               rows={2}
               value={clipboardText}
               onChange={(e) => setClipboardText(e.target.value)}
@@ -592,7 +593,7 @@ export const RemoteControlView: React.FC = () => {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+              <label htmlFor="remote-paired-host-url" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                 Endereço do PC Pareado
               </label>
               <button
@@ -627,6 +628,7 @@ export const RemoteControlView: React.FC = () => {
 
             <div style={{ display: 'flex', gap: '8px' }}>
               <input
+                id="remote-paired-host-url"
                 type="url"
                 value={hostUrl}
                 onChange={(e) => setHostUrl(e.target.value)}
@@ -659,10 +661,11 @@ export const RemoteControlView: React.FC = () => {
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+            <label htmlFor="remote-local-model-select" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
               Modelo Local On-Device (Fallback 100% Offline)
             </label>
             <select
+              id="remote-local-model-select"
               value={localModelId}
               onChange={(e) => {
                 setLocalModelId(e.target.value);

@@ -114,6 +114,7 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
           >
             <div>
               <label
+                htmlFor="project-memory-category"
                 style={{
                   display: 'block',
                   fontSize: '0.75rem',
@@ -124,6 +125,7 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
                 Categoria da Regra
               </label>
               <select
+                id="project-memory-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 style={{
@@ -146,6 +148,7 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
 
             <div>
               <label
+                htmlFor="project-memory-key"
                 style={{
                   display: 'block',
                   fontSize: '0.75rem',
@@ -156,6 +159,7 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
                 Identificador / Chave (Ex: color_theme)
               </label>
               <input
+                id="project-memory-key"
                 type="text"
                 placeholder="Ex: naming_convention ou color_palette"
                 value={key}
@@ -176,6 +180,7 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
 
           <div>
             <label
+              htmlFor="project-memory-directive"
               style={{
                 display: 'block',
                 fontSize: '0.75rem',
@@ -186,6 +191,7 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
               Diretriz / Instrução Detalhada
             </label>
             <textarea
+              id="project-memory-directive"
               rows={2}
               placeholder="Ex: Use sempre tema dark com verde esmeralda #10b981 como destaque e validação de formulários."
               value={content}

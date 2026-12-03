@@ -1001,7 +1001,15 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
               }}
             >
             <div
+              role="button"
+              tabIndex={activeAgent ? -1 : 0}
               onClick={() => !activeAgent && setGreetingIndex((prev) => (prev + 1) % GREETINGS.length)}
+              onKeyDown={(e) => {
+                if (!activeAgent && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  setGreetingIndex((prev) => (prev + 1) % GREETINGS.length);
+                }
+              }}
               style={{
                 cursor: activeAgent ? 'default' : 'pointer',
                 userSelect: 'none',
@@ -1168,9 +1176,6 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
               onScroll={handleMessagesScroll}
               onWheel={pauseAutoScroll}
               onTouchMove={pauseAutoScroll}
-              onKeyDown={(event) => {
-                if (event.key === 'ArrowUp' || event.key === 'PageUp') pauseAutoScroll();
-              }}
               style={{
                 flex: 1,
                 overflowY: 'auto',

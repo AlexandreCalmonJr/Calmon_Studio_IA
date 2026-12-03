@@ -371,7 +371,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
             </div>
 
             <div>
-              <label className="user-profile-field-label">Governança de Permissão de Operação</label>
+              <div className="user-profile-field-label">Governança de Permissão de Operação</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '10px' }}>
                 <button
                   type="button"
@@ -431,13 +431,13 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
             </div>
 
             <div>
-              <label
+              <div
                 className="user-profile-field-label"
                 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
               >
                 <Wrench size={14} color="var(--accent-light)" />
                 <span>Matriz de Ferramentas Autorizadas (Sandbox ToolGateway)</span>
-              </label>
+              </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: '8px' }}>
                 {ALL_TOOLS.map((t) => {
                   const isChecked = allowedTools.includes(t);

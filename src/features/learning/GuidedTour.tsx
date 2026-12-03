@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, X } from 'lucide-react';
+import { useFocusTrap } from '../../shared/common/useFocusTrap';
 
 type TourStep = { tab: string; title: string; description: string; permission: string };
 const TOUR_STEPS: TourStep[] = [
@@ -29,6 +30,8 @@ interface Props { isOpen: boolean; permissions: string[]; onNavigate: (tab: stri
 export const GuidedTour: React.FC<Props> = ({ isOpen, permissions, onNavigate, onClose }) => {
   const steps = useMemo(() => TOUR_STEPS.filter(step => permissions.includes('*') || permissions.includes(step.permission)), [permissions]);
   const [index, setIndex] = useState(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap({ isOpen: isOpen && steps.length > 0, containerRef: dialogRef, onClose });
   useEffect(() => { if (isOpen) setIndex(0); }, [isOpen]);
   useEffect(() => { if (isOpen && steps[index]) onNavigate(steps[index].tab); }, [isOpen, index, steps, onNavigate]);
   if (!isOpen || !steps.length) return null;
@@ -38,7 +41,7 @@ export const GuidedTour: React.FC<Props> = ({ isOpen, permissions, onNavigate, o
     if (next >= steps.length) { onClose(); return; }
     setIndex(next);
   };
-  return <div role="dialog" aria-modal="true" aria-labelledby="jarvis-tour-title" style={{position:'fixed',inset:0,zIndex:1400,display:'grid',placeItems:'end center',padding:'18px',background:'rgba(0,0,0,.38)',pointerEvents:'none'}}>
+  return <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="jarvis-tour-title" style={{position:'fixed',inset:0,zIndex:1400,display:'grid',placeItems:'end center',padding:'18px',background:'rgba(0,0,0,.38)',pointerEvents:'none'}}>
     <section className="glass-panel" style={{pointerEvents:'auto',width:'min(100%,560px)',padding:'20px',background:'var(--bg-secondary)',borderColor:'var(--border-accent)',boxShadow:'0 20px 70px rgba(0,0,0,.55)',marginBottom:12}}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}>
         <div style={{display:'flex',alignItems:'center',gap:8,color:'var(--accent-color)',fontSize:'.75rem',fontWeight:700}}><BookOpen size={16}/> TOUR GUIADO · {index+1}/{steps.length}</div>

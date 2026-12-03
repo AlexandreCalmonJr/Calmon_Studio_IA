@@ -1212,8 +1212,16 @@ export const TaskManagerView: React.FC = () => {
                     return (
                       <div
                         key={task.id}
+                        role="button"
+                        tabIndex={0}
                         className={`linear-task-item ${isSelected ? 'is-selected' : ''}`}
                         onClick={() => setSelectedTask(task)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedTask(task);
+                          }
+                        }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
                           <div style={{ flexShrink: 0 }}>

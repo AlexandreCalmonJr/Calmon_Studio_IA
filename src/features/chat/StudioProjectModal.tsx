@@ -265,9 +265,7 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="studio-project-modal-title"
+      role="presentation"
       style={{
         position: 'fixed',
         inset: 0,
@@ -279,10 +277,14 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
         padding: '20px',
         zIndex: 500,
       }}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="studio-project-modal-title"
         style={{
           width: '100%',
           maxWidth: '640px',

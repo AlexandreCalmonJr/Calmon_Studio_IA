@@ -589,8 +589,9 @@ export const CodingAgentView: React.FC = () => {
       {/* Configuração */}
       <div style={styles.configCard}>
         <div style={styles.fieldGroup}>
-          <label style={styles.label}>Projeto</label>
+          <label htmlFor="coding-agent-project" style={styles.label}>Projeto</label>
           <select
+            id="coding-agent-project"
             value={projectId}
             onChange={(e) => setProjectId(e.target.value)}
             style={styles.input}
@@ -606,8 +607,9 @@ export const CodingAgentView: React.FC = () => {
         </div>
 
         <div style={styles.fieldGroup}>
-          <label style={styles.label}>Modo</label>
+          <label htmlFor="coding-agent-mode" style={styles.label}>Modo</label>
           <select
+            id="coding-agent-mode"
             value={mode}
             onChange={(e) => setMode(e.target.value as Mode)}
             style={styles.input}
@@ -629,8 +631,9 @@ export const CodingAgentView: React.FC = () => {
         </div>
 
         <div style={styles.fieldGroup}>
-          <label style={styles.label}>Modelo (opcional)</label>
+          <label htmlFor="coding-agent-model" style={styles.label}>Modelo (opcional)</label>
           <input
+            id="coding-agent-model"
             value={model}
             onChange={(e) => setModel(e.target.value)}
             placeholder={provider?.model || 'padrão do provedor'}

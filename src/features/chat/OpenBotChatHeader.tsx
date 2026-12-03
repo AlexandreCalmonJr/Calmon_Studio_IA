@@ -157,7 +157,16 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
             return (
               <div
                 key={tab.id}
+                role="tab"
+                tabIndex={0}
+                aria-selected={isActive}
                 onClick={() => onSelectTab(tab.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectTab(tab.id);
+                  }
+                }}
                 className={`openbot-tab-pill ${isActive ? 'is-active' : ''}`}
               >
                 <span
@@ -328,6 +337,7 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
 
           {modelDropdownOpen && (
             <div
+              role="presentation"
               onClick={(e) => e.stopPropagation()}
               style={{
                 position: 'absolute',

@@ -1299,7 +1299,9 @@ export const CreativeMediaStudioView: React.FC = () => {
                           backgroundColor: '#000',
                           maxHeight: '240px',
                         }}
-                      />
+                      >
+                        <track kind="captions" />
+                      </video>
                     ) : (
                       <div
                         style={{

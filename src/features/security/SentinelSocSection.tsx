@@ -397,8 +397,9 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '10px', alignItems: 'end' }}>
             <div>
-              <label style={s.fieldLabel}>Origem / Nome do Arquivo</label>
+              <label htmlFor="sentinel-soc-source-name" style={s.fieldLabel}>Origem / Nome do Arquivo</label>
               <input
+                id="sentinel-soc-source-name"
                 type="text"
                 value={sourceName}
                 onChange={(e) => setSourceName(e.target.value)}

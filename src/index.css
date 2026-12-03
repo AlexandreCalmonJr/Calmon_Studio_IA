@@ -99,9 +99,10 @@
     background: var(--bg-secondary);
   }
 
-  table.responsive-mobile-table td {
-    padding: 4px 0 !important;
-    border: none !important;
-    text-align: left !important;
+  table.responsive-mobile-table tbody tr td,
+  table.responsive-mobile-table tr td {
+    padding: var(--space-1) 0;
+    border: none;
+    text-align: left;
   }
 }

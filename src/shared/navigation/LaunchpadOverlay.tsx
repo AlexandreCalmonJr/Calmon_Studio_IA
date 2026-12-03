@@ -174,18 +174,20 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
   return (
     <div
       ref={overlayRef}
+      role="presentation"
       className="jarvis-launchpad-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       data-testid="jarvis-launchpad-overlay"
     >
       <div
         ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         tabIndex={-1}
         className="jarvis-launchpad-panel"
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar do Launchpad */}
         <div className="jarvis-launchpad-header">

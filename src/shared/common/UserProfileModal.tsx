@@ -412,9 +412,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </div>
 
             <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '12px' }}>
-              <label style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>
+              <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>
                 Modo de Uso
-              </label>
+              </div>
               <p style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', margin: '0 0 10px', lineHeight: 1.45 }}>
                 Alterne a qualquer momento sem perder seus agentes ou conversas.
               </p>
@@ -455,7 +455,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}
           >
             <div className="user-profile-avatar-section">
-              <label className="user-profile-field-label">Seu avatar</label>
+              <div className="user-profile-field-label">Seu avatar</div>
               <div className="user-profile-avatar-options" role="group" aria-label="Escolher avatar do perfil">
                 {AVATAR_OPTIONS.map((avatar) => (
                   <button

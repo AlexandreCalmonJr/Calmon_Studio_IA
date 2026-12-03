@@ -736,8 +736,9 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                     <div>
-                      <label style={s.metricLabel}>Telegram Chat ID</label>
+                      <label htmlFor="companion-telegram-chat-id" style={s.metricLabel}>Telegram Chat ID</label>
                       <input
+                        id="companion-telegram-chat-id"
                         type="text"
                         value={telegramChatId}
                         onChange={(e) => setTelegramChatId(e.target.value)}
@@ -746,8 +747,9 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       />
                     </div>
                     <div>
-                      <label style={s.metricLabel}>Bot Token {pushConfig.telegram_bot_masked ? `(${pushConfig.telegram_bot_masked})` : ''}</label>
+                      <label htmlFor="companion-telegram-token" style={s.metricLabel}>Bot Token {pushConfig.telegram_bot_masked ? `(${pushConfig.telegram_bot_masked})` : ''}</label>
                       <input
+                        id="companion-telegram-token"
                         type="password"
                         value={telegramToken}
                         onChange={(e) => setTelegramToken(e.target.value)}
@@ -758,8 +760,9 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                   </div>
 
                   <div>
-                    <label style={s.metricLabel}>Webhook Externo (Opcional — n8n, Discord, Slack)</label>
+                    <label htmlFor="companion-webhook-url" style={s.metricLabel}>Webhook Externo (Opcional — n8n, Discord, Slack)</label>
                     <input
+                      id="companion-webhook-url"
                       type="url"
                       value={webhookUrl}
                       onChange={(e) => setWebhookUrl(e.target.value)}

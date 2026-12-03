@@ -996,7 +996,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                           src={asset.url}
                           controls
                           style={{ width: '100%', maxHeight: '360px', borderRadius: '8px', backgroundColor: '#000' }}
-                        />
+                        >
+                          <track kind="captions" />
+                        </video>
                       ) : (
                         <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                           Geração de vídeo iniciada em segundo plano. Acompanhe e reproduza no <strong>Estúdio Criativo</strong>.

@@ -117,10 +117,11 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
 
         {/* Discord */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+          <label htmlFor="webhooks-discord-url" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             URL do Webhook do Discord:
           </label>
           <input
+            id="webhooks-discord-url"
             type="text"
             placeholder="https://discord.com/api/webhooks/..."
             value={discordUrl}
@@ -142,10 +143,11 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
         {/* Telegram */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            <label htmlFor="webhooks-telegram-token" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
               Token do Bot Telegram:
             </label>
             <input
+              id="webhooks-telegram-token"
               type="text"
               placeholder="123456789:ABCdef..."
               value={telegramToken}
@@ -164,10 +166,11 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
             />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            <label htmlFor="webhooks-telegram-chat-id" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
               Chat ID do Telegram:
             </label>
             <input
+              id="webhooks-telegram-chat-id"
               type="text"
               placeholder="Ex: -1001234567 ou 98765432"
               value={telegramChatId}

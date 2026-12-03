@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { openWorkspaceRoot, savePonytailLevel } from '../../api';
 import { notify } from './Toast';
+import { useFocusTrap } from './useFocusTrap';
 
 export interface CommandPaletteProps {
   isOpen: boolean;
@@ -66,6 +67,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [search, setSearch] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap({
+    isOpen,
+    containerRef: panelRef,
+    onClose,
+    lockBodyScroll: true,
+    restoreFocus: true,
+  });
 
   useEffect(() => {
     if (isOpen) {
@@ -577,9 +586,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Paleta de comandos"
+      role="presentation"
       style={{
         position: 'fixed',
         inset: 0,
@@ -592,9 +599,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         paddingTop: '12vh',
         animation: 'fadeIn 0.15s ease-out',
       }}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Paleta de comandos"
+        tabIndex={-1}
         style={{
           width: '100%',
           maxWidth: '620px',
@@ -607,8 +621,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           flexDirection: 'column',
           maxHeight: '75vh',
         }}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={handleKeyDown}
       >
         {/* Barra de Busca Superior Clean One */}
         <div
@@ -626,6 +638,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             ref={inputRef}
             type="text"
             value={search}
+            onKeyDown={handleKeyDown}
             onChange={(e) => {
               setSearch(e.target.value);
               setSelectedIndex(0);
@@ -680,7 +693,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <div
                   key={cmd.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => cmd.action()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      cmd.action();
+                    }
+                  }}
                   onMouseEnter={() => setSelectedIndex(idx)}
                   style={{
                     padding: '8px 12px',

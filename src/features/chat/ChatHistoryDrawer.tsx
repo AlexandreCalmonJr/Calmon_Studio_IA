@@ -481,6 +481,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
     >
       {/* Backdrop */}
       <div
+        role="presentation"
         onClick={onClose}
         style={{
           position: 'absolute',
@@ -650,7 +651,15 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                     return (
                       <div
                         key={item.id}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => handleSelect(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSelect(item.id);
+                          }
+                        }}
                         style={{
                           display: 'flex',
                           alignItems: 'center',

@@ -396,7 +396,6 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
           {isRenaming ? (
             <input
               type="text"
-              autoFocus
               value={renameDraft}
               aria-label={`Renomear conversa ${session.title}`}
               onClick={(e) => e.stopPropagation()}
@@ -687,7 +686,6 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
               <form onSubmit={handleCreateFolder} style={{ display: 'flex', gap: '4px', padding: '2px 4px' }}>
                 <input
                   type="text"
-                  autoFocus
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
                   placeholder="Nome da pasta…"

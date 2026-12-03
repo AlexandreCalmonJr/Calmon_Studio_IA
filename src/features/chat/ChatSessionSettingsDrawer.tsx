@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, SlidersHorizontal, Check, Loader2 } from 'lucide-react';
 import { ChatSessionSettings } from '../../types';
 import { patchChatSession } from '../../api';
 import { notify } from '../../shared/common/Toast';
+import { useFocusTrap } from '../../shared/common/useFocusTrap';
 
 interface ChatSessionSettingsDrawerProps {
   isOpen: boolean;
@@ -35,6 +36,9 @@ export const ChatSessionSettingsDrawer: React.FC<ChatSessionSettingsDrawerProps>
   );
   const [systemPromptOverride, setSystemPromptOverride] = useState(settings.system_prompt_override || '');
   const [saving, setSaving] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+
+  useFocusTrap({ isOpen, containerRef: drawerRef, onClose });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -67,7 +71,10 @@ export const ChatSessionSettingsDrawer: React.FC<ChatSessionSettingsDrawerProps>
 
   return (
     <aside
+      ref={drawerRef}
       role="dialog"
+      aria-modal="true"
+      tabIndex={-1}
       aria-label="Ajustes rápidos da sessão"
       data-testid="session-settings-drawer"
       style={{

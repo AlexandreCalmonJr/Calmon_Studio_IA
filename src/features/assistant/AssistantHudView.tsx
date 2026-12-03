@@ -23,6 +23,7 @@ import {
   Music2,
 } from 'lucide-react';
 import { detectWakeWord } from '../../services/voice/voiceCompanion';
+import { useFocusTrap } from '../../shared/common/useFocusTrap';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { HolographicCoreC } from './HolographicCoreC';
 import { ExcelGenUiCard } from './ExcelGenUiCard';
@@ -237,6 +238,23 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [showPinSetup, setShowPinSetup] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinStatusMsg, setPinStatusMsg] = useState<string | null>(null);
+  const pinDialogRef = useRef<HTMLFormElement>(null);
+  const onboardingDialogRef = useRef<HTMLDivElement>(null);
+
+  useFocusTrap({
+    isOpen: showPinSetup || pinVaultLocked,
+    containerRef: pinDialogRef,
+    onClose: pinVaultLocked ? undefined : () => setShowPinSetup(false),
+  });
+
+  useFocusTrap({
+    isOpen: showOnboarding,
+    containerRef: onboardingDialogRef,
+    onClose: () => {
+      markAssistantOnboardingDone();
+      setShowOnboarding(false);
+    },
+  });
 
   useEffect(() => {
     void fetchNotebookFolders()
@@ -1325,7 +1343,9 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   src={cardStage.spotlightCard.videoUrl}
                   controls
                   style={{ width: '100%', maxHeight: 150, borderRadius: '8px', marginBottom: '8px' }}
-                />
+                >
+                  <track kind="captions" />
+                </video>
               )}
               <p>{cardStage.spotlightCard.summary}</p>
               {cardStage.spotlightCard.kind === 'pomodoro' && (
@@ -1765,8 +1785,13 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       </div>
 
       {(showPinSetup || pinVaultLocked) && (
-        <div className="calmon-hud-onboarding-backdrop" role="dialog" aria-modal="true">
+        <div className="calmon-hud-onboarding-backdrop" role="presentation">
           <form
+            ref={pinDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label={pinVaultLocked ? 'Desbloquear cofre com PIN' : 'Configurar PIN de privacidade'}
             className="calmon-hud-onboarding-modal"
             onSubmit={async (e) => {
               e.preventDefault();
@@ -1839,10 +1864,18 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       {cardStage.dockedCards.length > 0 && (
         <div className="calmon-hud-docked-grid" aria-label="Cartões ativos">
           {cardStage.dockedCards.map((card) => (
-            <article
+            <div
               key={card.id}
+              role="button"
+              tabIndex={0}
               className="calmon-hud-docked-card"
               onClick={() => setCardStage((prev) => stageCardToCenter(prev, card))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setCardStage((prev) => stageCardToCenter(prev, card));
+                }
+              }}
               style={{ cursor: 'pointer' }}
             >
               <div className="calmon-hud-card-header">
@@ -1878,7 +1911,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   Ver
                 </button>
               </div>
-            </article>
+            </div>
           ))}
         </div>
       )}
@@ -2050,8 +2083,15 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
       {/* Onboarding Guiado de 3 Passos */}
       {showOnboarding && (
-        <div className="calmon-hud-onboarding-backdrop" role="dialog" aria-modal="true">
-          <div className="calmon-hud-onboarding-modal">
+        <div className="calmon-hud-onboarding-backdrop" role="presentation">
+          <div
+            ref={onboardingDialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Bem-vindo ao Modo Assistente"
+            className="calmon-hud-onboarding-modal"
+          >
             <div className="calmon-hud-onboarding-head">
               <h3>Bem-vindo ao Modo Assistente</h3>
               <button
