@@ -305,6 +305,19 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
     user.password_hash = hashPassword(newPassword, newSalt);
     user.must_change_password = false;
     persistAllUsersAndProfiles(store);
+    // Trocar a palavra-passe invalida qualquer outra sessão do mesmo utilizador
+    // (token roubado deixa de funcionar) mantendo apenas a sessão que fez a troca.
+    const currentSessionId = (req as Request & { jarvisSession?: SessionRecord }).jarvisSession?.session_id;
+    for (const [sid, record] of sessions.entries()) {
+      if (record.username === user.username && sid !== currentSessionId) {
+        sessions.delete(sid);
+      }
+    }
+    try {
+      store?.deleteAuthSessionsByUser(user.username, currentSessionId);
+    } catch {
+      // Persistência best-effort; memória já foi limpa.
+    }
     res.json({ status: 'updated' });
   });
 

@@ -1058,7 +1058,10 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
     });
   });
 
-  router.post('/sandbox/exec', requireAuth, async (req, res) => {
+  // Execução no Sandbox é capacidade de alto risco (no driver `local_confined`
+  // roda no host): restrita a administradores para que o auto-registro público
+  // não vire uma cadeia não autenticada de execução de comandos.
+  router.post('/sandbox/exec', requireAuth, requireRole('admin'), async (req, res) => {
     try {
       const userId = getUserIdFromReq(req);
       const command = String(req.body?.command || '').trim();

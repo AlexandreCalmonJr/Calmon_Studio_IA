@@ -1,3 +1,4 @@
+import './server/loadEnv.ts';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -5,13 +6,6 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-try {
-  if (process.env.NODE_ENV !== 'test' && fs.existsSync(path.resolve(process.cwd(), '.env'))) {
-    process.loadEnvFile?.();
-  }
-} catch {
-  // .env opcional
-}
 import express, { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { isGeminiApiConfigured } from './server/providers/hybridAiEngine.ts';

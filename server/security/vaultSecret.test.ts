@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   VAULT_PIN_FILE_NAME,
+  resolveVaultDataDir,
   resolveVaultSecret,
   resolveVaultSecretPath,
 } from './vaultSecret.ts';
@@ -74,4 +75,12 @@ test('Arquivo gerado é não vazio e o caminho respeita SQLITE_DATA_DIR', (t) =>
   assert.equal(secretPath, path.join(dir, VAULT_PIN_FILE_NAME));
   const contents = fs.readFileSync(secretPath, 'utf8');
   assert.ok(contents.trim().length > 0, 'conteúdo do arquivo gerado deve ser não vazio');
+});
+
+test('SQLITE_DATA_DIR com prefixo ~ é expandido para o home do usuário', () => {
+  process.env.SQLITE_DATA_DIR = '~/jarvis-vault-tilde-test';
+  const expected = path.join(os.homedir(), 'jarvis-vault-tilde-test');
+  assert.equal(resolveVaultDataDir(), expected);
+  assert.equal(resolveVaultSecretPath(), path.join(expected, VAULT_PIN_FILE_NAME));
+  assert.ok(!resolveVaultDataDir().includes('~'), 'não deve criar diretório literal "~"');
 });

@@ -92,9 +92,11 @@ export function resolveSafeSqliteStorageDir(rawDir?: string): string {
   if (!configured) {
     return path.resolve(process.cwd(), '.jarvis-brain');
   }
-  const expanded = configured.startsWith('~/')
-    ? path.join(os.homedir(), configured.slice(2))
-    : configured;
+  const expanded = configured === '~'
+    ? os.homedir()
+    : configured.startsWith('~/') || configured.startsWith('~\\')
+      ? path.join(os.homedir(), configured.slice(2))
+      : configured;
   return path.resolve(expanded);
 }
 
