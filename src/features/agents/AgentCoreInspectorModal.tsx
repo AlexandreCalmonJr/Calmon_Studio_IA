@@ -136,14 +136,17 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
   const modalNode = (
     <div
       className="jarvis-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="agent-core-modal-title"
+      role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="jarvis-modal-sheet jarvis-core-modal">
+      <div
+        className="jarvis-modal-sheet jarvis-core-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="agent-core-modal-title"
+      >
         <header className="jarvis-core-modal-header">
           <div>
             <p className="jarvis-kicker-text">
@@ -175,7 +178,7 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
           </button>
         </header>
 
-        <nav className="jarvis-core-tabs" role="tablist" aria-label="Seções do núcleo do agente">
+        <div className="jarvis-core-tabs" role="tablist" aria-label="Seções do núcleo do agente">
           <button
             type="button"
             role="tab"
@@ -206,7 +209,7 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
             <ShieldCheck size={14} />
             <span>MCP & Limites</span>
           </button>
-        </nav>
+        </div>
 
         <form onSubmit={handleSave} className="jarvis-core-modal-body">
           {loading ? (

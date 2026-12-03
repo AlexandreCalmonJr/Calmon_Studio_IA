@@ -225,9 +225,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="prompt-library-title"
+      role="presentation"
       style={{
         position: 'fixed',
         inset: 0,
@@ -239,10 +237,14 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
         padding: '20px',
         zIndex: 520,
       }}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="prompt-library-title"
         style={{
           width: '100%',
           maxWidth: '880px',

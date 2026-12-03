@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useFocusTrap } from './useFocusTrap';
 
 interface ModalProps {
   isOpen: boolean;
@@ -22,19 +23,6 @@ const MAX_WIDTH_MAP = {
   full: '96vw',
 };
 
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'textarea:not([disabled])',
-  'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
-
-// Modais podem empilhar (ex.: wizard sobre um modal de detalhe). O bloqueio de
-// scroll do body só é levantado quando o último diálogo fecha.
-let openModalCount = 0;
-
 export const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
@@ -49,71 +37,19 @@ export const Modal: React.FC<ModalProps> = ({
   const titleId = useId();
   const subtitleId = useId();
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    // Diálogo modal: o conteúdo por baixo não deve poder rolar.
-    openModalCount += 1;
-    if (openModalCount === 1) {
-      document.body.dataset.modalScrollLock = document.body.style.overflow || '';
-      document.body.style.overflow = 'hidden';
-    }
-
-    const panel = panelRef.current;
-    const getFocusable = (): HTMLElement[] => {
-      if (!panel) return [];
-      return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (el) => el.offsetParent !== null || el === document.activeElement,
-      );
-    };
-
-    // Foco inicial dentro do diálogo (nunca atrás do overlay).
-    const initial = getFocusable()[0] ?? panel;
-    initial?.focus();
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const focusable = getFocusable();
-      if (focusable.length === 0) {
-        e.preventDefault();
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      const active = document.activeElement;
-      if (e.shiftKey && (active === first || active === panel)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      openModalCount = Math.max(0, openModalCount - 1);
-      if (openModalCount === 0) {
-        document.body.style.overflow = document.body.dataset.modalScrollLock ?? '';
-        delete document.body.dataset.modalScrollLock;
-      }
-      // Devolve o foco ao elemento que abriu o diálogo.
-      previouslyFocused?.focus?.();
-    };
-  }, [isOpen, onClose]);
+  useFocusTrap({
+    isOpen,
+    containerRef: panelRef,
+    onClose,
+    lockBodyScroll: true,
+    restoreFocus: true,
+  });
 
   if (!isOpen) return null;
 
   const modalNode = (
     <div
+      role="presentation"
       style={{
         position: 'fixed',
         inset: 0,
@@ -127,7 +63,9 @@ export const Modal: React.FC<ModalProps> = ({
         padding: '16px',
         animation: 'fadeIn 0.2s ease-out',
       }}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
         ref={panelRef}
@@ -149,7 +87,6 @@ export const Modal: React.FC<ModalProps> = ({
           overflow: 'hidden',
           outline: 'none',
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div

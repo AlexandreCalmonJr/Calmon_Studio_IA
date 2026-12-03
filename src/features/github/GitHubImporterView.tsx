@@ -862,7 +862,15 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
               return (
                 <div
                   key={item.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setActiveInspectionId(item.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveInspectionId(item.id);
+                    }
+                  }}
                   className="jarvis-settings-subcard"
                   style={{
                     padding: '14px',

@@ -21,6 +21,7 @@ import {
 } from '../../services/system/navigationShell';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { notify } from '../common/Toast';
+import { useFocusTrap } from '../common/useFocusTrap';
 import { LaunchpadGlyph, NavIcon } from './NavIcon';
 
 export type DockAgent = UnifiedDockAgent;
@@ -67,6 +68,13 @@ export const AgentDock: React.FC<AgentDockProps> = ({
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [stackOpen, setStackOpen] = useState(false);
+  const stackRef = useRef<HTMLDivElement>(null);
+  useFocusTrap({
+    isOpen: stackOpen,
+    containerRef: stackRef,
+    onClose: () => setStackOpen(false),
+    restoreFocus: true,
+  });
   const [installedAgents, setInstalledAgents] = useState<AgentInfo[]>([]);
   const [pendingUninstall, setPendingUninstall] = useState<DockAgent | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
@@ -223,8 +231,11 @@ export const AgentDock: React.FC<AgentDockProps> = ({
             {/* Popover Stack de Todos os Agentes Instalados */}
             {stackOpen && (
               <div
+                ref={stackRef}
+                tabIndex={-1}
                 className="jarvis-macos-dock-stack"
                 role="dialog"
+                aria-modal="true"
                 aria-label="Meus agentes instalados"
               >
                 <div className="jarvis-macos-dock-stack__header">

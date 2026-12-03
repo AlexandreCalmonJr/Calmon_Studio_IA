@@ -616,12 +616,22 @@ export const NotebookWorkspaceView: React.FC = () => {
               return (
                 <article key={deliv.id} className="calmon-nb-deliv-card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                    <strong
-                      style={{ cursor: 'pointer' }}
+                    <button
+                      type="button"
+                      style={{
+                        cursor: 'pointer',
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        font: 'inherit',
+                        fontWeight: 700,
+                        color: 'inherit',
+                        textAlign: 'left',
+                      }}
                       onClick={() => setExpandedDeliverableId(isExpanded ? null : deliv.id)}
                     >
                       {deliv.title}
-                    </strong>
+                    </button>
                     <div style={{ display: 'flex', gap: '4px' }}>
                       <button
                         type="button"
@@ -726,12 +736,23 @@ export const NotebookWorkspaceView: React.FC = () => {
                         ))}
                     </div>
                   ) : (
-                    <p
-                      style={{ cursor: 'pointer', whiteSpace: isExpanded ? 'pre-wrap' : undefined }}
+                    <button
+                      type="button"
+                      style={{
+                        cursor: 'pointer',
+                        whiteSpace: isExpanded ? 'pre-wrap' : undefined,
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        font: 'inherit',
+                        color: 'inherit',
+                        textAlign: 'left',
+                        width: '100%',
+                      }}
                       onClick={() => setExpandedDeliverableId(isExpanded ? null : deliv.id)}
                     >
                       {isExpanded ? deliv.content : `${deliv.content.slice(0, 140)}...`}
-                    </p>
+                    </button>
                   )}
                 </article>
               );

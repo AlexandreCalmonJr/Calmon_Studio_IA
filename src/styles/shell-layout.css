@@ -25,11 +25,11 @@
 
 @media (min-width: 769px) {
   .jarvis-sidebar.is-hidden {
-    width: 0 !important;
-    min-width: 0 !important;
-    margin: 10px 0 !important;
-    border-width: 0 !important;
-    box-shadow: none !important;
+    width: 0;
+    min-width: 0;
+    margin: 10px 0;
+    border-width: 0;
+    box-shadow: none;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -151,14 +151,16 @@
 }
 
 @container topbar-area (max-width: 860px) {
+  .jarvis-topbar .jarvis-topbar-hide-tablet,
   .jarvis-topbar-hide-tablet {
-    display: none !important;
+    display: none;
   }
 }
 
 @container topbar-area (max-width: 680px) {
+  .jarvis-topbar .jarvis-topbar-hide-narrow,
   .jarvis-topbar-hide-narrow {
-    display: none !important;
+    display: none;
   }
   .jarvis-topbar {
     padding: 0 10px;
@@ -816,7 +818,7 @@
 :root[data-reduced-motion='true'] .jarvis-macos-dock-item:focus-within .jarvis-macos-dock-tile,
 :root[data-reduced-motion='true'] .jarvis-macos-dock-item:hover + .jarvis-macos-dock-item .jarvis-macos-dock-tile,
 :root[data-reduced-motion='true'] .jarvis-macos-dock-item:has(+ .jarvis-macos-dock-item:hover) .jarvis-macos-dock-tile {
-  transform: none !important;
+  transform: none;
 }
 
 /* ==========================================================================
@@ -927,13 +929,14 @@
 }
 
 /* Unified User Message Bubble — Calm Workspace Surface */
+.openbot-msg-bubble.openbot-coral-bubble,
 .openbot-coral-bubble {
-  background-color: var(--bg-surface) !important;
-  color: var(--text-primary) !important;
-  border-radius: var(--radius-lg) !important;
-  border: 1px solid var(--border-color) !important;
-  box-shadow: none !important;
-  padding: 11px 16px !important;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-color);
+  box-shadow: none;
+  padding: 11px var(--space-4);
   font-weight: 400;
   font-size: 0.92rem;
   line-height: 1.55;

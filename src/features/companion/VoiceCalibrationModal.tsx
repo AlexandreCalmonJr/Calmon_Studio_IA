@@ -584,15 +584,18 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Calibração de Voz do JARVIS"
+      role="presentation"
       style={styles.backdrop}
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div style={styles.modal}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Calibração de Voz do JARVIS"
+        style={styles.modal}
+      >
         {/* Header */}
         <div style={styles.header}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

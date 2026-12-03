@@ -486,7 +486,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
           </div>
         </div>
 
-        <nav className="jarvis-settings-nav__list" role="tablist" aria-label="Seções de Modelos e Hardware">
+        <div className="jarvis-settings-nav__list" role="tablist" aria-label="Seções de Modelos e Hardware">
           {uiMode === 'simple' ? (
             <div className="jarvis-settings-nav__group">
               <div className="jarvis-settings-nav__group-title">Início Guiado</div>
@@ -604,7 +604,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
               </div>
             </>
           )}
-        </nav>
+        </div>
 
         <div className="jarvis-settings-nav__footer">
           <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', lineHeight: 1.45, padding: '2px 4px' }}>

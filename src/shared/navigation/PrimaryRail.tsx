@@ -556,9 +556,18 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                       return (
                         <div
                           key={item.id}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => {
                             onNavigate(item.id);
                             setMoreMenuOpen(false);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              onNavigate(item.id);
+                              setMoreMenuOpen(false);
+                            }
                           }}
                           style={{
                             display: 'flex',

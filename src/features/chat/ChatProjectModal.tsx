@@ -96,9 +96,18 @@ export const ChatProjectModal: React.FC<ChatProjectModalProps> = ({
                   return (
                     <div
                       key={p.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
                         onSelectProject(p.id);
                         onClose();
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectProject(p.id);
+                          onClose();
+                        }
                       }}
                       style={{
                         display: 'flex',
@@ -146,10 +155,11 @@ export const ChatProjectModal: React.FC<ChatProjectModalProps> = ({
         ) : (
           <form onSubmit={handleImportFolder} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
+              <label htmlFor="chat-project-import-path" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
                 Caminho Absoluto da Pasta no seu Computador: *
               </label>
               <input
+                id="chat-project-import-path"
                 type="text"
                 required
                 placeholder="Ex: C:\Users\SeuUsuario\Projetos\meu-backend"
@@ -169,10 +179,11 @@ export const ChatProjectModal: React.FC<ChatProjectModalProps> = ({
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
+              <label htmlFor="chat-project-import-name" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
                 Nome de Identificação (Opcional):
               </label>
               <input
+                id="chat-project-import-name"
                 type="text"
                 placeholder="Ex: API de Autenticação"
                 value={importFolderName}

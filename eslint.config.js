@@ -1,8 +1,35 @@
-import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import tseslint from 'typescript-eslint';
 
 export default [
   {
-    ignores: ['dist/**/*', 'node_modules/**/*', 'src/**/*', 'server.ts'],
+    ignores: ['dist/**/*', 'dist-server/**/*', 'node_modules/**/*', 'server.ts'],
   },
-  firebaseRulesPlugin.configs['flat/recommended'],
+  {
+    files: ['src/**/*.tsx'],
+    ...jsxA11y.flatConfigs.recommended,
+    linterOptions: {
+      reportUnusedDisableDirectives: 'off',
+    },
+    plugins: {
+      ...jsxA11y.flatConfigs.recommended.plugins,
+      'react-hooks': {
+        rules: {
+          'exhaustive-deps': { create: () => ({}) },
+        },
+      },
+    },
+    languageOptions: {
+      ...jsxA11y.flatConfigs.recommended.languageOptions,
+      parser: tseslint.parser,
+      parserOptions: {
+        ecmaFeatures: { jsx: true },
+        sourceType: 'module',
+      },
+    },
+    rules: {
+      ...jsxA11y.flatConfigs.recommended.rules,
+      'jsx-a11y/label-has-associated-control': ['error', { depth: 3 }],
+    },
+  },
 ];

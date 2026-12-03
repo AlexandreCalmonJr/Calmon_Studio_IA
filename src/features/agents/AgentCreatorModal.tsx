@@ -255,7 +255,9 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
   return (
     <div
       role="presentation"
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       style={{
         position: 'fixed',
         inset: 0,
@@ -271,7 +273,6 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="agent-creator-title"
-        onClick={(e) => e.stopPropagation()}
         style={{
           width: 'min(760px, 100%)',
           maxHeight: '90vh',

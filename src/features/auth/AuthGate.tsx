@@ -1,6 +1,7 @@
-import React, { FormEvent, useEffect, useState } from 'react';
+import React, { FormEvent, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { subscribeAppEvent } from '../../shared/state/appBus';
+import { useFocusTrap } from '../../shared/common/useFocusTrap';
 import {
   Lock,
   X,
@@ -123,6 +124,27 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
   const [deviceBusy, setDeviceBusy] = useState(false);
   const [deviceError, setDeviceError] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const deviceDialogRef = useRef<HTMLElement>(null);
+  const accessDialogRef = useRef<HTMLElement>(null);
+
+  useFocusTrap({
+    isOpen: deviceOpen && (session?.role === 'admin' || session?.role === 'developer'),
+    containerRef: deviceDialogRef,
+    onClose: () => {
+      setDeviceOpen(false);
+      setDeviceToken('');
+      setQrDataUrl('');
+      setDeviceError('');
+    },
+    lockBodyScroll: true,
+  });
+
+  useFocusTrap({
+    isOpen: accessOpen && session?.role === 'admin',
+    containerRef: accessDialogRef,
+    onClose: () => setAccessOpen(false),
+    lockBodyScroll: true,
+  });
 
   const loadPublicProfiles = async () => {
     try {
@@ -1099,13 +1121,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
       {children}
 
       {deviceOpen && (session?.role === 'admin' || session?.role === 'developer') && (
-        <div style={styles.overlay} role="presentation" onClick={closeDevicePairing}>
+        <div
+          style={styles.overlay}
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeDevicePairing();
+          }}
+        >
           <section
+            ref={deviceDialogRef}
+            tabIndex={-1}
             style={styles.accessPanel}
             role="dialog"
             aria-modal="true"
             aria-labelledby="device-title"
-            onClick={(e) => e.stopPropagation()}
           >
             <div style={styles.accessHeader}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1214,13 +1243,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
       )}
 
       {accessOpen && session?.role === 'admin' && (
-        <div style={styles.overlay} role="presentation" onClick={() => setAccessOpen(false)}>
+        <div
+          style={styles.overlay}
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAccessOpen(false);
+          }}
+        >
           <section
+            ref={accessDialogRef}
+            tabIndex={-1}
             style={styles.accessPanel}
             role="dialog"
             aria-modal="true"
             aria-labelledby="access-title"
-            onClick={(e) => e.stopPropagation()}
           >
             <div style={styles.accessHeader}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1257,8 +1293,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                 }}
               >
                 <div>
-                  <label style={styles.label}>Nome de utilizador</label>
+                  <label htmlFor="authgate-new-username" style={styles.label}>Nome de utilizador</label>
                   <input
+                    id="authgate-new-username"
                     value={newUser.username}
                     onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
                     className="jarvis-input"
@@ -1269,8 +1306,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   />
                 </div>
                 <div>
-                  <label style={styles.label}>Nome apresentado</label>
+                  <label htmlFor="authgate-new-display-name" style={styles.label}>Nome apresentado</label>
                   <input
+                    id="authgate-new-display-name"
                     value={newUser.display_name}
                     onChange={(e) => setNewUser({ ...newUser, display_name: e.target.value })}
                     className="jarvis-input"
@@ -1288,8 +1326,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                 }}
               >
                 <div>
-                  <label style={styles.label}>Palavra-passe inicial (mín. 12)</label>
+                  <label htmlFor="authgate-new-password" style={styles.label}>Palavra-passe inicial (mín. 12)</label>
                   <input
+                    id="authgate-new-password"
                     type="password"
                     autoComplete="new-password"
                     value={newUser.password}
@@ -1300,8 +1339,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   />
                 </div>
                 <div>
-                  <label style={styles.label}>Perfil de acesso</label>
+                  <label htmlFor="authgate-new-role" style={styles.label}>Perfil de acesso</label>
                   <select
+                    id="authgate-new-role"
                     value={newUser.role}
                     onChange={(e) =>
                       setNewUser({ ...newUser, role: e.target.value as 'admin' | 'developer' | 'auditor' })

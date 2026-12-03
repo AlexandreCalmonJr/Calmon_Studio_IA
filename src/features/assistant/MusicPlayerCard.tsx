@@ -147,7 +147,9 @@ export const MusicPlayerCard: React.FC<MusicPlayerCardProps> = ({
               onPause={() => setIsPlaying(false)}
               onEnded={nextPreview}
               style={{ width: '100%', marginTop: 6 }}
-            />
+            >
+              <track kind="captions" />
+            </audio>
           </div>
         </div>
       )}
@@ -191,7 +193,7 @@ export const MusicPlayerCard: React.FC<MusicPlayerCardProps> = ({
 
         {mode === 'preview' && (
           <>
-            <button type="button" className="calmon-hud-chip" onClick={prevPreview} title="Faixa anterior">
+            <button type="button" className="calmon-hud-chip" onClick={prevPreview} title="Faixa anterior" aria-label="Faixa anterior">
               <SkipBack size={12} />
             </button>
             <button
@@ -204,10 +206,11 @@ export const MusicPlayerCard: React.FC<MusicPlayerCardProps> = ({
                 else audio.pause();
               }}
               title={isPlaying ? 'Pausar' : 'Reproduzir'}
+              aria-label={isPlaying ? 'Pausar' : 'Reproduzir'}
             >
               {isPlaying ? <Pause size={12} /> : <Play size={12} />}
             </button>
-            <button type="button" className="calmon-hud-chip" onClick={nextPreview} title="Próxima faixa">
+            <button type="button" className="calmon-hud-chip" onClick={nextPreview} title="Próxima faixa" aria-label="Próxima faixa">
               <SkipForward size={12} />
             </button>
           </>
