@@ -77,6 +77,7 @@ import {
   storeAssistantSessionId,
   type AssistantSessionSummary,
 } from '../../services/assistant/assistantSessions';
+import { drainAutomationOutbox } from '../../services/assistant/automationOutbox';
 
 export interface MaestroHudResponse {
   reply: string;
@@ -375,6 +376,25 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   useEffect(() => {
     void refreshAssistantSessions();
   }, [refreshAssistantSessions]);
+
+  // A5 — processa ações de dispositivo disparadas por automações aprovadas.
+  // Sem bridge desktop (navegador puro) as ações continuam pendentes.
+  useEffect(() => {
+    let cancelled = false;
+    const drain = async () => {
+      const result = await drainAutomationOutbox();
+      if (cancelled || result.executed === 0) return;
+      setLiveAssistantCaption(
+        `Automação executada no dispositivo (${result.executed} ação(ões)).`
+      );
+    };
+    void drain();
+    const interval = window.setInterval(() => void drain(), 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const startNewAssistantSession = useCallback(() => {
     const id = generateAssistantSessionId();

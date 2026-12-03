@@ -774,6 +774,166 @@
         }
       }
     },
+    "/api/v1/assistant/automations": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "List approved/rejected assistant automations for the current user",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/automations/runs": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "List recent automation runs with execution status",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/automations/{id}/run": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Manually execute an approved assistant automation",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/automations/outbox": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "List pending device actions queued by automations",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/automations/outbox/{id}/ack": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Acknowledge a queued device action as delivered/acked/failed",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationOutboxAckRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assistant/governance": {
       "put": {
         "tags": [
@@ -1451,6 +1611,23 @@
         },
         "required": [
           "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "AutomationOutboxAckRequest": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "delivered",
+              "acked",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "status"
         ],
         "additionalProperties": false
       },

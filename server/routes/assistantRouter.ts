@@ -10,6 +10,7 @@ import {
   AssistantPinSchema,
   AssistantVolumeClampSchema,
   AssistantYoutubeSearchSchema,
+  AutomationOutboxAckSchema,
 } from '../security/routeSchemas.ts';
 import {
   ENRICHED_AGENT_PLAYBOOKS,
@@ -51,6 +52,12 @@ import {
 import { NotebookEngine } from '../notebooks/notebookEngine.ts';
 import { generateAssistantReply } from '../maestro/assistantLlm.ts';
 import {
+  ackAutomationOutboxItem,
+  ensureAutomationExecutorSchema,
+  executeAutomationRule,
+  listAutomationOutbox,
+} from '../maestro/automationExecutor.ts';
+import {
   deleteAssistantSession,
   ensureAssistantSessionsSchema,
   extractAssistantReplyText,
@@ -89,6 +96,8 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
 
   // A3 — sessões/histórico do HUD com tabelas dedicadas.
   ensureAssistantSessionsSchema(db);
+  // A5 — outbox de ações de dispositivo disparadas por automações.
+  ensureAutomationExecutorSchema(db);
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS assistant_pin_vault (
@@ -108,6 +117,7 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       status TEXT NOT NULL,
       trigger_type TEXT DEFAULT 'cron',
       rule_text TEXT DEFAULT '',
+      user_id TEXT DEFAULT 'admin',
       last_run_at TEXT,
       decided_at TEXT NOT NULL
     );
@@ -126,6 +136,12 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     "ALTER TABLE assistant_automations ADD COLUMN trigger_type TEXT DEFAULT 'cron'",
     "ALTER TABLE assistant_automations ADD COLUMN rule_text TEXT DEFAULT ''",
     'ALTER TABLE assistant_automations ADD COLUMN last_run_at TEXT',
+    "ALTER TABLE assistant_automations ADD COLUMN user_id TEXT DEFAULT 'admin'",
+    'ALTER TABLE assistant_automation_runs ADD COLUMN status TEXT DEFAULT \'executed\'',
+    "ALTER TABLE assistant_automation_runs ADD COLUMN action_kind TEXT DEFAULT ''",
+    "ALTER TABLE assistant_automation_runs ADD COLUMN summary_pt TEXT DEFAULT ''",
+    'ALTER TABLE assistant_automation_runs ADD COLUMN outbox_id TEXT',
+    "ALTER TABLE assistant_automation_runs ADD COLUMN user_id TEXT DEFAULT 'admin'",
     'ALTER TABLE assistant_pin_vault ADD COLUMN dpapi_blob TEXT',
   ]) {
     try {
@@ -149,9 +165,22 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       id TEXT PRIMARY KEY,
       automation_id TEXT NOT NULL,
       rule_text TEXT NOT NULL,
-      fired_at TEXT NOT NULL
+      fired_at TEXT NOT NULL,
+      user_id TEXT DEFAULT 'admin',
+      status TEXT DEFAULT 'executed',
+      action_kind TEXT DEFAULT '',
+      summary_pt TEXT DEFAULT '',
+      outbox_id TEXT
     )
   `);
+
+  const automationDeps = {
+    enqueueOfflineAction: (
+      ownerId: string,
+      entityType: 'nota' | 'tarefa' | 'lembrete' | 'memoria',
+      payload: Record<string, unknown>
+    ) => offlineBrain.enqueueOfflineAction(ownerId, entityType, payload),
+  };
 
   // Executor real em background para automações cron aprovadas (avalia HH:MM e janela sem repetição no mesmo dia/minuto)
   setInterval(() => {
@@ -160,21 +189,51 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       const nowIso = now.toISOString();
       const rows = db
         .prepare(
-          `SELECT id, rule_text, last_run_at FROM assistant_automations WHERE status = 'approved' AND trigger_type = 'cron'`
+          `SELECT id, rule_text, last_run_at, user_id FROM assistant_automations WHERE status = 'approved' AND trigger_type = 'cron'`
         )
-        .all() as Array<{ id: string; rule_text: string | null; last_run_at: string | null }>;
+        .all() as Array<{
+        id: string;
+        rule_text: string | null;
+        last_run_at: string | null;
+        user_id: string | null;
+      }>;
 
       const updateLastRun = db.prepare(`UPDATE assistant_automations SET last_run_at = ? WHERE id = ?`);
       const insertRun = db.prepare(
-        `INSERT INTO assistant_automation_runs (id, automation_id, rule_text, fired_at) VALUES (?, ?, ?, ?)`
+        `INSERT INTO assistant_automation_runs
+           (id, automation_id, rule_text, fired_at, user_id, status, action_kind, summary_pt, outbox_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
 
       for (const row of rows) {
         const ruleText = row.rule_text || '';
-        if (shouldCronRuleFireNow(ruleText, row.last_run_at, now)) {
-          updateLastRun.run(nowIso, row.id);
-          insertRun.run(`run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, row.id, ruleText, nowIso);
+        if (!shouldCronRuleFireNow(ruleText, row.last_run_at, now)) continue;
+
+        const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const ownerId = String(row.user_id || 'admin');
+        let status = 'executed';
+        let actionKind = 'desconhecida';
+        let summaryPt = '';
+        let outboxId: string | null = null;
+        try {
+          const result = executeAutomationRule(db, automationDeps, {
+            automationId: row.id,
+            userId: ownerId,
+            ruleText,
+            now,
+          });
+          status = result.status;
+          actionKind = result.actionKind;
+          summaryPt = result.summaryPt;
+          outboxId = result.outboxId || null;
+        } catch (err) {
+          status = 'failed';
+          summaryPt = `Falha ao executar: ${(err instanceof Error ? err.message : 'erro desconhecido').slice(0, 180)}`;
         }
+
+        // Marca o horário mesmo em falha: evita disparos repetidos no mesmo minuto.
+        updateLastRun.run(nowIso, row.id);
+        insertRun.run(runId, row.id, ruleText, nowIso, ownerId, status, actionKind, summaryPt, outboxId);
       }
     } catch {
       // ignora se banco foi fechado nos testes
@@ -1133,28 +1192,176 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       }
     }
     const row = db
-      .prepare('SELECT id, status FROM assistant_automations WHERE id = ?')
-      .get(id) as { id: string; status: string } | undefined;
+      .prepare('SELECT id, status, rule_text, user_id FROM assistant_automations WHERE id = ?')
+      .get(id) as
+      | { id: string; status: string; rule_text: string | null; user_id: string | null }
+      | undefined;
     if (!row || row.status !== 'approved') {
       res.status(403).json({ detail: 'Automação não encontrada ou não autorizada.' });
       return;
     }
-    db.prepare('UPDATE assistant_automations SET last_run_at = ? WHERE id = ?').run(
-      new Date().toISOString(),
-      id
+
+    const nowIso = new Date().toISOString();
+    const ownerId = String(row.user_id || 'admin');
+    const ruleText = row.rule_text || '';
+    let execution;
+    try {
+      execution = executeAutomationRule(db, automationDeps, {
+        automationId: id,
+        userId: ownerId,
+        ruleText,
+        now: new Date(nowIso),
+      });
+    } catch (err) {
+      execution = {
+        status: 'failed' as const,
+        actionKind: 'desconhecida' as const,
+        summaryPt: `Falha ao executar: ${(err instanceof Error ? err.message : 'erro desconhecido').slice(0, 180)}`,
+      };
+    }
+
+    db.prepare('UPDATE assistant_automations SET last_run_at = ? WHERE id = ?').run(nowIso, id);
+    db.prepare(
+      `INSERT INTO assistant_automation_runs
+         (id, automation_id, rule_text, fired_at, user_id, status, action_kind, summary_pt, outbox_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      id,
+      ruleText,
+      nowIso,
+      ownerId,
+      execution.status,
+      execution.actionKind,
+      execution.summaryPt,
+      execution.outboxId || null
     );
-    res.json({ triggered: true, id, receivedAt: new Date().toISOString() });
+
+    res.json({
+      triggered: true,
+      id,
+      receivedAt: nowIso,
+      execution,
+    });
   });
 
-  router.get('/assistant/automations', requireAuth, (_req: Request, res: Response) => {
-    const items = db.prepare('SELECT id, status, trigger_type, rule_text, last_run_at, decided_at FROM assistant_automations ORDER BY decided_at DESC LIMIT 50').all();
+  router.get('/assistant/automations', requireAuth, (req: Request, res: Response) => {
+    const ownerId = String(getOwnerUserId(req) || 'admin');
+    const items = db
+      .prepare(
+        `SELECT id, status, trigger_type, rule_text, user_id, last_run_at, decided_at
+         FROM assistant_automations
+         WHERE user_id = ?
+         ORDER BY decided_at DESC
+         LIMIT 50`
+      )
+      .all(ownerId);
     res.json({ automations: items });
   });
 
-  router.get('/assistant/automations/runs', requireAuth, (_req: Request, res: Response) => {
-    const runs = db.prepare('SELECT id, automation_id, rule_text, fired_at FROM assistant_automation_runs ORDER BY fired_at DESC LIMIT 30').all();
+  router.get('/assistant/automations/runs', requireAuth, (req: Request, res: Response) => {
+    const ownerId = String(getOwnerUserId(req) || 'admin');
+    const runs = db
+      .prepare(
+        `SELECT id, automation_id, rule_text, fired_at, status, action_kind, summary_pt, outbox_id
+         FROM assistant_automation_runs
+         WHERE user_id = ?
+         ORDER BY fired_at DESC
+         LIMIT 30`
+      )
+      .all(ownerId);
     res.json({ runs });
   });
+
+  // Execução manual (útil para testar a regra antes do próximo horário).
+  router.post('/assistant/automations/:id/run', requireAuth, (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    const ownerId = String(getOwnerUserId(req) || 'admin');
+    if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(id)) {
+      res.status(400).json({ error: 'invalid_automation_id' });
+      return;
+    }
+    const row = db
+      .prepare(
+        'SELECT id, status, rule_text, user_id FROM assistant_automations WHERE id = ? AND user_id = ?'
+      )
+      .get(id, ownerId) as
+      | { id: string; status: string; rule_text: string | null; user_id: string }
+      | undefined;
+    if (!row) {
+      res.status(404).json({ error: 'automation_not_found' });
+      return;
+    }
+    if (row.status !== 'approved') {
+      res.status(409).json({ error: 'automation_not_approved' });
+      return;
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const ruleText = row.rule_text || '';
+    let execution;
+    try {
+      execution = executeAutomationRule(db, automationDeps, {
+        automationId: id,
+        userId: ownerId,
+        ruleText,
+        now,
+      });
+    } catch (err) {
+      execution = {
+        status: 'failed' as const,
+        actionKind: 'desconhecida' as const,
+        summaryPt: `Falha ao executar: ${(err instanceof Error ? err.message : 'erro desconhecido').slice(0, 180)}`,
+      };
+    }
+
+    db.prepare('UPDATE assistant_automations SET last_run_at = ? WHERE id = ?').run(nowIso, id);
+    db.prepare(
+      `INSERT INTO assistant_automation_runs
+         (id, automation_id, rule_text, fired_at, user_id, status, action_kind, summary_pt, outbox_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      id,
+      ruleText,
+      nowIso,
+      ownerId,
+      execution.status,
+      execution.actionKind,
+      execution.summaryPt,
+      execution.outboxId || null
+    );
+
+    res.json({ id, executedAt: nowIso, execution });
+  });
+
+  // Ações de dispositivo aguardando o cliente (HUD/desktop) executar e confirmar.
+  router.get('/assistant/automations/outbox', requireAuth, (req: Request, res: Response) => {
+    const ownerId = String(getOwnerUserId(req) || 'admin');
+    const rawLimit = Number(req.query.limit);
+    res.json({
+      actions: listAutomationOutbox(db, ownerId, Number.isFinite(rawLimit) ? rawLimit : 20),
+    });
+  });
+
+  router.post(
+    '/assistant/automations/outbox/:id/ack',
+    requireAuth,
+    (req: Request, res: Response) => {
+      const ownerId = String(getOwnerUserId(req) || 'admin');
+      const id = String(req.params.id || '');
+      const body = parseBody(AutomationOutboxAckSchema, req, res);
+      if (!body) return;
+      const status = body.status;
+      const updated = ackAutomationOutboxItem(db, ownerId, id, status);
+      if (!updated) {
+        res.status(404).json({ error: 'outbox_item_not_found' });
+        return;
+      }
+      res.json({ id, status });
+    }
+  );
 
   // Fase 5: Governança (Autonomia & Privacidade), Auditoria, Memórias e Backup SHA-256
   router.get('/assistant/governance', requireAuth, (req: Request, res: Response) => {
@@ -1208,10 +1415,17 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     const decision = req.body?.decision === 'approve' ? 'approved' : 'rejected';
     const triggerType = String(req.body?.rule?.triggerType || 'cron');
     const ruleText = String(req.body?.rule?.actionPt || '');
+    const ownerId = String(getOwnerUserId(req) || 'admin');
     db.prepare(
-      `INSERT INTO assistant_automations (id, status, trigger_type, rule_text, decided_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET status = excluded.status, trigger_type = excluded.trigger_type, rule_text = excluded.rule_text, decided_at = excluded.decided_at`
-    ).run(id, decision, triggerType, ruleText, new Date().toISOString());
+      `INSERT INTO assistant_automations (id, status, trigger_type, rule_text, user_id, decided_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         status = excluded.status,
+         trigger_type = excluded.trigger_type,
+         rule_text = excluded.rule_text,
+         user_id = excluded.user_id,
+         decided_at = excluded.decided_at`
+    ).run(id, decision, triggerType, ruleText, ownerId, new Date().toISOString());
     res.json({
       id,
       status: decision,
