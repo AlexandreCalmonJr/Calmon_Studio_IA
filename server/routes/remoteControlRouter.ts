@@ -1,11 +1,16 @@
+import crypto from 'node:crypto';
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import dgram from 'node:dgram';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import express, { Request, Response, Router } from 'express';
 import { expressRateLimit } from '../security/rateLimiter.ts';
+import { redactSecrets } from '../security/redaction.ts';
+import { sendRealtimeEventToTarget } from '../state/telemetryLogger.ts';
 import {
   requireAuth,
   serverState,
@@ -34,6 +39,12 @@ function ensurePersistentPsWorker(): ChildProcessWithoutNullStreams | null {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
+    child.stdin.on('error', (err: NodeJS.ErrnoException) => {
+      if (err?.code !== 'EPIPE') {
+        console.warn('[RemoteControl] Erro no stdin do PowerShell worker:', redactSecrets(err?.message || ''));
+      }
+      if (persistentPsWorker === child) persistentPsWorker = null;
+    });
     child.stdin.write(
       'Add-Type -AssemblyName System.Windows.Forms\n' +
         'Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public class JarvisWin32 { [DllImport(\\"user32.dll\\")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e); }"\n'
@@ -48,6 +59,24 @@ function ensurePersistentPsWorker(): ChildProcessWithoutNullStreams | null {
     return child;
   } catch {
     return null;
+  }
+}
+
+export function disposePersistentPsWorker(): void {
+  const worker = persistentPsWorker;
+  persistentPsWorker = null;
+  if (!worker) return;
+  try {
+    worker.stdin.end();
+  } catch {
+    // ignore
+  }
+  try {
+    if (!worker.killed && worker.exitCode === null) {
+      worker.kill();
+    }
+  } catch {
+    // ignore
   }
 }
 
@@ -213,13 +242,22 @@ public class JarvisMediaKey {
 
   router.post('/remote/clipboard', requireAuth, async (req: Request, res: Response) => {
     const text = String(req.body?.text || '').slice(0, 16000);
+    const targetSessionId =
+      typeof req.body?.target_session_id === 'string' && req.body.target_session_id.trim()
+        ? req.body.target_session_id.trim()
+        : undefined;
+    const actor = (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username;
     latestClipboardText = text;
     latestClipboardUpdatedAt = nowIso();
     const safeB64 = Buffer.from(text, 'utf8').toString('base64');
     await runWindowsPowershell(
       `$bytes = [Convert]::FromBase64String('${safeB64}'); $txt = [System.Text.Encoding]::UTF8.GetString($bytes); Set-Clipboard -Value $txt`
     );
-    broadcastRealtimeEvent('clipboard_sync', { text, updated_at: latestClipboardUpdatedAt });
+    sendRealtimeEventToTarget(
+      { sessionId: targetSessionId, username: actor },
+      'clipboard_sync',
+      { text, updated_at: latestClipboardUpdatedAt }
+    );
     res.json({ ok: true, updated_at: latestClipboardUpdatedAt });
   });
 
@@ -341,23 +379,43 @@ public class JarvisMediaKey {
     res.json({ ok: true });
   });
 
-  router.post('/remote/upload', requireAuth, expressRateLimit('remote/upload', 20, 60_000), (req: Request, res: Response) => {
-    const rawName = path.basename(String(req.body?.filename || `arquivo_${Date.now()}.bin`)).replace(/[^a-zA-Z0-9._-]/g, '_');
+  router.post('/remote/upload', requireAuth, expressRateLimit('remote/upload', 20, 60_000), async (req: Request, res: Response) => {
+    const safeBaseName = path.basename(String(req.body?.filename || `arquivo_${Date.now()}.bin`)).replace(/[^a-zA-Z0-9._-]/g, '_');
     const rawBase64 = String(req.body?.content_base64 || '').trim();
-    if (!rawBase64 || rawBase64.length > 25 * 1024 * 1024) {
-      res.status(400).json({ detail: 'Arquivo ausente ou maior que o limite permitido.' });
+    const maxBase64Length = 10 * 1024 * 1024;
+    if (!rawBase64 || rawBase64.length > maxBase64Length) {
+      res.status(400).json({ detail: 'Arquivo ausente ou maior que o limite permitido (10 MB base64).' });
       return;
     }
+    const actor = String((req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin').replace(/[^a-zA-Z0-9._-]/g, '_');
     try {
-      const receiveDir = path.join(os.homedir(), 'Downloads', 'CalmonReceive');
-      fs.mkdirSync(receiveDir, { recursive: true });
-      const targetPath = path.join(receiveDir, rawName);
+      const receiveDir = path.join(os.homedir(), 'Downloads', 'CalmonReceive', actor);
+      await fs.promises.mkdir(receiveDir, { recursive: true });
+
+      const ext = path.extname(safeBaseName);
+      const stem = safeBaseName.slice(0, safeBaseName.length - ext.length) || 'arquivo';
+      let finalName = safeBaseName;
+      let targetPath = path.join(receiveDir, finalName);
+      try {
+        await fs.promises.access(targetPath);
+        finalName = `${stem}_${Date.now()}_${crypto.randomBytes(2).toString('hex')}${ext}`;
+        targetPath = path.join(receiveDir, finalName);
+      } catch {
+        // Arquivo não existe ainda
+      }
+
       const buf = Buffer.from(rawBase64, 'base64');
-      fs.writeFileSync(targetPath, buf);
-      broadcastRealtimeEvent('mobile_file_received', { filename: rawName, size_bytes: buf.length, path: targetPath });
-      res.status(201).json({ ok: true, filename: rawName, size_bytes: buf.length, path: targetPath });
-    } catch (err: any) {
-      res.status(500).json({ detail: err?.message || 'Falha ao salvar arquivo recebido.' });
+      await pipeline(Readable.from(buf), fs.createWriteStream(targetPath, { flags: 'wx' }));
+      sendRealtimeEventToTarget(
+        { username: actor },
+        'mobile_file_received',
+        { filename: finalName, size_bytes: buf.length, path: targetPath }
+      );
+      res.status(201).json({ ok: true, filename: finalName, size_bytes: buf.length, path: targetPath });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[RemoteControl] Falha no upload remoto:', redactSecrets(msg));
+      res.status(500).json({ detail: 'Falha ao salvar arquivo recebido.' });
     }
   });
 

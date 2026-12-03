@@ -27,6 +27,41 @@ import {
   buildSimpleUnifiedDiff,
 } from '../../src/services/security/sentinelSecurity.ts';
 
+const ALLOWED_IDE_EXTENSIONS = new Set([
+  '.ts',
+  '.tsx',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.json',
+  '.md',
+  '.css',
+  '.scss',
+  '.html',
+  '.py',
+  '.yml',
+  '.yaml',
+  '.txt',
+  '.sh',
+  '.sql',
+]);
+
+function normalizeSafeIdePath(rawPath: string): string {
+  const projectRoot = process.cwd();
+  const resolved = resolveSafeProjectFilePath(projectRoot, rawPath);
+  const rel = path.relative(projectRoot, resolved).replace(/\\/g, '/');
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error('Caminho fora da raiz do projeto.');
+  }
+  const base = path.basename(rel);
+  const ext = path.extname(base).toLowerCase();
+  if (base !== 'Dockerfile' && !ALLOWED_IDE_EXTENSIONS.has(ext)) {
+    throw new Error(`Extensão de arquivo não permitida na IDE: ${ext || '(sem extensão)'}`);
+  }
+  return rel;
+}
+
 function buildDeterministicIdeProposal(
   filePath: string,
   currentContent: string,
@@ -286,8 +321,13 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
     const projectId = String(req.params.id || 'workspace').replace(/[^a-zA-Z0-9._-]/g, '_');
     const zip = new JSZip();
     for (const file of serverState.ideFiles) {
-      if (!isProtectedSecretPath(file.path)) {
-        zip.file(file.path, file.content);
+      try {
+        const safeRel = normalizeSafeIdePath(file.path);
+        if (!isProtectedSecretPath(safeRel)) {
+          zip.file(safeRel, file.content);
+        }
+      } catch {
+        // Ignora arquivos fora da raiz segura ou com extensão não permitida
       }
     }
     const proj = serverState.workspaceProjects.find((p) => p.id === req.params.id);
@@ -479,15 +519,23 @@ ${original}
   });
 
   router.post('/ide/apply', requireAuth, (req: Request, res: Response) => {
-    const filePath = String(req.body?.file_path || '').trim();
+    const rawFilePath = String(req.body?.file_path || '').trim();
     const content = typeof req.body?.content === 'string' ? req.body.content : '';
-    const label = String(req.body?.label || `Alteração aplicada em ${filePath}`).trim();
     const agentName = String(req.body?.agent_name || 'Dante (IDE)').trim();
 
-    if (!filePath) {
+    if (!rawFilePath) {
       fail(res, 400, 'missing_file_path', 'Caminho de arquivo obrigatório.');
       return;
     }
+
+    let filePath: string;
+    try {
+      filePath = normalizeSafeIdePath(rawFilePath);
+    } catch (err) {
+      fail(res, 400, 'invalid_file_path', err instanceof Error ? err.message : 'Caminho de arquivo inválido.');
+      return;
+    }
+    const label = String(req.body?.label || `Alteração aplicada em ${filePath}`).trim();
 
     if (serverState.killSwitchActive) {
       fail(res, 403, 'kill_switch_active', 'Kill Switch Global ativo: alterações de código estão bloqueadas.');
@@ -587,11 +635,17 @@ ${original}
   });
 
   router.post('/workspace/symbols', requireAuth, async (req: Request, res: Response) => {
-    const projectPath = String(req.body?.project_path || process.cwd()).trim();
+    const workspaceRoot = path.resolve(process.cwd());
+    const requestedPath = String(req.body?.project_path || workspaceRoot).trim();
+    const resolvedPath = path.resolve(workspaceRoot, requestedPath);
+    if (resolvedPath !== workspaceRoot && !resolvedPath.startsWith(workspaceRoot + path.sep)) {
+      fail(res, 403, 'forbidden_project_path', 'Caminho do projeto fora da raiz permitida.');
+      return;
+    }
     const maxFiles = Math.max(10, Math.min(2000, Number(req.body?.max_files) || 300));
     const workerRes = await callPythonWorkerRoute('/code/symbols', {
       method: 'POST',
-      body: { project_path: projectPath, max_files: maxFiles },
+      body: { project_path: resolvedPath, max_files: maxFiles },
       timeoutMs: 4000,
     });
     if (!workerRes) {

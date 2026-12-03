@@ -67,7 +67,10 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
     const username = String(req.body?.username || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
     const user = users.get(username);
-    if (!user || !user.is_active || !verifyPassword(password, user.salt, user.password_hash)) {
+    const credUser = store?.getAuthUserCredentials(username);
+    const salt = credUser?.salt || user?.salt || '';
+    const passwordHash = credUser?.password_hash || user?.password_hash || '';
+    if (!user || !user.is_active || !verifyPassword(password, salt, passwordHash)) {
       res.status(401).json({ detail: 'Utilizador ou palavra-passe inválidos.' });
       return;
     }

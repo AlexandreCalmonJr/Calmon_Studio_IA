@@ -11,7 +11,37 @@ import {
   recordAgentVersion,
   nowIso,
 } from '../state/serverState.ts';
-import { requireRole } from '../security/serverHardening.ts';
+import { requireRole, validateSafeExternalUrl } from '../security/serverHardening.ts';
+
+function validateOllamaUrl(rawUrl: string): { valid: boolean; normalized?: string; reason?: string } {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return { valid: false, reason: 'URL do Ollama obrigatória.' };
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, reason: 'URL do Ollama inválida.' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { valid: false, reason: 'Apenas HTTP/HTTPS são permitidos para o Ollama.' };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const allowedLocal = new Set(['127.0.0.1', 'localhost', '::1']);
+  const extraAllowed = String(process.env.JARVIS_ALLOWED_OLLAMA_HOSTS || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  for (const h of extraAllowed) allowedLocal.add(h);
+
+  if (allowedLocal.has(host)) {
+    return { valid: true, normalized: parsed.toString().replace(/\/+$/, '') };
+  }
+  const externalCheck = validateSafeExternalUrl(trimmed);
+  if (!externalCheck.valid) {
+    return { valid: false, reason: externalCheck.reason || 'Host do Ollama não permitido.' };
+  }
+  return { valid: true, normalized: (externalCheck.normalized || trimmed).replace(/\/+$/, '') };
+}
 import {
   fetchOllamaLocalModels,
   getCuratedHuggingFaceForHardware,
@@ -88,7 +118,7 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
     res.json(await buildHardwareAdvisorPayload());
   });
 
-  router.put('/models/providers', requireAuth, async (req: Request, res: Response) => {
+  router.put('/models/providers', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
     if (typeof req.body?.ollama_connected === 'boolean') {
       serverState.providerConnectivity.ollama_connected = req.body.ollama_connected;
     }
@@ -100,8 +130,13 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
       serverState.hybridConfig.enabled = req.body.gemini_connected;
     }
     if (typeof req.body?.ollama_url === 'string' && req.body.ollama_url.trim()) {
+      const check = validateOllamaUrl(req.body.ollama_url);
+      if (!check.valid || !check.normalized) {
+        res.status(400).json({ detail: check.reason || 'URL do Ollama inválida.' });
+        return;
+      }
       const active = getActiveHardwareProfile();
-      active.ollama_url = req.body.ollama_url.trim();
+      active.ollama_url = check.normalized;
       serverState.hybridConfig.base_url = active.ollama_url;
     }
     res.json(await buildHardwareAdvisorPayload());
@@ -346,10 +381,23 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
 
     sendEvent({ status: 'downloading', percent: 5, message: `Conectando ao Ollama em ${ollamaUrl}...` });
 
+    const pullController = new AbortController();
+    let inactivityTimer: ReturnType<typeof setTimeout> | null = setTimeout(
+      () => pullController.abort(new Error('timeout')),
+      20_000
+    );
+    const resetInactivityTimer = (ms = 30_000) => {
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      inactivityTimer = setTimeout(() => pullController.abort(new Error('inactivity_timeout')), ms);
+    };
+    const onReqClose = () => pullController.abort();
+    req.once('close', onReqClose);
+
     try {
       const pullRes = await fetch(`${ollamaUrl}/api/pull`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: pullController.signal,
         body: JSON.stringify({ name: modelTag, stream: true }),
       });
 
@@ -366,6 +414,7 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
       while (true) {
+        resetInactivityTimer(30_000);
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
@@ -405,6 +454,9 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
         message: err?.message || `Falha de comunicação com o Ollama ao baixar ${displayName}.`,
       });
       res.end();
+    } finally {
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      req.off('close', onReqClose);
     }
   });
 
@@ -767,14 +819,20 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
   });
 
   // Provisiona o modelo local incorporado Calmon IA no Ollama do usuário
-  router.post('/models/calmon-ia/provision', requireAuth, async (req: Request, res: Response) => {
+  router.post('/models/calmon-ia/provision', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
     const activeHw = getActiveHardwareProfile();
-    const ollamaUrl = (String(req.body?.ollama_url || activeHw.ollama_url || 'http://127.0.0.1:11434')).replace(/\/+$/, '');
+    const rawOllamaUrl = String(req.body?.ollama_url || activeHw.ollama_url || 'http://127.0.0.1:11434');
+    const urlCheck = validateOllamaUrl(rawOllamaUrl);
+    if (!urlCheck.valid || !urlCheck.normalized) {
+      res.status(400).json({ detail: urlCheck.reason || 'URL do Ollama inválida.' });
+      return;
+    }
+    const ollamaUrl = urlCheck.normalized;
     const baseModel = String(req.body?.base_model || 'llama3.2:3b').trim() || 'llama3.2:3b';
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 180_000);
       const response = await fetch(`${ollamaUrl}/api/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -815,6 +873,8 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
         status: 'error',
         detail: `Não foi possível conectar ao Ollama em ${ollamaUrl} (${err instanceof Error ? err.message : String(err)}).`,
       });
+    } finally {
+      clearTimeout(timer);
     }
   });
 

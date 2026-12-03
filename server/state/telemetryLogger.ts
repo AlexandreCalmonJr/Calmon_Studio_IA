@@ -19,6 +19,28 @@ export function broadcastRealtimeEvent(type: string, payload: unknown): void {
   });
 }
 
+export function sendRealtimeEventToTarget(
+  target: { sessionId?: string; username?: string },
+  type: string,
+  payload: unknown
+): void {
+  const frame = JSON.stringify({ type, payload, timestamp: new Date().toISOString() });
+  realtimeClients.forEach((client) => {
+    if (client.readyState !== WebSocket.OPEN) return;
+    const clientSession = (
+      client as WebSocket & { jarvisSession?: { session_id?: string; username?: string } }
+    ).jarvisSession;
+    const matchesSession = Boolean(target.sessionId && clientSession?.session_id === target.sessionId);
+    const matchesUser = Boolean(!target.sessionId && target.username && clientSession?.username === target.username);
+    if (!matchesSession && !matchesUser) return;
+    try {
+      client.send(frame);
+    } catch {
+      // ignore dropped socket
+    }
+  });
+}
+
 export interface ServerLogEntry {
   id: string;
   timestamp: string;

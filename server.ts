@@ -26,7 +26,11 @@ import {
 import { createBrainRouter } from './server/brain/brainRouter.ts';
 import { startRemoteDiscoveryBeacon } from './server/mobile/remoteDiscovery.ts';
 import { startPythonSidecarSupervisor } from './server/python_sidecar/pythonSidecarSupervisor.ts';
-import { createRemoteControlRouter, executeRemoteInput } from './server/routes/remoteControlRouter.ts';
+import {
+  createRemoteControlRouter,
+  disposePersistentPsWorker,
+  executeRemoteInput,
+} from './server/routes/remoteControlRouter.ts';
 import { createSyncRouter } from './server/routes/syncRouter.ts';
 import { createStudioExtensionsRouter } from './server/routes/studioExtensionsRouter.ts';
 import { createHubInfraRegistry } from './server/infra/infraRegistry.ts';
@@ -318,7 +322,8 @@ let isShuttingDown = false;
 export async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  const trustProxyEnv = String(process.env.JARVIS_TRUST_PROXY || 'loopback').trim();
+  app.set('trust proxy', trustProxyEnv === 'false' ? false : trustProxyEnv);
 
   // Hardening HTTP: headers em todas as respostas e gzip só para JSON grande.
   app.use(securityHeaders());
@@ -626,7 +631,8 @@ export async function startServer() {
         server.closeIdleConnections?.();
       });
 
-      // Fase 4: encerra o sidecar Python iniciado por este processo.
+      // Fase 4: encerra o sidecar Python e workers locais iniciados por este processo.
+      disposePersistentPsWorker();
       await sidecarSupervisor?.stop();
     },
   };

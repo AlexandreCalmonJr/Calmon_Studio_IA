@@ -10,6 +10,7 @@ import {
 } from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { validateSafeExternalUrl } from '../security/serverHardening.ts';
+import { redactSecrets } from '../security/redaction.ts';
 import {
   ContextSetRecord,
   IntegrationConnectorRecord,
@@ -113,8 +114,10 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
         persistIntegrations();
       }
       res.json(inspection);
-    } catch (err: any) {
-      res.status(400).json({ detail: err?.message || 'Falha ao consultar GitHub.' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[Integrations] Falha ao consultar GitHub:', redactSecrets(msg));
+      res.status(400).json({ detail: 'Falha ao consultar GitHub.' });
     }
   });
 
@@ -178,8 +181,10 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       persistWorkspaceAssets();
 
       res.status(201).json({ skill: newSkill, context_set: ctx, inspection });
-    } catch (err: any) {
-      res.status(400).json({ detail: err?.message || 'Falha ao importar pacote do GitHub.' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[Integrations] Falha ao importar pacote do GitHub:', redactSecrets(msg));
+      res.status(400).json({ detail: 'Falha ao importar pacote do GitHub.' });
     }
   });
 
@@ -304,9 +309,11 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       }
 
       res.json(inspection);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[Integrations] Falha ao analisar repositório GitHub:', redactSecrets(msg));
       res.status(400).json({
-        error: err?.message || 'Não foi possível analisar este repositório do GitHub.',
+        error: 'Não foi possível analisar este repositório do GitHub.',
       });
     }
   });

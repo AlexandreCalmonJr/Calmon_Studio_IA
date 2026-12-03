@@ -118,14 +118,7 @@ def health() -> dict[str, Any]:
         "kind": "full",
         "service": settings.service_name,
         "version": __version__,
-        "python_version": sys.version.split()[0],
-        "graph_engine": rag_graph.engine_name,
         "uptime_seconds": int(time.time() - STARTED_AT),
-        "data_dir": str(settings.data_dir),
-        "max_body_bytes": settings.max_request_bytes,
-        "storage": store.diagnostics(),
-        "providers_configured": settings.configured_providers(),
-        "sidecar": voice_sidecar.capabilities(),
     }
 
 

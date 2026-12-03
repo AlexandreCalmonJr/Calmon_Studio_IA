@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,17 @@ _TS_SYMBOL_RE = re.compile(
 
 
 def index_workspace_symbols(root_path: str, max_files: int = 300) -> dict[str, Any]:
-    root = Path(root_path).resolve()
+    raw_root = Path(root_path)
+    if raw_root.is_symlink():
+        return {"ok": False, "error": "Symlinks não são permitidos como raiz de projeto.", "files_scanned": 0, "symbols": []}
+
+    root = raw_root.resolve()
+    allowed_base_env = os.environ.get("JARVIS_WORKSPACE_ROOT", "").strip()
+    if allowed_base_env:
+        allowed_base = Path(allowed_base_env).resolve()
+        if not root.is_relative_to(allowed_base):
+            return {"ok": False, "error": "Diretório fora da raiz permitida.", "files_scanned": 0, "symbols": []}
+
     if not root.exists() or not root.is_dir():
         return {"ok": False, "error": "Diretório de projeto inválido.", "files_scanned": 0, "symbols": []}
 
@@ -25,6 +36,14 @@ def index_workspace_symbols(root_path: str, max_files: int = 300) -> dict[str, A
     for path in root.rglob("*"):
         if files_scanned >= max_files:
             break
+        if path.is_symlink():
+            continue
+        try:
+            resolved_file = path.resolve()
+            if not resolved_file.is_relative_to(root):
+                continue
+        except OSError:
+            continue
         if any(part in _IGNORED_DIRS for part in path.parts):
             continue
         if not path.is_file():

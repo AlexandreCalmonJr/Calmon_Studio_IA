@@ -147,9 +147,8 @@ export function getSessionFromReq(req: Request): SessionRecord | null {
   const headerToken = String(req.headers['x-jarvis-session'] || '').trim();
   const authHeader = String(req.headers.authorization || '').trim();
   const bearerToken = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
-  const queryToken = typeof req.query.session_token === 'string' ? req.query.session_token.trim() : '';
 
-  const sid = cookies[SESSION_COOKIE] || headerToken || bearerToken || queryToken;
+  const sid = cookies[SESSION_COOKIE] || headerToken || bearerToken;
   if (!sid) return null;
   const cached = sessions.get(sid);
   if (cached) return cached;
@@ -176,6 +175,24 @@ export function getSessionFromReq(req: Request): SessionRecord | null {
 }
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const CSRF_COOKIE = 'jarvis_csrf';
+
+function getAllowedCsrfOrigins(req: Request): Set<string> {
+  const allowed = new Set<string>();
+  const host = String(req.headers.host || '').trim().toLowerCase();
+  if (host) {
+    allowed.add(`http://${host}`);
+    allowed.add(`https://${host}`);
+  }
+  const extra = String(process.env.JARVIS_ALLOWED_ORIGINS || '').trim();
+  if (extra) {
+    for (const item of extra.split(',')) {
+      const normalized = item.trim().toLowerCase().replace(/\/+$/, '');
+      if (normalized) allowed.add(normalized);
+    }
+  }
+  return allowed;
+}
 
 function isCookieOnlyAuthenticatedRequest(req: Request): boolean {
   const cookies = parseCookies(req.headers.cookie);
@@ -187,48 +204,75 @@ function isCookieOnlyAuthenticatedRequest(req: Request): boolean {
   return hasCookie && !hasExplicitToken;
 }
 
+function safeTokenEqual(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 function passesCsrfOriginGuard(req: Request): boolean {
   if (!WRITE_METHODS.has(req.method.toUpperCase())) return true;
   if (!isCookieOnlyAuthenticatedRequest(req)) return true;
 
-  const requestedWith = String(req.headers['x-requested-with'] || '').trim();
-  if (requestedWith) return true;
-
-  const host = String(req.headers.host || '').trim().toLowerCase();
   const originHeader = String(req.headers.origin || req.headers.referer || '').trim();
-  if (!originHeader || !host) return true;
+  if (!originHeader) return false;
+
+  let normalizedOrigin = '';
   try {
     const parsed = new URL(originHeader);
-    return parsed.host.toLowerCase() === host;
+    normalizedOrigin = `${parsed.protocol}//${parsed.host}`.toLowerCase();
   } catch {
     return false;
   }
+
+  const allowedOrigins = getAllowedCsrfOrigins(req);
+  if (!allowedOrigins.has(normalizedOrigin)) return false;
+
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieCsrf = String(cookies[CSRF_COOKIE] || '').trim();
+  const headerCsrf = String(req.headers['x-csrf-token'] || '').trim();
+  return safeTokenEqual(cookieCsrf, headerCsrf);
 }
 
 export function setSessionCookie(req: Request, res: Response, sessionId: string) {
   const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
   const isHttps = req.secure || forwardedProto.includes('https');
-  const attrs = [
+  const csrfToken = crypto.randomBytes(24).toString('hex');
+  const sessionAttrs = [
     `${SESSION_COOKIE}=${encodeURIComponent(sessionId)}`,
     'Path=/',
     'HttpOnly',
     'Max-Age=86400',
     isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
   ];
-  res.setHeader('Set-Cookie', attrs.join('; '));
+  const csrfAttrs = [
+    `${CSRF_COOKIE}=${encodeURIComponent(csrfToken)}`,
+    'Path=/',
+    'Max-Age=86400',
+    isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
+  ];
+  res.setHeader('Set-Cookie', [sessionAttrs.join('; '), csrfAttrs.join('; ')]);
 }
 
 export function clearSessionCookie(req: Request, res: Response) {
   const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
   const isHttps = req.secure || forwardedProto.includes('https');
-  const attrs = [
+  const sessionAttrs = [
     `${SESSION_COOKIE}=`,
     'Path=/',
     'HttpOnly',
     'Max-Age=0',
     isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
   ];
-  res.setHeader('Set-Cookie', attrs.join('; '));
+  const csrfAttrs = [
+    `${CSRF_COOKIE}=`,
+    'Path=/',
+    'Max-Age=0',
+    isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax',
+  ];
+  res.setHeader('Set-Cookie', [sessionAttrs.join('; '), csrfAttrs.join('; ')]);
 }
 
 export function createSessionForUser(
