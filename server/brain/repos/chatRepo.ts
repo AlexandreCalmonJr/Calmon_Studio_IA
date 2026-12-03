@@ -430,16 +430,42 @@ export class ChatRepository {
     const needle = String(query || '').trim().toLowerCase();
     if (!needle) return [];
     const safeLimit = Math.max(1, Math.min(80, Math.floor(limit)));
-    const likePattern = `%${needle}%`;
-    const rows = this.stmt(
-      `SELECT m.session_id, s.title, m.role, m.content, m.created_at
-       FROM chat_messages m
-       INNER JOIN chat_sessions s ON s.id = m.session_id
-       WHERE s.user_id = ? AND m.is_active_branch = 1
-         AND (LOWER(m.content) LIKE ? OR LOWER(s.title) LIKE ?)
-       ORDER BY m.created_at DESC
-       LIMIT ?`
-    ).all(owner, likePattern, likePattern, safeLimit) as Array<Record<string, unknown>>;
+    const ftsTokens = needle
+      .split(/\s+/)
+      .map((t) => `"${t.replace(/"/g, '""')}"`)
+      .filter((t) => t.length > 2);
+    const ftsQuery = ftsTokens.join(' AND ');
+
+    let rows: Array<Record<string, unknown>> = [];
+    if (ftsQuery) {
+      try {
+        rows = this.stmt(
+          `SELECT m.session_id, s.title, m.role, m.content, m.created_at
+           FROM chat_messages_fts f
+           INNER JOIN chat_messages m ON m.rowid = f.rowid
+           INNER JOIN chat_sessions s ON s.id = m.session_id
+           WHERE s.user_id = ? AND m.is_active_branch = 1
+             AND chat_messages_fts MATCH ?
+           ORDER BY m.created_at DESC
+           LIMIT ?`
+        ).all(owner, ftsQuery, safeLimit) as Array<Record<string, unknown>>;
+      } catch {
+        rows = [];
+      }
+    }
+
+    if (rows.length === 0) {
+      const likePattern = `%${needle}%`;
+      rows = this.stmt(
+        `SELECT m.session_id, s.title, m.role, m.content, m.created_at
+         FROM chat_messages m
+         INNER JOIN chat_sessions s ON s.id = m.session_id
+         WHERE s.user_id = ? AND m.is_active_branch = 1
+           AND (LOWER(m.content) LIKE ? OR LOWER(s.title) LIKE ?)
+         ORDER BY m.created_at DESC
+         LIMIT ?`
+      ).all(owner, likePattern, likePattern, safeLimit) as Array<Record<string, unknown>>;
+    }
 
     return rows.map((r) => {
       const content = String(r.content || '');

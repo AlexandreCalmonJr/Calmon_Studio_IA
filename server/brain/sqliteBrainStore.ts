@@ -2141,6 +2141,10 @@ export class LocalSqliteBrainStore {
     return this.authRepo.getAuthUser(username);
   }
 
+  public getAuthUserCredentials(username: string): AuthUserRow | null {
+    return this.authRepo.getAuthUserCredentials(username);
+  }
+
   public listAuthUsers(): AuthUserRow[] {
     return this.authRepo.listAuthUsers();
   }

@@ -22,17 +22,41 @@ export function createSyncRouter(deps?: { store?: LocalSqliteBrainStore }): Rout
     const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
     const ownerUserId = user?.username || 'admin';
 
-    const sessions = Array.from(serverState.chatSessions.values())
-      .filter((s) => !since || s.last_activity > since)
-      .slice(0, 60)
-      .map((s) => ({
-        session_id: s.session_id,
-        title: s.title,
-        first_prompt: s.first_prompt,
-        last_activity: s.last_activity,
-        messages_count: s.messages.length,
-        messages: s.messages.slice(-40),
-      }));
+    const sessions = store
+      ? store
+          .listChatSessionsForUser(ownerUserId, { limit: 60 })
+          .filter((s) => !since || s.last_activity > since)
+          .map((s) => {
+            const relationalMessages = store.getChatSessionMessagesRelational(s.session_id, 40);
+            const fallbackCached = serverState.chatSessions.get(s.session_id);
+            const messages =
+              relationalMessages.length > 0
+                ? relationalMessages
+                : fallbackCached?.messages.slice(-40) || [];
+            return {
+              session_id: s.session_id,
+              title: s.title,
+              first_prompt: s.last_message_preview || fallbackCached?.first_prompt || '',
+              last_activity: s.last_activity,
+              messages_count: s.message_count,
+              messages,
+            };
+          })
+      : Array.from(serverState.chatSessions.values())
+          .filter((s) => {
+            const sessionOwner = (s as { owner_user_id?: string }).owner_user_id;
+            const belongsToUser = sessionOwner ? sessionOwner === ownerUserId : ownerUserId === 'admin';
+            return belongsToUser && (!since || s.last_activity > since);
+          })
+          .slice(0, 60)
+          .map((s) => ({
+            session_id: s.session_id,
+            title: s.title,
+            first_prompt: s.first_prompt,
+            last_activity: s.last_activity,
+            messages_count: s.messages.length,
+            messages: s.messages.slice(-40),
+          }));
 
     const agents = serverState.agentsList
       .filter((a) => !since || a.updated_at > since)

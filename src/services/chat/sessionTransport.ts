@@ -93,6 +93,16 @@ function withSessionHeaders(
   if (token && !headers.has('X-Jarvis-Session')) {
     headers.set('X-Jarvis-Session', token);
   }
+  if (typeof document !== 'undefined' && !headers.has('X-CSRF-Token')) {
+    const csrfMatch = document.cookie.match(/(?:^|;\s*)jarvis_csrf=([^;]+)/);
+    if (csrfMatch?.[1]) {
+      try {
+        headers.set('X-CSRF-Token', decodeURIComponent(csrfMatch[1]));
+      } catch {
+        headers.set('X-CSRF-Token', csrfMatch[1]);
+      }
+    }
+  }
   if (!headers.has('X-Requested-With')) {
     headers.set('X-Requested-With', 'XMLHttpRequest');
   }

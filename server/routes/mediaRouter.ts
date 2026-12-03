@@ -25,10 +25,12 @@ import {
 import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
 import { isYouTubePlaybackBlocked, resolveYouTubeTrack } from '../media/musicResolver.ts';
 import { searchDeezerPreviews } from '../media/musicPreview.ts';
+import { redactSecrets } from '../security/redaction.ts';
 
 export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Router {
   const router = express.Router();
   const store = deps?.store;
+  const assetOwners = new Map<string, string>();
 
   // ==================== ESTÚDIO CRIATIVO: PLANILHAS EXCEL (.XLSX/.CSV) & MÍDIA GEMINI ====================
   router.get('/spreadsheets', requireAuth, (_req: Request, res: Response) => {
@@ -71,9 +73,11 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
         download_xlsx_url: `/api/v1/spreadsheets/${spec.id}/download?format=xlsx`,
         download_csv_url: `/api/v1/spreadsheets/${spec.id}/download?format=csv`,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[MediaRouter] Falha ao gerar planilha:', redactSecrets(msg));
       res.status(400).json({
-        error: err?.message || 'Não foi possível gerar a planilha Excel.',
+        error: 'Não foi possível gerar a planilha Excel.',
       });
     }
   });
@@ -148,9 +152,11 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
       }
 
       res.json({ track: { ...track, playbackBlocked }, previews });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[MediaRouter] Falha ao consultar YouTube:', redactSecrets(msg));
       res.status(502).json({
-        error: err?.message || 'Não foi possível consultar o YouTube agora.',
+        error: 'Não foi possível consultar o YouTube agora.',
       });
     }
   });
@@ -190,11 +196,17 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
         externalCredential,
       });
       serverState.imageGallery.unshift(asset);
-      if (serverState.imageGallery.length > 24) serverState.imageGallery.pop();
+      assetOwners.set(asset.id, ownerUserId);
+      if (serverState.imageGallery.length > 24) {
+        const removed = serverState.imageGallery.pop();
+        if (removed) assetOwners.delete(removed.id);
+      }
       res.json({ asset });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[MediaRouter] Falha ao gerar imagem:', redactSecrets(msg));
       res.status(400).json({
-        error: err?.message || 'Falha ao gerar imagem.',
+        error: 'Falha ao gerar imagem.',
       });
     }
   });
@@ -227,15 +239,22 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
         externalCredential,
       });
 
+      assetOwners.set(job.id, ownerUserId);
+
       if (serverState.videoJobStore.size > 12) {
         const oldestKey = serverState.videoJobStore.keys().next().value;
-        if (oldestKey) serverState.videoJobStore.delete(oldestKey);
+        if (oldestKey) {
+          serverState.videoJobStore.delete(oldestKey);
+          assetOwners.delete(oldestKey);
+        }
       }
 
       res.status(202).json({ job });
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[MediaRouter] Falha ao gerar vídeo:', redactSecrets(msg));
       res.status(400).json({
-        error: err?.message || 'Não foi possível iniciar a geração de vídeo.',
+        error: 'Não foi possível iniciar a geração de vídeo.',
       });
     }
   });
@@ -264,13 +283,21 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
 
   router.delete('/media/assets/:id', requireAuth, (req: Request, res: Response) => {
     const id = String(req.params.id || '');
+    const actor = getOwnerUserId(req);
+    const owner = assetOwners.get(id);
+    if (owner && owner !== actor) {
+      res.status(404).json({ error: 'Ativo de mídia não encontrado.' });
+      return;
+    }
     const imgIdx = serverState.imageGallery.findIndex((i) => i.id === id);
     if (imgIdx >= 0) {
       serverState.imageGallery.splice(imgIdx, 1);
+      assetOwners.delete(id);
       res.json({ deleted: true, id, kind: 'image' });
       return;
     }
     const deletedVideo = serverState.videoJobStore.delete(id);
+    if (deletedVideo) assetOwners.delete(id);
     res.json({ deleted: deletedVideo, id, kind: 'video' });
   });
 

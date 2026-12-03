@@ -78,17 +78,45 @@ export const RATE_LIMITS = {
   voiceTts: { limit: 30, windowMs: 60_000 },
 } as const;
 
-/** Helper: extrai IP do cliente de forma segura */
-export function getClientIp(req: { headers: Record<string, string | string[] | undefined>; socket?: { remoteAddress?: string } }): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string') return forwarded.split(',')[0]?.trim() || 'unknown';
-  if (Array.isArray(forwarded)) return forwarded[0]?.trim() || 'unknown';
-  return String(req.socket?.remoteAddress || 'unknown');
+const TRUSTED_PROXY_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function isTrustedProxyIp(remoteAddress: string): boolean {
+  if (TRUSTED_PROXY_IPS.has(remoteAddress)) return true;
+  const extra = String(process.env.JARVIS_TRUSTED_PROXIES || '').trim();
+  if (!extra) return false;
+  return extra
+    .split(',')
+    .map((ip) => ip.trim())
+    .filter(Boolean)
+    .includes(remoteAddress);
+}
+
+/** Helper: extrai IP do cliente confiando em X-Forwarded-For apenas quando vindo de proxy conhecido */
+export function getClientIp(req: {
+  ip?: string;
+  headers: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
+}): string {
+  const remoteAddress = String(req.socket?.remoteAddress || '').trim();
+  if (remoteAddress && isTrustedProxyIp(remoteAddress)) {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string') {
+      const candidate = forwarded.split(',')[0]?.trim();
+      if (candidate) return candidate;
+    }
+    if (Array.isArray(forwarded)) {
+      const candidate = forwarded[0]?.trim();
+      if (candidate) return candidate;
+    }
+  }
+  if (req.ip && typeof req.ip === 'string') return req.ip;
+  return remoteAddress || 'unknown';
 }
 
 export function expressRateLimit(route: string, limit: number, windowMs = 60_000) {
   return (req: any, res: any, next: () => void) => {
-    const key = getClientIp(req);
+    const sessionId = typeof req?.jarvisSession?.session_id === 'string' ? req.jarvisSession.session_id : '';
+    const key = sessionId ? `session:${sessionId}` : getClientIp(req);
     const result = serverRateLimit(route, key, limit, windowMs);
     if (!result.allowed) {
       res.status(429).json({

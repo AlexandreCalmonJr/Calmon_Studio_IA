@@ -9,7 +9,10 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 
 export const DEFAULT_JSON_LIMIT = '2mb';
-export const LARGE_JSON_LIMIT = '15mb';
+export const LARGE_JSON_LIMIT = '8mb';
+const LARGE_JSON_MAX_BYTES = 8 * 1024 * 1024;
+const MAX_CONCURRENT_LARGE_REQUESTS = 4;
+let activeLargeRequests = 0;
 
 /** Rotas que legitimamente recebem payloads grandes (base64 de arquivo). */
 const LARGE_PAYLOAD_PATHS: RegExp[] = [
@@ -33,11 +36,56 @@ export function jsonBodyLimits() {
   const largeParser = express.json({ limit: LARGE_JSON_LIMIT });
 
   return (req: Request, res: Response, next: NextFunction) => {
-    const parser =
-      resolveJsonLimit(req.path || '') === LARGE_JSON_LIMIT
-        ? largeParser
-        : defaultParser;
-    return parser(req, res, next);
+    const isLarge = resolveJsonLimit(req.path || '') === LARGE_JSON_LIMIT;
+    if (!isLarge) {
+      return defaultParser(req, res, next);
+    }
+
+    if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
+      const rawLength = req.headers['content-length'];
+      if (rawLength === undefined) {
+        res.status(411).json({
+          detail: 'Header Content-Length obrigatório para esta rota.',
+          code: 'length_required',
+        });
+        return;
+      }
+      const contentLength = Number(rawLength);
+      if (!Number.isFinite(contentLength) || contentLength < 0) {
+        res.status(400).json({
+          detail: 'Header Content-Length inválido.',
+          code: 'invalid_content_length',
+        });
+        return;
+      }
+      if (contentLength > LARGE_JSON_MAX_BYTES) {
+        res.status(413).json({
+          detail: `Payload excede o limite permitido (${LARGE_JSON_LIMIT}).`,
+          code: 'payload_too_large',
+        });
+        return;
+      }
+    }
+
+    if (activeLargeRequests >= MAX_CONCURRENT_LARGE_REQUESTS) {
+      res.status(503).json({
+        detail: 'Muitas requisições de mídia/arquivo simultâneas. Tente novamente em instantes.',
+        code: 'too_many_uploads',
+      });
+      return;
+    }
+
+    activeLargeRequests += 1;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      activeLargeRequests = Math.max(0, activeLargeRequests - 1);
+    };
+    res.once('finish', release);
+    res.once('close', release);
+
+    return largeParser(req, res, next);
   };
 }
 

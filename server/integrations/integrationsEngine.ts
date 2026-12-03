@@ -52,14 +52,17 @@ export async function inspectGitHubRepository(
     headers.Authorization = `Bearer ${token.trim()}`;
   }
 
+  const deadlineAt = Date.now() + 20_000;
+  const remainingSignal = (maxMs = 7000) => {
+    const remaining = Math.max(100, Math.min(maxMs, deadlineAt - Date.now()));
+    return AbortSignal.timeout(remaining);
+  };
+
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
     const repoRes = await fetch(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}`, {
       headers,
-      signal: controller.signal,
+      signal: remainingSignal(7000),
     });
-    clearTimeout(timer);
 
     if (!repoRes.ok) {
       throw new Error(`GitHub respondeu HTTP ${repoRes.status}`);
@@ -78,7 +81,7 @@ export async function inspectGitHubRepository(
     try {
       const treeRes = await fetch(
         `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/contents`,
-        { headers }
+        { headers, signal: remainingSignal(7000) }
       );
       if (treeRes.ok) {
         const treeJson: any = await treeRes.json();
@@ -94,7 +97,7 @@ export async function inspectGitHubRepository(
             (e: any) => typeof e.name === 'string' && e.name.toLowerCase() === 'skill.md'
           );
           if (skillFile?.download_url && !parsed.skillName) {
-            const rawRes = await fetch(skillFile.download_url);
+            const rawRes = await fetch(skillFile.download_url, { signal: remainingSignal(7000) });
             if (rawRes.ok) {
               skillMdContent = (await rawRes.text()).slice(0, 12000);
               selectedSkillPath = String(skillFile.path || 'SKILL.md');
@@ -105,7 +108,7 @@ export async function inspectGitHubRepository(
             (e: any) => typeof e.name === 'string' && e.name.toLowerCase().startsWith('readme')
           );
           if (readmeFile?.download_url) {
-            const rawRes = await fetch(readmeFile.download_url);
+            const rawRes = await fetch(readmeFile.download_url, { signal: remainingSignal(7000) });
             if (rawRes.ok) {
               readmeExcerpt = (await rawRes.text()).slice(0, 1400);
             }
@@ -120,7 +123,7 @@ export async function inspectGitHubRepository(
     try {
       const recursiveRes = await fetch(
         `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/git/trees/${encodeURIComponent(defaultBranch)}?recursive=1`,
-        { headers }
+        { headers, signal: remainingSignal(7000) }
       );
       if (recursiveRes.ok) {
         const recursiveJson: any = await recursiveRes.json();

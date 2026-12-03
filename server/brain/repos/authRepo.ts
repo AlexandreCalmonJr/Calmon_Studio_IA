@@ -60,7 +60,7 @@ export class AuthRepository {
   }
 
   public getAuthUser(username: string): AuthUserRow | null {
-    const row = this.stmt('SELECT * FROM auth_users WHERE username = ?').get(username) as Record<string, unknown> | undefined;
+    const row = this.stmt('SELECT username, display_name, role, is_active, must_change_password, created_at FROM auth_users WHERE username = ?').get(username) as Record<string, unknown> | undefined;
     if (!row) return null;
     return {
       username: String(row.username),
@@ -68,27 +68,27 @@ export class AuthRepository {
       role: String(row.role) as 'admin' | 'developer' | 'auditor',
       is_active: Boolean(row.is_active),
       must_change_password: Boolean(row.must_change_password),
-      salt: String(row.salt),
-      password_hash: String(row.password_hash),
+      salt: '',
+      password_hash: '',
       created_at: String(row.created_at),
     };
   }
 
   public listAuthUsers(): AuthUserRow[] {
-    const rows = this.stmt('SELECT * FROM auth_users ORDER BY created_at ASC').all() as Array<Record<string, unknown>>;
+    const rows = this.stmt('SELECT username, display_name, role, is_active, must_change_password, created_at FROM auth_users ORDER BY created_at ASC').all() as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       username: String(row.username),
       display_name: String(row.display_name),
       role: String(row.role) as 'admin' | 'developer' | 'auditor',
       is_active: Boolean(row.is_active),
       must_change_password: Boolean(row.must_change_password),
-      salt: String(row.salt),
-      password_hash: String(row.password_hash),
+      salt: '',
+      password_hash: '',
       created_at: String(row.created_at),
     }));
   }
 
-  public deleteAuthUser(username: string): void {
+  public getAuthUserCredentials(username: string): AuthUserRow | null { const row = this.stmt('SELECT username, display_name, role, is_active, must_change_password, salt, password_hash, created_at FROM auth_users WHERE username = ?').get(username) as Record<string, unknown> | undefined; if (!row) return null; return { username: String(row.username), display_name: String(row.display_name), role: String(row.role) as 'admin' | 'developer' | 'auditor', is_active: Boolean(row.is_active), must_change_password: Boolean(row.must_change_password), salt: String(row.salt), password_hash: String(row.password_hash), created_at: String(row.created_at) }; } public deleteAuthUser(username: string): void {
     this.stmt('DELETE FROM auth_users WHERE username = ?').run(username);
   }
 

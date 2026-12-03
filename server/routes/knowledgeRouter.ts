@@ -73,8 +73,23 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
     let content = typeof req.body?.content === 'string' ? req.body.content : '';
 
     if (contentType.includes('multipart/form-data') && !content) {
+      const maxUploadBytes = 5 * 1024 * 1024;
+      const contentLength = Number(req.headers['content-length'] || 0);
+      if (Number.isFinite(contentLength) && contentLength > maxUploadBytes) {
+        req.destroy();
+        res.status(413).json({ detail: 'Arquivo excede o limite máximo de 5 MB.' });
+        return;
+      }
+      const boundaryMatch = contentType.match(/boundary=([^\s;]+)/i);
+      const boundary = boundaryMatch?.[1]?.replace(/^"|"$/g, '');
+      if (!boundary) {
+        res.status(400).json({ detail: 'Boundary multipart ausente.' });
+        return;
+      }
+
       const chunks: Buffer[] = [];
       let total = 0;
+      let tooLarge = false;
       await new Promise<void>((resolve, reject) => {
         if (req.readableEnded) {
           resolve();
@@ -82,27 +97,48 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
         }
         req.on('data', (chunk: Buffer) => {
           total += chunk.length;
-          if (total <= 5 * 1024 * 1024) chunks.push(chunk);
+          if (total > maxUploadBytes) {
+            tooLarge = true;
+            chunks.length = 0;
+            req.destroy();
+            resolve();
+            return;
+          }
+          chunks.push(chunk);
         });
         req.on('end', resolve);
-        req.on('error', reject);
+        req.on('error', (err) => {
+          if (tooLarge) resolve();
+          else reject(err);
+        });
       });
-      const rawText = Buffer.concat(chunks).toString('utf8');
-      const nameMatch = rawText.match(/filename="([^"]+)"/i);
-      if (nameMatch?.[1]) fileName = path.basename(nameMatch[1]);
-      const catMatch = rawText.match(/name="category"\r?\n\r?\n([^\r\n]+)/i);
-      if (catMatch?.[1]) category = catMatch[1].trim().slice(0, 60);
-      const boundaryMatch = contentType.match(/boundary=([^\s;]+)/i);
-      const boundary = boundaryMatch?.[1]?.replace(/^"|"$/g, '');
-      if (boundary) {
-        const parts = rawText.split(`--${boundary}`);
-        const filePart = parts.find((p) => p.includes('filename='));
-        if (filePart) {
-          const splitIdx = filePart.indexOf('\r\n\r\n');
-          if (splitIdx !== -1) {
-            content = filePart.slice(splitIdx + 4).replace(/\r?\n$/, '');
+
+      if (tooLarge) {
+        res.status(413).json({ detail: 'Arquivo excede o limite máximo de 5 MB.' });
+        return;
+      }
+
+      const rawBuffer = Buffer.concat(chunks);
+      const delimiter = Buffer.from(`--${boundary}`);
+      let offset = rawBuffer.indexOf(delimiter);
+      while (offset !== -1) {
+        const nextOffset = rawBuffer.indexOf(delimiter, offset + delimiter.length);
+        if (nextOffset === -1) break;
+        const partBuf = rawBuffer.subarray(offset + delimiter.length, nextOffset);
+        const headerEnd = partBuf.indexOf(Buffer.from('\r\n\r\n'));
+        if (headerEnd !== -1) {
+          const headerText = partBuf.subarray(0, headerEnd).toString('utf8');
+          const bodyBuf = partBuf.subarray(headerEnd + 4);
+          const trimmedBody = bodyBuf.toString('utf8').replace(/\r?\n$/, '');
+          if (/filename="([^"]+)"/i.test(headerText)) {
+            const nameMatch = headerText.match(/filename="([^"]+)"/i);
+            if (nameMatch?.[1]) fileName = path.basename(nameMatch[1]);
+            content = trimmedBody;
+          } else if (/name="category"/i.test(headerText)) {
+            category = trimmedBody.trim().slice(0, 60);
           }
         }
+        offset = nextOffset;
       }
     }
 
@@ -289,7 +325,8 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
   });
 
   router.put('/brain/memories/:id', requireAuth, (req: Request, res: Response) => {
-    const mem = serverState.brainMemories.find((m) => m.id === req.params.id);
+    const actor = (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin';
+    const mem = serverState.brainMemories.find((m) => m.id === req.params.id && m.owner_user_id === actor);
     if (!mem) {
       res.status(404).json({ detail: 'Memória não encontrada.' });
       return;
@@ -311,6 +348,12 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
   });
 
   router.delete('/brain/memories/:id', requireAuth, (req: Request, res: Response) => {
+    const actor = (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin';
+    const mem = serverState.brainMemories.find((m) => m.id === req.params.id && m.owner_user_id === actor);
+    if (!mem) {
+      res.status(404).json({ detail: 'Memória não encontrada.' });
+      return;
+    }
     serverState.brainMemories = serverState.brainMemories.filter((m) => m.id !== req.params.id);
     persistMemories();
     broadcastRealtimeEvent('brain_memory_updated', { action: 'deleted', id: req.params.id });
