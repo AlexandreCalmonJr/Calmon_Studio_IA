@@ -91,6 +91,9 @@ export function buildApiRouter(options?: {
         !Array.isArray(body)
       ) {
         const record = body as Record<string, unknown>;
+        if (record.error && typeof record.error === 'object' && 'code' in (record.error as Record<string, unknown>)) {
+          return originalJson(record);
+        }
         if ((record.detail || record.error) && !record.code) {
           const fallbackCode =
             res.statusCode === 401

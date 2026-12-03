@@ -16,6 +16,7 @@ import {
   recordAuditEntry,
 } from '../state/serverState.ts';
 import { resolveSafeProjectFilePath } from '../security/serverHardening.ts';
+import { fail } from '../security/apiError.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { callPythonWorkerRoute } from '../brain/pythonWorkerHttpClient.ts';
 import { analyzeProjectArchitecture } from '../brain/architectureAnalyzer.ts';
@@ -109,7 +110,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
     const before = serverState.workspaceProjects.length;
     serverState.workspaceProjects = serverState.workspaceProjects.filter((p) => p.id !== projectId);
     if (serverState.workspaceProjects.length === before) {
-      res.status(404).json({ detail: 'Projeto não encontrado no workspace.' });
+      fail(res, 404, 'project_not_found', 'Projeto não encontrado no workspace.');
       return;
     }
     serverState.projectMemories.delete(projectId);
@@ -120,18 +121,18 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
   router.post('/workspace/import', requireAuth, (req: Request, res: Response) => {
     const rawFolder = String(req.body?.folder_path || '').trim();
     if (!rawFolder) {
-      res.status(400).json({ detail: 'Informe o caminho relativo da pasta do projeto.' });
+      fail(res, 400, 'missing_folder_path', 'Informe o caminho relativo da pasta do projeto.');
       return;
     }
     let resolvedDir: string;
     try {
       resolvedDir = resolveSafeProjectFilePath(process.cwd(), rawFolder);
     } catch (err: any) {
-      res.status(400).json({ detail: err?.message || 'Caminho de pasta inválido.' });
+      fail(res, 400, 'invalid_folder_path', err?.message || 'Caminho de pasta inválido.');
       return;
     }
     if (!fs.existsSync(resolvedDir) || !fs.statSync(resolvedDir).isDirectory()) {
-      res.status(404).json({ detail: 'Pasta não encontrada no diretório de trabalho.' });
+      fail(res, 404, 'folder_not_found', 'Pasta não encontrada no diretório de trabalho.');
       return;
     }
     const entries = fs.readdirSync(resolvedDir, { withFileTypes: true }).slice(0, 40);
@@ -154,7 +155,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
   router.get('/workspace/projects/:id/file', requireAuth, (req: Request, res: Response) => {
     const filePath = String(req.query.path || '').trim();
     if (!filePath) {
-      res.status(400).json({ detail: 'Informe o parâmetro path do arquivo.' });
+      fail(res, 400, 'missing_file_path', 'Informe o parâmetro path do arquivo.');
       return;
     }
     const ideMatch = serverState.ideFiles.find((f) => f.path === filePath);
@@ -166,15 +167,15 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
     try {
       resolved = resolveSafeProjectFilePath(process.cwd(), filePath);
     } catch (err: any) {
-      res.status(400).json({ detail: err?.message || 'Caminho de arquivo fora do workspace.' });
+      fail(res, 400, 'path_outside_workspace', err?.message || 'Caminho de arquivo fora do workspace.');
       return;
     }
     if (isProtectedSecretPath(filePath) && serverState.vaultLocked) {
-      res.status(403).json({ detail: 'Vault Lock ativo: arquivo sensível protegido.' });
+      fail(res, 403, 'vault_locked', 'Vault Lock ativo: arquivo sensível protegido.');
       return;
     }
     if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
-      res.status(404).json({ detail: `Arquivo "${filePath}" não encontrado.` });
+      fail(res, 404, 'file_not_found', `Arquivo "${filePath}" não encontrado.`);
       return;
     }
     const content = fs.readFileSync(resolved, 'utf8').slice(0, 200_000);
@@ -186,17 +187,17 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
     const content = typeof req.body?.content === 'string' ? req.body.content : '';
     const reason = String(req.body?.reason || `Atualização em ${filePath}`).trim();
     if (!filePath) {
-      res.status(400).json({ detail: 'Caminho de arquivo obrigatório.' });
+      fail(res, 400, 'missing_file_path', 'Caminho de arquivo obrigatório.');
       return;
     }
     try {
       resolveSafeProjectFilePath(process.cwd(), filePath);
     } catch (err: any) {
-      res.status(400).json({ detail: err?.message || 'Caminho fora do workspace permitido.' });
+      fail(res, 400, 'path_outside_workspace', err?.message || 'Caminho fora do workspace permitido.');
       return;
     }
     if (isProtectedSecretPath(filePath) && serverState.vaultLocked) {
-      res.status(403).json({ detail: 'Vault Lock ativo: edição de arquivo sensível bloqueada.' });
+      fail(res, 403, 'vault_locked', 'Vault Lock ativo: edição de arquivo sensível bloqueada.');
       return;
     }
     let existing = serverState.ideFiles.find((f) => f.path === filePath);
@@ -261,7 +262,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
   router.post('/workspace/projects/:id/rollback', requireAuth, (req: Request, res: Response) => {
     const latest = serverState.ideCheckpoints[0];
     if (!latest) {
-      res.status(404).json({ detail: 'Nenhum checkpoint disponível para rollback neste projeto.' });
+      fail(res, 404, 'checkpoint_not_found', 'Nenhum checkpoint disponível para rollback neste projeto.');
       return;
     }
     const file = serverState.ideFiles.find((f) => f.path === latest.file_path);
@@ -352,9 +353,12 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
       const report = analyzeProjectArchitecture(process.cwd());
       res.json(report);
     } catch (err) {
-      res.status(500).json({
-        detail: err instanceof Error ? err.message : 'Falha ao analisar a arquitetura do projeto.',
-      });
+      fail(
+        res,
+        500,
+        'architecture_analysis_failed',
+        err instanceof Error ? err.message : 'Falha ao analisar a arquitetura do projeto.',
+      );
     }
   });
 
@@ -373,7 +377,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
     const agentRole = String(req.body?.agent_role || 'coding_agent').trim();
 
     if (!filePath || !instruction) {
-      res.status(400).json({ detail: 'Informe o arquivo e a instrução para gerar o Diff.' });
+      fail(res, 400, 'missing_diff_input', 'Informe o arquivo e a instrução para gerar o Diff.');
       return;
     }
 
@@ -481,17 +485,17 @@ ${original}
     const agentName = String(req.body?.agent_name || 'Dante (IDE)').trim();
 
     if (!filePath) {
-      res.status(400).json({ detail: 'Caminho de arquivo obrigatório.' });
+      fail(res, 400, 'missing_file_path', 'Caminho de arquivo obrigatório.');
       return;
     }
 
     if (serverState.killSwitchActive) {
-      res.status(403).json({ detail: 'Kill Switch Global ativo: alterações de código estão bloqueadas.' });
+      fail(res, 403, 'kill_switch_active', 'Kill Switch Global ativo: alterações de código estão bloqueadas.');
       return;
     }
 
     if (isProtectedSecretPath(filePath) && serverState.vaultLocked) {
-      res.status(403).json({ detail: 'Vault Lock ativo: desbloqueie o cofre com PIN antes de editar arquivos protegidos.' });
+      fail(res, 403, 'vault_locked', 'Vault Lock ativo: desbloqueie o cofre com PIN antes de editar arquivos protegidos.');
       return;
     }
 
@@ -541,13 +545,13 @@ ${original}
   router.post('/ide/checkpoints/:id/restore', requireAuth, (req: Request, res: Response) => {
     const checkpoint = serverState.ideCheckpoints.find((c) => c.id === req.params.id);
     if (!checkpoint) {
-      res.status(404).json({ detail: 'Checkpoint não encontrado.' });
+      fail(res, 404, 'checkpoint_not_found', 'Checkpoint não encontrado.');
       return;
     }
 
     const file = serverState.ideFiles.find((f) => f.path === checkpoint.file_path);
     if (!file) {
-      res.status(404).json({ detail: 'Arquivo associado ao checkpoint não encontrado.' });
+      fail(res, 404, 'checkpoint_file_not_found', 'Arquivo associado ao checkpoint não encontrado.');
       return;
     }
 
