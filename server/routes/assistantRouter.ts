@@ -48,6 +48,7 @@ import {
   searchYouTubeVideos,
 } from '../integrations/domainConnectors.ts';
 import { NotebookEngine } from '../notebooks/notebookEngine.ts';
+import { generateAssistantReply } from '../maestro/assistantLlm.ts';
 import {
   acquireSystemActionLock,
   buildLockWorkstationCommand,
@@ -820,6 +821,44 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
         reply: `${cached.answer}`,
         offlineCacheHit: true,
         sourceLabel: cached.sourceLabel,
+      });
+      return;
+    }
+
+    // 5b. Resposta conversacional real via LLM configurado (A1).
+    // Respeita o modo Air-Gapped (nunca sai da máquina) e cai de volta para as
+    // regras determinísticas se não houver provedor ou se ele falhar.
+    const llmReply = await generateAssistantReply({
+      req,
+      store: deps.store,
+      userId,
+      prompt: safePrompt,
+      history: parsed.history,
+      assistantName: parsed.assistantName,
+      specialistLabelPt: route.specialistLabelPt,
+      privacyMode: gov.privacyMode,
+    });
+    if (llmReply) {
+      try {
+        offlineBrain.storeSemanticCache(
+          userId,
+          safePrompt,
+          llmReply.text,
+          `LLM: ${llmReply.provider}`
+        );
+      } catch {
+        // Cache é otimização; nunca bloqueia a resposta.
+      }
+      res.json({
+        route,
+        cascadeTier,
+        entityContext,
+        reply: llmReply.text,
+        llm: {
+          provider: llmReply.provider,
+          model: llmReply.modelUsed,
+          latencyMs: llmReply.latencyMs,
+        },
       });
       return;
     }
