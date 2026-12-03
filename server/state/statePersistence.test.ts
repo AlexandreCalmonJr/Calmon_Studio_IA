@@ -5,6 +5,11 @@ import path from 'node:path';
 import test from 'node:test';
 
 process.env.JARVIS_BOOTSTRAP_TOKEN = 'unit-test-bootstrap-token';
+process.env.ADMIN_PASSWORD = 'UnitTest@Admin#2026';
+process.env.DEV_PASSWORD = 'UnitTest@Dev#2026';
+
+const TEST_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+const TEST_DEV_PASSWORD = process.env.DEV_PASSWORD;
 
 function makeState(): Record<string, any> {
   return {
@@ -15,9 +20,9 @@ function makeState(): Record<string, any> {
   };
 }
 
-test('hidratação força troca de senha para hashes legados de admin e dev', async () => {
+test('hidratação invalida hashes legados de admin e dev e revoga sessões antigas', async () => {
   const { createLocalSqliteBrainStore } = await import('../brain/sqliteBrainStore.ts');
-  const { makeAccount, users } = await import('./authSessionManager.ts');
+  const { makeAccount, sessions, users, verifyPassword } = await import('./authSessionManager.ts');
   const { hydrateStateFromSqlite } = await import('./statePersistence.ts');
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-legacy-auth-'));
@@ -31,12 +36,74 @@ test('hidratação força troca de senha para hashes legados de admin e dev', as
       makeAccount('dev', 'Desenvolvedor', 'Jarvis@2026!Dev', 'developer', false)
     );
 
+    const legacySession = {
+      session_id: 'legacy_admin_session',
+      username: 'admin',
+      role: 'admin' as const,
+      kind: 'human' as const,
+      created_at: Date.now(),
+    };
+    store.upsertAuthSession(legacySession);
+    sessions.set(legacySession.session_id, legacySession);
+
     hydrateStateFromSqlite(store, makeState(), () => {});
 
     assert.equal(users.get('admin')?.must_change_password, true);
     assert.equal(users.get('dev')?.must_change_password, true);
     assert.equal(store.getAuthUserCredentials('admin')?.must_change_password, true);
     assert.equal(store.getAuthUserCredentials('dev')?.must_change_password, true);
+
+    const persistedAdmin = store.getAuthUserCredentials('admin')!;
+    const persistedDev = store.getAuthUserCredentials('dev')!;
+    assert.equal(
+      verifyPassword('Jarvis@2026!Admin', persistedAdmin.salt, persistedAdmin.password_hash),
+      false,
+      'senha padrão legada do admin não deve continuar válida'
+    );
+    assert.equal(
+      verifyPassword('Jarvis@2026!Dev', persistedDev.salt, persistedDev.password_hash),
+      false,
+      'senha padrão legada do dev não deve continuar válida'
+    );
+    assert.equal(
+      verifyPassword(TEST_ADMIN_PASSWORD, persistedAdmin.salt, persistedAdmin.password_hash),
+      true
+    );
+    assert.equal(
+      verifyPassword(TEST_DEV_PASSWORD, persistedDev.salt, persistedDev.password_hash),
+      true
+    );
+
+    assert.equal(sessions.has(legacySession.session_id), false);
+    assert.equal(store.getAuthSession(legacySession.session_id), null);
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('hidratação invalida senha legada mesmo quando must_change_password já é true', async () => {
+  const { createLocalSqliteBrainStore } = await import('../brain/sqliteBrainStore.ts');
+  const { makeAccount, users, verifyPassword } = await import('./authSessionManager.ts');
+  const { hydrateStateFromSqlite } = await import('./statePersistence.ts');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-legacy-flag-'));
+  const store = createLocalSqliteBrainStore({ dataDir: dir });
+
+  try {
+    store.upsertAuthUser(
+      makeAccount('admin', 'Administrador', 'Jarvis@2026!Admin', 'admin', true)
+    );
+
+    hydrateStateFromSqlite(store, makeState(), () => {});
+
+    assert.equal(users.get('admin')?.must_change_password, true);
+    const persisted = store.getAuthUserCredentials('admin')!;
+    assert.equal(
+      verifyPassword('Jarvis@2026!Admin', persisted.salt, persisted.password_hash),
+      false,
+      'a flag must_change_password sozinha não pode manter a senha padrão válida'
+    );
   } finally {
     store.close();
     fs.rmSync(dir, { recursive: true, force: true });

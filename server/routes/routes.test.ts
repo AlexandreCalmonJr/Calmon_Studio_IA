@@ -11,6 +11,8 @@ import type { AddressInfo } from 'node:net';
 const TEST_ADMIN_TOKEN = 'routes-test-admin-token';
 process.env.JARVIS_ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 process.env.JARVIS_BOOTSTRAP_TOKEN = 'routes-test-bootstrap-token';
+process.env.ADMIN_PASSWORD = 'RoutesTest@Admin#2026';
+process.env.DEV_PASSWORD = 'RoutesTest@Dev#2026';
 
 const { buildApiRouter } = await import('../../server.ts');
 const { createLocalSqliteBrainStore } = await import('../brain/sqliteBrainStore.ts');
@@ -18,6 +20,7 @@ const {
   serverState,
   users,
   sessions,
+  makeAccount,
   SESSION_COOKIE,
 } = await import('../state/serverState.ts');
 
@@ -32,6 +35,15 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
     brainName: 'Brain Teste Rotas',
     assistantName: 'JARVIS',
   });
+
+  // Simula uma instalação antiga com as senhas padrão conhecidas. A hidratação
+  // deve invalidá-las e substituí-las pelas senhas de ADMIN_PASSWORD/DEV_PASSWORD.
+  tempStore.upsertAuthUser(
+    makeAccount('admin', 'Administrador', 'Jarvis@2026!Admin', 'admin', false)
+  );
+  tempStore.upsertAuthUser(
+    makeAccount('dev', 'Desenvolvedor', 'Jarvis@2026!Dev', 'developer', false)
+  );
 
   const app = express();
   app.use('/api/v1', buildApiRouter({ store: tempStore }));
@@ -142,6 +154,92 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       assert.equal(loginRes.status, 401);
       const loginJson = await loginRes.json();
       assert.equal(loginJson.detail, 'Token de administrador inválido.');
+    });
+
+    await t.test('3c. Senha padrão legada não autentica após hidratação', async () => {
+      const legacyRes = await fetch(`${baseUrl}/auth/password-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'admin', password: 'Jarvis@2026!Admin' }),
+      });
+      assert.equal(legacyRes.status, 401);
+
+      const legacyDevRes = await fetch(`${baseUrl}/auth/password-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'dev', password: 'Jarvis@2026!Dev' }),
+      });
+      assert.equal(legacyDevRes.status, 401);
+
+      const rotatedRes = await fetch(`${baseUrl}/auth/password-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'admin', password: 'RoutesTest@Admin#2026' }),
+      });
+      assert.equal(rotatedRes.status, 200);
+    });
+
+    await t.test('3d. Troca de senha exige a senha atual e permite o fluxo de troca obrigatória', async () => {
+      const loginRes = await fetch(`${baseUrl}/auth/password-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'dev', password: 'RoutesTest@Dev#2026' }),
+      });
+      assert.equal(loginRes.status, 200);
+      const devSessionId = (await loginRes.json()).session_token as string;
+      const changeHeaders = {
+        'Content-Type': 'application/json',
+        'x-jarvis-session': devSessionId,
+      };
+
+      const missingCurrent = await fetch(`${baseUrl}/auth/change-password`, {
+        method: 'POST',
+        headers: changeHeaders,
+        body: JSON.stringify({ new_password: 'NewDev@Pass#2026' }),
+      });
+      assert.equal(missingCurrent.status, 400);
+      assert.equal((await missingCurrent.json()).code, 'current_password_required');
+
+      const wrongCurrent = await fetch(`${baseUrl}/auth/change-password`, {
+        method: 'POST',
+        headers: changeHeaders,
+        body: JSON.stringify({
+          current_password: 'SenhaErrada@2026',
+          new_password: 'NewDev@Pass#2026',
+        }),
+      });
+      assert.equal(wrongCurrent.status, 401);
+      assert.equal((await wrongCurrent.json()).code, 'invalid_current_password');
+
+      const changed = await fetch(`${baseUrl}/auth/change-password`, {
+        method: 'POST',
+        headers: changeHeaders,
+        body: JSON.stringify({
+          current_password: 'RoutesTest@Dev#2026',
+          new_password: 'NewDev@Pass#2026',
+        }),
+      });
+      assert.equal(changed.status, 200);
+
+      const oldLogin = await fetch(`${baseUrl}/auth/password-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'dev', password: 'RoutesTest@Dev#2026' }),
+      });
+      assert.equal(oldLogin.status, 401);
+
+      const newLogin = await fetch(`${baseUrl}/auth/password-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'dev', password: 'NewDev@Pass#2026' }),
+      });
+      assert.equal(newLogin.status, 200);
+      const newLoginJson = await newLogin.json();
+      const meRes = await fetch(`${baseUrl}/auth/me`, {
+        headers: { 'x-jarvis-session': newLoginJson.session_token },
+      });
+      assert.equal(meRes.status, 200);
+      assert.equal((await meRes.json()).must_change_password, false);
     });
 
     await t.test('4. Todos os 15 módulos de rotas respondem corretamente para sessão autenticada', async () => {

@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   bindActiveAuthStore,
   consumeInitialAdminPasswordOnce,
+  hashPassword,
   learningProgress,
   sessions,
   userProfiles,
@@ -19,19 +21,57 @@ const LEGACY_PASSWORDS: Record<string, string> = {
   dev: 'Jarvis@2026!Dev',
 };
 
+function resolveLegacyRotationPassword(username: string): { password: string; fromEnv: boolean } {
+  const envKey = username === 'admin' ? 'ADMIN_PASSWORD' : username === 'dev' ? 'DEV_PASSWORD' : '';
+  const envPassword = envKey ? String(process.env[envKey] || '').trim() : '';
+  if (envPassword) return { password: envPassword, fromEnv: true };
+  return { password: crypto.randomBytes(18).toString('base64url'), fromEnv: false };
+}
+
+/**
+ * Instalações antigas ainda podem ter as senhas padrão conhecidas (Jarvis@2026!...).
+ * Apenas marcar `must_change_password` não fecha o vetor: quem conhece a senha padrão
+ * consegue autenticar e concluir a troca antes do dono legítimo. Por isso o hash legado
+ * é substituído por uma senha temporária nova e as sessões antigas são revogadas.
+ */
 function forceLegacyPasswordRotation(
   store: LocalSqliteBrainStore,
   user: UserAccount
 ): boolean {
   const legacyPassword = LEGACY_PASSWORDS[user.username];
-  if (!legacyPassword || user.must_change_password) return false;
+  if (!legacyPassword) return false;
   if (!user.salt || !user.password_hash) return false;
   if (!verifyPassword(legacyPassword, user.salt, user.password_hash)) return false;
+
+  const replacement = resolveLegacyRotationPassword(user.username);
+  const replacementSalt = crypto.randomBytes(16).toString('hex');
+  user.salt = replacementSalt;
+  user.password_hash = hashPassword(replacement.password, replacementSalt);
   user.must_change_password = true;
+
+  for (const [sessionId, session] of sessions.entries()) {
+    if (session.username === user.username) sessions.delete(sessionId);
+  }
+  try {
+    store.deleteAuthSessionsByUser(user.username);
+  } catch {
+    // não bloqueia
+  }
   try {
     store.upsertAuthUser(user);
   } catch {
     // não bloqueia
+  }
+
+  if (replacement.fromEnv) {
+    const envKey = user.username === 'admin' ? 'ADMIN_PASSWORD' : 'DEV_PASSWORD';
+    console.warn(
+      `[security] Senha padrão legada de @${user.username} invalidada. Use a senha de ${envKey} e troque no primeiro login. Sessões antigas revogadas.`
+    );
+  } else {
+    console.warn(
+      `[security] Senha padrão legada de @${user.username} invalidada. Nova senha temporária (troca obrigatória no 1º login): ${replacement.password}`
+    );
   }
   return true;
 }
@@ -121,19 +161,21 @@ export function hydrateStateFromSqlite(
       });
     }
   } else {
-    if (!String(process.env.ADMIN_PASSWORD || '').trim()) {
-      const initialAdminPassword = consumeInitialAdminPasswordOnce();
-      if (initialAdminPassword) {
-        console.warn(
-          `[security] Senha inicial do admin (troca obrigatória no 1º login): ${initialAdminPassword}`
-        );
-      }
-    }
+    const seedAdminHash = users.get('admin')?.password_hash || '';
     const savedUsers = store.loadStateNamespace<Array<[string, UserAccount]>>('users');
     if (Array.isArray(savedUsers) && savedUsers.length > 0) {
       store.migrateUsersSnapshotIfNeeded(savedUsers);
       for (const [k, u] of savedUsers) {
         if (k && u?.username) users.set(k, u);
+      }
+    }
+    if (!String(process.env.ADMIN_PASSWORD || '').trim()) {
+      const initialAdminPassword = consumeInitialAdminPasswordOnce();
+      const adminAfterRestore = users.get('admin');
+      if (initialAdminPassword && adminAfterRestore?.password_hash === seedAdminHash) {
+        console.warn(
+          `[security] Senha inicial do admin (troca obrigatória no 1º login): ${initialAdminPassword}`
+        );
       }
     }
   }
