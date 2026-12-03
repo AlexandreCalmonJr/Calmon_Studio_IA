@@ -2,8 +2,8 @@ import { SystemHealth } from '../../types';
 import { API_BASE } from './client';
 import { apiFetch } from '../chat/sessionTransport';
 
-export async function fetchHealth(): Promise<SystemHealth> {
-  const res = await apiFetch(`${API_BASE}/system/health`);
+export async function fetchHealth(signal?: AbortSignal): Promise<SystemHealth> {
+  const res = await apiFetch(`${API_BASE}/system/health`, { signal });
   if (!res.ok) throw new Error('Falha ao obter status do sistema');
   return res.json();
 }
@@ -23,8 +23,8 @@ export interface SystemResourceUsage {
   offline_mode_active: boolean;
 }
 
-export async function fetchResources(): Promise<SystemResourceUsage> {
-  const res = await apiFetch(`${API_BASE}/system/resources`, { credentials: 'include' });
+export async function fetchResources(signal?: AbortSignal): Promise<SystemResourceUsage> {
+  const res = await apiFetch(`${API_BASE}/system/resources`, { credentials: 'include', signal });
   if (!res.ok) throw new Error('Falha ao obter métricas de recursos do sistema');
   return res.json();
 }

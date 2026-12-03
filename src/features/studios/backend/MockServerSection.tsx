@@ -564,7 +564,7 @@ export const MockServerSection: React.FC = () => {
               className="btn btn-primary btn-sm"
               disabled={savingMock || !newMockPath.trim()}
             >
-              {savingMock ? 'A guardar…' : 'Salvar Endpoint'}
+              {savingMock ? 'Salvando…' : 'Salvar Endpoint'}
             </button>
           </div>
         </form>

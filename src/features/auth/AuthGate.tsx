@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useRef, useState } from 'react';
-import QRCode from 'qrcode';
+import { PT_BR } from '../../i18n/pt-BR';
 import { subscribeAppEvent } from '../../shared/state/appBus';
 import { useFocusTrap } from '../../shared/common/useFocusTrap';
 import {
@@ -229,7 +229,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
         body: JSON.stringify({ username: username.trim(), password }),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.detail || 'Utilizador ou senha inválidos.');
+      if (!response.ok) throw new Error(payload.detail || PT_BR.auth.invalidCredentials);
       if (typeof payload.session_token === 'string' && payload.session_token) {
         setClientSessionToken(payload.session_token);
       }
@@ -364,7 +364,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
   const loadUsers = async () => {
     const response = await apiFetch('/api/v1/auth/users', { credentials: 'include' });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.detail || 'Não foi possível carregar os utilizadores.');
+    if (!response.ok) throw new Error(payload.detail || PT_BR.auth.usersLoadError);
     setUsers(payload.users || []);
   };
 
@@ -388,7 +388,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || 'Não foi possível criar a conta.');
       setNewUser({ username: '', display_name: '', password: '', role: 'developer' });
-      setAccessMessage('Conta criada. Partilhe o utilizador e a palavra-passe por um canal seguro.');
+      setAccessMessage(PT_BR.auth.accountCreated);
       await loadUsers();
     } catch (cause) {
       setAccessMessage(cause instanceof Error ? cause.message : 'Erro ao criar conta.');
@@ -406,7 +406,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
   const submitPasswordReset = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!resetTarget || resetPassword.length < 12) {
-      setAccessMessage('A palavra-passe precisa de pelo menos 12 caracteres.');
+      setAccessMessage(PT_BR.auth.passwordMinLength);
       return;
     }
     setAccessBusy(true);
@@ -419,12 +419,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
         body: JSON.stringify({ password: resetPassword }),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.detail || 'Não foi possível redefinir a palavra-passe.');
-      setAccessMessage(`Palavra-passe de @${resetTarget} atualizada. As sessões anteriores foram encerradas.`);
+      if (!response.ok) throw new Error(payload.detail || PT_BR.auth.passwordResetError);
+      setAccessMessage(PT_BR.auth.passwordResetSuccess(resetTarget));
       setResetTarget(null);
       setResetPassword('');
     } catch (cause) {
-      setAccessMessage(cause instanceof Error ? cause.message : 'Erro ao redefinir palavra-passe.');
+      setAccessMessage(cause instanceof Error ? cause.message : PT_BR.auth.passwordResetGenericError);
     } finally {
       setAccessBusy(false);
     }
@@ -455,6 +455,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
             token: payload.device_token,
             device_name: deviceName.trim(),
           });
+        const QRCode = (await import('qrcode')).default;
         const url = await QRCode.toDataURL(qrContent, {
           width: 200,
           margin: 2,
@@ -779,14 +780,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
               <form onSubmit={submitAccountLogin} style={styles.form} noValidate={false}>
                 <div>
                   <label style={styles.label} htmlFor="auth-user">
-                    Utilizador
+                    {PT_BR.auth.userLabel}
                   </label>
                   <input
                     id="auth-user"
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Ex: admin ou seu utilizador"
+                    placeholder={PT_BR.auth.userPlaceholder}
                     className="jarvis-input"
                     style={styles.input}
                     aria-invalid={Boolean(error)}
@@ -938,7 +939,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                 </div>
                 <div>
                   <label style={styles.label} htmlFor="reg-username">
-                    Utilizador
+                    {PT_BR.auth.userLabel}
                   </label>
                   <input
                     id="reg-username"
@@ -1164,7 +1165,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
             {!deviceToken ? (
               <>
                 <p style={styles.mutedSmall}>
-                  Gere um token pessoal. O dispositivo ficará associado apenas à sua conta e não poderá consultar dados de outros utilizadores.
+                  {PT_BR.auth.devicePersonalNote}
                 </p>
                 <form onSubmit={pairOwnDevice} style={styles.form}>
                   <div>
@@ -1296,7 +1297,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                 }}
               >
                 <div>
-                  <label htmlFor="authgate-new-username" style={styles.label}>Nome de utilizador</label>
+                  <label htmlFor="authgate-new-username" style={styles.label}>{PT_BR.auth.usernameLabel}</label>
                   <input
                     id="authgate-new-username"
                     value={newUser.username}
@@ -1329,7 +1330,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                 }}
               >
                 <div>
-                  <label htmlFor="authgate-new-password" style={styles.label}>Palavra-passe inicial (mín. 12)</label>
+                  <label htmlFor="authgate-new-password" style={styles.label}>{PT_BR.auth.passwordInitialLabel}</label>
                   <input
                     id="authgate-new-password"
                     type="password"
@@ -1370,7 +1371,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
             {resetTarget && (
               <form onSubmit={submitPasswordReset} style={styles.resetForm}>
                 <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>
-                  Nova palavra-passe para @{resetTarget}
+                  {PT_BR.auth.passwordResetLabelPrefix}{resetTarget}
                 </strong>
                 <input
                   type="password"

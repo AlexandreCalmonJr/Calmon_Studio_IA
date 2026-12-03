@@ -115,19 +115,41 @@ const rawNativeFetch: typeof window.fetch | null =
  * Direct fetch helper that attaches the session header and credentials
  * without relying on mutating window.fetch.
  */
-export function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const baseFetch = rawNativeFetch ?? window.fetch.bind(window);
-  if (isAuthMeRequest(input, init)) {
-    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  const controller = new AbortController();
+  const callerSignal = init.signal;
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort(callerSignal.reason);
+    } else {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), 15_000);
+  const cleanup = () => {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  };
+  const nextInit: RequestInit = {
+    ...init,
+    signal: controller.signal,
+  };
+
+  if (isAuthMeRequest(input, nextInit)) {
+    const headers = new Headers(nextInit.headers ?? (input instanceof Request ? input.headers : undefined));
     const force = headers.get('x-force-refresh') === '1';
     if (!force && authMeCache && Date.now() - authMeCache.at < AUTH_ME_CACHE_TTL_MS) {
+      cleanup();
       return Promise.resolve(authMeCache.response.clone());
     }
     if (!force && authMeInFlight) {
+      cleanup();
       return authMeInFlight.then((res) => res.clone());
     }
     const task = (async () => {
-      const res = await withSessionHeaders(baseFetch, input, init);
+      const res = await withSessionHeaders(baseFetch, input, nextInit).finally(cleanup);
       if (res.ok) authMeCache = { at: Date.now(), response: res.clone() };
       return res;
     })();
@@ -142,7 +164,7 @@ export function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     );
     return task.then((res) => res.clone());
   }
-  return withSessionHeaders(baseFetch, input, init);
+  return withSessionHeaders(baseFetch, input, nextInit).finally(cleanup);
 }
 
 /**

@@ -17,7 +17,7 @@ import { useShellPreferences } from './hooks/useShellPreferences';
 import { useSystemPolling } from './hooks/useSystemPolling';
 import { subscribeAppEvent } from './shared/state/appBus';
 import { getUserProfile, type UserProfileData } from './services/security/userProfile';
-import { ToastContainer } from './shared/common/Toast';
+import { ToastContainer, notify } from './shared/common/Toast';
 import { ApprovalPromptHost } from './shared/common/ApprovalPromptHost';
 import {
   computeDockClearancePx,
@@ -213,8 +213,8 @@ const TAB_LABELS: Record<string, { section: string; title: string }> = {
   agents: { section: 'Inteligência', title: 'Central de Agentes' },
   architecture: { section: 'Engenharia', title: 'Agente de Arquitetura' },
   models: { section: 'Inteligência', title: 'Central de Modelos & Hardware' },
-  knowledge: { section: 'Inteligência', title: 'Habilidades & Conhecimentos' },
-  skills: { section: 'Inteligência', title: 'Habilidades & Conhecimentos' },
+  knowledge: { section: 'Inteligência', title: 'Base de Conhecimento' },
+  skills: { section: 'Inteligência', title: 'Habilidades & Ferramentas' },
   store: { section: 'Loja Unificada', title: 'Loja de Pacotes, Núcleos & Habilidades' },
   pack_studio: { section: 'Admin & Dev', title: 'Estúdio de Pacotes' },
   approvals: { section: 'Governança', title: 'Central de Aprovações' },
@@ -477,7 +477,11 @@ const DashboardApp: React.FC = () => {
         .then((list) => {
           if (active && Array.isArray(list)) setInstalledAgents(list);
         })
-        .catch(() => {});
+        .catch((err) => {
+          if (!active) return;
+          console.error('[agents] falha ao carregar agentes', err);
+          notify('Não foi possível carregar os agentes.', 'error');
+        });
     };
     syncAgents();
     const unsubAgents = subscribeAppEvent('jarvis:agents-updated', syncAgents);
@@ -496,44 +500,45 @@ const DashboardApp: React.FC = () => {
   );
 
   useEffect(() => {
-    let cancelled = false;
-    apiFetch(`${API_BASE}/auth/me`, { credentials: 'include' })
+    const controller = new AbortController();
+    apiFetch(`${API_BASE}/auth/me`, { credentials: 'include', signal: controller.signal })
       .then(async (response) => (response.ok ? response.json() : null))
       .then((principal) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setAuthPermissions(Array.isArray(principal?.permissions) ? principal.permissions : []);
         setAuthRole(typeof principal?.role === 'string' ? principal.role : null);
         setAuthKind(typeof principal?.kind === 'string' ? principal.kind : null);
         setAuthMustChangePassword(principal?.must_change_password === true);
         setAuthLoaded(true);
       })
-      .catch(() => {
-        if (!cancelled) {
-          setAuthPermissions([]);
-          setAuthRole(null);
-          setAuthKind(null);
-          setAuthMustChangePassword(false);
-          setAuthLoaded(true);
-        }
+      .catch((err) => {
+        if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;
+        setAuthPermissions([]);
+        setAuthRole(null);
+        setAuthKind(null);
+        setAuthMustChangePassword(false);
+        setAuthLoaded(true);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
   useEffect(() => {
     if (!authLoaded || authKind !== 'human' || authRole !== 'admin') return;
-    let cancelled = false;
-    apiFetch(`${API_BASE}/system/onboarding`, { credentials: 'include' })
+    const controller = new AbortController();
+    apiFetch(`${API_BASE}/system/onboarding`, { credentials: 'include', signal: controller.signal })
       .then(async (response) => (response.ok ? response.json() : null))
       .then((status) => {
-        if (!cancelled) setShowSetupWizard(status?.completed !== true);
+        if (!controller.signal.aborted) setShowSetupWizard(status?.completed !== true);
       })
-      .catch(() => {
-        if (!cancelled) setShowSetupWizard(false);
+      .catch((err) => {
+        if (!controller.signal.aborted && !(err instanceof Error && err.name === 'AbortError')) {
+          setShowSetupWizard(false);
+        }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [authLoaded, authKind, authRole]);
 
@@ -685,15 +690,19 @@ const DashboardApp: React.FC = () => {
     >
       {/* Backdrop móvel quando a gaveta estiver aberta */}
       {mobileNavOpen && (
-        <div
-          role="presentation"
+        <button
+          type="button"
+          aria-label="Fechar menu"
           onClick={() => setMobileNavOpen(false)}
           style={{
             position: 'fixed',
             inset: 0,
+            border: 'none',
+            padding: 0,
             backgroundColor: 'rgba(5, 7, 12, 0.68)',
             backdropFilter: 'blur(2px)',
             zIndex: 90,
+            cursor: 'pointer',
           }}
         />
       )}
@@ -1320,8 +1329,9 @@ const DashboardApp: React.FC = () => {
 };
 
 export const App: React.FC = () => {
-  const isMobileCompanionRoute =
-    typeof window !== 'undefined' && tabFromLocation(window.location.pathname) === 'mobile_companion';
+  const [isMobileCompanionRoute, setIsMobileCompanionRoute] = useState(
+    () => typeof window !== 'undefined' && tabFromLocation(window.location.pathname) === 'mobile_companion'
+  );
 
   if (isMobileCompanionRoute) {
     return (
@@ -1331,7 +1341,7 @@ export const App: React.FC = () => {
             onOpenStudio={(tab) => {
               if (typeof window !== 'undefined') {
                 window.history.pushState({}, '', pathForTab(tab || 'overview'));
-                window.location.reload();
+                setIsMobileCompanionRoute(false);
               }
             }}
           />

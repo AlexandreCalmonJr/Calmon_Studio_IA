@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import {
   Activity,
@@ -23,7 +23,9 @@ import {
 } from 'lucide-react';
 import { SystemHealth, ApprovalRequestItem, getStatusLabel } from '../../types';
 import { fetchVoiceBriefing, VoiceBriefingResponse } from '../../services/api';
-import { ModelUsageCharts } from './ModelUsageCharts';
+const ModelUsageCharts = lazy(() =>
+  import('./ModelUsageCharts').then((m) => ({ default: m.ModelUsageCharts }))
+);
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { formatAssistantPlaceholder, getTimeBasedGreeting } from '../../services/assistant/assistantIdentity';
@@ -756,7 +758,9 @@ export const Overview: React.FC<OverviewProps> = ({
             </section>
           </div>
 
-          <ModelUsageCharts />
+          <Suspense fallback={null}>
+            <ModelUsageCharts />
+          </Suspense>
         </>
       )}
     </div>
