@@ -683,27 +683,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memory_chunks_fts USING fts5(
   tokenize='unicode61'
 );
 
-CREATE VIRTUAL TABLE IF NOT EXISTS chat_messages_fts USING fts5(
-  session_id UNINDEXED,
-  content,
-  content='chat_messages',
-  content_rowid='rowid',
-  tokenize='unicode61'
-);
-
-CREATE TRIGGER IF NOT EXISTS chat_messages_ai AFTER INSERT ON chat_messages BEGIN
-  INSERT INTO chat_messages_fts(rowid, session_id, content) VALUES (new.rowid, new.session_id, new.content);
-END;
-
-CREATE TRIGGER IF NOT EXISTS chat_messages_ad AFTER DELETE ON chat_messages BEGIN
-  INSERT INTO chat_messages_fts(chat_messages_fts, rowid, session_id, content) VALUES ('delete', old.rowid, old.session_id, old.content);
-END;
-
-CREATE TRIGGER IF NOT EXISTS chat_messages_au AFTER UPDATE ON chat_messages BEGIN
-  INSERT INTO chat_messages_fts(chat_messages_fts, rowid, session_id, content) VALUES ('delete', old.rowid, old.session_id, old.content);
-  INSERT INTO chat_messages_fts(rowid, session_id, content) VALUES (new.rowid, new.session_id, new.content);
-END;
-
 CREATE TABLE IF NOT EXISTS memory_embeddings (
   chunk_id TEXT PRIMARY KEY REFERENCES memory_chunks(chunk_id) ON DELETE CASCADE,
   model TEXT NOT NULL DEFAULT 'local-hash-128',
@@ -831,6 +810,27 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   citations_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );
+
+CREATE VIRTUAL TABLE IF NOT EXISTS chat_messages_fts USING fts5(
+  session_id UNINDEXED,
+  content,
+  content='chat_messages',
+  content_rowid='rowid',
+  tokenize='unicode61'
+);
+
+CREATE TRIGGER IF NOT EXISTS chat_messages_ai AFTER INSERT ON chat_messages BEGIN
+  INSERT INTO chat_messages_fts(rowid, session_id, content) VALUES (new.rowid, new.session_id, new.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS chat_messages_ad AFTER DELETE ON chat_messages BEGIN
+  INSERT INTO chat_messages_fts(chat_messages_fts, rowid, session_id, content) VALUES ('delete', old.rowid, old.session_id, old.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS chat_messages_au AFTER UPDATE ON chat_messages BEGIN
+  INSERT INTO chat_messages_fts(chat_messages_fts, rowid, session_id, content) VALUES ('delete', old.rowid, old.session_id, old.content);
+  INSERT INTO chat_messages_fts(rowid, session_id, content) VALUES (new.rowid, new.session_id, new.content);
+END;
 
 CREATE TABLE IF NOT EXISTS knowledge_documents (
   name TEXT PRIMARY KEY,

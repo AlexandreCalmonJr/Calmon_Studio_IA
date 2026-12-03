@@ -50,9 +50,12 @@ test('assistantRouter integra 18 playbooks, comandos Maestro, Excel .xlsx real e
   const addr = server.address() as import('node:net').AddressInfo;
   const baseUrl = `http://127.0.0.1:${addr.port}`;
   const sid = ensureAdminSession();
+  const csrfToken = 'test_csrf_token';
   const headers = {
     'Content-Type': 'application/json',
-    Cookie: `${SESSION_COOKIE}=${sid}`,
+    Origin: baseUrl,
+    Cookie: `${SESSION_COOKIE}=${sid}; jarvis_csrf=${csrfToken}`,
+    'x-csrf-token': csrfToken,
   };
 
   try {
