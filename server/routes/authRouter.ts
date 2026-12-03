@@ -88,6 +88,12 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   });
 
   router.post('/auth/login', (req: Request, res: Response) => {
+    const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
+    const rl = serverRateLimit('auth/login', clientIp, RATE_LIMITS.authLogin.limit, RATE_LIMITS.authLogin.windowMs);
+    if (!rl.allowed) {
+      res.status(429).json({ detail: `Muitas tentativas de login. Tente novamente em ${Math.ceil(rl.retryAfterMs / 1000)}s.` });
+      return;
+    }
     const token = String(req.body?.token || '').trim();
     if (VALID_ADMIN_TOKENS.size === 0) {
       res.status(503).json({
@@ -112,6 +118,12 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   });
 
   router.post('/auth/bootstrap/exchange', (req: Request, res: Response) => {
+    const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
+    const rl = serverRateLimit('auth/bootstrap', clientIp, RATE_LIMITS.authPassword.limit, RATE_LIMITS.authPassword.windowMs);
+    if (!rl.allowed) {
+      res.status(429).json({ detail: `Muitas tentativas de bootstrap. Tente novamente em ${Math.ceil(rl.retryAfterMs / 1000)}s.` });
+      return;
+    }
     const token = String(req.body?.token || '').trim();
     const validation = validateBootstrapToken(token);
     if (!validation.ok) {
@@ -256,14 +268,41 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
 
   router.post('/auth/change-password', requireAuth, (req: Request, res: Response) => {
     const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const currentPassword = String(
+      req.body?.current_password || req.body?.currentPassword || req.body?.old_password || ''
+    );
     const newPassword = String(req.body?.new_password || req.body?.password || '');
     if (newPassword.length < 12) {
       res.status(400).json({ detail: 'A nova palavra-passe deve ter pelo menos 12 caracteres.' });
       return;
     }
-    const salt = crypto.randomBytes(16).toString('hex');
-    user.salt = salt;
-    user.password_hash = hashPassword(newPassword, salt);
+    if (!currentPassword) {
+      res.status(400).json({
+        code: 'current_password_required',
+        detail: 'Informe a palavra-passe atual para confirmar a troca.',
+      });
+      return;
+    }
+    const credUser = store?.getAuthUserCredentials(user.username);
+    const salt = credUser?.salt || user.salt;
+    const passwordHash = credUser?.password_hash || user.password_hash;
+    if (!salt || !passwordHash || !verifyPassword(currentPassword, salt, passwordHash)) {
+      res.status(401).json({
+        code: 'invalid_current_password',
+        detail: 'Palavra-passe atual inválida.',
+      });
+      return;
+    }
+    if (newPassword === currentPassword) {
+      res.status(400).json({
+        code: 'password_unchanged',
+        detail: 'A nova palavra-passe deve ser diferente da atual.',
+      });
+      return;
+    }
+    const newSalt = crypto.randomBytes(16).toString('hex');
+    user.salt = newSalt;
+    user.password_hash = hashPassword(newPassword, newSalt);
     user.must_change_password = false;
     persistAllUsersAndProfiles(store);
     res.json({ status: 'updated' });
