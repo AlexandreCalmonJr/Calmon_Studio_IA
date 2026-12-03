@@ -13,6 +13,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'npx tsx server.ts',
+    cwd: path.resolve(import.meta.dirname, '..'),
     url: 'http://127.0.0.1:3099/api/v1/system/health',
     timeout: 30_000,
     reuseExistingServer: false,
