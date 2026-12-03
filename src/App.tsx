@@ -30,6 +30,7 @@ import { ErrorBanner } from './shared/layout/StateFeedback';
 import { pathForTab, tabFromLocation } from './router';
 import { API_BASE } from './services/api/client';
 import { apiFetch } from './services/chat/sessionTransport';
+import { consumeAssistantStream } from './services/assistant/assistantStream';
 import {
   AssistantIdentityProvider,
   useAssistantIdentity,
@@ -903,7 +904,50 @@ const DashboardApp: React.FC = () => {
                       systemResources={systemResources}
                       pendingApprovalsCount={pendingApprovalsCount}
                       onSwitchToStudio={(targetTab) => navigate(targetTab || 'overview')}
-                      onSendToMaestro={async (promptText) => {
+                      onSendToMaestro={async (promptText, onProgress) => {
+                        // A2: tenta o SSE primeiro. O endpoint cobre tanto a
+                        // resposta incremental do LLM quanto os comandos
+                        // determinísticos (evento `final` único).
+                        try {
+                          const streamRes = await apiFetch(
+                            `${API_BASE}/assistant/command/stream`,
+                            {
+                              method: 'POST',
+                              headers: {
+                                'Content-Type': 'application/json',
+                                Accept: 'text/event-stream',
+                              },
+                              body: JSON.stringify({ prompt: promptText }),
+                            },
+                            { timeoutMs: 90_000 }
+                          );
+                          if (streamRes.ok && streamRes.body) {
+                            const streamed = await consumeAssistantStream(streamRes.body, {
+                              onToken: onProgress,
+                            });
+                            if (streamed?.payload) {
+                              const payload = streamed.payload as {
+                                reply?: string;
+                                route?: { actionKind?: string };
+                                disambiguation?: unknown;
+                              };
+                              if (
+                                payload.route?.actionKind &&
+                                payload.route.actionKind !== 'chat' &&
+                                payload.reply
+                              ) {
+                                return payload as unknown as import('./features/assistant/AssistantHudView').MaestroHudResponse;
+                              }
+                              if (payload.disambiguation && payload.reply) {
+                                return payload as unknown as import('./features/assistant/AssistantHudView').MaestroHudResponse;
+                              }
+                            }
+                            if (streamed?.reply) return streamed.reply;
+                          }
+                        } catch {
+                          // segue para o caminho não-streaming abaixo
+                        }
+
                         try {
                           const cmdRes = await apiFetch(`${API_BASE}/assistant/command`, {
                             method: 'POST',

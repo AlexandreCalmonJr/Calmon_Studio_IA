@@ -125,7 +125,11 @@ const rawNativeFetch: typeof window.fetch | null =
  * Direct fetch helper that attaches the session header and credentials
  * without relying on mutating window.fetch.
  */
-export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+export function apiFetch(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  options: { timeoutMs?: number } = {}
+): Promise<Response> {
   const baseFetch = rawNativeFetch ?? window.fetch.bind(window);
   const controller = new AbortController();
   const callerSignal = init.signal;
@@ -137,7 +141,11 @@ export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Prom
       callerSignal.addEventListener('abort', onCallerAbort, { once: true });
     }
   }
-  const timer = setTimeout(() => controller.abort(new Error('timeout')), 15_000);
+  const timeoutMs =
+    Number.isFinite(Number(options.timeoutMs)) && Number(options.timeoutMs) > 0
+      ? Number(options.timeoutMs)
+      : 15_000;
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
   const cleanup = () => {
     clearTimeout(timer);
     callerSignal?.removeEventListener('abort', onCallerAbort);

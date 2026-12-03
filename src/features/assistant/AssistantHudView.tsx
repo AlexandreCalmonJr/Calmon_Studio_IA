@@ -124,7 +124,10 @@ export interface AssistantHudViewProps {
   systemResources: SystemResourceUsage | null;
   pendingApprovalsCount: number;
   onSwitchToStudio: (targetTab?: string) => void;
-  onSendToMaestro?: (prompt: string) => Promise<string | MaestroHudResponse | void>;
+  onSendToMaestro?: (
+    prompt: string,
+    onProgress?: (accumulatedText: string) => void
+  ) => Promise<string | MaestroHudResponse | void>;
 }
 
 function describeCardForSpeech(card: MultimodalHudCard): string {
@@ -768,7 +771,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         setQuizSelectedIdx(null);
         setPendingApproval(null);
         try {
-          const result = await onSendToMaestro(text);
+          const result = await onSendToMaestro(text, (accumulated) => {
+            if (!accumulated) return;
+            setCoreState('SPEAKING');
+            setLiveAssistantCaption(accumulated);
+          });
           if (typeof result === 'string' && result.trim()) {
             setCoreState('SPEAKING');
             setLiveAssistantCaption(result);

@@ -28,6 +28,8 @@ interface NodeRouteContractEntry {
   tag: string;
   summary: string;
   requestSchema?: { name: string; schema: z.ZodTypeAny };
+  /** MIME da resposta 200; padrão `application/json`. */
+  responseContentType?: string;
 }
 
 export const NODE_OPENAPI_ROUTES: NodeRouteContractEntry[] = [
@@ -144,6 +146,14 @@ export const NODE_OPENAPI_ROUTES: NodeRouteContractEntry[] = [
     requestSchema: { name: 'AssistantCommandRequest', schema: AssistantCommandSchema },
   },
   {
+    path: '/api/v1/assistant/command/stream',
+    method: 'post',
+    tag: 'assistant',
+    summary: 'Execute assistant command with Server-Sent Events streaming',
+    requestSchema: { name: 'AssistantCommandRequest', schema: AssistantCommandSchema },
+    responseContentType: 'text/event-stream',
+  },
+  {
     path: '/api/v1/assistant/governance',
     method: 'put',
     tag: 'assistant',
@@ -212,6 +222,7 @@ export function buildNodeOpenApiSpec() {
 
   for (const route of NODE_OPENAPI_ROUTES) {
     if (!paths[route.path]) paths[route.path] = {};
+    const responseContentType = route.responseContentType || 'application/json';
     const operation: Record<string, unknown> = {
       tags: [route.tag],
       summary: route.summary,
@@ -219,7 +230,7 @@ export function buildNodeOpenApiSpec() {
         '200': {
           description: 'Success',
           content: {
-            'application/json': {
+            [responseContentType]: {
               schema: { type: 'object' },
             },
           },

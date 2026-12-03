@@ -81,6 +81,36 @@ test('assistantRouter integra 18 playbooks, comandos Maestro, Excel .xlsx real e
     assert.equal(calcData.reply, 'Resultado: 20.');
     assert.equal(calcData.cascadeTier, 'local_fast');
 
+    // 2b. Streaming SSE entrega o mesmo payload determinístico no evento `final`
+    const streamRes = await fetch(`${baseUrl}/api/assistant/command/stream`, {
+      method: 'POST',
+      headers: { ...headers, Accept: 'text/event-stream' },
+      body: JSON.stringify({ prompt: 'Quanto é 12 + 8?' }),
+    });
+    assert.equal(streamRes.status, 200);
+    assert.match(String(streamRes.headers.get('content-type')), /text\/event-stream/);
+    const streamText = await streamRes.text();
+    const streamEvents = streamText
+      .split('\n\n')
+      .map((frame) => frame.trim())
+      .filter(Boolean)
+      .map((frame) => {
+        const dataLine = frame
+          .split('\n')
+          .find((line) => line.startsWith('data:'));
+        if (!dataLine) return null;
+        try {
+          return JSON.parse(dataLine.slice(5).trim()) as Record<string, unknown>;
+        } catch {
+          return null;
+        }
+      })
+      .filter((event): event is Record<string, unknown> => event !== null);
+    const finalEvent = streamEvents.find((event) => event.type === 'final');
+    assert.ok(finalEvent, 'stream deve terminar com evento final');
+    assert.equal(finalEvent.reply, 'Resultado: 20.');
+    assert.equal((finalEvent.route as { actionKind?: string }).actionKind, 'alexa_calculo');
+
     const timerRes = await fetch(`${baseUrl}/api/assistant/command`, {
       method: 'POST',
       headers,
