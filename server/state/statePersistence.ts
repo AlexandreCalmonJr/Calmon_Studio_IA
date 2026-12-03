@@ -150,18 +150,34 @@ export function hydrateStateFromSqlite(
 ): void {
   bindActiveAuthStore(store);
 
+  const seedAdminHash = users.get('admin')?.password_hash || '';
+
   const sqliteUsers = store.listAuthUsers();
   if (sqliteUsers.length > 0) {
     for (const row of sqliteUsers) {
       const credentials = store.getAuthUserCredentials(row.username);
+      const storedSalt = credentials?.salt || row.salt || '';
+      const storedHash = credentials?.password_hash || row.password_hash || '';
+      const existing = users.get(row.username);
+      // Bancos migrados podem trazer linhas de auth_users sem salt/hash. Aplicar
+      // valores vazios deixaria a conta sem nenhuma senha válida, então mantemos a
+      // credencial semeada em memória e reparamos o registro no upsert abaixo.
+      const hasStoredCredentials = Boolean(storedSalt && storedHash);
       users.set(row.username, {
         ...row,
-        salt: credentials?.salt || row.salt,
-        password_hash: credentials?.password_hash || row.password_hash,
+        salt: hasStoredCredentials ? storedSalt : existing?.salt || '',
+        password_hash: hasStoredCredentials ? storedHash : existing?.password_hash || '',
+        must_change_password: hasStoredCredentials
+          ? row.must_change_password
+          : existing?.must_change_password ?? true,
       });
+      if (!hasStoredCredentials && (!existing?.salt || !existing?.password_hash)) {
+        console.warn(
+          `[security] Conta @${row.username} está sem credenciais no banco; o login por senha permanece bloqueado até uma redefinição.`
+        );
+      }
     }
   } else {
-    const seedAdminHash = users.get('admin')?.password_hash || '';
     const savedUsers = store.loadStateNamespace<Array<[string, UserAccount]>>('users');
     if (Array.isArray(savedUsers) && savedUsers.length > 0) {
       store.migrateUsersSnapshotIfNeeded(savedUsers);
@@ -169,10 +185,15 @@ export function hydrateStateFromSqlite(
         if (k && u?.username) users.set(k, u);
       }
     }
-    if (!String(process.env.ADMIN_PASSWORD || '').trim()) {
+  }
+
+  // Sem ADMIN_PASSWORD, a senha inicial gerada só é revelada uma vez, no boot em
+  // que ela passa a valer (inclui o reparo de linhas sem credenciais acima).
+  if (!String(process.env.ADMIN_PASSWORD || '').trim()) {
+    const adminAfterRestore = users.get('admin');
+    if (adminAfterRestore?.password_hash && adminAfterRestore.password_hash === seedAdminHash) {
       const initialAdminPassword = consumeInitialAdminPasswordOnce();
-      const adminAfterRestore = users.get('admin');
-      if (initialAdminPassword && adminAfterRestore?.password_hash === seedAdminHash) {
+      if (initialAdminPassword) {
         console.warn(
           `[security] Senha inicial do admin (troca obrigatória no 1º login): ${initialAdminPassword}`
         );

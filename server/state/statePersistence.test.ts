@@ -110,6 +110,41 @@ test('hidratação invalida senha legada mesmo quando must_change_password já �
   }
 });
 
+test('hidratação repara linha auth_users sem credenciais usando a senha do boot', async () => {
+  const { createLocalSqliteBrainStore } = await import('../brain/sqliteBrainStore.ts');
+  const { makeAccount, users, verifyPassword } = await import('./authSessionManager.ts');
+  const { hydrateStateFromSqlite } = await import('./statePersistence.ts');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-empty-auth-'));
+  const store = createLocalSqliteBrainStore({ dataDir: dir });
+
+  try {
+    // Simula banco migrado: a linha existe, mas sem salt/hash.
+    store.upsertAuthUser({
+      ...makeAccount('admin', 'Administrador', 'ignorada', 'admin', false),
+      salt: '',
+      password_hash: '',
+    });
+    // Estado inicial de um boot limpo com ADMIN_PASSWORD definido.
+    users.set('admin', makeAccount('admin', 'Administrador', TEST_ADMIN_PASSWORD, 'admin', false));
+
+    hydrateStateFromSqlite(store, makeState(), () => {});
+
+    const persisted = store.getAuthUserCredentials('admin')!;
+    assert.ok(persisted.salt, 'salt deve ser reparado');
+    assert.ok(persisted.password_hash, 'hash deve ser reparado');
+    assert.equal(
+      verifyPassword(TEST_ADMIN_PASSWORD, persisted.salt, persisted.password_hash),
+      true,
+      'senha configurada no boot deve passar a valer'
+    );
+    assert.equal(users.get('admin')?.must_change_password, false);
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('hidratação preserva credenciais e não força troca para senha não legada', async () => {
   const { createLocalSqliteBrainStore } = await import('../brain/sqliteBrainStore.ts');
   const { makeAccount, users, verifyPassword } = await import('./authSessionManager.ts');
