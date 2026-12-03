@@ -6,15 +6,20 @@ import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
-import { buildApiRouter } from '../../server.ts';
-import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import {
+
+// Define o token antes de carregar os módulos de autenticação (lidos no import).
+const TEST_ADMIN_TOKEN = 'routes-test-admin-token';
+process.env.JARVIS_ADMIN_TOKEN = TEST_ADMIN_TOKEN;
+process.env.JARVIS_BOOTSTRAP_TOKEN = 'routes-test-bootstrap-token';
+
+const { buildApiRouter } = await import('../../server.ts');
+const { createLocalSqliteBrainStore } = await import('../brain/sqliteBrainStore.ts');
+const {
   serverState,
   users,
   sessions,
   SESSION_COOKIE,
-  createSessionForUser,
-} from '../state/serverState.ts';
+} = await import('../state/serverState.ts');
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -112,7 +117,7 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       const loginRes = await fetch(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: 'jarvis-admin-2026' }),
+        body: JSON.stringify({ token: TEST_ADMIN_TOKEN }),
       });
       assert.equal(loginRes.status, 200);
       const loginJson = await loginRes.json();
@@ -126,6 +131,17 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       assert.ok(cookieHeader);
       assert.ok(cookieHeader.includes(`${SESSION_COOKIE}=`));
       assert.ok(cookieHeader.includes('HttpOnly'));
+    });
+
+    await t.test('3b. Token default legado não autentica', async () => {
+      const loginRes = await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: 'jarvis-admin-2026' }),
+      });
+      assert.equal(loginRes.status, 401);
+      const loginJson = await loginRes.json();
+      assert.equal(loginJson.detail, 'Token de administrador inválido.');
     });
 
     await t.test('4. Todos os 15 módulos de rotas respondem corretamente para sessão autenticada', async () => {

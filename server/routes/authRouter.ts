@@ -8,7 +8,10 @@ import {
   userProfiles,
   learningProgress,
   VALID_ADMIN_TOKENS,
-  VALID_BOOTSTRAP_TOKENS,
+  isAdminTokenValid,
+  validateBootstrapToken,
+  consumeBootstrapToken,
+  isBootstrapRequestFromLoopback,
   nowIso,
   hashPassword,
   verifyPassword,
@@ -86,7 +89,15 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
 
   router.post('/auth/login', (req: Request, res: Response) => {
     const token = String(req.body?.token || '').trim();
-    if (!VALID_ADMIN_TOKENS.has(token)) {
+    if (VALID_ADMIN_TOKENS.size === 0) {
+      res.status(503).json({
+        code: 'admin_token_disabled',
+        detail:
+          'Login por token de administrador desativado: configure JARVIS_ADMIN_TOKEN para habilitar.',
+      });
+      return;
+    }
+    if (!isAdminTokenValid(token)) {
       res.status(401).json({ detail: 'Token de administrador inválido.' });
       return;
     }
@@ -102,8 +113,38 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
 
   router.post('/auth/bootstrap/exchange', (req: Request, res: Response) => {
     const token = String(req.body?.token || '').trim();
-    if (!VALID_BOOTSTRAP_TOKENS.has(token)) {
-      res.status(401).json({ detail: 'Token inicial inválido ou expirado.' });
+    const validation = validateBootstrapToken(token);
+    if (!validation.ok) {
+      if (validation.reason === 'disabled') {
+        res.status(503).json({
+          code: 'bootstrap_token_disabled',
+          detail: 'Bootstrap desativado: nenhum token configurado ou gerado.',
+        });
+        return;
+      }
+      const detail =
+        validation.reason === 'expired'
+          ? 'Token inicial expirado.'
+          : validation.reason === 'used'
+            ? 'Token inicial já utilizado.'
+            : 'Token inicial inválido ou expirado.';
+      res.status(401).json({ code: 'bootstrap_token_invalid', detail });
+      return;
+    }
+    if (validation.source === 'generated' && !isBootstrapRequestFromLoopback(req)) {
+      res.status(403).json({
+        code: 'bootstrap_loopback_required',
+        detail:
+          'O token inicial gerado automaticamente só pode ser usado a partir de loopback (127.0.0.1/::1).',
+      });
+      return;
+    }
+    const consumed = consumeBootstrapToken(token);
+    if (!consumed.ok) {
+      res.status(401).json({
+        code: 'bootstrap_token_invalid',
+        detail: 'Token inicial inválido, expirado ou já utilizado.',
+      });
       return;
     }
     const admin = users.get('admin')!;

@@ -14,6 +14,9 @@ __pycache__/
 .jarvis-brain/Modelfile.calmon-ia
 .jarvis-brain/workspaces/*/*.db-wal
 .jarvis-brain/workspaces/*/*.db-shm
+# Segredos locais de segurança (nunca versionar)
+.jarvis-brain/vault-pin.secret
+.jarvis-brain/*.secret
 test-results/
 models/*.onnx
 models/*.bin

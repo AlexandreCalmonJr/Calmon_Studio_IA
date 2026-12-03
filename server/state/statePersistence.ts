@@ -1,16 +1,40 @@
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   bindActiveAuthStore,
+  consumeInitialAdminPasswordOnce,
   learningProgress,
   sessions,
   userProfiles,
   users,
+  verifyPassword,
 } from './authSessionManager.ts';
 import {
   bindQuotaPersistCallback,
   hydrateQuotaBucketsSnapshot,
 } from './tokenQuotaManager.ts';
 import type { UserAccount } from './types.ts';
+
+const LEGACY_PASSWORDS: Record<string, string> = {
+  admin: 'Jarvis@2026!Admin',
+  dev: 'Jarvis@2026!Dev',
+};
+
+function forceLegacyPasswordRotation(
+  store: LocalSqliteBrainStore,
+  user: UserAccount
+): boolean {
+  const legacyPassword = LEGACY_PASSWORDS[user.username];
+  if (!legacyPassword || user.must_change_password) return false;
+  if (!user.salt || !user.password_hash) return false;
+  if (!verifyPassword(legacyPassword, user.salt, user.password_hash)) return false;
+  user.must_change_password = true;
+  try {
+    store.upsertAuthUser(user);
+  } catch {
+    // não bloqueia
+  }
+  return true;
+}
 
 export function persistStateNamespace(
   store: LocalSqliteBrainStore | undefined,
@@ -88,10 +112,23 @@ export function hydrateStateFromSqlite(
 
   const sqliteUsers = store.listAuthUsers();
   if (sqliteUsers.length > 0) {
-    for (const u of sqliteUsers) {
-      users.set(u.username, u);
+    for (const row of sqliteUsers) {
+      const credentials = store.getAuthUserCredentials(row.username);
+      users.set(row.username, {
+        ...row,
+        salt: credentials?.salt || row.salt,
+        password_hash: credentials?.password_hash || row.password_hash,
+      });
     }
   } else {
+    if (!String(process.env.ADMIN_PASSWORD || '').trim()) {
+      const initialAdminPassword = consumeInitialAdminPasswordOnce();
+      if (initialAdminPassword) {
+        console.warn(
+          `[security] Senha inicial do admin (troca obrigatória no 1º login): ${initialAdminPassword}`
+        );
+      }
+    }
     const savedUsers = store.loadStateNamespace<Array<[string, UserAccount]>>('users');
     if (Array.isArray(savedUsers) && savedUsers.length > 0) {
       store.migrateUsersSnapshotIfNeeded(savedUsers);
@@ -99,6 +136,12 @@ export function hydrateStateFromSqlite(
         if (k && u?.username) users.set(k, u);
       }
     }
+  }
+
+  // Instalações antigas podem manter as senhas iniciais conhecidas. Força a troca
+  // antes de persistir o estado hidratado.
+  for (const [, user] of users.entries()) {
+    forceLegacyPasswordRotation(store, user);
   }
 
   for (const [, u] of users.entries()) {

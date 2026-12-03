@@ -4,17 +4,127 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { parseCookies } from '../security/serverHardening.ts';
+import { getClientIp } from '../security/rateLimiter.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type { SessionRecord, UserAccount } from './types.ts';
 
 export const SESSION_COOKIE = 'jarvis_session';
 
-export const VALID_ADMIN_TOKENS = new Set([
-  process.env.JARVIS_ADMIN_TOKEN || 'jarvis-admin-2026',
-]);
-export const VALID_BOOTSTRAP_TOKENS = new Set([
-  process.env.JARVIS_BOOTSTRAP_TOKEN || 'jarvis-bootstrap-2026',
-]);
+function parseTokenList(raw: string | undefined | null): Set<string> {
+  return new Set(
+    String(raw || '')
+      .split(',')
+      .map((token) => token.trim())
+      .filter((token) => token.length > 0)
+  );
+}
+
+/**
+ * Tokens de administrador aceitos: apenas valores explícitos de JARVIS_ADMIN_TOKEN
+ * (lista separada por vírgula). Nunca há token default hardcoded.
+ */
+export const VALID_ADMIN_TOKENS = parseTokenList(process.env.JARVIS_ADMIN_TOKEN);
+
+/**
+ * Tokens de bootstrap vindos explicitamente de JARVIS_BOOTSTRAP_TOKEN
+ * (lista separada por vírgula). Se vazio, um token aleatório de uso único é gerado.
+ */
+export const VALID_BOOTSTRAP_TOKENS = parseTokenList(process.env.JARVIS_BOOTSTRAP_TOKEN);
+
+const BOOTSTRAP_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+interface GeneratedBootstrapToken {
+  token: string;
+  expiresAt: number;
+  used: boolean;
+}
+
+let generatedBootstrapToken: GeneratedBootstrapToken | null = null;
+
+if (VALID_BOOTSTRAP_TOKENS.size === 0) {
+  generatedBootstrapToken = {
+    token: crypto.randomBytes(24).toString('hex'),
+    expiresAt: Date.now() + BOOTSTRAP_TOKEN_TTL_MS,
+    used: false,
+  };
+  console.log(
+    `[security] Bootstrap token (válido 15 min, uso único): ${generatedBootstrapToken.token}`
+  );
+}
+
+export interface BootstrapTokenValidation {
+  ok: boolean;
+  source?: 'env' | 'generated';
+  reason?: 'disabled' | 'invalid' | 'expired' | 'used';
+}
+
+function timingSafeTokenEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  const size = Math.max(bufA.length, bufB.length, 1);
+  const paddedA = Buffer.alloc(size);
+  const paddedB = Buffer.alloc(size);
+  bufA.copy(paddedA);
+  bufB.copy(paddedB);
+  const equal = crypto.timingSafeEqual(paddedA, paddedB);
+  return equal && bufA.length === bufB.length;
+}
+
+function tokenMatchesAny(token: string, candidates: Set<string>): boolean {
+  if (!token) return false;
+  let matched = false;
+  for (const candidate of candidates) {
+    if (timingSafeTokenEqual(token, candidate)) matched = true;
+  }
+  return matched;
+}
+
+export function isAdminTokenValid(token: string): boolean {
+  return tokenMatchesAny(String(token || '').trim(), VALID_ADMIN_TOKENS);
+}
+
+export function validateBootstrapToken(token: string): BootstrapTokenValidation {
+  const value = String(token || '').trim();
+  if (VALID_BOOTSTRAP_TOKENS.size === 0 && !generatedBootstrapToken) {
+    return { ok: false, reason: 'disabled' };
+  }
+  if (tokenMatchesAny(value, VALID_BOOTSTRAP_TOKENS)) {
+    return { ok: true, source: 'env' };
+  }
+  if (generatedBootstrapToken && timingSafeTokenEqual(value, generatedBootstrapToken.token)) {
+    if (generatedBootstrapToken.used) return { ok: false, reason: 'used' };
+    if (Date.now() > generatedBootstrapToken.expiresAt) return { ok: false, reason: 'expired' };
+    return { ok: true, source: 'generated' };
+  }
+  return { ok: false, reason: 'invalid' };
+}
+
+export function consumeBootstrapToken(token: string): BootstrapTokenValidation {
+  const validation = validateBootstrapToken(token);
+  if (validation.ok && validation.source === 'generated' && generatedBootstrapToken) {
+    generatedBootstrapToken.used = true;
+  }
+  return validation;
+}
+
+function isLoopbackIp(ip: string): boolean {
+  const normalized = String(ip || '').trim().toLowerCase();
+  if (normalized === '::1') return true;
+  if (normalized === '::ffff:127.0.0.1') return true;
+  return /^127\./.test(normalized);
+}
+
+/**
+ * Token de bootstrap gerado automaticamente só pode ser trocado a partir de loopback.
+ * Exige que tanto o socket real quanto o IP resolvido por getClientIp sejam loopback,
+ * evitando que X-Forwarded-For forjado amplie a origem aceita.
+ */
+export function isBootstrapRequestFromLoopback(req: Request): boolean {
+  const socketIp = String(req.socket?.remoteAddress || '').trim();
+  if (!socketIp || !isLoopbackIp(socketIp)) return false;
+  const clientIp = getClientIp(req);
+  return isLoopbackIp(clientIp);
+}
 
 export function hashPassword(password: string, salt: string): string {
   return crypto.scryptSync(password, salt, 64).toString('hex');
@@ -92,12 +202,27 @@ export function permissionsForRole(role: 'admin' | 'developer' | 'auditor'): str
   ];
 }
 
-const initialAdminPassword =
-  String(process.env.ADMIN_PASSWORD || '').trim() || crypto.randomBytes(18).toString('base64url');
+const envAdminPassword = String(process.env.ADMIN_PASSWORD || '').trim();
+const envDevPassword = String(process.env.DEV_PASSWORD || '').trim();
+const generatedAdminPassword = envAdminPassword ? '' : crypto.randomBytes(18).toString('base64url');
+const initialAdminPassword = envAdminPassword || generatedAdminPassword;
 const initialDevPassword =
-  String(process.env.DEV_PASSWORD || '').trim() || crypto.randomBytes(18).toString('base64url');
-const requireAdminPasswordChange = !String(process.env.ADMIN_PASSWORD || '').trim();
-const requireDevPasswordChange = !String(process.env.DEV_PASSWORD || '').trim();
+  envDevPassword || crypto.randomBytes(18).toString('base64url');
+
+/**
+ * Senha inicial gerada automaticamente para o admin, exposta apenas até o primeiro
+ * hydrate da instalação (nunca é preenchida quando ADMIN_PASSWORD é definido).
+ */
+export let INITIAL_ADMIN_PASSWORD_ONCE: string | null = generatedAdminPassword || null;
+
+export function consumeInitialAdminPasswordOnce(): string | null {
+  const password = INITIAL_ADMIN_PASSWORD_ONCE;
+  INITIAL_ADMIN_PASSWORD_ONCE = null;
+  return password;
+}
+
+const requireAdminPasswordChange = !envAdminPassword;
+const requireDevPasswordChange = !envDevPassword;
 
 export const users = new Map<string, UserAccount>([
   ['admin', makeAccount('admin', 'Administrador', initialAdminPassword, 'admin', requireAdminPasswordChange)],
