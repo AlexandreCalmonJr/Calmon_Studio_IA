@@ -646,6 +646,46 @@
         }
       }
     },
+    "/api/v1/assistant/command/stream": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Execute assistant command with Server-Sent Events streaming",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantCommandRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assistant/governance": {
       "put": {
         "tags": [

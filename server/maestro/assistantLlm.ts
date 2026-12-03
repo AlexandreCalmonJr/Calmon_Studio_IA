@@ -109,6 +109,8 @@ export async function generateAssistantReply(input: {
   privacyMode?: string;
   timeoutMs?: number;
   signal?: AbortSignal | null;
+  /** Recebe os tokens conforme o provedor transmite (SSE do assistente). */
+  onToken?: (chunk: string) => void;
 }): Promise<AssistantLlmResult | null> {
   const prompt = String(input.prompt || '').trim();
   if (!prompt) return null;
@@ -130,6 +132,17 @@ export async function generateAssistantReply(input: {
     specialistLabelPt: input.specialistLabelPt,
   });
 
+  // Alguns provedores só entregam o texto via callback de stream; acumulamos
+  // para que a resposta final nunca dependa de `result.text` estar preenchido.
+  let streamedText = '';
+  const onToken = input.onToken
+    ? (chunk: string) => {
+        if (!chunk) return;
+        streamedText += chunk;
+        input.onToken?.(chunk);
+      }
+    : undefined;
+
   try {
     const externalProvider = resolveExternalCredentialForRequest(
       input.req,
@@ -149,9 +162,10 @@ export async function generateAssistantReply(input: {
       externalProvider,
       assistantName: input.assistantName || 'Calmon',
       signal,
+      onToken,
     });
 
-    const text = String(result.text || '').trim();
+    const text = String(result.text || streamedText || '').trim();
     if (!text) return null;
 
     console.info(

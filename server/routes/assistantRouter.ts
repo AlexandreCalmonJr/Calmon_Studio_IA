@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
+import { z } from 'zod';
 import { getOwnerUserId, requireAuth } from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { parseBody } from '../security/validateRequest.ts';
@@ -190,11 +191,16 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     requireAuth(req, res, next);
   };
 
+  type AssistantCommandInput = z.infer<typeof AssistantCommandSchema>;
+
   // Roteador unificado do Maestro (Economia, Ciência, Saúde, Notícias, Professor, Alexa, TI, Offline)
-  router.post('/assistant/command', requireAuthOrCompanion, async (req: Request, res: Response) => {
+  const handleAssistantCommand = async (
+    req: Request,
+    res: Response,
+    parsed: AssistantCommandInput,
+    options: { onToken?: (chunk: string) => void } = {}
+  ): Promise<void> => {
     const userId = String(getOwnerUserId(req) || 'admin');
-    const parsed = parseBody(AssistantCommandSchema, req, res);
-    if (!parsed) return;
     const rawPrompt = parsed.prompt;
 
     const strippedPin = stripPinFromOutgoingText(rawPrompt);
@@ -837,6 +843,7 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       assistantName: parsed.assistantName,
       specialistLabelPt: route.specialistLabelPt,
       privacyMode: gov.privacyMode,
+      onToken: options.onToken,
     });
     if (llmReply) {
       try {
@@ -903,7 +910,71 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
         route.dryRunPreviewPt ||
         `Especialista ativo: ${route.specialistLabelPt}. Comando encaminhado ao Maestro.`,
     });
+  };
+
+  router.post('/assistant/command', requireAuthOrCompanion, async (req: Request, res: Response) => {
+    const parsed = parseBody(AssistantCommandSchema, req, res);
+    if (!parsed) return;
+    await handleAssistantCommand(req, res, parsed);
   });
+
+  // Streaming SSE do assistente (A2). Reaproveita exatamente o mesmo pipeline do
+  // /assistant/command: comandos determinísticos viram um único evento `final`,
+  // enquanto respostas de LLM chegam incrementalmente via evento `token`.
+  router.post(
+    '/assistant/command/stream',
+    requireAuthOrCompanion,
+    async (req: Request, res: Response) => {
+      const parsed = parseBody(AssistantCommandSchema, req, res);
+      if (!parsed) return;
+
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      let finished = false;
+      const sendEvent = (payload: Record<string, unknown>): void => {
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        }
+      };
+
+      // O pipeline só entrega o payload final através de `res.json`. Redireciona
+      // para o evento `final` mantendo `token` como canal incremental.
+      const streamResponse = Object.create(res) as Response;
+      streamResponse.json = ((payload: Record<string, unknown>) => {
+        finished = true;
+        sendEvent({ type: 'final', ...payload });
+        if (!res.writableEnded) res.end();
+        return streamResponse;
+      }) as Response['json'];
+
+      try {
+        await handleAssistantCommand(req, streamResponse, parsed, {
+          onToken: (chunk) => {
+            if (chunk) sendEvent({ type: 'token', chunk });
+          },
+        });
+        if (!finished && !res.writableEnded) {
+          sendEvent({ type: 'error', detail: 'O assistente não produziu resposta.' });
+          res.end();
+        }
+      } catch (err) {
+        console.warn(
+          JSON.stringify({
+            event: 'assistant.stream_error',
+            reason: (err instanceof Error ? err.message : 'erro desconhecido')
+              .replace(/\s+/g, ' ')
+              .slice(0, 180),
+          })
+        );
+        sendEvent({ type: 'error', detail: 'Falha ao processar o comando.' });
+        if (!res.writableEnded) res.end();
+      }
+    }
+  );
 
   // Dashboard GenUI de Excel/CSV (suporta rows JSON ou fileBase64 .xlsx via exceljs)
   router.post('/assistant/excel-dashboard', requireAuth, async (req: Request, res: Response) => {
