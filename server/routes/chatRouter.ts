@@ -10,6 +10,18 @@ import { DurableRunEngine } from '../agents/durableRunEngine.ts';
 import { createHubInfraRegistry, type HubInfraRegistry } from '../infra/infraRegistry.ts';
 import { redactSecrets } from '../security/redaction.ts';
 import { validateMultimodalAttachments } from '../studios/chatStudioLogic.ts';
+import { parseBody } from '../security/validateRequest.ts';
+import {
+  ChatBranchSessionSchema,
+  ChatCompareSchema,
+  ChatCompletionSchema,
+  ChatForkSessionSchema,
+  ChatPatchSessionSchema,
+  ChatRunResumeSchema,
+  ChatRunSandboxSchema,
+  ChatStreamSchema,
+  TasksPurgeSchema,
+} from '../security/routeSchemas.ts';
 import {
   checkChatRateAndQuota,
   getRequestOwner,
@@ -76,23 +88,20 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       return;
     }
 
-    const prompt = String(req.body?.prompt || '').trim();
-    if (!prompt) {
-      res.status(400).json({ detail: 'Informe um prompt para comparar os modelos.' });
-      return;
-    }
+    const input = parseBody(ChatCompareSchema, req, res);
+    if (!input) return;
 
     const result = await runChatCompare({
       req,
       store,
       ownerUserId,
       input: {
-        prompt,
-        leftModel: String(req.body?.left_model || 'gemini-4-hydrogen').trim(),
-        rightModel: String(req.body?.right_model || 'gemini-3.1-flash-lite').trim(),
-        systemPrompt: String(
-          req.body?.system_prompt ||
-            'Responda em português do Brasil com clareza, objetividade e boa estrutura Markdown.',
+        prompt: input.prompt,
+        leftModel: input.left_model || 'gemini-4-hydrogen',
+        rightModel: input.right_model || 'gemini-3.1-flash-lite',
+        systemPrompt: (
+          input.system_prompt ||
+          'Responda em português do Brasil com clareza, objetividade e boa estrutura Markdown.'
         ).slice(0, 6000),
       },
     });
@@ -169,18 +178,8 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
   router.patch('/chat/sessions/:id', requireAuth, (req: Request, res: Response) => {
     const ownerUserId = getRequestOwner(req);
     const sessionId = String(req.params.id || '');
-    const patchPayload = {
-      title: req.body?.title !== undefined ? String(req.body.title) : undefined,
-      pinned: req.body?.pinned !== undefined ? Boolean(req.body.pinned) : undefined,
-      folder_id: req.body?.folder_id !== undefined ? (req.body.folder_id ? String(req.body.folder_id) : null) : undefined,
-      studio_project_id:
-        req.body?.studio_project_id !== undefined
-          ? req.body.studio_project_id
-            ? String(req.body.studio_project_id)
-            : null
-          : undefined,
-      settings: req.body?.settings && typeof req.body.settings === 'object' ? req.body.settings : undefined,
-    };
+    const patchPayload = parseBody(ChatPatchSessionSchema, req, res);
+    if (!patchPayload) return;
     let updated = store.patchChatSessionForUser(sessionId, ownerUserId, patchPayload);
     if (!updated) {
       store.upsertChatSessionRecord({
@@ -218,9 +217,14 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
   router.post('/chat/sessions/:id/fork', requireAuth, (req: Request, res: Response) => {
     const ownerUserId = getRequestOwner(req);
     const sessionId = String(req.params.id || '');
-    const upToMessageId = req.body?.up_to_message_id ? String(req.body.up_to_message_id) : null;
-    const title = req.body?.title ? String(req.body.title) : undefined;
-    const forked = store.forkChatSessionForUser(sessionId, ownerUserId, upToMessageId, title);
+    const input = parseBody(ChatForkSessionSchema, req, res);
+    if (!input) return;
+    const forked = store.forkChatSessionForUser(
+      sessionId,
+      ownerUserId,
+      input.up_to_message_id ?? null,
+      input.title,
+    );
     if (!forked) {
       res.status(404).json({ detail: 'Sessão original não encontrada.' });
       return;
@@ -231,12 +235,9 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
   router.post('/chat/sessions/:id/branch', requireAuth, (req: Request, res: Response) => {
     const ownerUserId = getRequestOwner(req);
     const sessionId = String(req.params.id || '');
-    const targetMessageId = String(req.body?.message_id || '').trim();
-    if (!targetMessageId) {
-      res.status(400).json({ detail: 'Informe message_id para alternar o ramo.' });
-      return;
-    }
-    const switched = store.switchMessageBranchForUser(sessionId, ownerUserId, targetMessageId);
+    const input = parseBody(ChatBranchSessionSchema, req, res);
+    if (!input) return;
+    const switched = store.switchMessageBranchForUser(sessionId, ownerUserId, input.message_id);
     if (!switched) {
       res.status(404).json({ detail: 'Ramo ou sessão não encontrado.' });
       return;
@@ -281,6 +282,9 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       return;
     }
 
+    const input = parseBody(ChatCompletionSchema, req, res);
+    if (!input) return;
+
     try {
       const payload = await runChatCompletion({
         req,
@@ -288,12 +292,12 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
         ownerUserId,
         user,
         input: {
-          prompt: String(req.body?.prompt || '').trim(),
-          sessionId: String(req.body?.session_id || `sess_${Date.now()}`),
-          projectId: req.body?.project_id ? String(req.body.project_id) : undefined,
-          requestedModel: req.body?.model ? String(req.body.model) : undefined,
-          enableWebSearch: typeof req.body?.enable_web_search === 'boolean' ? req.body.enable_web_search : undefined,
-          assistantName: req.body?.assistant_name ? String(req.body.assistant_name) : undefined,
+          prompt: input.prompt,
+          sessionId: input.session_id || `sess_${Date.now()}`,
+          projectId: input.project_id || undefined,
+          requestedModel: input.model,
+          enableWebSearch: input.enable_web_search,
+          assistantName: input.assistant_name,
         },
       });
       res.json(payload);
@@ -314,8 +318,11 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       return;
     }
 
+    const input = parseBody(ChatStreamSchema, req, res);
+    if (!input) return;
+
     const { valid: validatedAttachments, errors: attachmentErrors } = validateMultimodalAttachments(
-      req.body?.attachments,
+      input.attachments,
     );
     if (attachmentErrors.length > 0 && validatedAttachments.length === 0) {
       res.status(400).json({ detail: attachmentErrors.join(' ') });
@@ -331,20 +338,17 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       ownerUserId,
       user,
       input: {
-        prompt: String(req.body?.prompt || '').trim(),
-        sessionId: String(req.body?.session_id || `sess_${Date.now()}`),
-        projectId: req.body?.project_id ? String(req.body.project_id) : undefined,
-        studioProjectId: req.body?.studio_project_id ? String(req.body.studio_project_id) : undefined,
-        parentMessageId: req.body?.parent_message_id ? String(req.body.parent_message_id) : null,
-        rawSessionSettings:
-          req.body?.session_settings && typeof req.body.session_settings === 'object'
-            ? (req.body.session_settings as Record<string, unknown>)
-            : {},
-        requestedModel: req.body?.model ? String(req.body.model) : undefined,
-        enableWebSearch: typeof req.body?.enable_web_search === 'boolean' ? req.body.enable_web_search : undefined,
-        enableNativeTools: req.body?.enable_tools !== false,
+        prompt: input.prompt,
+        sessionId: input.session_id || `sess_${Date.now()}`,
+        projectId: input.project_id || undefined,
+        studioProjectId: input.studio_project_id || undefined,
+        parentMessageId: input.parent_message_id ?? null,
+        rawSessionSettings: input.session_settings || {},
+        requestedModel: input.model,
+        enableWebSearch: input.enable_web_search,
+        enableNativeTools: input.enable_tools !== false,
         validatedAttachments,
-        assistantName: req.body?.assistant_name ? String(req.body.assistant_name) : undefined,
+        assistantName: input.assistant_name,
       },
     });
   });
@@ -377,19 +381,15 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
 
   router.post('/chat/runs/:runId/sandbox', requireAuth, async (req: Request, res: Response) => {
     const ownerUserId = getRequestOwner(req);
-    const command = String(req.body?.command || '').trim();
-    const args = Array.isArray(req.body?.args) ? req.body.args.map((a: unknown) => String(a)) : [];
-    if (!command) {
-      res.status(400).json({ detail: 'Informe um comando permitido para executar no Sandbox.' });
-      return;
-    }
+    const input = parseBody(ChatRunSandboxSchema, req, res);
+    if (!input) return;
     const result = await executeRunSandboxCommand({
       durableRuns,
       infra,
       ownerUserId,
       runId: String(req.params.runId || ''),
-      command,
-      args,
+      command: input.command,
+      args: input.args || [],
     });
     if (!result) {
       res.status(404).json({ detail: 'Execução não encontrada ou sem permissão de acesso.' });
@@ -400,15 +400,15 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
 
   router.post('/chat/runs/:runId/resume', requireAuth, async (req: Request, res: Response) => {
     const ownerUserId = getRequestOwner(req);
-    const fromStepIndex =
-      typeof req.body?.from_step_index === 'number' ? req.body.from_step_index : undefined;
+    const input = parseBody(ChatRunResumeSchema, req, res);
+    if (!input) return;
     const detail = await resumeDurableRun({
       req,
       store,
       durableRuns,
       ownerUserId,
       runId: String(req.params.runId || ''),
-      fromStepIndex,
+      fromStepIndex: input.from_step_index,
     });
     if (!detail) {
       res.status(404).json({ detail: 'Execução não encontrada para retomada.' });
@@ -459,7 +459,9 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
   });
 
   router.post('/tasks/purge', requireAuth, (req: Request, res: Response) => {
-    const rawDays = Number(req.query.days_retention ?? req.body?.days_retention ?? 30);
+    const input = parseBody(TasksPurgeSchema, req, res);
+    if (!input) return;
+    const rawDays = Number(req.query.days_retention ?? input.days_retention ?? 30);
     const retention = Number.isFinite(rawDays) ? Math.max(0, Math.min(3650, rawDays)) : 30;
     const cutoffMs = Date.now() - retention * 24 * 60 * 60 * 1000;
     const before = serverState.tasksList.length;

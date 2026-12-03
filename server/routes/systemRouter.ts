@@ -17,6 +17,15 @@ import { getPythonWorkerMetrics } from '../brain/pythonWorkerHttpClient.ts';
 import { getRouteMetricsSnapshot } from '../state/telemetryLogger.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { getRegisteredSidecarStatus, getRegisteredSidecarSupervisor } from '../python_sidecar/pythonSidecarSupervisor.ts';
+import { parseBody } from '../security/validateRequest.ts';
+import {
+  ApprovalDecideSchema,
+  ClientErrorSchema,
+  InferenceFeedbackSchema,
+  KillSwitchSchema,
+  PerformanceModeSchema,
+  WebhooksConfigSchema,
+} from '../security/routeSchemas.ts';
 
 export interface SystemRouterDeps {
   store: LocalSqliteBrainStore;
@@ -279,11 +288,11 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
   });
 
   router.post('/system/inference-feedback', requireAuth, (req: Request, res: Response) => {
-    const id = String(req.body?.inference_id || '');
-    const rating = Math.min(5, Math.max(1, Number(req.body?.rating || 5)));
-    const rec = serverState.telemetryRecords.find((r) => r.id === id);
+    const input = parseBody(InferenceFeedbackSchema, req, res);
+    if (!input) return;
+    const rec = serverState.telemetryRecords.find((r) => r.id === input.inference_id);
     if (rec) {
-      rec.feedback_rating = rating;
+      rec.feedback_rating = input.rating;
       persistStateNamespace(store, 'telemetry_records', serverState.telemetryRecords.slice(0, 500));
     }
     res.json({ status: 'recorded' });
@@ -331,7 +340,9 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
   });
 
   router.post('/system/kill-switch', requireAuth, requireRole('admin'), (req: Request, res: Response) => {
-    const target = String(req.body?.target || 'global');
+    const input = parseBody(KillSwitchSchema, req, res);
+    if (!input) return;
+    const target = input.target || 'global';
     if (target === 'global') {
       serverState.killSwitchActive = !serverState.killSwitchActive;
       persistStateNamespace(store, 'security_flags', {
@@ -349,17 +360,20 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
 
   router.get('/system/webhooks', requireAuth, (_req: Request, res: Response) => res.json(serverState.webhooksConfig));
   router.post('/system/webhooks', requireAuth, (req: Request, res: Response) => {
+    const input = parseBody(WebhooksConfigSchema, req, res);
+    if (!input) return;
     const urlFields = ['discord_url', 'slack_url', 'custom_url', 'webhook_url'] as const;
     for (const field of urlFields) {
-      if (typeof req.body?.[field] === 'string' && req.body[field].trim()) {
-        const check = validateSafeExternalUrl(req.body[field]);
+      const val = input[field];
+      if (typeof val === 'string' && val.trim()) {
+        const check = validateSafeExternalUrl(val);
         if (!check.valid) {
           res.status(400).json({ detail: check.reason || 'URL de webhook inválida.' });
           return;
         }
       }
     }
-    serverState.webhooksConfig = { ...serverState.webhooksConfig, ...req.body };
+    serverState.webhooksConfig = { ...serverState.webhooksConfig, ...input };
     persistStateNamespace(store, 'webhooks_config', serverState.webhooksConfig);
     res.json(serverState.webhooksConfig);
   });
@@ -409,7 +423,9 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
 
   router.get('/hardware/performance-mode', requireAuth, (_req: Request, res: Response) => res.json(serverState.performanceModeState));
   router.post('/hardware/performance-mode', requireAuth, (req: Request, res: Response) => {
-    serverState.performanceModeState = { ...serverState.performanceModeState, ...req.body };
+    const input = parseBody(PerformanceModeSchema, req, res);
+    if (!input) return;
+    serverState.performanceModeState = { ...serverState.performanceModeState, ...input };
     persistStateNamespace(store, 'performance_mode', serverState.performanceModeState);
     res.json(serverState.performanceModeState);
   });
@@ -438,12 +454,14 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     });
   });
   router.post('/approvals/:id/decide', requireAuth, (req: Request, res: Response) => {
+    const input = parseBody(ApprovalDecideSchema, req, res);
+    if (!input) return;
     const item = serverState.approvals.find((a) => a.id === req.params.id);
     if (!item) {
       res.status(404).json({ detail: 'Solicitação de aprovação não encontrada.' });
       return;
     }
-    const action = req.body?.action === 'approve' ? 'approved' : 'rejected';
+    const action = input.action === 'approve' ? 'approved' : 'rejected';
     item.status = action;
     persistStateNamespace(store, 'approvals', serverState.approvals);
     res.json({ status: action, id: item.id });
@@ -551,8 +569,10 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
   });
 
   router.post('/system/client-errors', requireAuth, (req: Request, res: Response) => {
-    const source = String(req.body?.source || 'mobile_client').slice(0, 64);
-    const message = String(req.body?.message || 'Erro desconhecido no cliente').slice(0, 500);
+    const input = parseBody(ClientErrorSchema, req, res);
+    if (!input) return;
+    const source = (input.source || 'mobile_client').slice(0, 64);
+    const message = input.message.slice(0, 500);
     serverState.serverLogs.unshift({
       id: `log_cli_${Date.now().toString(36)}`,
       timestamp: nowIso(),
