@@ -176,6 +176,104 @@ test('assistantRouter integra 18 playbooks, comandos Maestro, Excel .xlsx real e
     const afterDeleteData = (await afterDelete.json()) as { sessions: Array<{ id: string }> };
     assert.equal(afterDeleteData.sessions.some((s) => s.id === sessionId), false);
 
+    // 2d. A5 — executor real de automações (dados + outbox de dispositivo).
+    const reminderAutomationId = 'apr_test_reminder';
+    const decideReminder = await fetch(`${baseUrl}/api/assistant/automations/decide`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        id: reminderAutomationId,
+        decision: 'approve',
+        rule: { triggerType: 'cron', actionPt: 'todo dia às 08:00 me lembre de beber água' },
+      }),
+    });
+    assert.equal(decideReminder.status, 200);
+
+    const runReminder = await fetch(
+      `${baseUrl}/api/assistant/automations/${reminderAutomationId}/run`,
+      { method: 'POST', headers }
+    );
+    assert.equal(runReminder.status, 200);
+    const runReminderData = (await runReminder.json()) as {
+      execution: { status: string; actionKind: string };
+    };
+    assert.equal(runReminderData.execution.status, 'executed');
+    assert.equal(runReminderData.execution.actionKind, 'lembrete');
+
+    const lockAutomationId = 'apr_test_lock';
+    await fetch(`${baseUrl}/api/assistant/automations/decide`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        id: lockAutomationId,
+        decision: 'approve',
+        rule: { triggerType: 'cron', actionPt: 'todo dia às 23:00 bloquear o computador' },
+      }),
+    });
+    const runLock = await fetch(`${baseUrl}/api/assistant/automations/${lockAutomationId}/run`, {
+      method: 'POST',
+      headers,
+    });
+    const runLockData = (await runLock.json()) as {
+      execution: { status: string; actionKind: string; outboxId?: string; payload?: { type?: string } };
+    };
+    assert.equal(runLockData.execution.status, 'queued_for_client');
+    assert.equal(runLockData.execution.actionKind, 'lock');
+    assert.ok(runLockData.execution.outboxId);
+    assert.equal(runLockData.execution.payload?.type, 'lockWorkstation');
+
+    const runsRes = await fetch(`${baseUrl}/api/assistant/automations/runs`, { headers });
+    const runsData = (await runsRes.json()) as {
+      runs: Array<{ automation_id: string; status: string; action_kind: string }>;
+    };
+    assert.ok(
+      runsData.runs.some(
+        (run) => run.automation_id === reminderAutomationId && run.status === 'executed'
+      )
+    );
+    assert.ok(
+      runsData.runs.some(
+        (run) => run.automation_id === lockAutomationId && run.status === 'queued_for_client'
+      )
+    );
+
+    const outboxRes = await fetch(`${baseUrl}/api/assistant/automations/outbox`, { headers });
+    const outboxData = (await outboxRes.json()) as {
+      actions: Array<{ id: string; actionKind: string; payload: { type?: string } }>;
+    };
+    const pendingLock = outboxData.actions.find(
+      (action) => action.id === runLockData.execution.outboxId
+    );
+    assert.ok(pendingLock, 'ação de bloqueio deve estar na outbox');
+    assert.equal(pendingLock?.payload.type, 'lockWorkstation');
+
+    const ackRes = await fetch(
+      `${baseUrl}/api/assistant/automations/outbox/${runLockData.execution.outboxId}/ack`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ status: 'acked' }),
+      }
+    );
+    assert.equal(ackRes.status, 200);
+
+    const outboxAfter = await fetch(`${baseUrl}/api/assistant/automations/outbox`, { headers });
+    const outboxAfterData = (await outboxAfter.json()) as { actions: Array<{ id: string }> };
+    assert.equal(
+      outboxAfterData.actions.some((action) => action.id === runLockData.execution.outboxId),
+      false
+    );
+
+    const automationsRes = await fetch(`${baseUrl}/api/assistant/automations`, { headers });
+    const automationsData = (await automationsRes.json()) as {
+      automations: Array<{ id: string; status: string }>;
+    };
+    assert.ok(
+      automationsData.automations.some(
+        (item) => item.id === reminderAutomationId && item.status === 'approved'
+      )
+    );
+
     const timerRes = await fetch(`${baseUrl}/api/assistant/command`, {
       method: 'POST',
       headers,

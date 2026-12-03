@@ -150,6 +150,12 @@ export const AssistantGovernanceSchema = z
   })
   .strict();
 
+export const AutomationOutboxAckSchema = z
+  .object({
+    status: z.enum(['delivered', 'acked', 'failed']),
+  })
+  .strict();
+
 export const AssistantPinSchema = z
   .object({
     pin: z.string().trim().min(4).max(32),
