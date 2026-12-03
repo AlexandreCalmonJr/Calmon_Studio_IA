@@ -10,6 +10,10 @@
  * usuário pede a mesma música.
  */
 
+import { buildYouTubeEmbedUrl } from '../../src/shared/media/youtubeEmbed.ts';
+
+export { buildYouTubeEmbedUrl };
+
 export interface ResolvedYouTubeTrack {
   videoId: string;
   title: string;
@@ -48,33 +52,6 @@ export function extractYouTubeVideoIds(html: string, limit = 8): string[] {
     if (ids.length >= limit) return ids;
   }
   return ids;
-}
-
-export function buildYouTubeEmbedUrl(
-  videoId: string,
-  autoplay = true,
-  origin?: string,
-  host: 'youtube' | 'nocookie' = 'youtube'
-): string {
-  const clean = String(videoId || '').trim();
-  if (!/^[a-zA-Z0-9_-]{11}$/.test(clean)) return '';
-  const params = new URLSearchParams({
-    autoplay: autoplay ? '1' : '0',
-    rel: '0',
-    modestbranding: '1',
-    playsinline: '1',
-    enablejsapi: '1',
-    hl: 'pt',
-  });
-  // `origin` ajuda o YouTube a autorizar o embed fora do domínio dele
-  // (localhost/Electron), evitando o aviso de "conteúdo bloqueado".
-  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)) {
-    params.set('origin', origin);
-    params.set('widget_referrer', origin);
-  }
-  const base =
-    host === 'nocookie' ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
-  return `${base}/embed/${clean}?${params.toString()}`;
 }
 
 interface ResolveDeps {

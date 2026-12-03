@@ -10,17 +10,68 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import io
 import math
 import os
 import subprocess
 import wave
+from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Calmon Studio Python Sidecar", version="1.0.0")
+
+_MAX_BODY_BYTES = int(
+    os.environ.get("PYTHON_WORKER_MAX_BODY_BYTES", str(16 * 1024 * 1024))
+)
+
+
+@app.middleware("http")
+async def limit_request_body(request, call_next):
+    """Mesmo limite do worker completo, para o fallback não virar porta aberta."""
+    raw_length = request.headers.get("content-length")
+    if raw_length:
+        try:
+            length = int(raw_length)
+        except ValueError:
+            return JSONResponse(
+                status_code=400, content={"detail": "Content-Length inválido."}
+            )
+        if length > _MAX_BODY_BYTES:
+            return JSONResponse(
+                status_code=413,
+                content={"detail": f"Payload acima do limite de {_MAX_BODY_BYTES} bytes."},
+            )
+    return await call_next(request)
+
+
+def _expected_token() -> str:
+    """Token compartilhado com o Node (env ou arquivo criado pelo supervisor)."""
+    from_env = os.getenv("INTERNAL_WORKER_TOKEN", "").strip()
+    if from_env:
+        return from_env
+    token_file = (
+        Path(__file__).resolve().parents[2]
+        / ".jarvis-brain"
+        / "python-worker"
+        / ".worker-token"
+    )
+    try:
+        return token_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def verify_internal_token(x_worker_token: str | None = Header(default=None)) -> None:
+    expected = _expected_token()
+    if not expected:
+        raise HTTPException(status_code=503, detail="Token interno do sidecar não configurado.")
+    if not x_worker_token or not hmac.compare_digest(x_worker_token, expected):
+        raise HTTPException(status_code=401, detail="Token interno do sidecar inválido.")
 
 _EMBEDDER = None
 _KOKORO = None
@@ -102,7 +153,9 @@ def health():
     piper_ready = bool(piper_bin and os.path.exists(piper_bin))
     return {
         "ok": True,
+        "kind": "light",
         "service": "calmon-python-sidecar",
+        "max_body_bytes": _MAX_BODY_BYTES,
         "embeddings": "all-MiniLM-L6-v2" if embedder_ready else "deterministic-384-fallback",
         "tts": {
             "kokoro_onnx": kokoro_ready,
@@ -111,7 +164,7 @@ def health():
     }
 
 
-@app.post("/embeddings")
+@app.post("/embeddings", dependencies=[Depends(verify_internal_token)])
 def create_embeddings(payload: EmbeddingRequest):
     embedder = _try_load_embedder()
     if embedder is not None:
@@ -122,7 +175,7 @@ def create_embeddings(payload: EmbeddingRequest):
     return {"model": "deterministic-384-fallback", "dimensions": 384, "vectors": vectors}
 
 
-@app.post("/tts")
+@app.post("/tts", dependencies=[Depends(verify_internal_token)])
 def synthesize_tts(payload: TtsRequest):
     text = payload.text.strip()
     if not text:

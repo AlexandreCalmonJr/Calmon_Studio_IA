@@ -16,7 +16,7 @@ import {
 } from '../state/serverState.ts';
 import { resolveSafeProjectFilePath } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import { callPythonWorkerJson } from '../brain/pythonWorkerHttpClient.ts';
+import { callPythonWorkerRoute } from '../brain/pythonWorkerHttpClient.ts';
 import { analyzeProjectArchitecture } from '../brain/architectureAnalyzer.ts';
 import { runHybridInference } from '../providers/hybridAiEngine.ts';
 import {
@@ -582,7 +582,7 @@ ${original}
   router.post('/workspace/symbols', requireAuth, async (req: Request, res: Response) => {
     const projectPath = String(req.body?.project_path || process.cwd()).trim();
     const maxFiles = Math.max(10, Math.min(2000, Number(req.body?.max_files) || 300));
-    const workerRes = await callPythonWorkerJson('/code/symbols', {
+    const workerRes = await callPythonWorkerRoute('/code/symbols', {
       method: 'POST',
       body: { project_path: projectPath, max_files: maxFiles },
       timeoutMs: 4000,

@@ -59,6 +59,11 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 
+    const LOGICAL_SIZE = 300;
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+    canvas.width = LOGICAL_SIZE * dpr;
+    canvas.height = LOGICAL_SIZE * dpr;
+
     const particles: OrbitParticle[] = Array.from({ length: 48 }, () => ({
       angle: Math.random() * Math.PI * 2,
       radiusOffset: (Math.random() - 0.5) * 26,
@@ -72,12 +77,13 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
     let smoothedLevel = 0;
 
     const renderFrame = () => {
-      const w = canvas.width;
-      const h = canvas.height;
+      const w = LOGICAL_SIZE;
+      const h = LOGICAL_SIZE;
       const cx = w / 2;
       const cy = h / 2;
       const baseRadius = 96;
 
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
       const curState = stateRef.current;
@@ -101,6 +107,16 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
         curState === 'IDLE'
           ? Math.sin(time * 1.4) * 2.5
           : Math.sin(time * 5) * (5 + smoothedLevel * 18);
+
+      // 0. Brilho radial ambiente reativo atrás do monograma
+      const ambientGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, baseRadius + 28 + smoothedLevel * 20);
+      ambientGrad.addColorStop(0, colors.glow);
+      ambientGrad.addColorStop(0.55, 'rgba(14, 165, 233, 0.06)');
+      ambientGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = ambientGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseRadius + 30 + smoothedLevel * 20, 0, Math.PI * 2);
+      ctx.fill();
 
       // 1. Anéis concêntricos energéticos
       for (let ringIdx = 0; ringIdx < 3; ringIdx++) {
@@ -142,6 +158,44 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
         ctx.globalAlpha = ringIdx === 0 ? 0.92 : ringIdx === 1 ? 0.55 : 0.32;
         ctx.shadowColor = colors.primary;
         ctx.shadowBlur = curState === 'IDLE' ? 10 : 20;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 1.5 Equalizador radial (LISTENING / SPEAKING) ou Arco de Telemetria (THINKING / PLANNING / EXECUTING)
+      if (!prefersReducedMotion && (curState === 'LISTENING' || curState === 'SPEAKING')) {
+        const bars = 32;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = colors.secondary;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        for (let b = 0; b < bars; b++) {
+          const angle = (b / bars) * Math.PI * 2 + time * 0.4;
+          const wave = Math.abs(Math.sin(time * 6 + b * 0.55));
+          const len = 4 + wave * (8 + smoothedLevel * 22);
+          const rStart = baseRadius - 14;
+          const rEnd = rStart - len;
+          ctx.globalAlpha = 0.38 + wave * 0.45;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(angle) * rStart, Math.sin(angle) * rStart);
+          ctx.lineTo(Math.cos(angle) * rEnd, Math.sin(angle) * rEnd);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (
+        !prefersReducedMotion &&
+        (curState === 'THINKING' || curState === 'PLANNING' || curState === 'EXECUTING')
+      ) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(time * 1.6);
+        ctx.setLineDash([12, 10]);
+        ctx.strokeStyle = colors.secondary;
+        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.arc(0, 0, baseRadius + 34, 0, Math.PI * 1.45);
         ctx.stroke();
         ctx.restore();
       }

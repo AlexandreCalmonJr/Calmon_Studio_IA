@@ -78,4 +78,31 @@ test.describe('Calmon Assistente & Mobile Companion E2E', () => {
     await expect(page.getByText('Voz Natural Unificada (Assistente + Studio)')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText(/Autonomia, Privacidade & Backup do Cérebro/)).toBeVisible();
   });
+
+  test('fluxo música/voz no /assistente responde comando musical sem erros', async ({ page, request, context }) => {
+    const uname = `e2e_music_${Date.now().toString(36)}`;
+    const reg = await request.post('/api/v1/auth/register-personal', {
+      data: {
+        username: uname,
+        display_name: 'E2E Music',
+        password: 'E2EPassword123!',
+      },
+    });
+    expect([200, 201]).toContain(reg.status());
+    const cookies = await request.storageState();
+    await context.addCookies(cookies.cookies);
+
+    await page.goto('/assistente');
+    const skipBtn = page.getByRole('button', { name: 'Fechar boas-vindas' });
+    await skipBtn.click({ timeout: 8_000 }).catch(() => {});
+
+    const input = page.getByPlaceholder(/Digite um comando|Fale ou digite/i).first();
+    await expect(input).toBeVisible({ timeout: 15_000 });
+    await input.fill('toca lofi beats');
+    await input.press('Enter');
+
+    await expect(
+      page.locator('.calmon-hud-root').getByText(/lofi|Música|Tocando|player|YouTube|Deezer/i).first()
+    ).toBeVisible({ timeout: 15_000 });
+  });
 });
