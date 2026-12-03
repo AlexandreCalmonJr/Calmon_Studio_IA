@@ -2,8 +2,8 @@ import { ApprovalRequestItem } from '../../types';
 import { API_BASE } from './client';
 import { apiFetch } from '../chat/sessionTransport';
 
-export async function fetchApprovals(): Promise<ApprovalRequestItem[]> {
-  const res = await apiFetch(`${API_BASE}/approvals`);
+export async function fetchApprovals(signal?: AbortSignal): Promise<ApprovalRequestItem[]> {
+  const res = await apiFetch(`${API_BASE}/approvals`, { signal });
   if (!res.ok) throw new Error('Falha ao listar aprovações');
   return res.json();
 }

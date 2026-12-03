@@ -685,7 +685,7 @@ export function useChatStream(
     abortControllerRef.current = abortCtrl;
 
     let accumulatedText = '';
-    let metaInfo: any = null;
+    let metaInfo: NonNullable<ChatMessage['taskData']> | null = null;
     let rafId: number | null = null;
     let streamFinished = false;
     const finishStream = () => {
@@ -721,7 +721,7 @@ export function useChatStream(
             });
           });
         },
-        (meta: any) => {
+        (meta: NonNullable<ChatMessage['taskData']>) => {
           metaInfo = meta;
           setMessages((prev) => {
             const next = [...prev];

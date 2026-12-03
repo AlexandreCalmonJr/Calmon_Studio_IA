@@ -52,13 +52,39 @@ export interface UseWakeWordListenerReturn {
   toggle: () => void;
 }
 
-function getSpeechRecognitionCtor(): any {
+export interface SpeechRecognitionResultEventLike {
+  resultIndex: number;
+  results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+}
+
+export interface SpeechRecognitionErrorEventLike {
+  error?: string;
+  message?: string;
+}
+
+export interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionResultEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+}
+
+export type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   if (typeof window === 'undefined') return null;
-  return (
-    (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition ||
-    (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition ||
-    null
-  );
+  const win = window as unknown as {
+    SpeechRecognition?: unknown;
+    webkitSpeechRecognition?: unknown;
+  };
+  const candidate = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+  return typeof candidate === 'function' ? (candidate as SpeechRecognitionCtor) : null;
 }
 
 /**

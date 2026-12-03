@@ -3258,12 +3258,12 @@
   min-height: 0;
   padding: 16px 22px 18px;
   gap: 14px;
-  color: #e2e8f0;
+  color: var(--text-primary);
   background:
     radial-gradient(circle at 50% 42%, rgba(14, 165, 233, 0.14), transparent 56%),
     linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),
     linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
-    #040814;
+    var(--bg-primary);
   background-size: 100% 100%, 34px 34px, 34px 34px, 100% 100%;
   user-select: none;
   overflow-y: auto;
@@ -3729,13 +3729,13 @@
 .calmon-hud-docked-card h4 {
   margin: 4px 0;
   font-size: 0.86rem;
-  color: #f8fafc;
+  color: var(--text-primary);
 }
 
 .calmon-hud-docked-card p {
   margin: 0;
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
   line-height: 1.45;
   display: -webkit-box;
   -webkit-line-clamp: 3;

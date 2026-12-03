@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   X,
   Plus,
@@ -12,6 +12,7 @@ import { fetchChatSessions, deleteChatSession, fetchChatSessionTasks } from '../
 import { ChatSessionItem, ChatMessage } from '../../types';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
+import { useFocusTrap } from '../../shared/common/useFocusTrap';
 
 export interface LocalSessionMeta {
   id: string;
@@ -303,6 +304,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+
+  useFocusTrap({ isOpen, containerRef: drawerRef, onClose });
 
   // Carrega e sincroniza sessões do backend + local
   const refreshSessions = async () => {
@@ -480,19 +484,28 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       }}
     >
       {/* Backdrop */}
-      <div
-        role="presentation"
+      <button
+        type="button"
+        aria-label="Fechar histórico"
         onClick={onClose}
         style={{
           position: 'absolute',
           inset: 0,
+          border: 'none',
+          padding: 0,
           backgroundColor: 'rgba(0, 0, 0, 0.65)',
           backdropFilter: 'blur(4px)',
+          cursor: 'pointer',
         }}
       />
 
       {/* Drawer Panel */}
       <div
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="history-title"
+        tabIndex={-1}
         style={{
           position: 'relative',
           width: '360px',
@@ -519,7 +532,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Clock size={18} color="var(--accent-color)" />
-            <h3 style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+            <h3 id="history-title" style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
               Histórico de Conversas
             </h3>
           </div>

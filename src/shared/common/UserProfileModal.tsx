@@ -260,8 +260,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       return;
     }
     setConfirmClearOpen(false);
+    emitAppEvent('jarvis_ui_preferences_changed');
     notify('Histórico local desta conta limpo com sucesso.', 'info');
-    setTimeout(() => window.location.reload(), 600);
   };
 
   const handleExportData = () => {

@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchHealth, fetchApprovals } from '../api';
 import { fetchResources, SystemResourceUsage } from '../services/api/system';
 import { subscribeJarvisRealtime } from '../services/api/brain';
 import type { ApprovalRequestItem, SystemHealth } from '../types';
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
 
 /**
  * Gerencia polling de saúde, aprovações e recursos do sistema com revalidação
@@ -16,21 +20,28 @@ export function useSystemPolling() {
   const [healthError, setHealthError] = useState<string | null>(null);
   const [approvalsError, setApprovalsError] = useState<string | null>(null);
   const [systemResources, setSystemResources] = useState<SystemResourceUsage | null>(null);
+  const activeControllerRef = useRef<AbortController | null>(null);
 
   const loadData = useCallback(async (opts: { initial?: boolean } = {}) => {
+    activeControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+
     if (opts.initial) {
       setHealthLoading(true);
       setApprovalsLoading(true);
     }
     const [healthResult, approvalsResult, resourcesResult] = await Promise.allSettled([
-      fetchHealth(),
-      fetchApprovals(),
-      fetchResources(),
+      fetchHealth(controller.signal),
+      fetchApprovals(controller.signal),
+      fetchResources(controller.signal),
     ]);
+    if (controller.signal.aborted) return;
+
     if (healthResult.status === 'fulfilled') {
       setHealth(healthResult.value);
       setHealthError(null);
-    } else {
+    } else if (!isAbortError(healthResult.reason)) {
       setHealthError(
         healthResult.reason instanceof Error
           ? healthResult.reason.message
@@ -42,7 +53,7 @@ export function useSystemPolling() {
     if (approvalsResult.status === 'fulfilled') {
       setApprovals(approvalsResult.value);
       setApprovalsError(null);
-    } else {
+    } else if (!isAbortError(approvalsResult.reason)) {
       setApprovalsError(
         approvalsResult.reason instanceof Error
           ? approvalsResult.reason.message
@@ -92,6 +103,7 @@ export function useSystemPolling() {
     });
 
     return () => {
+      activeControllerRef.current?.abort();
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (wsDebounceTimer) clearTimeout(wsDebounceTimer);
