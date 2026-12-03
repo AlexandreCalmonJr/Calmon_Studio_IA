@@ -75,6 +75,7 @@ export function getSessionFromUpgradeRequest<S extends BaseSessionRecord, U exte
   let queryToken = '';
   try {
     const parsedUrl = new URL(request.url || '', 'http://127.0.0.1');
+    // TODO(security): prefer header/cookie; query token leaks in logs/history
     queryToken = parsedUrl.searchParams.get('session_token') || parsedUrl.searchParams.get('token') || '';
   } catch {
     // ignore malformed query URL

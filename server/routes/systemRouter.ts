@@ -454,7 +454,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
       approvals: serverState.approvals.slice(offset, offset + limit),
     });
   });
-  router.post('/approvals/:id/decide', requireAuth, (req: Request, res: Response) => {
+  router.post('/approvals/:id/decide', requireAuth, requireRole('admin'), (req: Request, res: Response) => {
     const input = parseBody(ApprovalDecideSchema, req, res);
     if (!input) return;
     const item = serverState.approvals.find((a) => a.id === req.params.id);

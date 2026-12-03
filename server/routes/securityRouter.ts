@@ -15,9 +15,14 @@ import {
 } from '../state/serverState.ts';
 import { requireRole } from '../security/serverHardening.ts';
 import { expressRateLimit } from '../security/rateLimiter.ts';
+import { resolveVaultSecret, resolveVaultSecretPath } from '../security/vaultSecret.ts';
 
-const INSTALLATION_VAULT_SECRET =
-  String(process.env.JARVIS_VAULT_PIN || '').trim() || crypto.randomBytes(16).toString('hex');
+const { secret: INSTALLATION_VAULT_SECRET, source: VAULT_SECRET_SOURCE } = resolveVaultSecret();
+if (VAULT_SECRET_SOURCE === 'generated') {
+  console.warn(
+    `[security] Vault PIN gerado e salvo em ${resolveVaultSecretPath()}. Defina JARVIS_VAULT_PIN para controlar manualmente.`,
+  );
+}
 const VAULT_MAX_FAILURES = 5;
 const VAULT_LOCKOUT_MS = 15 * 60_000;
 const vaultFailuresByActor = new Map<string, { count: number; lockedUntil: number }>();
