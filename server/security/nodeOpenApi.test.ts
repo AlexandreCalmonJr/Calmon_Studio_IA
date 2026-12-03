@@ -12,7 +12,10 @@ test('docs/openapi/node.json is valid OpenAPI 3.1.0 and matches buildNodeOpenApi
   const liveSpec = buildNodeOpenApiSpec();
 
   assert.equal(diskSpec.openapi, '3.1.0');
-  assert.equal(Object.keys(diskSpec.paths).length, NODE_OPENAPI_ROUTES.length);
+  // Várias operações podem compartilhar o mesmo path (ex.: GET + DELETE), então
+  // comparamos com o conjunto de paths únicos das rotas declaradas.
+  const uniquePaths = new Set(NODE_OPENAPI_ROUTES.map((route) => route.path));
+  assert.equal(Object.keys(diskSpec.paths).length, uniquePaths.size);
   assert.deepEqual(diskSpec, liveSpec);
 });
 

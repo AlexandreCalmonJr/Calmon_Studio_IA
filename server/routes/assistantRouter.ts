@@ -51,6 +51,16 @@ import {
 import { NotebookEngine } from '../notebooks/notebookEngine.ts';
 import { generateAssistantReply } from '../maestro/assistantLlm.ts';
 import {
+  deleteAssistantSession,
+  ensureAssistantSessionsSchema,
+  extractAssistantReplyText,
+  getAssistantSession,
+  listAssistantSessions,
+  loadAssistantHistory,
+  normalizeAssistantSessionId,
+  recordAssistantTurn,
+} from '../maestro/assistantSessions.ts';
+import {
   acquireSystemActionLock,
   buildLockWorkstationCommand,
   clampSystemVolume,
@@ -76,6 +86,9 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
   const router = Router();
   const db = deps.store.getDatabaseHandle();
   const offlineBrain = new OfflineBrainEngine(db);
+
+  // A3 — sessões/histórico do HUD com tabelas dedicadas.
+  ensureAssistantSessionsSchema(db);
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS assistant_pin_vault (
@@ -211,6 +224,43 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
         : strippedPin;
     const route = routeMaestroCommand(safePrompt);
     const cascadeTier = selectCascadeTier(safePrompt);
+
+    // A3 — sessão/histórico. Com `sessionId` válido o backend:
+    // 1. carrega o histórico persistido (quando o cliente não mandou um);
+    // 2. grava o turno (prompt + resposta) antes de responder.
+    // Qualquer falha de persistência é logada e nunca derruba a resposta.
+    const assistantSessionId = normalizeAssistantSessionId(parsed.sessionId);
+    if (assistantSessionId) {
+      if (!Array.isArray(parsed.history) || parsed.history.length === 0) {
+        parsed.history = loadAssistantHistory(db, userId, assistantSessionId, 16);
+      }
+      const sendJson = res.json.bind(res);
+      res.json = ((payload: unknown) => {
+        const body =
+          payload && typeof payload === 'object'
+            ? (payload as Record<string, unknown>)
+            : { reply: String(payload ?? '') };
+        if (body.sessionId === undefined) body.sessionId = assistantSessionId;
+        try {
+          recordAssistantTurn(db, {
+            userId,
+            sessionId: assistantSessionId,
+            userPrompt: safePrompt,
+            assistantReply: extractAssistantReplyText(body),
+          });
+        } catch (err) {
+          console.warn(
+            JSON.stringify({
+              event: 'assistant.session_persist_error',
+              reason: (err instanceof Error ? err.message : 'erro desconhecido')
+                .replace(/\s+/g, ' ')
+                .slice(0, 180),
+            })
+          );
+        }
+        return sendJson(body as never);
+      }) as Response['json'];
+    }
 
     if (gov.privacyMode === 'air_gapped') {
       const cached = offlineBrain.querySemanticCache(userId, safePrompt);
@@ -975,6 +1025,50 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       }
     }
   );
+
+  // A3 — sessões/histórico do Modo Assistente.
+  router.get('/assistant/sessions', requireAuth, (req: Request, res: Response) => {
+    const userId = String(getOwnerUserId(req) || 'admin');
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) ? rawLimit : 30;
+    res.json({ sessions: listAssistantSessions(db, userId, limit) });
+  });
+
+  router.get('/assistant/sessions/:sessionId', requireAuth, (req: Request, res: Response) => {
+    const userId = String(getOwnerUserId(req) || 'admin');
+    const sessionId = normalizeAssistantSessionId(req.params.sessionId);
+    if (!sessionId) {
+      res.status(400).json({ error: 'invalid_session_id' });
+      return;
+    }
+    const rawLimit = Number(req.query.messageLimit);
+    const detail = getAssistantSession(
+      db,
+      userId,
+      sessionId,
+      Number.isFinite(rawLimit) ? rawLimit : 200
+    );
+    if (!detail) {
+      res.status(404).json({ error: 'session_not_found' });
+      return;
+    }
+    res.json(detail);
+  });
+
+  router.delete('/assistant/sessions/:sessionId', requireAuth, (req: Request, res: Response) => {
+    const userId = String(getOwnerUserId(req) || 'admin');
+    const sessionId = normalizeAssistantSessionId(req.params.sessionId);
+    if (!sessionId) {
+      res.status(400).json({ error: 'invalid_session_id' });
+      return;
+    }
+    const deleted = deleteAssistantSession(db, userId, sessionId);
+    if (!deleted) {
+      res.status(404).json({ error: 'session_not_found' });
+      return;
+    }
+    res.json({ deleted: true, sessionId });
+  });
 
   // Dashboard GenUI de Excel/CSV (suporta rows JSON ou fileBase64 .xlsx via exceljs)
   router.post('/assistant/excel-dashboard', requireAuth, async (req: Request, res: Response) => {

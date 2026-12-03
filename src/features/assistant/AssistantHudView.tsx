@@ -21,6 +21,9 @@ import {
   GraduationCap,
   Lock,
   Music2,
+  History,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import { detectWakeWord } from '../../services/voice/voiceCompanion';
 import { useFocusTrap } from '../../shared/common/useFocusTrap';
@@ -64,6 +67,16 @@ import {
 import { MusicPlayerCard } from './MusicPlayerCard';
 import { extractMusicQuery, isMusicStopCommand } from '../../services/assistant/musicIntent';
 import { resolveMusicTrack, type MusicPreview, type MusicTrack } from '../../services/api/creativeStudio';
+import {
+  deleteAssistantSession,
+  generateAssistantSessionId,
+  getAssistantSession,
+  getOrCreateAssistantSessionId,
+  isValidAssistantSessionId,
+  listAssistantSessions,
+  storeAssistantSessionId,
+  type AssistantSessionSummary,
+} from '../../services/assistant/assistantSessions';
 
 export interface MaestroHudResponse {
   reply: string;
@@ -126,7 +139,8 @@ export interface AssistantHudViewProps {
   onSwitchToStudio: (targetTab?: string) => void;
   onSendToMaestro?: (
     prompt: string,
-    onProgress?: (accumulatedText: string) => void
+    onProgress?: (accumulatedText: string) => void,
+    context?: { sessionId?: string }
   ) => Promise<string | MaestroHudResponse | void>;
 }
 
@@ -196,6 +210,13 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [liveAssistantCaption, setLiveAssistantCaption] = useState(
     `Olá! Sou o ${assistantName}. Diga "Bom dia" para seu resumo ou peça qualquer tarefa.`
   );
+  // A3 — sessão/histórico do HUD.
+  const [activeSessionId, setActiveSessionId] = useState<string>(() =>
+    getOrCreateAssistantSessionId()
+  );
+  const [sessions, setSessions] = useState<AssistantSessionSummary[]>([]);
+  const [showSessionPanel, setShowSessionPanel] = useState(false);
+  const [sessionBusy, setSessionBusy] = useState(false);
   const [briefingSteps, setBriefingSteps] = useState<BriefingStepItem[]>(DEFAULT_BRIEFING_STEPS);
   const [showBriefingSteps, setShowBriefingSteps] = useState(false);
   const [cardStage, setCardStage] = useState<AssistantHudCardStage>({
@@ -345,6 +366,57 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  const refreshAssistantSessions = useCallback(async () => {
+    const list = await listAssistantSessions(30);
+    setSessions(list);
+  }, []);
+
+  useEffect(() => {
+    void refreshAssistantSessions();
+  }, [refreshAssistantSessions]);
+
+  const startNewAssistantSession = useCallback(() => {
+    const id = generateAssistantSessionId();
+    storeAssistantSessionId(id);
+    setActiveSessionId(id);
+    setLiveUserTranscript('');
+    setLiveAssistantCaption('Nova conversa iniciada. Pode falar ou digitar seu pedido.');
+    setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+    setShowSessionPanel(false);
+  }, [isOnline]);
+
+  const openAssistantSession = useCallback(async (sessionId: string) => {
+    if (!isValidAssistantSessionId(sessionId)) return;
+    setActiveSessionId(sessionId);
+    storeAssistantSessionId(sessionId);
+    setShowSessionPanel(false);
+    setSessionBusy(true);
+    const detail = await getAssistantSession(sessionId, 200);
+    setSessionBusy(false);
+    if (!detail) return;
+    const lastUser = [...detail.messages].reverse().find((m) => m.role === 'user');
+    const lastAssistant = [...detail.messages].reverse().find((m) => m.role === 'assistant');
+    setLiveUserTranscript(lastUser?.content.slice(0, 240) || '');
+    if (lastAssistant?.content) {
+      setLiveAssistantCaption(lastAssistant.content);
+      setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+    }
+  }, [isOnline]);
+
+  const removeAssistantSession = useCallback(
+    async (sessionId: string, event?: React.MouseEvent) => {
+      event?.stopPropagation();
+      setSessionBusy(true);
+      const deleted = await deleteAssistantSession(sessionId);
+      if (deleted) {
+        setSessions((prev) => prev.filter((item) => item.id !== sessionId));
+        if (sessionId === activeSessionId) startNewAssistantSession();
+      }
+      setSessionBusy(false);
+    },
+    [activeSessionId, startNewAssistantSession]
+  );
 
   const applyAudioDucking = useCallback((active: boolean) => {
     try {
@@ -771,11 +843,17 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         setQuizSelectedIdx(null);
         setPendingApproval(null);
         try {
-          const result = await onSendToMaestro(text, (accumulated) => {
-            if (!accumulated) return;
-            setCoreState('SPEAKING');
-            setLiveAssistantCaption(accumulated);
-          });
+          const result = await onSendToMaestro(
+            text,
+            (accumulated) => {
+              if (!accumulated) return;
+              setCoreState('SPEAKING');
+              setLiveAssistantCaption(accumulated);
+            },
+            { sessionId: activeSessionId }
+          );
+          // O backend já persistiu o turno quando a promise resolve.
+          void refreshAssistantSessions();
           if (typeof result === 'string' && result.trim()) {
             setCoreState('SPEAKING');
             setLiveAssistantCaption(result);
@@ -860,7 +938,19 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
       setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
     },
-    [assistantName, isOnline, muted, onSendToMaestro, onSwitchToStudio, playMusic, speakHudText, stopMusic, stopSpeaking]
+    [
+      activeSessionId,
+      assistantName,
+      isOnline,
+      muted,
+      onSendToMaestro,
+      onSwitchToStudio,
+      playMusic,
+      refreshAssistantSessions,
+      speakHudText,
+      stopMusic,
+      stopSpeaking,
+    ]
   );
 
   const toggleMic = useCallback(async () => {
@@ -1051,6 +1141,64 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         </div>
 
         <div className="calmon-hud-actions">
+          <div className="calmon-hud-session-wrap">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowSessionPanel((prev) => !prev)}
+              aria-expanded={showSessionPanel}
+              title="Conversas recentes do Modo Assistente"
+            >
+              <History size={14} />
+              <span>Conversas</span>
+            </button>
+            {showSessionPanel && (
+              <div className="calmon-hud-session-panel" role="dialog" aria-label="Conversas recentes">
+                <div className="calmon-hud-session-head">
+                  <strong>Conversas</strong>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={startNewAssistantSession}
+                  >
+                    <Plus size={13} />
+                    <span>Nova</span>
+                  </button>
+                </div>
+                {sessionBusy && <p className="calmon-hud-sidedesc">Carregando…</p>}
+                {!sessionBusy && sessions.length === 0 && (
+                  <p className="calmon-hud-sidedesc">Nenhuma conversa ainda.</p>
+                )}
+                <ul className="calmon-hud-session-list">
+                  {sessions.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="calmon-hud-session-item"
+                        data-active={item.id === activeSessionId}
+                        onClick={() => void openAssistantSession(item.id)}
+                        title={item.lastMessagePreview || item.title}
+                      >
+                        <span className="calmon-hud-session-title">{item.title}</span>
+                        <span className="calmon-hud-session-meta">
+                          {item.messageCount} msg
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="calmon-hud-session-del"
+                        aria-label={`Excluir conversa ${item.title}`}
+                        onClick={(event) => void removeAssistantSession(item.id, event)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             className="btn btn-ghost btn-sm"

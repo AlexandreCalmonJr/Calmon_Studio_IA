@@ -904,10 +904,12 @@ const DashboardApp: React.FC = () => {
                       systemResources={systemResources}
                       pendingApprovalsCount={pendingApprovalsCount}
                       onSwitchToStudio={(targetTab) => navigate(targetTab || 'overview')}
-                      onSendToMaestro={async (promptText, onProgress) => {
-                        // A2: tenta o SSE primeiro. O endpoint cobre tanto a
+                      onSendToMaestro={async (promptText, onProgress, context) => {
+                        const sessionId = context?.sessionId;
+                        // A2/A3: tenta o SSE primeiro. O endpoint cobre tanto a
                         // resposta incremental do LLM quanto os comandos
-                        // determinísticos (evento `final` único).
+                        // determinísticos (evento `final` único) e persiste o
+                        // turno quando há `sessionId`.
                         try {
                           const streamRes = await apiFetch(
                             `${API_BASE}/assistant/command/stream`,
@@ -917,7 +919,10 @@ const DashboardApp: React.FC = () => {
                                 'Content-Type': 'application/json',
                                 Accept: 'text/event-stream',
                               },
-                              body: JSON.stringify({ prompt: promptText }),
+                              body: JSON.stringify({
+                                prompt: promptText,
+                                ...(sessionId ? { sessionId } : {}),
+                              }),
                             },
                             { timeoutMs: 90_000 }
                           );
@@ -952,7 +957,10 @@ const DashboardApp: React.FC = () => {
                           const cmdRes = await apiFetch(`${API_BASE}/assistant/command`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ prompt: promptText }),
+                            body: JSON.stringify({
+                              prompt: promptText,
+                              ...(sessionId ? { sessionId } : {}),
+                            }),
                           });
                           if (cmdRes.ok) {
                             const cmdData = (await cmdRes.json()) as {
