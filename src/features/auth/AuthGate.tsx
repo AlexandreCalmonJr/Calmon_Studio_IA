@@ -527,7 +527,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
             onClick={handleCycleAuthTheme}
             className="btn btn-secondary btn-sm"
             data-auth-theme-toggle="true"
-            aria-label={`Alternar tema visual (atual: ${themeLabel})`}
+            aria-label={`${themeLabel} — alternar tema visual`}
             title={`Alternar tema visual (atual: ${themeLabel})`}
           >
             {themeMode === 'friendly_light' ? (
