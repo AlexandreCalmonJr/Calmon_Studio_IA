@@ -8,6 +8,7 @@
  */
 
 import express, { type RequestHandler, type Router } from 'express';
+import { requireRole } from '../security/serverHardening.ts';
 import {
   buildDualModeBundleZip,
   probeBrainHealth,
@@ -734,7 +735,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
     });
   });
 
-  router.post('/mcp/servers', requireAuth, (req, res) => {
+  router.post('/mcp/servers', requireAuth, requireRole('admin'), (req, res) => {
     try {
       const created = store.addMcpServer({
         name: String(req.body?.name || ''),
@@ -751,7 +752,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
     }
   });
 
-  router.patch('/mcp/servers/:id/approval', requireAuth, (req, res) => {
+  router.patch('/mcp/servers/:id/approval', requireAuth, requireRole('admin'), (req, res) => {
     try {
       const id = String(req.params.id || '');
       const isApproved = Boolean(req.body?.is_approved);
@@ -765,7 +766,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
     }
   });
 
-  router.post('/mcp/servers/:id/discover', requireAuth, async (req, res) => {
+  router.post('/mcp/servers/:id/discover', requireAuth, requireRole('admin'), async (req, res) => {
     try {
       const id = String(req.params.id || '');
       const server = store.listMcpServers().find((s) => s.id === id);
@@ -798,7 +799,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
     }
   });
 
-  router.post('/mcp/servers/:id/invoke', requireAuth, async (req, res) => {
+  router.post('/mcp/servers/:id/invoke', requireAuth, requireRole('admin'), async (req, res) => {
     const id = String(req.params.id || '');
     const toolName = String(req.body?.tool_name || '').trim();
     const argsObj =
@@ -913,7 +914,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
     }
   });
 
-  router.delete('/mcp/servers/:id', requireAuth, (req, res) => {
+  router.delete('/mcp/servers/:id', requireAuth, requireRole('admin'), (req, res) => {
     try {
       const id = String(req.params.id || '');
       store.deleteMcpServer(id);

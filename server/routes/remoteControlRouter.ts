@@ -263,9 +263,17 @@ public class JarvisMediaKey {
 
   router.post('/remote/system-action', requireAuth, expressRateLimit('remote/system-action', 15, 60_000), async (req: Request, res: Response) => {
     const action = String(req.body?.action || '').trim();
-    const biometricApproved = req.body?.biometric_approved === true;
+    const approvalIdFromBody = typeof req.body?.approval_id === 'string' ? req.body.approval_id.trim() : '';
     const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
     const actor = user?.username || 'admin';
+
+    if (action === 'admin_command') {
+      res.status(403).json({
+        ok: false,
+        detail: 'Execução de comando administrativo livre desativada por segurança. Utilize apenas ações permitidas.',
+      });
+      return;
+    }
 
     if (action === 'lock_screen') {
       const out = await runWindowsPowershell('rundll32.exe user32.dll,LockWorkStation');
@@ -287,15 +295,20 @@ public class JarvisMediaKey {
       return;
     }
 
-    // Nível 2 — Ações administrativas exigem aprovação ou confirmação biométrica
-    if (
-      action === 'power_sleep' ||
-      action === 'admin_command' ||
-      action === 'restart_service' ||
-      action === 'winget_list'
-    ) {
-      if (!biometricApproved || user?.role !== 'admin') {
-        const approvalId = `apr_remote_${Date.now().toString(36)}`;
+    // Nível 2 — Ações administrativas allowlistadas exigem aprovação prévia aprovada e consumida no servidor
+    if (action === 'power_sleep' || action === 'restart_service' || action === 'winget_list') {
+      const approvedEntry =
+        user?.role === 'admin' && approvalIdFromBody
+          ? serverState.approvals.find(
+              (a) =>
+                a.id === approvalIdFromBody &&
+                a.action_type === action &&
+                a.status === 'approved'
+            )
+          : undefined;
+
+      if (!approvedEntry) {
+        const approvalId = `apr_remote_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
         recordApprovalEntry({
           id: approvalId,
           task_id: `remote_${action}`,
@@ -313,17 +326,20 @@ public class JarvisMediaKey {
           requires_approval: true,
           approval_id: approvalId,
           tier: 2,
-          detail: 'Ação administrativa aguardando confirmação biométrica ou aprovação no Desktop.',
+          detail: 'Ação administrativa aguardando aprovação explícita no servidor.',
         });
         return;
       }
+
+      // Consome a aprovação para impedir replay
+      approvedEntry.status = 'executed';
 
       recordAuditEntry({
         actor,
         action: `remote.admin.${action}`,
         resource: os.hostname(),
         status: 'success',
-        details: `Executado com confirmação biométrica por ${actor}`,
+        details: `Executado por ${actor} via aprovação ${approvedEntry.id}`,
       });
 
       if (action === 'power_sleep') {
@@ -348,17 +364,6 @@ public class JarvisMediaKey {
         }
         const out = await runWindowsPowershell(`Restart-Service -Name '${svc}' -Force`);
         res.json({ ok: out.ok, action, service: svc, tier: 2, detail: out.error || 'Serviço reiniciado.' });
-        return;
-      }
-
-      if (action === 'admin_command') {
-        const cmd = String(req.body?.command || '').trim();
-        if (!cmd || cmd.length > 500) {
-          res.status(400).json({ detail: 'Comando administrativo inválido.' });
-          return;
-        }
-        const out = await runWindowsPowershell(cmd);
-        res.json({ ok: out.ok, action, tier: 2, output: out.stdout.slice(0, 4000), error: out.error });
         return;
       }
     }

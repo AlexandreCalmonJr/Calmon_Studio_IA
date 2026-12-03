@@ -138,7 +138,6 @@ import {
 
 export const PORT = Number(process.env.PORT || 3000);
 export const BOOT_TIME = Date.now();
-export const VAULT_PIN = '2026';
 export const protectedPaths = ['.env', '.env.local', 'secrets.json', '~/.ssh/id_rsa', 'credentials.json'];
 export const nowIso = () => new Date().toISOString();
 

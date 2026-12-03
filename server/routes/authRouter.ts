@@ -194,55 +194,12 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
     });
   });
 
-  // Bridge verified Google / Firebase Auth client sign-in to local API session
-  router.post('/auth/firebase-session', (req: Request, res: Response) => {
-    const uid = String(req.body?.uid || '').trim();
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    const display_name = String(req.body?.display_name || 'Usuário').trim().slice(0, 80) || 'Usuário';
-    const email_verified = req.body?.email_verified === true;
-
-    if (!uid || !/^[a-zA-Z0-9_-]{6,128}$/.test(uid)) {
-      res.status(400).json({ detail: 'Identificador Firebase inválido.' });
-      return;
-    }
-
-    const username = `fb_${uid.slice(0, 20).toLowerCase()}`;
-    const isBootstrappedAdmin = isBootstrapAdminUser(email_verified, email, process.env.BOOTSTRAP_ADMIN_EMAIL);
-    const role: 'admin' | 'developer' = isBootstrappedAdmin ? 'admin' : 'developer';
-
-    let user = users.get(username);
-    if (!user) {
-      user = makeAccount(username, display_name, crypto.randomBytes(24).toString('hex'), role, false);
-      users.set(username, user);
-      userProfiles.set(username, {
-        displayName: display_name,
-        avatarIcon: Array.from(display_name)[0]?.toUpperCase() || 'J',
-        developerRole: isBootstrappedAdmin ? 'Arquiteto & Administrador' : 'Uso Pessoal & Estudos',
-        seniorityLevel: isBootstrappedAdmin ? 'architect' : 'mid',
-        responseStyle: isBootstrappedAdmin ? 'detailed' : 'educational',
-        customInstructions: '',
-        assistantName: 'Calmon IA',
-        assistantGreeting: '',
-        experienceMode: isBootstrappedAdmin ? 'engineering' : 'simple',
-      });
-    } else {
-      if (isBootstrappedAdmin && user.role !== 'admin') {
-        user.role = 'admin';
-      }
-      if (!user.is_active) {
-        res.status(403).json({ detail: 'Conta desativada pelo administrador.' });
-        return;
-      }
-    }
-
-    const record = createSessionForUser(req, res, user, store);
-    persistAllUsersAndProfiles(store);
-    res.json({
-      status: 'authenticated',
-      user_id: user.username,
-      role: user.role,
-      display_name: user.display_name,
-      session_token: record.session_id,
+  // Firebase Auth bridge desabilitado enquanto verificação server-side via firebase-admin não estiver configurada
+  router.post('/auth/firebase-session', (_req: Request, res: Response) => {
+    res.status(501).json({
+      detail:
+        'Autenticação Firebase desabilitada: verificação server-side de ID token (firebase-admin verifyIdToken) não está configurada.',
+      code: 'firebase_auth_disabled',
     });
   });
 

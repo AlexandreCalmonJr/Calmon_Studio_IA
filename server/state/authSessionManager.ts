@@ -92,9 +92,16 @@ export function permissionsForRole(role: 'admin' | 'developer' | 'auditor'): str
   ];
 }
 
+const initialAdminPassword =
+  String(process.env.ADMIN_PASSWORD || '').trim() || crypto.randomBytes(18).toString('base64url');
+const initialDevPassword =
+  String(process.env.DEV_PASSWORD || '').trim() || crypto.randomBytes(18).toString('base64url');
+const requireAdminPasswordChange = !String(process.env.ADMIN_PASSWORD || '').trim();
+const requireDevPasswordChange = !String(process.env.DEV_PASSWORD || '').trim();
+
 export const users = new Map<string, UserAccount>([
-  ['admin', makeAccount('admin', 'Administrador', 'Jarvis@2026!Admin', 'admin', false)],
-  ['dev', makeAccount('dev', 'Desenvolvedor', 'Jarvis@2026!Dev', 'developer', false)],
+  ['admin', makeAccount('admin', 'Administrador', initialAdminPassword, 'admin', requireAdminPasswordChange)],
+  ['dev', makeAccount('dev', 'Desenvolvedor', initialDevPassword, 'developer', requireDevPasswordChange)],
 ]);
 
 export const sessions = new Map<string, SessionRecord>();
@@ -320,6 +327,20 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
       // não bloqueia
     }
     res.status(401).json({ detail: 'Conta inativa ou sessão revogada.' });
+    return;
+  }
+  if (
+    user.must_change_password &&
+    req.path !== '/auth/me' &&
+    req.path !== '/auth/logout' &&
+    req.path !== '/auth/change-password' &&
+    req.path !== '/auth/password/change'
+  ) {
+    res.status(403).json({
+      detail: 'Troca de senha inicial obrigatória antes de acessar o sistema.',
+      code: 'password_change_required',
+      must_change_password: true,
+    });
     return;
   }
   (req as Request & { jarvisSession?: SessionRecord; jarvisUser?: UserAccount }).jarvisSession = session;

@@ -8,13 +8,26 @@ import {
   nowIso,
   broadcastRealtimeEvent,
   getSentinelStatePayload,
-  VAULT_PIN,
   UserAccount,
   SentinelIncidentServer,
   persistStateNamespace,
   recordAuditEntry,
 } from '../state/serverState.ts';
 import { requireRole } from '../security/serverHardening.ts';
+import { expressRateLimit } from '../security/rateLimiter.ts';
+
+const INSTALLATION_VAULT_SECRET =
+  String(process.env.JARVIS_VAULT_PIN || '').trim() || crypto.randomBytes(16).toString('hex');
+const VAULT_MAX_FAILURES = 5;
+const VAULT_LOCKOUT_MS = 15 * 60_000;
+const vaultFailuresByActor = new Map<string, { count: number; lockedUntil: number }>();
+
+function verifyVaultPinConstantTime(candidate: string): boolean {
+  if (!candidate) return false;
+  const expectedDigest = crypto.createHash('sha256').update(INSTALLATION_VAULT_SECRET, 'utf8').digest();
+  const actualDigest = crypto.createHash('sha256').update(candidate, 'utf8').digest();
+  return crypto.timingSafeEqual(expectedDigest, actualDigest);
+}
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import {
   inspectThreatArtifact,
@@ -327,17 +340,35 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
     res.json({ incident, state: getSentinelStatePayload() });
   });
 
-  router.post('/security/sentinel/vault', requireAuth, requireRole('admin'), (req: Request, res: Response) => {
-    const action = String(req.body?.action || '');
-    if (action === 'lock_vault') {
-      serverState.vaultLocked = true;
-    } else if (action === 'unlock_vault') {
-      const pin = String(req.body?.pin || '').trim();
-      if (pin !== VAULT_PIN) {
-        res.status(403).json({ detail: 'PIN inválido para desbloqueio do Vault Lock. (Dica local: 2026)' });
-        return;
-      }
-      serverState.vaultLocked = false;
+  router.post(
+    '/security/sentinel/vault',
+    requireAuth,
+    requireRole('admin'),
+    expressRateLimit('security/vault', 10, 60_000),
+    (req: Request, res: Response) => {
+      const action = String(req.body?.action || '');
+      const actor = (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin';
+      if (action === 'lock_vault') {
+        serverState.vaultLocked = true;
+      } else if (action === 'unlock_vault') {
+        const failureState = vaultFailuresByActor.get(actor);
+        if (failureState && failureState.lockedUntil > Date.now()) {
+          const retrySec = Math.ceil((failureState.lockedUntil - Date.now()) / 1000);
+          res.status(429).json({
+            detail: `Muitas tentativas inválidas de desbloqueio. Aguarde ${retrySec}s.`,
+          });
+          return;
+        }
+        const pin = String(req.body?.pin || '').trim();
+        if (!verifyVaultPinConstantTime(pin)) {
+          const nextCount = (failureState?.count || 0) + 1;
+          const lockedUntil = nextCount >= VAULT_MAX_FAILURES ? Date.now() + VAULT_LOCKOUT_MS : 0;
+          vaultFailuresByActor.set(actor, { count: nextCount, lockedUntil });
+          res.status(403).json({ detail: 'PIN inválido para desbloqueio do Vault Lock.' });
+          return;
+        }
+        vaultFailuresByActor.delete(actor);
+        serverState.vaultLocked = false;
     } else if (action === 'toggle_kill_switch') {
       serverState.killSwitchActive = typeof req.body?.enabled === 'boolean' ? req.body.enabled : !serverState.killSwitchActive;
       if (serverState.killSwitchActive) {

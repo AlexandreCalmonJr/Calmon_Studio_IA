@@ -284,14 +284,14 @@ test('verifyWebSocketUpgrade enforces session authentication in production and a
   assert.equal(prodValidQuery.authorized, true);
   assert.equal(prodValidQuery.session?.username, 'admin_user');
 
-  // 7. Non-production (development mode) without auth -> Authorized for dev convenience
+  // 7. Non-production (development mode) without auth -> Rejected with 401 (auth enforced in all envs)
   const devNoAuth = verifyWebSocketUpgrade(reqNoAuth, {
     isProduction: false,
     sessionMap: sessions,
     userMap: users,
   });
-  assert.equal(devNoAuth.authorized, true);
-  assert.equal(devNoAuth.session, null);
+  assert.equal(devNoAuth.authorized, false);
+  assert.equal(devNoAuth.statusCode, 401);
 
   // 8. Production with quoted session cookie -> Authorized
   const reqQuoted = {

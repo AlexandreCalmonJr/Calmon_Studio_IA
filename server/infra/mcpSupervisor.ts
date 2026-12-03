@@ -35,7 +35,8 @@ const BLOCKED_METADATA_HOSTS = new Set([
   'metadata',
 ]);
 
-const ALLOWED_STDIO_BINARIES = new Set(['node', 'npx', 'python3', 'uvx']);
+const ALLOWED_STDIO_BINARIES = new Set(['node', 'python3']);
+const DEV_ONLY_PACKAGE_RUNNERS = new Set(['npx', 'uvx']);
 const FORBIDDEN_SHELL_META_RE = /[;&|`$><\n\r]/;
 
 function isPrivateOrLoopbackHost(hostname: string): boolean {
@@ -99,11 +100,31 @@ export function validateMcpStdioCommand(
     return { ok: false, reason: 'Comando stdio MCP inválido.' };
   }
   const [command, ...args] = tokens;
-  if (!ALLOWED_STDIO_BINARIES.has(command)) {
+  const isProd = process.env.NODE_ENV === 'production';
+  const isDevRunner = !isProd && DEV_ONLY_PACKAGE_RUNNERS.has(command);
+  if (!ALLOWED_STDIO_BINARIES.has(command) && !isDevRunner) {
     return {
       ok: false,
       reason: `Binário "${command}" não está na allowlist MCP stdio (${Array.from(ALLOWED_STDIO_BINARIES).join(', ')}).`,
     };
+  }
+  if (isDevRunner) {
+    const allowedPackages = new Set([
+      '@modelcontextprotocol/server-memory',
+      '@modelcontextprotocol/server-filesystem',
+      '@modelcontextprotocol/server-github',
+      ...String(process.env.JARVIS_ALLOWED_MCP_PACKAGES || '')
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean),
+    ]);
+    const pkgArg = args.find((a) => !a.startsWith('-'));
+    if (!pkgArg || !allowedPackages.has(pkgArg)) {
+      return {
+        ok: false,
+        reason: `Pacote MCP "${pkgArg || ''}" não está na allowlist JARVIS_ALLOWED_MCP_PACKAGES.`,
+      };
+    }
   }
   if (args.some((a) => a.includes('..') || a.includes('\0'))) {
     return { ok: false, reason: 'Argumento stdio bloqueado por conter travessia de diretório.' };
