@@ -2,6 +2,14 @@ import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { getOwnerUserId, requireAuth } from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
+import { parseBody } from '../security/validateRequest.ts';
+import {
+  AssistantCommandSchema,
+  AssistantGovernanceSchema,
+  AssistantPinSchema,
+  AssistantVolumeClampSchema,
+  AssistantYoutubeSearchSchema,
+} from '../security/routeSchemas.ts';
 import {
   ENRICHED_AGENT_PLAYBOOKS,
   HEALTH_INFO_DISCLAIMER_PT,
@@ -184,11 +192,9 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
   // Roteador unificado do Maestro (Economia, Ciência, Saúde, Notícias, Professor, Alexa, TI, Offline)
   router.post('/assistant/command', requireAuthOrCompanion, async (req: Request, res: Response) => {
     const userId = String(getOwnerUserId(req) || 'admin');
-    const rawPrompt = String(req.body?.prompt || '').trim();
-    if (!rawPrompt) {
-      res.status(400).json({ detail: 'Comando vazio.', code: 'ASSISTANT_EMPTY_PROMPT' });
-      return;
-    }
+    const parsed = parseBody(AssistantCommandSchema, req, res);
+    if (!parsed) return;
+    const rawPrompt = parsed.prompt;
 
     const strippedPin = stripPinFromOutgoingText(rawPrompt);
     const gov = offlineBrain.getGovernancePrefs(userId);
@@ -954,8 +960,10 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
 
   router.put('/assistant/governance', requireAuth, (req: Request, res: Response) => {
     const userId = String(getOwnerUserId(req) || 'admin');
-    const autonomyLevel = (req.body?.autonomyLevel || 'semi_autonomous') as AutonomyDialLevel;
-    const privacyMode = (req.body?.privacyMode || 'hybrid_redacted') as PrivacyMode;
+    const input = parseBody(AssistantGovernanceSchema, req, res);
+    if (!input) return;
+    const autonomyLevel = (input.autonomyLevel || 'semi_autonomous') as AutonomyDialLevel;
+    const privacyMode = (input.privacyMode || 'hybrid_redacted') as PrivacyMode;
     offlineBrain.setGovernancePrefs(userId, autonomyLevel, privacyMode);
     res.json(offlineBrain.getGovernancePrefs(userId));
   });
@@ -1062,8 +1070,10 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
   });
 
   router.post('/assistant/connectors/youtube-search', requireAuth, async (req: Request, res: Response) => {
-    const query = String(req.body?.query || '').trim();
-    const apiKey = String(req.body?.apiKey || process.env.YOUTUBE_API_KEY || '');
+    const input = parseBody(AssistantYoutubeSearchSchema, req, res);
+    if (!input) return;
+    const query = input.query;
+    const apiKey = String(input.apiKey || process.env.YOUTUBE_API_KEY || '');
     if (!query) {
       res.status(400).json({ detail: 'Informe o termo de pesquisa.' });
       return;
@@ -1083,7 +1093,9 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
   });
 
   router.post('/assistant/system/volume-clamp', requireAuth, (req: Request, res: Response) => {
-    const volume = clampSystemVolume(Number(req.body?.volume ?? 50));
+    const input = parseBody(AssistantVolumeClampSchema, req, res);
+    if (!input) return;
+    const volume = clampSystemVolume(input.volume);
     res.json({ volume });
   });
 
@@ -1138,8 +1150,10 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
 
   router.post('/assistant/security/pin', requireAuth, async (req: Request, res: Response) => {
     const userId = String(getOwnerUserId(req) || 'admin');
+    const input = parseBody(AssistantPinSchema, req, res);
+    if (!input) return;
     try {
-      const rawPin = String(req.body?.pin || '');
+      const rawPin = input.pin;
       const sealed = sealCalmonVaultPin(rawPin);
       const dpapi = await protectSecretWithWindowsDpapi(rawPin);
       db.prepare(
@@ -1158,6 +1172,8 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
 
   router.post('/assistant/security/pin/verify', requireAuth, (req: Request, res: Response) => {
     const userId = String(getOwnerUserId(req) || 'admin');
+    const input = parseBody(AssistantPinSchema, req, res);
+    if (!input) return;
     const row = db
       .prepare('SELECT hash AS hashHex, salt AS saltHex FROM assistant_pin_vault WHERE user_id = ?')
       .get(userId) as unknown as SealedPinRecord | undefined;
@@ -1165,7 +1181,7 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       res.status(404).json({ detail: 'PIN ainda não configurado.', code: 'PIN_NOT_SET' });
       return;
     }
-    const ok = verifyCalmonVaultPin(String(req.body?.pin || ''), row);
+    const ok = verifyCalmonVaultPin(input.pin, row);
     res.json({ unlocked: ok });
   });
 
