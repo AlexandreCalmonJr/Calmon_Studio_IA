@@ -111,6 +111,71 @@ test('assistantRouter integra 18 playbooks, comandos Maestro, Excel .xlsx real e
     assert.equal(finalEvent.reply, 'Resultado: 20.');
     assert.equal((finalEvent.route as { actionKind?: string }).actionKind, 'alexa_calculo');
 
+    // 2c. A3 — sessão/histórico: turnos persistidos por sessionId.
+    const sessionId = 'asst_test_history_1';
+    const turn1 = await fetch(`${baseUrl}/api/assistant/command`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: 'Quanto é 12 + 8?', sessionId }),
+    });
+    const turn1Data = (await turn1.json()) as { reply: string; sessionId?: string };
+    assert.equal(turn1Data.reply, 'Resultado: 20.');
+    assert.equal(turn1Data.sessionId, sessionId);
+
+    // Segundo turno via SSE usando a MESMA sessão.
+    const turn2 = await fetch(`${baseUrl}/api/assistant/command/stream`, {
+      method: 'POST',
+      headers: { ...headers, Accept: 'text/event-stream' },
+      body: JSON.stringify({ prompt: 'Quanto é 3 + 4?', sessionId }),
+    });
+    assert.equal(turn2.status, 200);
+    const turn2Events = (await turn2.text())
+      .split('\n\n')
+      .map((frame) => frame.trim())
+      .filter((frame) => frame.startsWith('data:'))
+      .map((frame) => JSON.parse(frame.slice(5).trim()) as Record<string, unknown>);
+    const turn2Final = turn2Events.find((event) => event.type === 'final');
+    assert.ok(turn2Final);
+    assert.equal(turn2Final.reply, 'Resultado: 7.');
+    assert.equal(turn2Final.sessionId, sessionId);
+
+    const listRes = await fetch(`${baseUrl}/api/assistant/sessions`, { headers });
+    const listData = (await listRes.json()) as {
+      sessions: Array<{ id: string; messageCount: number; title: string }>;
+    };
+    const storedSession = listData.sessions.find((s) => s.id === sessionId);
+    assert.ok(storedSession, 'sessão deve aparecer na listagem');
+    assert.equal(storedSession.messageCount, 4);
+    assert.equal(storedSession.title, 'Quanto é 12 + 8?');
+
+    const detailRes = await fetch(`${baseUrl}/api/assistant/sessions/${sessionId}`, { headers });
+    const detailData = (await detailRes.json()) as {
+      session: { id: string };
+      messages: Array<{ role: string; content: string }>;
+    };
+    assert.equal(detailData.session.id, sessionId);
+    assert.deepEqual(
+      detailData.messages.map((m) => [m.role, m.content]),
+      [
+        ['user', 'Quanto é 12 + 8?'],
+        ['assistant', 'Resultado: 20.'],
+        ['user', 'Quanto é 3 + 4?'],
+        ['assistant', 'Resultado: 7.'],
+      ]
+    );
+
+    const delRes = await fetch(`${baseUrl}/api/assistant/sessions/${sessionId}`, {
+      method: 'DELETE',
+      headers,
+    });
+    assert.equal(delRes.status, 200);
+    const delData = (await delRes.json()) as { deleted: boolean };
+    assert.equal(delData.deleted, true);
+
+    const afterDelete = await fetch(`${baseUrl}/api/assistant/sessions`, { headers });
+    const afterDeleteData = (await afterDelete.json()) as { sessions: Array<{ id: string }> };
+    assert.equal(afterDeleteData.sessions.some((s) => s.id === sessionId), false);
+
     const timerRes = await fetch(`${baseUrl}/api/assistant/command`, {
       method: 'POST',
       headers,

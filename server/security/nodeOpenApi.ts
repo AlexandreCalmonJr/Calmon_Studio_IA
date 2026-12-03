@@ -154,6 +154,24 @@ export const NODE_OPENAPI_ROUTES: NodeRouteContractEntry[] = [
     responseContentType: 'text/event-stream',
   },
   {
+    path: '/api/v1/assistant/sessions',
+    method: 'get',
+    tag: 'assistant',
+    summary: 'List assistant HUD sessions for the current user',
+  },
+  {
+    path: '/api/v1/assistant/sessions/{sessionId}',
+    method: 'get',
+    tag: 'assistant',
+    summary: 'Get assistant HUD session detail with messages',
+  },
+  {
+    path: '/api/v1/assistant/sessions/{sessionId}',
+    method: 'delete',
+    tag: 'assistant',
+    summary: 'Delete an assistant HUD session and its messages',
+  },
+  {
     path: '/api/v1/assistant/governance',
     method: 'put',
     tag: 'assistant',
