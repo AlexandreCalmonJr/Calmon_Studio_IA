@@ -15,3 +15,4 @@ test('docs/openapi/node.json is valid OpenAPI 3.1.0 and matches buildNodeOpenApi
   assert.equal(Object.keys(diskSpec.paths).length, NODE_OPENAPI_ROUTES.length);
   assert.deepEqual(diskSpec, liveSpec);
 });
+

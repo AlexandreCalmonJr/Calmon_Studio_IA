@@ -17,6 +17,7 @@ import { getPythonWorkerMetrics } from '../brain/pythonWorkerHttpClient.ts';
 import { getRouteMetricsSnapshot } from '../state/telemetryLogger.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { getRegisteredSidecarStatus, getRegisteredSidecarSupervisor } from '../python_sidecar/pythonSidecarSupervisor.ts';
+import { fail } from '../security/apiError.ts';
 import { parseBody } from '../security/validateRequest.ts';
 import {
   ApprovalDecideSchema,
@@ -93,7 +94,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     async (_req: Request, res: Response) => {
       const supervisor = getRegisteredSidecarSupervisor();
       if (!supervisor) {
-        res.status(503).json({ detail: 'Supervisor do sidecar não está ativo.', code: 'sidecar_unavailable' });
+        fail(res, 503, 'sidecar_unavailable', 'Supervisor do sidecar não está ativo.');
         return;
       }
       const started = await supervisor.start();
@@ -108,7 +109,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     async (_req: Request, res: Response) => {
       const supervisor = getRegisteredSidecarSupervisor();
       if (!supervisor) {
-        res.status(503).json({ detail: 'Supervisor do sidecar não está ativo.', code: 'sidecar_unavailable' });
+        fail(res, 503, 'sidecar_unavailable', 'Supervisor do sidecar não está ativo.');
         return;
       }
       await supervisor.stop();
@@ -335,7 +336,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
       });
       res.json({ status: 'created', ...backup });
     } catch (err: any) {
-      res.status(500).json({ detail: err?.message || 'Falha ao gerar backup SQLite.' });
+      fail(res, 500, 'backup_failed', err?.message || 'Falha ao gerar backup SQLite.');
     }
   });
 
@@ -368,7 +369,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
       if (typeof val === 'string' && val.trim()) {
         const check = validateSafeExternalUrl(val);
         if (!check.valid) {
-          res.status(400).json({ detail: check.reason || 'URL de webhook inválida.' });
+          fail(res, 400, 'invalid_webhook_url', check.reason || 'URL de webhook inválida.');
           return;
         }
       }
@@ -458,7 +459,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     if (!input) return;
     const item = serverState.approvals.find((a) => a.id === req.params.id);
     if (!item) {
-      res.status(404).json({ detail: 'Solicitação de aprovação não encontrada.' });
+      fail(res, 404, 'approval_not_found', 'Solicitação de aprovação não encontrada.');
       return;
     }
     const action = input.action === 'approve' ? 'approved' : 'rejected';
