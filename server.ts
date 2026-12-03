@@ -327,6 +327,7 @@ export async function startServer() {
   isShuttingDown = false;
   let localStore: LocalSqliteBrainStore | null = null;
   let checkpointTimer: ReturnType<typeof setInterval> | null = null;
+  let retentionTimer: ReturnType<typeof setInterval> | null = null;
 
   app.use((req, res, next) => {
     if (isShuttingDown && req.path !== '/livez') {
@@ -361,6 +362,15 @@ export async function startServer() {
         localStore = store;
         checkpointTimer = setInterval(() => store.checkpointPassive(), 5 * 60_000);
         checkpointTimer.unref?.();
+        // Job diário de retenção (90d padrão ou SQLITE_RETENTION_DAYS) + optimize/truncate
+        retentionTimer = setInterval(() => {
+          try {
+            store.runRetentionCleanup();
+          } catch {
+            // best-effort
+          }
+        }, 24 * 60 * 60_000);
+        retentionTimer.unref?.();
       },
     })
   );
@@ -574,6 +584,10 @@ export async function startServer() {
         if (checkpointTimer) {
           clearInterval(checkpointTimer);
           checkpointTimer = null;
+        }
+        if (retentionTimer) {
+          clearInterval(retentionTimer);
+          retentionTimer = null;
         }
         discoveryBeacon?.close();
         wss.close();

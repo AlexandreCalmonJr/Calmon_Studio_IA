@@ -324,9 +324,9 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     req.on('close', () => clearInterval(keepalive));
   });
 
-  router.post('/system/backup', requireAuth, requireRole('admin', 'developer'), (_req: Request, res: Response) => {
+  router.post('/system/backup', requireAuth, requireRole('admin', 'developer'), async (_req: Request, res: Response) => {
     try {
-      const backup = store.createSqliteBackup();
+      const backup = await store.createSqliteBackupAsync();
       serverState.serverLogs.unshift({
         id: `log_bkp_${Date.now().toString(36)}`,
         timestamp: nowIso(),

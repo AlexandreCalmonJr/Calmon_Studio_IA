@@ -190,12 +190,18 @@ export class OfflineBrainEngine {
     };
   }
 
-  public listPendingSync(userId: string): OfflineSyncQueueItem[] {
+  public listPendingSync(userId: string, limit = 100, offset = 0): OfflineSyncQueueItem[] {
+    const safeLimit = Math.min(500, Math.max(1, Number(limit) || 100));
+    const safeOffset = Math.max(0, Number(offset) || 0);
     return this.db
       .prepare(
-        `SELECT * FROM offline_sync_queue WHERE user_id = ? AND status = 'pending' ORDER BY created_at ASC`
+        `SELECT id, user_id, entity_type, payload_json, payload_sha256, status, created_at, synced_at
+         FROM offline_sync_queue
+         WHERE user_id = ? AND status = 'pending'
+         ORDER BY created_at ASC
+         LIMIT ? OFFSET ?`
       )
-      .all(userId) as OfflineSyncQueueItem[];
+      .all(userId, safeLimit, safeOffset) as OfflineSyncQueueItem[];
   }
 
   public markSynced(userId: string, itemIds: string[]): number {

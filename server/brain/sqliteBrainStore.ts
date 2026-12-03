@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { runQuickCheckAsync, vacuumIntoAsync } from './sqliteAsyncWorker.ts';
 import {
   createDefaultBrainProfiles,
   validateBrainProfileUrl,
@@ -149,6 +150,19 @@ export class LocalSqliteBrainStore {
   private readonly durableRunsRepo: DurableRunsRepository;
   public readonly studioExtRepo: StudioExtensionsRepository;
   private readonly stmtCache = new Map<string, ReturnType<DatabaseSync['prepare']>>();
+  private healthCache: {
+    expiresAt: number;
+    value: { ok: boolean; journalMode: string; dbSizeBytes: number; integrity: string };
+  } | null = null;
+  private tableStatsCache: {
+    expiresAt: number;
+    value: SqliteTableStats[];
+  } | null = null;
+
+  public invalidateDiagnosticsCache(): void {
+    this.healthCache = null;
+    this.tableStatsCache = null;
+  }
 
   /** Prepared statement cache por conexão (evita recompilar SQL em loops). */
   private stmt(sql: string): ReturnType<DatabaseSync['prepare']> {
@@ -547,6 +561,10 @@ export class LocalSqliteBrainStore {
     dbSizeBytes: number;
     integrity: string;
   } {
+    const now = Date.now();
+    if (this.healthCache && now < this.healthCache.expiresAt) {
+      return this.healthCache.value;
+    }
     const jm = this.stmt('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined;
     const check = this.stmt('PRAGMA quick_check(1)').get() as { quick_check?: string } | undefined;
     let dbSizeBytes = 0;
@@ -556,21 +574,59 @@ export class LocalSqliteBrainStore {
       dbSizeBytes = 0;
     }
     const integrity = String(check?.quick_check || 'ok');
-    return {
+    const value = {
       ok: integrity.toLowerCase() === 'ok',
       journalMode: String(jm?.journal_mode || 'wal').toLowerCase(),
       dbSizeBytes,
       integrity,
     };
+    this.healthCache = { expiresAt: now + 15_000, value };
+    return value;
+  }
+
+  /**
+   * Non-blocking health check executed inside a dedicated worker_threads Worker.
+   */
+  public async getDatabaseHealthAsync(): Promise<{
+    ok: boolean;
+    journalMode: string;
+    dbSizeBytes: number;
+    integrity: string;
+  }> {
+    const now = Date.now();
+    if (this.healthCache && now < this.healthCache.expiresAt) {
+      return this.healthCache.value;
+    }
+    const { journalMode, integrity } = await runQuickCheckAsync(this.dbPath);
+    let dbSizeBytes = 0;
+    try {
+      dbSizeBytes = fs.statSync(this.dbPath).size;
+    } catch {
+      dbSizeBytes = 0;
+    }
+    const value = {
+      ok: integrity.toLowerCase() === 'ok',
+      journalMode,
+      dbSizeBytes,
+      integrity,
+    };
+    this.healthCache = { expiresAt: Date.now() + 15_000, value };
+    return value;
   }
 
   public getTableStats(): SqliteTableStats[] {
+    const now = Date.now();
+    if (this.tableStatsCache && now < this.tableStatsCache.expiresAt) {
+      return this.tableStatsCache.value;
+    }
     const core = CORE_SQLITE_TABLES.map((table) => {
       const row = this.stmt(`SELECT COUNT(*) AS total FROM ${table}`).get() as { total: number };
       return { table, rows: Number(row?.total || 0) };
     });
     const wsStats = this.getActiveWorkspaceStore().getTableStats();
-    return [...core, ...wsStats];
+    const value = [...core, ...wsStats];
+    this.tableStatsCache = { expiresAt: now + 10_000, value };
+    return value;
   }
 
   // ==================== MULTI-BRAIN PROFILES ====================
@@ -994,26 +1050,54 @@ export class LocalSqliteBrainStore {
   }
 
   // ==================== EXPORTAÇÃO & IMPORTAÇÃO .jarvis-pack ====================
+  public listKnowledgeDocuments(
+    limit = 50,
+    offset = 0,
+  ): Array<{
+    name: string;
+    category: string;
+    file_type: string;
+    chunks: number;
+    size_bytes: number;
+    indexed_at: string;
+  }> {
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    return this.stmt(
+      `SELECT name, category, file_type, chunks, size_bytes, indexed_at
+       FROM knowledge_documents
+       ORDER BY indexed_at DESC
+       LIMIT ? OFFSET ?`,
+    ).all(safeLimit, safeOffset) as Array<{
+      name: string;
+      category: string;
+      file_type: string;
+      chunks: number;
+      size_bytes: number;
+      indexed_at: string;
+    }>;
+  }
+
   public exportJarvisPack(): JarvisBrainPack {
     const active = this.getActiveBrainProfile();
     const identity = this.getIdentity();
 
-    const agentsRows = this.stmt('SELECT * FROM agents ORDER BY is_custom DESC, name ASC').all() as Array<
-      Record<string, any>
-    >;
-    const skillsRows = this.stmt('SELECT * FROM skills ORDER BY updated_at DESC').all() as Array<
-      Record<string, any>
-    >;
-    const linkRows = this.stmt('SELECT agent_role, skill_id FROM agent_skills').all() as Array<{
+    const agentsRows = this.stmt(
+      'SELECT role, name, handle, description, system_prompt, installed_skills_json, is_custom FROM agents ORDER BY is_custom DESC, name ASC LIMIT 500',
+    ).all() as Array<Record<string, any>>;
+    const skillsRows = this.stmt(
+      'SELECT id, name, description, domain, instructions FROM skills ORDER BY updated_at DESC LIMIT 500',
+    ).all() as Array<Record<string, any>>;
+    const linkRows = this.stmt('SELECT agent_role, skill_id FROM agent_skills LIMIT 2000').all() as Array<{
       agent_role: string;
       skill_id: string;
     }>;
-    const workflowRows = this.stmt('SELECT * FROM workflows ORDER BY updated_at DESC').all() as Array<
-      Record<string, any>
-    >;
-    const docRows = this.stmt('SELECT * FROM knowledge_documents ORDER BY indexed_at DESC').all() as Array<
-      Record<string, any>
-    >;
+    const workflowRows = this.stmt(
+      'SELECT id, title, description, schedule_cron, schedule_enabled, nodes_json, edges_json FROM workflows ORDER BY updated_at DESC LIMIT 500',
+    ).all() as Array<Record<string, any>>;
+    const docRows = this.stmt(
+      'SELECT name, category, content, file_type FROM knowledge_documents ORDER BY indexed_at DESC LIMIT 500',
+    ).all() as Array<Record<string, any>>;
 
     const linksBySkill = new Map<string, string[]>();
     for (const l of linkRows) {
@@ -1227,6 +1311,36 @@ export class LocalSqliteBrainStore {
       detail: `Snapshot SQLite gerado (${size_bytes} bytes)`,
     });
 
+    this.invalidateDiagnosticsCache();
+    return {
+      filename,
+      path: targetPath,
+      size_bytes,
+      created_at,
+    };
+  }
+
+  /**
+   * Non-blocking consistent backup executed via worker_threads (VACUUM INTO).
+   */
+  public async createSqliteBackupAsync(): Promise<BrainBackupRecord> {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filename = `brain-backup-${stamp}.db`;
+    const targetPath = path.join(this.backupsDir, filename);
+
+    await vacuumIntoAsync(this.dbPath, targetPath);
+
+    const size_bytes = fs.statSync(targetPath).size;
+    const created_at = nowIso();
+
+    this.appendAuditLog({
+      action: 'brain.sqlite.backup',
+      actor: 'admin',
+      resource: filename,
+      detail: `Snapshot SQLite assíncrono gerado (${size_bytes} bytes)`,
+    });
+    this.invalidateDiagnosticsCache();
+
     return {
       filename,
       path: targetPath,
@@ -1264,8 +1378,9 @@ export class LocalSqliteBrainStore {
   public listAuditLogs(limit = 30, offset = 0): AuditLogModel[] {
     const safeLimit = Math.min(200, Math.max(1, Number(limit) || 30));
     const safeOffset = Math.max(0, Number(offset) || 0);
-    return this.stmt('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?')
-      .all(safeLimit, safeOffset) as unknown as AuditLogModel[];
+    return this.stmt(
+      'SELECT id, action, actor, resource, detail, created_at FROM audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?',
+    ).all(safeLimit, safeOffset) as unknown as AuditLogModel[];
   }
 
   public countAuditLogs(): number {
@@ -1950,6 +2065,70 @@ export class LocalSqliteBrainStore {
     } catch {
       // best-effort
     }
+  }
+
+  /**
+   * Executa limpeza de retenção configurável (padrão 90 dias ou SQLITE_RETENTION_DAYS),
+   * preservando mensagens de sessões fixadas (`pinned = 1`), seguida de
+   * `PRAGMA optimize` e `PRAGMA wal_checkpoint(TRUNCATE)`.
+   */
+  public runRetentionCleanup(daysRetention?: number): {
+    cutoff: string;
+    daysRetention: number;
+    deleted: {
+      auditLogs: number;
+      chatMessages: number;
+      agentRuns: number;
+      mcpToolLogs: number;
+      authSessions: number;
+    };
+  } {
+    const envDays = Number(process.env.SQLITE_RETENTION_DAYS || 90);
+    const rawDays = daysRetention ?? (Number.isFinite(envDays) ? envDays : 90);
+    const safeDays = Math.min(3650, Math.max(1, Math.floor(rawDays)));
+    const cutoff = new Date(Date.now() - safeDays * 86_400_000).toISOString();
+
+    const deleted = {
+      auditLogs: 0,
+      chatMessages: 0,
+      agentRuns: 0,
+      mcpToolLogs: 0,
+      authSessions: 0,
+    };
+
+    if (this.closed) {
+      return { cutoff, daysRetention: safeDays, deleted };
+    }
+
+    deleted.auditLogs = Number(
+      this.stmt('DELETE FROM audit_logs WHERE created_at < ?').run(cutoff).changes || 0,
+    );
+    deleted.chatMessages = Number(
+      this.stmt(
+        'DELETE FROM chat_messages WHERE created_at < ? AND session_id NOT IN (SELECT id FROM chat_sessions WHERE pinned = 1)',
+      ).run(cutoff).changes || 0,
+    );
+    deleted.agentRuns = Number(
+      this.stmt(
+        "DELETE FROM agent_runs WHERE updated_at < ? AND status IN ('completed', 'failed', 'cancelled')",
+      ).run(cutoff).changes || 0,
+    );
+    deleted.mcpToolLogs = Number(
+      this.stmt('DELETE FROM mcp_tool_logs WHERE created_at < ?').run(cutoff).changes || 0,
+    );
+    deleted.authSessions = Number(
+      this.stmt('DELETE FROM auth_sessions WHERE expires_at IS NOT NULL AND expires_at < ?').run(cutoff).changes || 0,
+    );
+
+    try {
+      this.db.exec('PRAGMA optimize;');
+      this.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch {
+      // best-effort
+    }
+    this.invalidateDiagnosticsCache();
+
+    return { cutoff, daysRetention: safeDays, deleted };
   }
 
   // ==================== AUTH USERS & SESSIONS (SQLite persistente) ====================
