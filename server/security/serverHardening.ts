@@ -110,10 +110,42 @@ export function verifyWebSocketUpgrade<S extends BaseSessionRecord, U extends Ba
   }
 ): UpgradeCheckResult<S> {
   try {
-    const isProduction = options?.isProduction ?? (process.env.NODE_ENV === 'production');
-    const session = getSessionFromUpgradeRequest(request, options?.sessionMap, options?.userMap);
+    const originHeader = String(request?.headers?.origin || '').trim();
+    const hostHeader = String(request?.headers?.host || '').trim().toLowerCase();
+    if (originHeader) {
+      let originHost = '';
+      let normalizedOrigin = '';
+      try {
+        const parsed = new URL(originHeader);
+        originHost = parsed.host.toLowerCase();
+        normalizedOrigin = `${parsed.protocol}//${parsed.host}`.toLowerCase();
+      } catch {
+        return {
+          authorized: false,
+          session: null,
+          statusCode: 403,
+          statusText: 'Forbidden',
+        };
+      }
+      const extraOrigins = new Set(
+        String(process.env.JARVIS_ALLOWED_ORIGINS || '')
+          .split(',')
+          .map((o) => o.trim().toLowerCase().replace(/\/+$/, ''))
+          .filter(Boolean)
+      );
+      const sameHost = Boolean(hostHeader && originHost === hostHeader);
+      if (!sameHost && !extraOrigins.has(normalizedOrigin)) {
+        return {
+          authorized: false,
+          session: null,
+          statusCode: 403,
+          statusText: 'Forbidden',
+        };
+      }
+    }
 
-    if (isProduction && !session) {
+    const session = getSessionFromUpgradeRequest(request, options?.sessionMap, options?.userMap);
+    if (!session) {
       return {
         authorized: false,
         session: null,

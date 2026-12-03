@@ -444,7 +444,7 @@ export async function startServer() {
         const msg = JSON.parse(raw.toString('utf8')) as { type?: string; payload?: any };
         if (msg?.type === 'remote_input' && msg.payload) {
           const sess = (ws as WebSocket & { jarvisSession?: SessionRecord }).jarvisSession;
-          if (!sess && process.env.NODE_ENV === 'production') return;
+          if (!sess) return;
           void executeRemoteInput(msg.payload);
           return;
         }

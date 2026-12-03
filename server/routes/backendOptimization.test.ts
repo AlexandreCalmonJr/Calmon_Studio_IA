@@ -26,6 +26,9 @@ function ensureSession(username: string, role: 'admin' | 'developer' | 'auditor'
       password_hash: 'test_hash',
       created_at: new Date().toISOString(),
     });
+  } else {
+    const existing = users.get(username);
+    if (existing) existing.must_change_password = false;
   }
   const sid = `test_sid_${username}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   sessions.set(sid, {

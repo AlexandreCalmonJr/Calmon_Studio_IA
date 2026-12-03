@@ -38,6 +38,7 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
 
   // Prepara sessão autenticada para testes protegidos
   const adminUser = users.get('admin')!;
+  adminUser.must_change_password = false;
   let adminSessionId = '';
   for (const [sid, s] of sessions.entries()) {
     if (s.username === 'admin') {
