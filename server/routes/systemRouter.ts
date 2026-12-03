@@ -415,7 +415,28 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
   });
 
   // --- APPROVALS ---
-  router.get('/approvals', requireAuth, (_req: Request, res: Response) => res.json(serverState.approvals));
+  router.get('/approvals', requireAuth, (req: Request, res: Response) => {
+    const wantsPagination =
+      req.query.paginated === '1' || req.query.limit !== undefined || req.query.offset !== undefined;
+    if (!wantsPagination) {
+      const dbApprovals = store.listApprovalsPaginated(200, 0);
+      res.json(dbApprovals.total > 0 ? dbApprovals.items : serverState.approvals);
+      return;
+    }
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+    const offset = Math.max(0, Number(req.query.offset) || 0);
+    const dbPage = store.listApprovalsPaginated(limit, offset);
+    if (dbPage.total > 0) {
+      res.json({ total: dbPage.total, limit, offset, approvals: dbPage.items });
+      return;
+    }
+    res.json({
+      total: serverState.approvals.length,
+      limit,
+      offset,
+      approvals: serverState.approvals.slice(offset, offset + limit),
+    });
+  });
   router.post('/approvals/:id/decide', requireAuth, (req: Request, res: Response) => {
     const item = serverState.approvals.find((a) => a.id === req.params.id);
     if (!item) {
@@ -429,8 +450,11 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
   });
 
   // --- AUDIT LOGS ---
-  router.get('/audit/logs', requireAuth, (_req: Request, res: Response) => {
-    const dbAudit = store.listAuditLogs(80).map((row) => ({
+  router.get('/audit/logs', requireAuth, (req: Request, res: Response) => {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 80));
+    const offset = Math.max(0, Number(req.query.offset) || 0);
+    const totalDb = store.countAuditLogs();
+    const dbAudit = store.listAuditLogs(limit, offset).map((row) => ({
       id: row.id,
       timestamp: row.created_at,
       actor: row.actor,
@@ -439,10 +463,14 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
       severity: 'info',
       details: row.detail || row.resource,
     }));
-    const merged = [...serverState.auditLogs, ...dbAudit]
+    if (offset > 0 || totalDb >= limit) {
+      res.json({ total: totalDb, limit, offset, logs: dbAudit });
+      return;
+    }
+    const merged = [...dbAudit, ...serverState.auditLogs]
       .sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))
-      .slice(0, 100);
-    res.json({ total: merged.length, logs: merged });
+      .slice(0, limit);
+    res.json({ total: Math.max(totalDb, merged.length), limit, offset, logs: merged });
   });
 
   // --- DIAGNOSTICS BUNDLE (SANITIZADO PARA BUG REPORT) ---
