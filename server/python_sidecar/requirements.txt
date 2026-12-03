@@ -1,7 +1,6 @@
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 pydantic>=2.9.0
-# Opcionais para aceleração local ONNX / embeddings / TTS em memória:
-# onnxruntime>=1.20.0
-# sentence-transformers>=3.3.0
-# kokoro-onnx>=0.4.0
+onnxruntime>=1.20.0
+sentence-transformers>=3.3.0
+kokoro-onnx>=0.4.0

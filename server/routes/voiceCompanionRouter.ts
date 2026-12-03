@@ -30,6 +30,7 @@ import {
   splitSpeechSentences,
 } from '../voice/ttsEngine.ts';
 import { validateSafeExternalUrl } from '../security/serverHardening.ts';
+import { resolvePythonWorkerUrl } from '../python_sidecar/workerEndpoint.ts';
 import {
   buildContextualGreeting,
   detectWakeWord,
@@ -45,8 +46,10 @@ import {
   resolveAndroidMobileConfig,
 } from '../studios/androidAppServer.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
-import { callPythonWorkerJson } from '../brain/pythonWorkerHttpClient.ts';
+import { callPythonWorkerRoute } from '../brain/pythonWorkerHttpClient.ts';
 import { expressRateLimit, RATE_LIMITS } from '../security/rateLimiter.ts';
+
+let sidecarTtsUnavailableUntilMs = 0;
 
 function makePairingCode(): string {
   const seg = () => crypto.randomBytes(2).toString('hex').toUpperCase();
@@ -237,7 +240,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
   // --- CATÁLOGO DE VOZES NATURAIS UNIFICADO (ASSISTENTE + STUDIO) ---
   router.get('/voice/engines', requireAuth, async (_req: Request, res: Response) => {
     const kokoroUrl = (process.env.KOKORO_TTS_URL || 'http://127.0.0.1:8880').replace(/\/+$/, '');
-    const sidecarUrl = (process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001').replace(/\/+$/, '');
+    const sidecarUrl = resolvePythonWorkerUrl();
     let kokoroOnline = false;
     let sidecarOnline = false;
     let sidecarEmbeddings = 'fallback';
@@ -339,37 +342,42 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
         }
       }
 
-      const sidecarUrl = (process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001').replace(/\/+$/, '');
-      try {
-        const sidecarResp = await fetch(`${sidecarUrl}/tts`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(process.env.INTERNAL_WORKER_TOKEN
-              ? { 'X-Worker-Token': process.env.INTERNAL_WORKER_TOKEN }
-              : {}),
-          },
-          body: JSON.stringify({
-            text,
-            voice: requestedVoice || 'pf_dora',
-            speed: requestedSpeed,
-            engine: requestedEngine,
-          }),
-          signal: AbortSignal.timeout(6000),
-        });
-        if (sidecarResp.ok) {
-          const sidecarData = (await sidecarResp.json()) as {
-            audioBase64?: string;
-            mimeType?: string;
-            provider?: string;
-          };
-          if (sidecarData.audioBase64) {
-            sendTts(sidecarData as Record<string, unknown>);
-            return;
+      const sidecarUrl = resolvePythonWorkerUrl();
+      if (Date.now() >= sidecarTtsUnavailableUntilMs) {
+        try {
+          const sidecarResp = await fetch(`${sidecarUrl}/tts`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(process.env.INTERNAL_WORKER_TOKEN
+                ? { 'X-Worker-Token': process.env.INTERNAL_WORKER_TOKEN }
+                : {}),
+            },
+            body: JSON.stringify({
+              text,
+              voice: requestedVoice || 'pf_dora',
+              speed: requestedSpeed,
+              engine: requestedEngine,
+            }),
+            signal: AbortSignal.timeout(6000),
+          });
+          if (sidecarResp.ok) {
+            const sidecarData = (await sidecarResp.json()) as {
+              audioBase64?: string;
+              mimeType?: string;
+              provider?: string;
+            };
+            if (sidecarData.audioBase64) {
+              sendTts(sidecarData as Record<string, unknown>);
+              return;
+            }
+          } else if (sidecarResp.status === 503) {
+            // Evita spam de 503 a cada frase quando Kokoro/Piper ainda não têm modelo configurado
+            sidecarTtsUnavailableUntilMs = Date.now() + 60_000;
           }
+        } catch {
+          // segue para próximo motor / Edge Neural
         }
-      } catch {
-        // segue para próximo motor / Edge Neural
       }
     }
 
@@ -760,14 +768,11 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
         }
       }
 
-      const workerRes = await callPythonWorkerJson<{ ok?: boolean; text?: string; available?: boolean }>(
-        '/voice/transcribe',
-        {
-          method: 'POST',
-          body: { audio_base64: rawBase64, language },
-          timeoutMs: 12000,
-        }
-      );
+      const workerRes = await callPythonWorkerRoute('/voice/transcribe', {
+        method: 'POST',
+        body: { audio_base64: rawBase64, language },
+        timeoutMs: 12000,
+      });
       if (workerRes?.ok && workerRes.text) {
         res.json({ transcript: workerRes.text, provider: 'python_worker_whisper', model: 'faster-whisper' });
         return;

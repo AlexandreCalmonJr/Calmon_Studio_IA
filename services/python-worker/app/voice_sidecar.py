@@ -8,6 +8,7 @@ Web Speech / busca por trigramas). Nada aqui acessa rede externa.
 from __future__ import annotations
 
 import base64
+from functools import lru_cache
 import hashlib
 import io
 import math
@@ -51,6 +52,11 @@ def deterministic_384_embedding(text: str) -> List[float]:
     return [round(value / norm, 6) for value in vec]
 
 
+@lru_cache(maxsize=512)
+def _cached_deterministic_384(text: str) -> tuple[float, ...]:
+    return tuple(deterministic_384_embedding(text))
+
+
 def embed_texts(texts: List[str]) -> dict[str, Any]:
     texts = [str(item) for item in texts]
     embedder = try_load_embedder()
@@ -61,8 +67,13 @@ def embed_texts(texts: List[str]) -> dict[str, Any]:
             "dimensions": len(vectors[0]) if vectors else 0,
             "vectors": vectors,
         }
-    vectors = [deterministic_384_embedding(item) for item in texts]
+    vectors = [list(_cached_deterministic_384(item)) for item in texts]
     return {"model": "deterministic-384-fallback", "dimensions": 384, "vectors": vectors}
+
+
+def warmup() -> dict[str, Any]:
+    """Pré-carrega motores opcionais no startup (non-fatal se ausentes)."""
+    return capabilities()
 
 
 def _wrap_pcm16_in_wav(pcm: bytes, sample_rate: int | None = None, channels: int = 1) -> bytes:
@@ -82,8 +93,8 @@ def try_load_kokoro():
     global _KOKORO
     if _KOKORO is not None:
         return _KOKORO
-    model_path = os.getenv("KOKORO_ONNX_MODEL", "")
-    voices_path = os.getenv("KOKORO_VOICES_BIN", "")
+    model_path = os.getenv("KOKORO_ONNX_MODEL", "") or os.path.join("models", "kokoro-v1.0.onnx")
+    voices_path = os.getenv("KOKORO_VOICES_BIN", "") or os.path.join("models", "voices-v1.0.bin")
     if not (
         model_path
         and voices_path

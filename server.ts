@@ -4,6 +4,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+try {
+  if (process.env.NODE_ENV !== 'test' && fs.existsSync(path.resolve(process.cwd(), '.env'))) {
+    process.loadEnvFile?.();
+  }
+} catch {
+  // .env opcional
+}
 import express, { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { isGeminiApiConfigured } from './server/providers/hybridAiEngine.ts';
@@ -24,6 +32,9 @@ import { createStudioExtensionsRouter } from './server/routes/studioExtensionsRo
 import { createHubInfraRegistry } from './server/infra/infraRegistry.ts';
 import { validateSandboxCommand } from './server/infra/sandboxRunner.ts';
 import { redactSecrets } from './server/security/redaction.ts';
+import { securityHeaders } from './server/security/securityHeaders.ts';
+import { jsonGzip } from './server/security/httpCompression.ts';
+import { jsonBodyLimits, payloadErrorHandler, DEFAULT_JSON_LIMIT } from './server/security/bodyLimits.ts';
 import {
   PORT,
   appendServerLog,
@@ -38,6 +49,7 @@ import {
   hydrateServerStateFromSqlite,
   SessionRecord,
 } from './server/state/serverState.ts';
+import { recordRouteMetric } from './server/state/telemetryLogger.ts';
 import {
   createAuthRouter,
   createSystemRouter,
@@ -64,8 +76,9 @@ export function buildApiRouter(options?: {
   onStoreReady?: (store: LocalSqliteBrainStore) => void;
 }) {
   const api = express.Router();
-  api.use(express.json({ limit: '15mb' }));
-  api.use(express.urlencoded({ extended: true, limit: '15mb' }));
+  // Limite por rota: 2 MB padrão; 15 MB apenas em áudio/mídia/planilhas.
+  api.use(jsonBodyLimits());
+  api.use(express.urlencoded({ extended: true, limit: DEFAULT_JSON_LIMIT }));
 
   // Padroniza erros da API em { detail/error, code } sem vazar stack traces.
   api.use((_req: Request, res: Response, next: NextFunction) => {
@@ -115,6 +128,7 @@ export function buildApiRouter(options?: {
     res.on('finish', () => {
       const elapsed = Date.now() - startedAt;
       const status = res.statusCode;
+      recordRouteMetric(req.method, reqPath, status, elapsed);
       if (req.method === 'GET' && status < 400) return;
       const level = status >= 500 ? 'ERROR' : status >= 400 ? 'WARNING' : 'INFO';
       appendServerLog(level, 'api_gateway', `${req.method} ${reqPath} → ${status} (${elapsed} ms) [corr=${correlationId}]`);
@@ -290,6 +304,9 @@ export function buildApiRouter(options?: {
     });
   });
 
+  // Erros de body parser (413/400) em JSON, não HTML.
+  api.use(payloadErrorHandler);
+
   return api;
 }
 
@@ -297,11 +314,25 @@ let isShuttingDown = false;
 
 export async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Hardening HTTP: headers em todas as respostas e gzip só para JSON grande.
+  app.use(securityHeaders());
+  app.use(jsonGzip());
 
   isShuttingDown = false;
   let localStore: LocalSqliteBrainStore | null = null;
   let checkpointTimer: ReturnType<typeof setInterval> | null = null;
+
+  app.use((req, res, next) => {
+    if (isShuttingDown && req.path !== '/livez') {
+      res.setHeader('Connection', 'close');
+      res.status(503).json({ status: 'shutting_down', error: 'Servidor em encerramento gracioso.' });
+      return;
+    }
+    next();
+  });
 
   // Probes separados: liveness nunca depende do banco; readiness reflete o shutdown.
   app.get('/livez', (_req, res) => {
@@ -335,7 +366,17 @@ export async function startServer() {
     const distDir = process.env.STATIC_DIST_DIR
       ? path.resolve(process.env.STATIC_DIST_DIR)
       : path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        maxAge: '1y',
+        immutable: true,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.use((_req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
@@ -513,8 +554,8 @@ export async function startServer() {
     process.env.NODE_ENV === 'test'
       ? null
       : startPythonSidecarSupervisor({
-          appRoot: process.env.CALMON_APP_ROOT || process.cwd(),
-        });
+        appRoot: process.env.CALMON_APP_ROOT || process.cwd(),
+      });
 
   return {
     server,

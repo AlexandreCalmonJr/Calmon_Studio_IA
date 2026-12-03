@@ -1,5 +1,10 @@
-# JARVIS AI Hub — Worker Python 3.11 (FastAPI + LangChain/LangGraph + RAG OpenClaw)
-# Instale com: pip install --no-cache-dir -r requirements.txt
+# JARVIS AI Hub — Worker Python 3.11 (FastAPI + LangGraph + RAG OpenClaw)
+# Perfil completo (RAG/TTS). Para subir rápido, use requirements-core.txt.
+# Instale com: npm run sidecar:install:full
+#
+# Nota: `langchain` e `langchain-community` foram removidos porque não são
+# importados pelo worker e, no Python 3.11, pinavam `numpy<2` — o que conflita
+# com `kokoro-onnx` (numpy>=2). Só `langgraph` é usado (rag_graph.py).
 
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
@@ -13,18 +18,14 @@ sqlalchemy==2.0.36
 aiosqlite==0.20.0
 psycopg[binary]==3.2.3
 
-# Orquestração RAG & Grafos de Agentes (LangChain / LangGraph)
-langchain==0.3.14
-langchain-core==0.3.29
-langchain-community==0.3.14
+# Orquestração RAG & Grafos de Agentes (LangGraph)
 langgraph==0.2.62
-langchain-text-splitters==0.3.5
 
 # Embeddings locais e armazenamento vetorial compatível com OpenClaw
 sentence-transformers==3.3.1
 chromadb==0.5.23
-numpy==1.26.4
+numpy>=1.26,<3
 
-# Opcionais para TTS local offline (/tts): instale apenas se quiser Kokoro/Piper.
+# Opcionais para TTS local offline (/tts): Kokoro/Piper.
 kokoro-onnx>=0.4.0
 soundfile>=0.12.1

@@ -954,6 +954,32 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     month: 'short',
   });
 
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      const isEditing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (ev.key === 'Escape') {
+        stopSpeaking();
+        if (micActive) stopAudioMonitor();
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      if (ev.code === 'Space' && !isEditing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        ev.preventDefault();
+        void toggleMic();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOnline, micActive, stopAudioMonitor, stopSpeaking, toggleMic]);
+
   return (
     <section className="calmon-hud-root" aria-label={`Modo Assistente ${assistantName}`}>
       {/* Barra Superior HUD */}

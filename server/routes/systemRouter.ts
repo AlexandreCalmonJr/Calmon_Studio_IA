@@ -12,6 +12,9 @@ import {
 } from '../state/serverState.ts';
 import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
 import { requireRole, validateSafeExternalUrl } from '../security/serverHardening.ts';
+import { resolvePythonWorkerUrl } from '../python_sidecar/workerEndpoint.ts';
+import { getPythonWorkerMetrics } from '../brain/pythonWorkerHttpClient.ts';
+import { getRouteMetricsSnapshot } from '../state/telemetryLogger.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { getRegisteredSidecarStatus, getRegisteredSidecarSupervisor } from '../python_sidecar/pythonSidecarSupervisor.ts';
 
@@ -47,6 +50,17 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
       kill_switch: serverState.killSwitchActive,
       network_isolated: serverState.networkIsolated,
       python_sidecar: getRegisteredSidecarStatus(),
+      python_worker_metrics: getPythonWorkerMetrics(),
+      route_metrics: getRouteMetricsSnapshot(),
+    });
+  });
+
+  router.get('/system/metrics', requireAuth, (_req: Request, res: Response) => {
+    res.json({
+      uptime_seconds: Math.floor((Date.now() - BOOT_TIME) / 1000),
+      python_sidecar: getRegisteredSidecarStatus(),
+      python_worker_metrics: getPythonWorkerMetrics(),
+      route_metrics: getRouteMetricsSnapshot(),
     });
   });
 
@@ -55,7 +69,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     res.json(
       sidecar || {
         state: 'unavailable',
-        url: process.env.PYTHON_SIDECAR_URL || 'http://127.0.0.1:8001',
+        url: resolvePythonWorkerUrl(),
         pid: null,
         restarts: 0,
         lastError: 'supervisor não iniciado',

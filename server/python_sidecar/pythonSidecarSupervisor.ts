@@ -14,12 +14,19 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  DEFAULT_PYTHON_WORKER_URL,
+  normalizeWorkerUrl,
+  resolvePythonWorkerUrl,
+} from './workerEndpoint.ts';
+import { ensureWorkerToken } from './workerToken.ts';
 
 export type SidecarState =
   | 'disabled'
   | 'external'
   | 'starting'
   | 'running'
+  | 'degraded'
   | 'unavailable'
   | 'stopped';
 
@@ -44,9 +51,11 @@ export interface SidecarSupervisorOptions {
   maxRestarts?: number;
   log?: (line: string) => void;
   probeTimeoutMs?: number;
+  probeIntervalMs?: number;
+  healthyResetMs?: number;
 }
 
-export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8001';
+export const DEFAULT_SIDECAR_URL = DEFAULT_PYTHON_WORKER_URL;
 
 let registeredStatusSource: (() => SidecarStatus) | null = null;
 let registeredSupervisor: SidecarSupervisor | null = null;
@@ -76,7 +85,7 @@ export function getRegisteredSidecarStatus(): SidecarStatus | null {
   }
 }
 
-const RESTART_LADDER_MS = [1000, 2000, 5000, 10000];
+const RESTART_LADDER_MS = [1000, 5000, 15000, 60000];
 
 /** Porta do sidecar extraída da URL (fallback 8001). */
 export function parseSidecarPort(url: string, fallback = 8001): number {
@@ -157,13 +166,12 @@ export function startPythonSidecarSupervisor(
   options: SidecarSupervisorOptions = {}
 ): SidecarSupervisor {
   const appRoot = options.appRoot || process.env.CALMON_APP_ROOT || process.cwd();
-  const url = (options.url || process.env.PYTHON_SIDECAR_URL || DEFAULT_SIDECAR_URL).replace(
-    /\/+$/,
-    ''
-  );
+  const url = options.url ? normalizeWorkerUrl(options.url) : resolvePythonWorkerUrl();
   const log = options.log || ((line: string) => console.log(`[python-sidecar] ${line}`));
-  const maxRestarts = Math.max(0, options.maxRestarts ?? 3);
+  const maxRestarts = Math.max(0, options.maxRestarts ?? 5);
   const probeTimeoutMs = Math.max(200, options.probeTimeoutMs ?? 700);
+  const probeIntervalMs = Math.max(1000, options.probeIntervalMs ?? 30_000);
+  const healthyResetMs = Math.max(5000, options.healthyResetMs ?? 300_000);
 
   const state: SidecarStatus = {
     state: 'starting',
@@ -177,6 +185,8 @@ export function startPythonSidecarSupervisor(
   let stopping = false;
   let unavailable = false;
   let restartTimer: NodeJS.Timeout | null = null;
+  let probeTimer: NodeJS.Timeout | null = null;
+  let healthySinceMs: number | null = null;
 
   const snapshot = (): SidecarStatus => ({ ...state });
   registerSidecarStatusSource(snapshot);
@@ -198,9 +208,11 @@ export function startPythonSidecarSupervisor(
 
   const scheduleRestart = (reason: string): void => {
     if (stopping || unavailable) return;
+    healthySinceMs = null;
     if (state.restarts >= maxRestarts) {
-      state.state = 'unavailable';
-      log(`desativado após ${state.restarts} tentativa(s) — ${reason}`);
+      state.state = 'degraded';
+      state.lastError = reason;
+      log(`modo degradado após ${state.restarts} tentativa(s) — ${reason}. Probe contínuo ativo.`);
       return;
     }
     const delay = nextRestartDelay(state.restarts);
@@ -213,15 +225,51 @@ export function startPythonSidecarSupervisor(
     restartTimer.unref?.();
   };
 
+  const ensureProbeLoop = (): void => {
+    if (probeTimer || stopping || unavailable || !entry || !pythonBin) return;
+    probeTimer = setInterval(() => {
+      if (stopping || unavailable) return;
+      void (async () => {
+        const ok = await probeSidecarHealth(url, probeTimeoutMs);
+        if (ok) {
+          if (state.state === 'degraded' || state.state === 'starting') {
+            state.state = child ? 'running' : 'external';
+            state.lastError = null;
+          }
+          if (healthySinceMs === null) {
+            healthySinceMs = Date.now();
+          } else if (state.restarts > 0 && Date.now() - healthySinceMs >= healthyResetMs) {
+            state.restarts = 0;
+            state.lastError = null;
+          }
+          return;
+        }
+        healthySinceMs = null;
+        if (!child && !restartTimer && state.state !== 'stopped' && state.state !== 'disabled') {
+          if (state.restarts < maxRestarts) {
+            scheduleRestart('probe de saúde falhou');
+          } else {
+            state.state = 'degraded';
+            state.lastError = 'probe de saúde falhou';
+          }
+        }
+      })();
+    }, probeIntervalMs);
+    probeTimer.unref?.();
+  };
+
   const spawnOnce = (): void => {
     if (!entry || !pythonBin) return;
+    // Mesmo token dos dois lados: o arquivo compartilhado evita worker aberto
+    // quando ninguém configurou INTERNAL_WORKER_TOKEN.
+    const workerToken = ensureWorkerToken(appRoot);
     let stderrBuffer = '';
     const proc = spawn(
       pythonBin,
       ['-m', 'uvicorn', entry.module, '--host', '127.0.0.1', '--port', String(port)],
       {
         cwd: entry.cwd,
-        env: { ...process.env, PYTHONUNBUFFERED: '1' },
+        env: { ...process.env, PYTHONUNBUFFERED: '1', INTERNAL_WORKER_TOKEN: workerToken },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       }
@@ -267,7 +315,7 @@ export function startPythonSidecarSupervisor(
       }
       if (state.state === 'external') return;
       if (
-        /address already in use|EADDRINUSE|Only one usage of each socket address/i.test(
+        /address already in use|EADDRINUSE|Errno 10048|Only one usage of each socket address|apenas uma utiliza/i.test(
           stderrBuffer
         )
       ) {
@@ -302,6 +350,11 @@ export function startPythonSidecarSupervisor(
 
   const stop = async (): Promise<void> => {
     stopping = true;
+    healthySinceMs = null;
+    if (probeTimer) {
+      clearInterval(probeTimer);
+      probeTimer = null;
+    }
     if (restartTimer) {
       clearTimeout(restartTimer);
       restartTimer = null;
@@ -352,6 +405,7 @@ export function startPythonSidecarSupervisor(
     state.restarts = 0;
     state.lastError = null;
     state.state = 'starting';
+    ensureProbeLoop();
     await maybeSpawn();
     return snapshot().state !== 'unavailable';
   };
@@ -360,6 +414,7 @@ export function startPythonSidecarSupervisor(
   // impede a subida automática (o start manual continua disponível).
   if (entry && pythonBin) {
     if (isSidecarAutostartEnabled()) {
+      ensureProbeLoop();
       void maybeSpawn();
     } else {
       state.state = 'disabled';

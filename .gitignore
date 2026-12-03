@@ -9,9 +9,12 @@ __pycache__/
 .venv/
 .jarvis-brain/*.db-wal
 .jarvis-brain/*.db-shm
+.jarvis-brain/python-worker/
 .jarvis-brain/backups
 .jarvis-brain/Modelfile.calmon-ia
 .jarvis-brain/workspaces/*/*.db-wal
 .jarvis-brain/workspaces/*/*.db-shm
 test-results/
+models/*.onnx
+models/*.bin
 
