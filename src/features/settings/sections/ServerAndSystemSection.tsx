@@ -14,6 +14,7 @@ import { PageHeader } from '../../../shared/layout/PageHeader';
 import { notify } from '../../../shared/common/Toast';
 import { emitAppEvent } from '../../../shared/state/appBus';
 import { renderSettingToggle } from './settingsUiHelpers';
+import { RuntimeMetricsPanel } from './RuntimeMetricsPanel';
 
 const BrainServerHubView = lazy(() =>
   import('../../brain/BrainServerHubView').then((m) => ({ default: m.BrainServerHubView })),
@@ -532,6 +533,8 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
               </div>
             </div>
           </section>
+
+          <RuntimeMetricsPanel />
 
           <section className="jarvis-settings-section">
             <h3 className="jarvis-settings-section__title">
