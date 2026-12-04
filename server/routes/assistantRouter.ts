@@ -52,6 +52,13 @@ import {
 import { NotebookEngine } from '../notebooks/notebookEngine.ts';
 import { generateAssistantReply } from '../maestro/assistantLlm.ts';
 import {
+  buildAssistantOrchestration,
+  summarizeOrchestration,
+  tryHandleAssistantControlCommand,
+} from '../control-plane/assistantBridge.ts';
+import { buildToolContext } from '../control-plane/controlPlaneRouter.ts';
+import { buildMemoryContext, summarizeSession } from '../control-plane/memorySummarizer.ts';
+import {
   ackAutomationOutboxItem,
   ensureAutomationExecutorSchema,
   executeAutomationRule,
@@ -270,7 +277,10 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     req: Request,
     res: Response,
     parsed: AssistantCommandInput,
-    options: { onToken?: (chunk: string) => void } = {}
+    options: {
+      onToken?: (chunk: string) => void;
+      onToolStep?: (event: { tool: string; phase: 'start' | 'done'; summary: string }) => void;
+    } = {}
   ): Promise<void> => {
     const userId = String(getOwnerUserId(req) || 'admin');
     const rawPrompt = parsed.prompt;
@@ -319,6 +329,88 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
         }
         return sendJson(body as never);
       }) as Response['json'];
+
+      // Memória longa: a partir de 8 turnos, consolida um resumo durável.
+      // Local, determinístico e sem bloquear a resposta em caso de falha.
+      if (Array.isArray(parsed.history) && parsed.history.length >= 8) {
+        try {
+          const turns = (parsed.history as Array<{ role?: unknown; content?: unknown }>)
+            .filter((turn) => turn && (turn.role === 'user' || turn.role === 'assistant'))
+            .map((turn) => ({
+              role: turn.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+              content: String(turn.content || ''),
+            }))
+            .filter((turn) => turn.content.trim().length > 0)
+            .concat([{ role: 'user' as const, content: safePrompt }]);
+          summarizeSession({ userId, sessionId: assistantSessionId, turns });
+        } catch {
+          // Resumo é otimização de contexto; nunca interrompe o turno.
+        }
+      }
+    }
+
+    // 4. Plano multi-agente: o Modo Assistente usa o MESMO catálogo do Chat.
+    const orchestrationPlan = buildAssistantOrchestration(safePrompt, parsed.assistantName);
+    const orchestration = summarizeOrchestration(orchestrationPlan);
+    const resJsonWithOrchestration = res.json.bind(res);
+    res.json = ((payload: unknown) => {
+      const body: Record<string, unknown> =
+        payload && typeof payload === 'object'
+          ? { ...(payload as Record<string, unknown>) }
+          : { reply: String(payload ?? '') };
+      if (body.orchestration === undefined) body.orchestration = orchestration;
+      return resJsonWithOrchestration(body as never);
+    }) as Response['json'];
+
+    // Contexto único do turno: usado tanto pelo registry determinístico quanto
+    // pelo tool-calling nativo do LLM. Papel/autonomia vêm da sessão autenticada.
+    const toolContext = buildToolContext(req, {
+      store: deps.store,
+      source: 'chat',
+      sessionId: parsed.sessionId,
+    });
+
+    // 5. Comandos de Studio: resolvidos pelo registry e executados pelo Gateway.
+    // Só intercepta quando o Maestro não tem uma rota de ação específica.
+    if (route.actionKind === 'chat') {
+      const control = await tryHandleAssistantControlCommand({
+        req,
+        store: deps.store,
+        prompt: safePrompt,
+        ctx: toolContext,
+        sessionId: parsed.sessionId,
+      });
+      if (control.handled) {
+        res.json({
+          route,
+          cascadeTier,
+          reply: control.reply || 'Comando processado.',
+          control: {
+            status: control.status,
+            commandId: control.commandId,
+            confidence: control.confidence,
+            capabilityId: control.result?.capabilityId,
+            undoId: control.result?.undoId,
+            approval: control.result?.approval,
+          },
+          // Reaproveita o card de aprovação existente, mas com origem explícita
+          // para a UI decidir pelo endpoint do Control Plane.
+          ...(control.result?.approval
+            ? {
+                pendingApproval: {
+                  id: control.result.approval.id,
+                  titlePt: control.result.approval.title,
+                  dryRunPreviewPt: control.result.approval.summary,
+                  actionKind: control.result.approval.capabilityId,
+                  status: control.result.approval.status,
+                  source: 'control_plane',
+                },
+              }
+            : {}),
+          ...(control.disambiguation ? { disambiguation: control.disambiguation } : {}),
+        });
+        return;
+      }
     }
 
     if (gov.privacyMode === 'air_gapped') {
@@ -952,6 +1044,10 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       assistantName: parsed.assistantName,
       specialistLabelPt: route.specialistLabelPt,
       privacyMode: gov.privacyMode,
+      orchestration: orchestrationPlan,
+      toolContext,
+      memorySummary: assistantSessionId ? buildMemoryContext(userId, assistantSessionId) : undefined,
+      onToolStep: options.onToolStep,
       onToken: options.onToken,
     });
     if (llmReply) {
@@ -974,6 +1070,7 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
           provider: llmReply.provider,
           model: llmReply.modelUsed,
           latencyMs: llmReply.latencyMs,
+          ...(llmReply.toolCalls?.length ? { toolCalls: llmReply.toolCalls } : {}),
         },
       });
       return;
@@ -1064,6 +1161,9 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
         await handleAssistantCommand(req, streamResponse, parsed, {
           onToken: (chunk) => {
             if (chunk) sendEvent({ type: 'token', chunk });
+          },
+          onToolStep: (event) => {
+            sendEvent({ type: 'tool', ...event });
           },
         });
         if (!finished && !res.writableEnded) {

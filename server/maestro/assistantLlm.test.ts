@@ -52,6 +52,17 @@ test('buildAssistantSystemInstruction define identidade, idioma e limites de seg
   assert.match(prompt, /Especialista em contexto: Economia/);
 });
 
+test('buildAssistantSystemInstruction avisa sobre ferramentas e status de execução', () => {
+  const prompt = buildAssistantSystemInstruction({ assistantName: 'Calmon', toolsEnabled: true });
+  assert.match(prompt, /chamar ferramentas/);
+  assert.match(prompt, /pending_approval/);
+  assert.match(prompt, /denied/);
+  assert.doesNotMatch(
+    buildAssistantSystemInstruction({ assistantName: 'Calmon', toolsEnabled: false }),
+    /chamar ferramentas/
+  );
+});
+
 test('normalizeAssistantHistory descarta entradas inválidas e mantém as últimas interações', () => {
   const turns = Array.from({ length: 20 }, (_, index) => ({
     role: index % 2 === 0 ? 'user' : 'assistant',

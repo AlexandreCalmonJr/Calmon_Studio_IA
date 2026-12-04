@@ -24,6 +24,7 @@ import {
   History,
   Plus,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import { detectWakeWord } from '../../services/voice/voiceCompanion';
 import { useFocusTrap } from '../../shared/common/useFocusTrap';
@@ -122,7 +123,16 @@ export interface MaestroHudResponse {
     dryRunPreviewPt: string;
     actionKind: string;
     status: 'pending' | 'approved' | 'rejected';
+    /** Origem da aprovação: automação local ou Control Plane. */
+    source?: 'automation' | 'control_plane';
     rule?: { triggerType: string; actionPt: string };
+  };
+  control?: {
+    status: string;
+    commandId?: string;
+    confidence?: number;
+    capabilityId?: string;
+    undoId?: string;
   };
   timerSeconds?: number;
   routineTargetTab?: string;
@@ -252,6 +262,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [pendingElectronAction, setPendingElectronAction] = useState<
     MaestroHudResponse['electronAction'] | null
   >(null);
+  const [controlAction, setControlAction] = useState<MaestroHudResponse['control'] | null>(null);
   const [pairingCodeBox, setPairingCodeBox] = useState<{ code: string; url: string } | null>(null);
   const [folders, setFolders] = useState<NotebookFolder[]>([]);
   const [activeFolder, setActiveFolder] = useState<NotebookFolder | null>(null);
@@ -862,6 +873,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         setProfessorLesson(null);
         setQuizSelectedIdx(null);
         setPendingApproval(null);
+        setControlAction(null);
         try {
           const result = await onSendToMaestro(
             text,
@@ -900,6 +912,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             if (result.routineTargetTab) {
               setTimeout(() => onSwitchToStudio(result.routineTargetTab), 900);
             }
+            if (result.control) setControlAction(result.control);
             if (result.pendingApproval) {
               setPendingApproval(result.pendingApproval);
               setPendingElectronAction(result.electronAction || null);
@@ -1648,15 +1661,23 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                     className="btn btn-primary btn-sm"
                     onClick={async () => {
                       try {
-                        const resp = await apiFetch(`${API_BASE}/assistant/automations/decide`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            id: pendingApproval.id,
-                            decision: 'approve',
-                            rule: pendingApproval.rule,
-                          }),
-                        });
+                        const isControl = pendingApproval.source === 'control_plane';
+                        const resp = await apiFetch(
+                          isControl
+                            ? `${API_BASE}/control-plane/approvals/${pendingApproval.id}/decide`
+                            : `${API_BASE}/assistant/automations/decide`,
+                          {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: isControl
+                              ? JSON.stringify({ action: 'approve' })
+                              : JSON.stringify({
+                                  id: pendingApproval.id,
+                                  decision: 'approve',
+                                  rule: pendingApproval.rule,
+                                }),
+                          }
+                        );
                         const data = (await resp.json()) as { messagePt?: string };
                         setPendingApproval((p) => (p ? { ...p, status: 'approved' } : null));
                         const bridge = (window as unknown as {
@@ -1688,11 +1709,19 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                     className="btn btn-ghost btn-sm"
                     onClick={async () => {
                       try {
-                        const resp = await apiFetch(`${API_BASE}/assistant/automations/decide`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ id: pendingApproval.id, decision: 'reject' }),
-                        });
+                        const isControl = pendingApproval.source === 'control_plane';
+                        const resp = await apiFetch(
+                          isControl
+                            ? `${API_BASE}/control-plane/approvals/${pendingApproval.id}/decide`
+                            : `${API_BASE}/assistant/automations/decide`,
+                          {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: isControl
+                              ? JSON.stringify({ action: 'reject' })
+                              : JSON.stringify({ id: pendingApproval.id, decision: 'reject' }),
+                          }
+                        );
                         const data = (await resp.json()) as { messagePt?: string };
                         setPendingApproval((p) => (p ? { ...p, status: 'rejected' } : null));
                         setLiveAssistantCaption(data.messagePt || 'Ação recusada.');
@@ -1706,6 +1735,44 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   </button>
                 </div>
               )}
+            </article>
+          )}
+
+          {controlAction?.undoId && (
+            <article className="calmon-hud-spotlight-card" style={{ marginBottom: '10px' }}>
+              <div className="calmon-hud-card-header">
+                <span className="calmon-hud-card-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  <Undo2 size={13} />
+                  <span>{controlAction.capabilityId || 'Ação do Studio'}</span>
+                </span>
+                <span className="calmon-hud-card-meta">Executado · reversível</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={async () => {
+                    try {
+                      const resp = await apiFetch(
+                        `${API_BASE}/control-plane/undo/${encodeURIComponent(controlAction.undoId!)}`,
+                        { method: 'POST' }
+                      );
+                      const data = (await resp.json()) as { ok?: boolean; error?: string };
+                      setControlAction((current) =>
+                        current ? { ...current, undoId: undefined, status: data.ok ? 'undone' : current.status } : null
+                      );
+                      setLiveAssistantCaption(
+                        data.ok ? 'Ação desfeita.' : 'Não foi possível desfazer esta ação.'
+                      );
+                      setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+                    } catch {
+                      setCoreState('ERROR');
+                    }
+                  }}
+                >
+                  Desfazer
+                </button>
+              </div>
             </article>
           )}
 

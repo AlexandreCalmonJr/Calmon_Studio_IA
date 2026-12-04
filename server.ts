@@ -68,6 +68,11 @@ import {
 import { createNotebooksRouter } from './server/routes/notebooksRouter.ts';
 import { createMaestroRouter } from './server/routes/maestroRouter.ts';
 import { createAssistantRouter } from './server/routes/assistantRouter.ts';
+import { createControlPlaneRouter } from './server/control-plane/controlPlaneRouter.ts';
+import { attachMetricsStore } from './server/control-plane/metricsStore.ts';
+import { attachSummaryStore } from './server/control-plane/memorySummarizer.ts';
+import { startProactivityScheduler } from './server/control-plane/proactivityScheduler.ts';
+import { handleLiveMessage } from './server/control-plane/liveTransport.ts';
 
 export function buildApiRouter(options?: {
   store?: LocalSqliteBrainStore;
@@ -145,6 +150,10 @@ export function buildApiRouter(options?: {
   });
   options?.onStoreReady?.(localBrainStore);
 
+  // Observabilidade e memória longa do Control Plane sobrevivem a reinícios.
+  attachMetricsStore(localBrainStore);
+  attachSummaryStore(localBrainStore);
+
   const syncRuntimeToSqlite = () => {
     localBrainStore.syncWorkspaceSnapshot({
       agents: serverState.agentsList,
@@ -185,6 +194,7 @@ export function buildApiRouter(options?: {
   api.use(createNotebooksRouter({ store: localBrainStore }));
   api.use(createMaestroRouter({ store: localBrainStore }));
   api.use(createAssistantRouter({ store: localBrainStore }));
+  api.use(createControlPlaneRouter({ store: localBrainStore }));
 
   // Roteador dedicado do Segundo Cérebro (Brain)
   api.use(
@@ -426,7 +436,7 @@ export async function startServer() {
     socket.on('close', () => activeSockets.delete(socket));
   });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, request) => {
     realtimeClients.add(ws);
     try {
       ws.send(JSON.stringify({ type: 'connected', payload: { status: 'ready' } }));
@@ -436,6 +446,31 @@ export async function startServer() {
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(raw.toString('utf8')) as { type?: string; payload?: any };
+        // Modo Live em tempo real: sessão, texto, barge-in, mute e modo.
+        if (typeof msg?.type === 'string' && msg.type.startsWith('live.')) {
+          const sess = (ws as WebSocket & { jarvisSession?: SessionRecord }).jarvisSession;
+          void handleLiveMessage(ws, msg, {
+            userId: String((sess as unknown as { userId?: string })?.userId || sess?.username || 'anonymous'),
+            cookie: request.headers.cookie,
+            fetchAssistant: async ({ prompt, sessionId, cookie, signal }) => {
+              const addr = server.address();
+              const port =
+                typeof addr === 'object' && addr ? addr.port : Number(process.env.PORT) || 3000;
+              const resp = await fetch(`http://127.0.0.1:${port}/api/v1/assistant/command`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(cookie ? { cookie } : {}),
+                },
+                body: JSON.stringify({ prompt, sessionId }),
+                signal,
+              });
+              if (!resp.ok) throw new Error(`assistant_http_${resp.status}`);
+              return (await resp.json()) as Record<string, unknown>;
+            },
+          });
+          return;
+        }
         if (msg?.type === 'remote_input' && msg.payload) {
           const sess = (ws as WebSocket & { jarvisSession?: SessionRecord }).jarvisSession;
           if (!sess) return;
@@ -563,6 +598,15 @@ export async function startServer() {
   const discoveryBeacon =
     process.env.NODE_ENV === 'test' ? null : startRemoteDiscoveryBeacon(actualPort);
 
+  // Proatividade de verdade: um tick periódico avalia aprovações antigas e
+  // incidentes abertos, sempre respeitando quiet hours/snooze/intervalo.
+  const stopProactivityScheduler =
+    process.env.NODE_ENV === 'test'
+      ? () => undefined
+      : startProactivityScheduler({
+          intervalMs: Number(process.env.PROACTIVITY_TICK_MS) || 60_000,
+        });
+
   // Node + Python no mesmo comando: sobe o sidecar (ou reutiliza um já ativo).
   // Desative com CALMON_ENABLE_PYTHON_WORKER=0.
   const sidecarSupervisor =
@@ -591,6 +635,7 @@ export async function startServer() {
           clearInterval(retentionTimer);
           retentionTimer = null;
         }
+        stopProactivityScheduler();
         discoveryBeacon?.close();
         wss.close();
 
