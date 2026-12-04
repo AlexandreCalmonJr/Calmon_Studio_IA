@@ -28,6 +28,7 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | A-04 | Média | E2E de música/voz procurava placeholder antigo (`Digite um comando`), que não existe mais no HUD. | Teste passou a usar o `aria-label` real (`Mensagem para …`), mais estável a mudanças de texto. |
 | A-05 | Média | Startup do worker poluía o log com `LangChainPendingDeprecationWarning` e `Failed to send telemetry event ... capture() takes 1 positional argument`; o ChromaDB ainda enviava telemetria por padrão, contrariando a promessa de worker offline. | `posthog==3.25.0` fixado (API posicional exigida pelo chromadb 0.5.23), telemetria do ChromaDB desligada explicitamente e aviso do LangGraph filtrado apenas na importação. |
 | A-06 | Média | Job `rag_ingest` chamava `store.ingest_document(...)` com argumentos posicionais, mas a assinatura é keyword-only; o job falhava com `TypeError` em runtime. | Chamada convertida para argumentos nomeados e coberta por teste de integração em `tests/test_jobs.py`. |
+| A-07 | Baixa | Os endpoints `/system/metrics` e `/system/health/details` existiam, mas nenhum componente do cliente os consumia: não havia superfície visual para latência/erros. | Adicionado `RuntimeMetricsPanel` em Servidor & Cérebro → Diagnóstico, com KPIs (uptime, latência média, erros HTTP, sidecar/worker) e tabela de rotas mais chamadas; atualiza a cada 15s sem sair da instância. |
 
 ## 3. Pendências confirmadas (não bloqueantes)
 
@@ -36,7 +37,7 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | P-01 | Média | 45 arquivos acima de 800 linhas (ex.: `AssistantHudView.tsx` 2368, `capabilities.ts` 2155). | Refatoração incremental; não é regressão desta auditoria. |
 | P-02 | Média | RAG não está ligado ao chat e não há ADR registrado. | Decisão de produto pendente (ligar após embeddings reais ou remover). |
 | P-03 | Baixa | p95 de leitura SQLite < 20 ms sem benchmark/medição contínua. | Adicionar benchmark versionado antes de marcar como concluído. |
-| P-04 | Baixa | Painel dedicado de latência/erro/fila inexistente. | Métricas existem no Control Plane; falta superfície visual. |
+| P-04 | Baixa | Profundidade da fila de jobs do worker Python não é exposta ao Node. | Latência e erros por rota já têm painel (A-07); a fila exigiria um endpoint de `stats()` no worker e um proxy autenticado no Node. |
 | P-05 | Baixa | `npm audit --omit=dev` reporta 2 moderadas (`exceljs` → `uuid < 11.1.1`). | Vulnerabilidade em `uuid` v3/v5/v6 com `buf`; o uso via ExcelJS é `v4`, sem caminho explorável conhecido. Acompanhar atualização do ExcelJS. |
 | P-06 | Planejada | Áudio do Live ainda em HTTP e WebRTC full-duplex nativo pendente. | Documentado em `PLANNING_ASSISTANT_STUDIO_LIVE.md` (P4). |
 | P-07 | Informativa | `.jarvis-brain/*.db` aparecem modificados no git. | Runtime local; permanecem fora dos commits, como combinado. |
