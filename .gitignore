@@ -7,11 +7,13 @@ dev-dist
 __pycache__/
 *.pyc
 .venv/
+.jarvis-brain/*.db
 .jarvis-brain/*.db-wal
 .jarvis-brain/*.db-shm
 .jarvis-brain/python-worker/
 .jarvis-brain/backups
 .jarvis-brain/Modelfile.calmon-ia
+.jarvis-brain/workspaces/*/*.db
 .jarvis-brain/workspaces/*/*.db-wal
 .jarvis-brain/workspaces/*/*.db-shm
 # Segredos locais de segurança (nunca versionar)
