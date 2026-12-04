@@ -42,7 +42,7 @@ Fontes completas no [Anexo B](#anexo-b--fontes).
 | Troca de modo por voz | `assistantHudEngine.ts` → `detectModeSwitchIntent` | "abrir modo Studio", "voltar ao assistente" | Só 2 destinos; sem confiança, sem confirmação |
 | Wake word | `src/services/voice/voiceCompanion.ts` → `detectWakeWord` | Variações fonéticas PT-BR, nome customizado, comando embutido | Só detecta; não classifica intenção nem resolve slots |
 | Captura de voz | `src/features/assistant/AssistantHudView.tsx` | Web Speech API, transcrição ao vivo, execução do comando | Depende do navegador; sem sessão contínua server-side |
-| Voz mãos-livres | `src/features/companion/VoiceLiveHudModal.tsx` | Sessão Live por WebSocket (`liveSessionClient`) para texto/controle, barge-in e modo discrição; `MediaRecorder` + VAD por RMS + `/voice/transcribe`/`/voice/tts` como caminho de áudio e fallback | Áudio ainda em HTTP; VAD por energia; WebRTC full-duplex pendente |
+| Voz mãos-livres | `src/features/companion/VoiceLiveHudModal.tsx` | Sessão Live por WebSocket (`liveSessionClient`) com texto/controle, barge-in, modo discrição e streaming de áudio (`live.audio.begin/chunk/end/cancel`); `MediaRecorder` + VAD por RMS envia chunks de 250 ms e `/voice/transcribe`/`/voice/tts` ficam como fallback | WebRTC full-duplex nativo pendente; VAD por energia |
 | Streaming de resposta | `src/services/assistant/assistantStream.ts` | SSE de `/assistant/command/stream` | Texto/áudio em pipeline separado do Live |
 
 ### 2.2 Maestro e agentes
@@ -679,8 +679,10 @@ Regras: máximo 3 iterações por especialista (5 para código); orçamento de t
 - Sessão full-duplex com token efêmero, WebSocket + fallback texto (WebRTC pendente).
 - Barge-in, VAD + fim de turno semântico, legendas, fallback texto.
 - Comandos universais (cancelar, desfaz, repete, ajuda, modo discrição).
-- `VoiceLiveHudModal` migrado para a sessão Live (WS como transporte primário;
-  gravador + HTTP como caminho de áudio e fallback).
+- `VoiceLiveHudModal` migrado para a sessão Live (WS como transporte primário de
+  texto e áudio; `/voice/transcribe` + `/voice/tts` como fallback).
+- WebRTC nativo só entra depois da escolha de SFU (LiveKit/mediasoup); o
+  transporte WS cobre navegador desktop/mobile enquanto isso.
 
 **Saída:** latência p95 ≤ 1,5 s; barge-in ≤ 150 ms; 0 sessão muda.
 
@@ -740,6 +742,9 @@ sob o prefixo `/control-plane`. O Modo Assistente consome o mesmo pipeline do Ch
 | P3 | Scheduler de proatividade (`proactivityScheduler.ts`) com fila, tick automático e endpoints `/proactivity/queue` e `/proactivity/tick` | ✅ |
 | P3 | Sumarização de memória longa persistida em SQLite (`memorySummarizer.ts`) injetada no prompt do assistente | ✅ |
 | P3 | Transporte WS real do Live (`liveTransport.ts`): sessão, texto, barge-in, mute, modo e stop via `/ws` | ✅ |
+| P4 | Streaming de áudio no Live (`live.audio.begin/chunk/end/cancel`): buffer por sessão, limite 8 MB/2 min, transcrição server-side (`audioTranscription.ts`) e evento `live.audio.transcript` | ✅ |
+| P4 | Cliente/HUD: `LiveAudioStream` envia chunks de 250 ms com fallback automático para `/voice/transcribe` | ✅ |
+| P4 | WebRTC full-duplex nativo (codecs, jitter buffer, SFU) | ⏳ depende de decisão de SFU |
 
 **Rotas principais:** `/control-plane/capabilities`, `/commands`, `/commands/resolve`,
 `/commands/execute`, `/invoke`, `/undo`, `/approvals`, `/live/*`, `/context/*`,
