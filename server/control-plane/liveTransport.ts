@@ -21,6 +21,16 @@ import {
   type AudioTranscriptionResult,
 } from '../voice/audioTranscription.ts';
 import {
+  isPcmAudioMimeType,
+  pcmChunksToWav,
+  pcmRecentWindow,
+  resolvePcmSampleRate,
+} from '../voice/liveAudioPcm.ts';
+import {
+  transcribePartialWithWorker,
+  type LivePartialTranscriber,
+} from '../voice/livePartialTranscription.ts';
+import {
   closeLiveSession,
   getLiveSession,
   interruptLiveSession,
@@ -35,6 +45,10 @@ const OPEN = 1;
 const BARGE_IN_BUDGET_MS = 150;
 const MAX_AUDIO_TURN_BYTES = 8 * 1024 * 1024;
 const MAX_AUDIO_TURN_MS = 2 * 60 * 1000;
+/** Áudio recente reenviado a cada parcial (limita custo/latência do STT). */
+const PARTIAL_WINDOW_MS = 8_000;
+/** Só vale a pena pedir parcial depois de ~500 ms de fala nova. */
+const PARTIAL_MIN_AUDIO_MS = 500;
 
 export interface LiveSocketLike {
   readyState: number;
@@ -60,6 +74,8 @@ export interface LiveTransportContext {
     mimeType: string;
     language: string;
   }) => Promise<AudioTranscriptionResult | null>;
+  /** Injetável em testes; padrão usa o worker local (faster-whisper). */
+  transcribePartial?: LivePartialTranscriber;
 }
 
 interface LiveAudioTurn {
@@ -69,6 +85,12 @@ interface LiveAudioTurn {
   chunks: Buffer[];
   bytes: number;
   startedAt: number;
+  /** `true` quando os chunks são PCM16 cru e precisam virar WAV no fim. */
+  isPcm: boolean;
+  /** Taxa do PCM; 0 para codecs comprimidos. */
+  sampleRate: number;
+  bytesAtLastPartial: number;
+  partialInFlight: boolean;
 }
 
 const inflight = new Map<string, AbortController>();
@@ -113,6 +135,50 @@ async function defaultTranscribeAudio(
     language: input.language,
     resolveCredential: (provider) => resolveLiveCredential(ctx, provider),
   });
+}
+
+/**
+ * Dispara uma parcial quando o turno PCM acumulou fala suficiente. É
+ * best-effort: worker offline ou lento não gera erro nem bloqueia o fim do
+ * turno. `partialInFlight` evita empilhar chamadas quando o STT atrasa.
+ */
+function emitPartial(
+  ws: LiveSocketLike,
+  session: LiveSessionState,
+  turn: LiveAudioTurn,
+  ctx: LiveTransportContext
+): void {
+  if (!turn.isPcm || turn.partialInFlight) return;
+  const minBytes = Math.max(2, Math.round((turn.sampleRate * 2 * PARTIAL_MIN_AUDIO_MS) / 1000));
+  if (turn.bytes - turn.bytesAtLastPartial < minBytes) return;
+
+  const transcriber = ctx.transcribePartial || transcribePartialWithWorker;
+  turn.partialInFlight = true;
+  turn.bytesAtLastPartial = turn.bytes;
+
+  const wav = pcmRecentWindow(turn.chunks, turn.sampleRate, PARTIAL_WINDOW_MS);
+  const audioBase64 = Buffer.from(wav).toString('base64');
+
+  void transcriber({ audioBase64, language: turn.language })
+    .then((text) => {
+      const transcript = String(text || '').trim();
+      if (!transcript) return;
+      if (audioTurns.get(session.id) !== turn) return;
+      if (session.status === 'closed') return;
+      const bargeInAt = session.lastBargeInAt ? Date.parse(session.lastBargeInAt) : 0;
+      if (bargeInAt > turn.startedAt) return;
+      send(ws, 'live.audio.partial', {
+        session_id: session.id,
+        turn_id: turn.id,
+        transcript,
+        provider: 'python_worker_whisper',
+        bytes: turn.bytes,
+      });
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      turn.partialInFlight = false;
+    });
 }
 
 function resolveMode(value: unknown): LiveSessionState['mode'] {
@@ -199,8 +265,10 @@ export async function handleLiveMessage(
 
     if (type === 'live.audio.begin') {
       evictStaleAudioTurns();
-      const mimeType = normalizeAudioMimeType(payload.mime_type);
-      if (!isSupportedAudioMimeType(mimeType)) {
+      const rawMimeType = String(payload.mime_type || 'audio/webm');
+      const mimeType = normalizeAudioMimeType(rawMimeType);
+      const isPcm = isPcmAudioMimeType(mimeType);
+      if (!isPcm && !isSupportedAudioMimeType(mimeType)) {
         send(ws, 'live.error', {
           error: 'unsupported_audio_mime',
           session_id: session.id,
@@ -208,19 +276,26 @@ export async function handleLiveMessage(
         });
         return;
       }
+      const startedAt = Date.now();
       const turn: LiveAudioTurn = {
         id: requestedTurnId || `turn_${crypto.randomUUID()}`,
         mimeType,
         language: resolveAudioLanguage(payload.language),
         chunks: [],
         bytes: 0,
-        startedAt: Date.now(),
+        startedAt,
+        isPcm,
+        sampleRate: isPcm ? resolvePcmSampleRate(rawMimeType, payload.sample_rate) : 0,
+        bytesAtLastPartial: 0,
+        partialInFlight: false,
       };
       audioTurns.set(session.id, turn);
       send(ws, 'live.audio.started', {
         session_id: session.id,
         turn_id: turn.id,
         mime_type: turn.mimeType,
+        sample_rate: turn.isPcm ? turn.sampleRate : null,
+        partials: turn.isPcm,
         max_bytes: MAX_AUDIO_TURN_BYTES,
         max_duration_ms: MAX_AUDIO_TURN_MS,
       });
@@ -242,7 +317,7 @@ export async function handleLiveMessage(
       }
       const rawChunk = String(payload.audio_base64 || payload.chunk || '').trim();
       const chunk = rawChunk ? Buffer.from(rawChunk, 'base64') : Buffer.alloc(0);
-      if (!chunk.length) {
+      if (!chunk.length || (activeTurn.isPcm && chunk.length % 2 !== 0)) {
         send(ws, 'live.error', { error: 'audio_chunk_invalid', session_id: session.id });
         return;
       }
@@ -257,6 +332,7 @@ export async function handleLiveMessage(
       }
       activeTurn.chunks.push(chunk);
       activeTurn.bytes += chunk.length;
+      emitPartial(ws, session, activeTurn, ctx);
       return;
     }
 
@@ -285,7 +361,12 @@ export async function handleLiveMessage(
         bytes: activeTurn.bytes,
       });
 
-      const audioBase64 = Buffer.concat(activeTurn.chunks).toString('base64');
+      const audioBytes = activeTurn.isPcm
+        ? Buffer.from(pcmChunksToWav(activeTurn.chunks, activeTurn.sampleRate))
+        : Buffer.concat(activeTurn.chunks);
+      const audioBase64 = audioBytes.toString('base64');
+      // PCM cru não é aceito pelos provedores de STT; o turno vira WAV mono.
+      const transcribeMimeType = activeTurn.isPcm ? 'audio/wav' : activeTurn.mimeType;
       const transcribe =
         ctx.transcribeAudio ||
         ((input) => defaultTranscribeAudio(ctx, input));
@@ -293,7 +374,7 @@ export async function handleLiveMessage(
       try {
         const result = await transcribe({
           audioBase64,
-          mimeType: activeTurn.mimeType,
+          mimeType: transcribeMimeType,
           language: activeTurn.language,
         });
         const bargeInAt = session.lastBargeInAt ? Date.parse(session.lastBargeInAt) : 0;

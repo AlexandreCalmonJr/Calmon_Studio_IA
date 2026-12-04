@@ -248,3 +248,154 @@ test('sessão de outro usuário é rejeitada e áudio legado cai no fallback HTT
   const fallback = ws.sent.find((event) => event.type === 'live.fallback');
   assert.equal(fallback?.payload.reason, 'audio_uses_http_transport');
 });
+
+test('live.audio aceita PCM16 e monta WAV antes de transcrever', async () => {
+  resetControlPlaneState();
+  resetLiveTransport();
+  const ws = socket();
+  await handleLiveMessage(ws, { type: 'live.start', payload: {} }, { userId: 'pcm-user' });
+  const sessionId = ws.sent.find((event) => event.type === 'live.started')?.payload.session.id as string;
+
+  const calls: Array<{ audioBase64: string; mimeType: string }> = [];
+  const ctx = {
+    userId: 'pcm-user',
+    transcribeAudio: async (input: { audioBase64: string; mimeType: string }) => {
+      calls.push(input);
+      return { transcript: 'teste pcm', provider: 'test' };
+    },
+  };
+
+  await handleLiveMessage(
+    ws,
+    {
+      type: 'live.audio.begin',
+      payload: {
+        session_id: sessionId,
+        turn_id: 'pcm_1',
+        mime_type: 'audio/pcm;rate=16000',
+      },
+    },
+    ctx
+  );
+  const started = ws.sent.find((event) => event.type === 'live.audio.started');
+  assert.equal(started?.payload.partials, true);
+  assert.equal(started?.payload.sample_rate, 16_000);
+
+  // 100 ms de PCM16 mono: 1.600 amostras = 3.200 bytes.
+  const frame = Buffer.alloc(3_200, 0);
+  frame.writeInt16LE(1_000, 0);
+  await handleLiveMessage(
+    ws,
+    {
+      type: 'live.audio.chunk',
+      payload: { session_id: sessionId, turn_id: 'pcm_1', audio_base64: frame.toString('base64') },
+    },
+    ctx
+  );
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.end', payload: { session_id: sessionId, turn_id: 'pcm_1' } },
+    ctx
+  );
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].mimeType, 'audio/wav');
+  const wav = Buffer.from(calls[0].audioBase64, 'base64');
+  assert.equal(wav.subarray(0, 4).toString(), 'RIFF');
+  assert.equal(wav.readUInt32LE(24), 16_000);
+  assert.equal(wav.readUInt32LE(40), 3_200);
+  assert.equal(wav.length, 44 + 3_200);
+  const transcript = ws.sent.find((event) => event.type === 'live.audio.transcript');
+  assert.equal(transcript?.payload.transcript, 'teste pcm');
+});
+
+test('live.audio emite parciais do worker local a cada ~500 ms de PCM', async () => {
+  resetControlPlaneState();
+  resetLiveTransport();
+  const ws = socket();
+  await handleLiveMessage(ws, { type: 'live.start', payload: {} }, { userId: 'partial-user' });
+  const sessionId = ws.sent.find((event) => event.type === 'live.started')?.payload.session.id as string;
+
+  const partialCalls: string[] = [];
+  const ctx = {
+    userId: 'partial-user',
+    transcribeAudio: async () => ({ transcript: 'final', provider: 'test' }),
+    transcribePartial: async (input: { audioBase64: string }) => {
+      partialCalls.push(input.audioBase64);
+      return `parcial ${partialCalls.length}`;
+    },
+  };
+
+  await handleLiveMessage(
+    ws,
+    {
+      type: 'live.audio.begin',
+      payload: { session_id: sessionId, turn_id: 'pcm_2', mime_type: 'audio/pcm;rate=16000' },
+    },
+    ctx
+  );
+
+  // 500 ms de fala por chunk: 8.000 amostras = 16.000 bytes.
+  const chunk = Buffer.alloc(16_000, 0).toString('base64');
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.chunk', payload: { session_id: sessionId, turn_id: 'pcm_2', audio_base64: chunk } },
+    ctx
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.chunk', payload: { session_id: sessionId, turn_id: 'pcm_2', audio_base64: chunk } },
+    ctx
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const partials = ws.sent.filter((event) => event.type === 'live.audio.partial');
+  assert.equal(partialCalls.length, 2);
+  assert.equal(partials.length, 2);
+  assert.equal(partials[0].payload.transcript, 'parcial 1');
+  assert.equal(partials[0].payload.turn_id, 'pcm_2');
+  assert.equal(partials[1].payload.transcript, 'parcial 2');
+
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.end', payload: { session_id: sessionId, turn_id: 'pcm_2' } },
+    ctx
+  );
+  // Depois do fim do turno a parcial tardia não deve reabrir o buffer.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(ws.sent.filter((event) => event.type === 'live.audio.partial').length, 2);
+});
+
+test('live.audio rejeita chunk PCM com número ímpar de bytes', async () => {
+  resetControlPlaneState();
+  resetLiveTransport();
+  const ws = socket();
+  await handleLiveMessage(ws, { type: 'live.start', payload: {} }, { userId: 'odd-user' });
+  const sessionId = ws.sent.find((event) => event.type === 'live.started')?.payload.session.id as string;
+
+  const ctx = { userId: 'odd-user', transcribeAudio: async () => null };
+  await handleLiveMessage(
+    ws,
+    {
+      type: 'live.audio.begin',
+      payload: { session_id: sessionId, turn_id: 'pcm_3', mime_type: 'audio/pcm;rate=16000' },
+    },
+    ctx
+  );
+  await handleLiveMessage(
+    ws,
+    {
+      type: 'live.audio.chunk',
+      payload: {
+        session_id: sessionId,
+        turn_id: 'pcm_3',
+        audio_base64: Buffer.from([1, 2, 3]).toString('base64'),
+      },
+    },
+    ctx
+  );
+
+  const error = ws.sent.find((event) => event.type === 'live.error');
+  assert.equal(error?.payload.error, 'audio_chunk_invalid');
+});
