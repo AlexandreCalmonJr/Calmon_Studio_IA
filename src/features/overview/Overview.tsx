@@ -6,13 +6,12 @@ import {
   Layers,
   BellRing,
   AlertCircle,
-  ArrowUp,
-  MessageSquare,
   FolderKanban,
+  MessageSquare,
+  Sparkles,
   Bot,
   X,
   ArrowRight,
-  Sparkles,
   BookOpen,
   ListTodo,
   Wand2,
@@ -20,15 +19,26 @@ import {
   Workflow,
   Store,
   Cpu,
+  Brain,
 } from 'lucide-react';
-import { SystemHealth, ApprovalRequestItem, getStatusLabel } from '../../types';
-import { fetchVoiceBriefing, VoiceBriefingResponse } from '../../services/api';
+import { SystemHealth, ApprovalRequestItem, getStatusLabel, type AgentInfo } from '../../types';
+import {
+  fetchAgents,
+  fetchTasks,
+  fetchVoiceBriefing,
+  fetchWorkspaceProjects,
+  VoiceBriefingResponse,
+} from '../../services/api';
+import { fetchBrainMemories } from '../../services/api/brain';
+import { useCalmonCoreState } from '../../hooks/useCalmonCoreState';
+import { CalmonCoreHero } from '../assistant/CalmonCoreHero';
+import { Card, CardHeader, CardBody, Button, Badge } from '../../components/ui';
 const ModelUsageCharts = lazy(() =>
   import('./ModelUsageCharts').then((m) => ({ default: m.ModelUsageCharts }))
 );
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
-import { formatAssistantPlaceholder, getTimeBasedGreeting } from '../../services/assistant/assistantIdentity';
+import { getTimeBasedGreeting } from '../../services/assistant/assistantIdentity';
 
 interface OverviewProps {
   health: SystemHealth | null;
@@ -143,6 +153,15 @@ export const Overview: React.FC<OverviewProps> = ({
   const starterPrompts = isSimpleMode ? SIMPLE_STARTER_PROMPTS : ENGINEERING_STARTER_PROMPTS;
   const [quickPrompt, setQuickPrompt] = useState('');
   const [briefing, setBriefing] = useState<VoiceBriefingResponse | null>(null);
+  const [recentAgents, setRecentAgents] = useState<AgentInfo[]>([]);
+  const [recentTasks, setRecentTasks] = useState<Array<{ id?: string; title?: string; prompt?: string; status?: string }>>([]);
+  const [recentProjects, setRecentProjects] = useState<Array<{ id: string; name: string; status?: string }>>([]);
+  const [recentMemories, setRecentMemories] = useState<Array<{ id: string; title: string; layer: string }>>([]);
+  const [panelsLoaded, setPanelsLoaded] = useState(false);
+
+  const { snapshot: calmonSnapshot } = useCalmonCoreState({
+    errorMessage: healthError || approvalsError || null,
+  });
 
   useEffect(() => {
     let active = true;
@@ -153,6 +172,35 @@ export const Overview: React.FC<OverviewProps> = ({
       .catch(() => {
         // offline fallback: briefing opcional
       });
+
+    Promise.allSettled([
+      fetchAgents(),
+      fetchTasks(),
+      fetchWorkspaceProjects(),
+      fetchBrainMemories(),
+    ]).then(([agentsRes, tasksRes, projectsRes, memRes]) => {
+      if (!active) return;
+      if (agentsRes.status === 'fulfilled' && Array.isArray(agentsRes.value)) {
+        setRecentAgents(agentsRes.value.slice(0, 4));
+      }
+      if (tasksRes.status === 'fulfilled' && Array.isArray(tasksRes.value)) {
+        setRecentTasks(tasksRes.value.slice(0, 4));
+      }
+      if (projectsRes.status === 'fulfilled' && Array.isArray(projectsRes.value)) {
+        setRecentProjects(projectsRes.value.slice(0, 4));
+      }
+      if (memRes.status === 'fulfilled' && Array.isArray(memRes.value?.memories)) {
+        setRecentMemories(
+          memRes.value.memories.slice(0, 4).map((hit) => ({
+            id: hit.memory.id,
+            title: hit.memory.title,
+            layer: hit.memory.layer,
+          }))
+        );
+      }
+      setPanelsLoaded(true);
+    });
+
     return () => {
       active = false;
     };
@@ -230,114 +278,183 @@ export const Overview: React.FC<OverviewProps> = ({
         }
       />
 
-      {/* Entrada Rápida Chat-First */}
-      <section
-        aria-label="Início rápido de conversa"
-        className="glass-panel"
-        style={{
-          padding: '20px 22px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '14px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-          <div>
-            <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-              O que você quer resolver agora?
-            </h2>
-            <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-              Digite um pedido abaixo para abrir o chat diretamente, ou use <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>@</code> e <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>/</code> dentro da conversa.
-            </p>
-          </div>
-          {onStartChat && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => onStartChat()}
-            >
-              <MessageSquare size={14} />
-              <span>Abrir conversas</span>
-            </button>
-          )}
-        </div>
+      {/* Área Central do Calmon Core (Slime RPG + Conversa) */}
+      <CalmonCoreHero
+        assistantName={assistantName}
+        headline={greeting.headline}
+        snapshot={calmonSnapshot}
+        avatarConfig={profile.calmonAvatar}
+        quickPrompt={quickPrompt}
+        onQuickPromptChange={setQuickPrompt}
+        onSubmitPrompt={handleQuickLaunch}
+        starterPrompts={starterPrompts}
+        onOpenChat={onStartChat ? () => onStartChat() : undefined}
+        onOpenVoice={onNavigate ? () => onNavigate('assistant') : undefined}
+      />
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleQuickLaunch();
-          }}
-          className="claude-capsule"
+      {briefing?.briefing_line && (
+        <div
           style={{
+            fontSize: '0.8rem',
+            color: 'var(--text-secondary)',
+            padding: '10px 14px',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--bg-secondary)',
+            border: '1px solid var(--border-color)',
             display: 'flex',
             alignItems: 'center',
-            gap: '10px',
-            padding: '8px 10px 8px 16px',
+            gap: '8px',
           }}
         >
-          <Sparkles size={16} color="var(--accent-light)" style={{ flexShrink: 0 }} />
-          <input
-            type="text"
-            value={quickPrompt}
-            onChange={(e) => setQuickPrompt(e.target.value)}
-            placeholder={formatAssistantPlaceholder(assistantName, experienceMode)}
-            aria-label={`Digite uma tarefa ou pergunta para ${assistantName}`}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              background: 'transparent',
-              border: 'none',
-              outline: 'none',
-              color: 'var(--text-primary)',
-              fontSize: '0.92rem',
-              fontFamily: 'inherit',
-              padding: '6px 0',
-            }}
-          />
-          <button
-            type="submit"
-            className="btn btn-primary btn-sm"
-            aria-label="Enviar para o chat"
-          >
-            <span>Enviar</span>
-            <ArrowUp size={14} />
-          </button>
-        </form>
-
-        {briefing?.briefing_line && (
-          <div
-            style={{
-              fontSize: '0.8rem',
-              color: 'var(--text-secondary)',
-              padding: '8px 12px',
-              borderRadius: '10px',
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <Activity size={14} color="var(--accent-light)" style={{ flexShrink: 0 }} />
-            <span>{briefing.briefing_line}</span>
-          </div>
-        )}
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Sugestões rápidas:</span>
-          {starterPrompts.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              className="btn btn-ghost btn-xs"
-              onClick={() => handleQuickLaunch(item.prompt)}
-            >
-              {item.label}
-              <ArrowRight size={12} />
-            </button>
-          ))}
+          <Activity size={14} color="var(--accent-color)" style={{ flexShrink: 0 }} />
+          <span>{briefing.briefing_line}</span>
         </div>
-      </section>
+      )}
+
+      {/* Painéis Operacionais Reais (Agentes, Tarefas, Projetos e Memória) */}
+      {!isSimpleMode && (
+        <section className="calmon-overview-panels" aria-label="Resumo operacional do Calmon Core">
+          <Card>
+            <CardHeader
+              title={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Bot size={15} aria-hidden="true" /> Agentes ativos
+                </span>
+              }
+              actions={
+                onNavigate && (
+                  <Button variant="ghost" size="sm" onClick={() => onNavigate('agents')}>
+                    Ver todos
+                  </Button>
+                )
+              }
+            />
+            <CardBody>
+              {!panelsLoaded ? (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Carregando agentes…</p>
+              ) : recentAgents.length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhum agente disponível.</p>
+              ) : (
+                <ul className="calmon-overview-list">
+                  {recentAgents.map((ag) => (
+                    <li key={ag.role} className="calmon-overview-list__item">
+                      <span>{ag.proper_name || ag.name}</span>
+                      <Badge tone="neutral">{ag.preferred_model || 'auto'}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <ListTodo size={15} aria-hidden="true" /> Tarefas recentes
+                </span>
+              }
+              actions={
+                onNavigate && (
+                  <Button variant="ghost" size="sm" onClick={() => onNavigate('tasks')}>
+                    Abrir
+                  </Button>
+                )
+              }
+            />
+            <CardBody>
+              {!panelsLoaded ? (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Carregando tarefas…</p>
+              ) : recentTasks.length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhuma tarefa registrada.</p>
+              ) : (
+                <ul className="calmon-overview-list">
+                  {recentTasks.map((t, idx) => (
+                    <li key={t.id || idx} className="calmon-overview-list__item">
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {t.title || t.prompt || 'Tarefa'}
+                      </span>
+                      <Badge tone={t.status === 'completed' ? 'success' : 'neutral'}>
+                        {getStatusLabel(t.status || 'pending')}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <FolderKanban size={15} aria-hidden="true" /> Projetos
+                </span>
+              }
+              actions={
+                onNavigate && (
+                  <Button variant="ghost" size="sm" onClick={() => onNavigate('workspace')}>
+                    Abrir
+                  </Button>
+                )
+              }
+            />
+            <CardBody>
+              {!panelsLoaded ? (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Carregando projetos…</p>
+              ) : recentProjects.length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhum projeto no workspace.</p>
+              ) : (
+                <ul className="calmon-overview-list">
+                  {recentProjects.map((p) => (
+                    <li key={p.id} className="calmon-overview-list__item">
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {p.name}
+                      </span>
+                      <Badge tone="accent">{p.status || 'ativo'}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Brain size={15} aria-hidden="true" /> Memória & Contexto
+                </span>
+              }
+              actions={
+                onNavigate && (
+                  <Button variant="ghost" size="sm" onClick={() => onNavigate('knowledge')}>
+                    Explorar
+                  </Button>
+                )
+              }
+            />
+            <CardBody>
+              {!panelsLoaded ? (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Carregando memórias…</p>
+              ) : recentMemories.length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhuma memória salva ainda.</p>
+              ) : (
+                <ul className="calmon-overview-list">
+                  {recentMemories.map((m) => (
+                    <li key={m.id} className="calmon-overview-list__item">
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {m.title}
+                      </span>
+                      <Badge tone="info">{m.layer}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+        </section>
+      )}
 
       {/* Atalhos Rápidos das Principais Áreas */}
       {onNavigate && (

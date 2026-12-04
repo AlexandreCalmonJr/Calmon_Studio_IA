@@ -96,6 +96,12 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
           minWidth: 0,
         }}
       >
+        <span
+          className="hide-mobile ds-badge ds-badge--accent"
+          title="Calmon IA — Calmon Core"
+        >
+          CALMON CORE
+        </span>
         <span className="hide-mobile jarvis-topbar-hide-narrow" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
           {activeMeta.section}
         </span>

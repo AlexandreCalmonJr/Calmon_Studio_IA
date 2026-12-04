@@ -42,7 +42,7 @@ Fontes completas no [Anexo B](#anexo-b--fontes).
 | Troca de modo por voz | `assistantHudEngine.ts` → `detectModeSwitchIntent` | "abrir modo Studio", "voltar ao assistente" | Só 2 destinos; sem confiança, sem confirmação |
 | Wake word | `src/services/voice/voiceCompanion.ts` → `detectWakeWord` | Variações fonéticas PT-BR, nome customizado, comando embutido | Só detecta; não classifica intenção nem resolve slots |
 | Captura de voz | `src/features/assistant/AssistantHudView.tsx` | Web Speech API, transcrição ao vivo, execução do comando | Depende do navegador; sem sessão contínua server-side |
-| Voz mãos-livres | `src/features/companion/VoiceLiveHudModal.tsx` | Sessão Live por WebSocket (`liveSessionClient`) para texto/controle, barge-in e modo discrição; `MediaRecorder` + VAD por RMS + `/voice/transcribe`/`/voice/tts` como caminho de áudio e fallback | Áudio ainda em HTTP; VAD por energia; WebRTC full-duplex pendente |
+| Voz mãos-livres | `src/features/companion/VoiceLiveHudModal.tsx` | Sessão Live por WebSocket (`liveSessionClient`) com texto/controle, barge-in, modo discrição e streaming de áudio (`live.audio.begin/chunk/end/cancel`); caminho local captura PCM16 via AudioWorklet (`pcmCapture.ts`) com VAD por RMS, parciais do faster-whisper (`live.audio.partial`), TTS Kokoro em streaming por sentença e barge-in automático por RMS durante o playback (`bargeInMonitor.ts`, com gate de AEC); `MediaRecorder` + `/voice/transcribe` ficam como fallback | VAD ainda por energia (semântico pendente) |
 | Streaming de resposta | `src/services/assistant/assistantStream.ts` | SSE de `/assistant/command/stream` | Texto/áudio em pipeline separado do Live |
 
 ### 2.2 Maestro e agentes
@@ -679,8 +679,10 @@ Regras: máximo 3 iterações por especialista (5 para código); orçamento de t
 - Sessão full-duplex com token efêmero, WebSocket + fallback texto (WebRTC pendente).
 - Barge-in, VAD + fim de turno semântico, legendas, fallback texto.
 - Comandos universais (cancelar, desfaz, repete, ajuda, modo discrição).
-- `VoiceLiveHudModal` migrado para a sessão Live (WS como transporte primário;
-  gravador + HTTP como caminho de áudio e fallback).
+- `VoiceLiveHudModal` migrado para a sessão Live (WS como transporte primário de
+  texto e áudio; `/voice/transcribe` + `/voice/tts` como fallback).
+- WebRTC nativo só entra depois da escolha de SFU (LiveKit/mediasoup); o
+  transporte WS cobre navegador desktop/mobile enquanto isso.
 
 **Saída:** latência p95 ≤ 1,5 s; barge-in ≤ 150 ms; 0 sessão muda.
 
@@ -740,6 +742,14 @@ sob o prefixo `/control-plane`. O Modo Assistente consome o mesmo pipeline do Ch
 | P3 | Scheduler de proatividade (`proactivityScheduler.ts`) com fila, tick automático e endpoints `/proactivity/queue` e `/proactivity/tick` | ✅ |
 | P3 | Sumarização de memória longa persistida em SQLite (`memorySummarizer.ts`) injetada no prompt do assistente | ✅ |
 | P3 | Transporte WS real do Live (`liveTransport.ts`): sessão, texto, barge-in, mute, modo e stop via `/ws` | ✅ |
+| P4 | Streaming de áudio no Live (`live.audio.begin/chunk/end/cancel`): buffer por sessão, limite 8 MB/2 min, transcrição server-side (`audioTranscription.ts`) e evento `live.audio.transcript` | ✅ |
+| P4 | Captura PCM16 local (`audio/pcm;rate=16000`) via AudioWorklet, WAV montado no servidor (`liveAudioPcm.ts`) e VAD por RMS sem blobs | ✅ |
+| P4 | Parciais do faster-whisper no worker a cada ~500 ms (janela de 8 s) via `live.audio.partial`, sem disparar nuvem | ✅ |
+| P4 | TTS local em streaming por sentença (`speechStreamPlayer.ts`, concorrência 2, barge-in limpa a fila) | ✅ |
+| P4 | Barge-in automático durante o playback (`bargeInMonitor.ts`): 3 frames RMS de 100 ms, sem enviar o eco do TTS ao STT e desligado sem AEC | ✅ |
+| P4 | Cliente/HUD: caminho local `LocalVoiceCapture`, com `MediaRecorder`/`/voice/transcribe` como fallback | ✅ |
+| P4 | Worker Python: `faster-whisper` nos requirements e modo offline (`local_files_only`) por padrão | ✅ |
+| P4 | WebRTC full-duplex nativo (codecs, jitter buffer, SFU) | ⏭️ descartado para loopback; LiveKit só para acesso remoto |
 
 **Rotas principais:** `/control-plane/capabilities`, `/commands`, `/commands/resolve`,
 `/commands/execute`, `/invoke`, `/undo`, `/approvals`, `/live/*`, `/context/*`,
@@ -766,11 +776,18 @@ estruturados, e o streaming emite eventos `tool` (start/done).
 **Pendências conscientes:** o transporte WS do Live cobre controle de sessão,
 turnos de texto, barge-in, mute, modo e stop via `/ws`, reutilizando o pipeline do
 assistente, e o `VoiceLiveHudModal` já usa esse canal como transporte primário de
-texto/controle (com `LiveSessionClient` + `useLiveAssistantSession`). Áudio bruto
-continua no caminho HTTP de transcrição/TTS (`live.audio` responde
-`live.fallback`), e o WebRTC full-duplex nativo segue como evolução pendente. O
-catálogo de módulos do servidor (`server/control-plane/studioModules.ts`) espelha
-o do cliente e deve acompanhar novos módulos.
+texto/controle (com `LiveSessionClient` + `useLiveAssistantSession`). O áudio
+full-duplex roda **local**: PCM16 16 kHz via AudioWorklet → WAV no servidor →
+transcrição final no worker (faster-whisper), com parciais de ~500 ms e TTS Kokoro
+em streaming por sentença. Durante o TTS, um monitor PCM16 separado detecta fala
+do usuário por RMS e interrompe a resposta sem enviar o eco ao STT; sem AEC
+reportado pelo navegador, a interrupção fica no botão/Esc. O caminho HTTP
+(`MediaRecorder` + `/voice/transcribe`)
+continua como fallback quando AudioWorklet/WS/worker não estão disponíveis. WebRTC
+foi descartado para loopback; LiveKit self-hosted só será reavaliado se surgir
+acesso remoto/multi-dispositivo. O catálogo de módulos do servidor
+(`server/control-plane/studioModules.ts`) espelha o do cliente e deve acompanhar
+novos módulos.
 
 ### 8.2 Como testar
 
@@ -961,7 +978,8 @@ disparam fallback para não duplicar ações.
 | P3 | Transporte WS do Live (texto, barge-in, mute, modo, stop) | M | sessão Live | ✅ |
 | P3 | Migrar `VoiceLiveHudModal` para a sessão Live via WS (gravador como fallback) | M | transporte WS | ✅ |
 | P3 | `LiveSessionClient` + `useLiveAssistantSession` (socket injetável, heartbeat, fallback seguro) | M | transporte WS | ✅ |
-| P4 | WebRTC / speech-to-speech full-duplex nativo | G | transporte WS | ⏳ |
+| P4 | Speech-to-speech full-duplex local (PCM16 + faster-whisper + Kokoro em streaming) | G | transporte WS | ✅ |
+| P4 | WebRTC / LiveKit self-hosted para acesso remoto | G | transporte WS | ⏭️ só se houver multi-dispositivo |
 | P4 | 7 especialistas restantes como templates com handoff (Live, Wake, Contexto, Memória, Proatividade, Agent Ops, Observabilidade) | G | catálogo | ⏳ |
 
 > P = pequeno (≤ 2 dias), M = médio (3–5 dias), G = grande (1–2 semanas), por pessoa.

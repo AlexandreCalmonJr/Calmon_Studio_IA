@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.main import app, stt_adapter
+from app.voice_transcribe import _env_flag
 
 client = TestClient(app)
 AUTH = {"X-Worker-Token": settings.internal_worker_token}
@@ -64,3 +65,11 @@ def test_transcribe_respeita_contrato_com_motor_simulado(monkeypatch) -> None:
     assert payload["text"] == "ola mundo"
     assert payload["language"] == "pt"
     assert payload["confidence"] == 0.9
+
+
+def test_stt_offline_fica_ligado_por_padrao(monkeypatch) -> None:
+    # Worker não deve baixar modelos em runtime: offline é o padrão.
+    monkeypatch.delenv("JARVIS_STT_OFFLINE", raising=False)
+    assert _env_flag("JARVIS_STT_OFFLINE", True) is True
+    monkeypatch.setenv("JARVIS_STT_OFFLINE", "0")
+    assert _env_flag("JARVIS_STT_OFFLINE", True) is False

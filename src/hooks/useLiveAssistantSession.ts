@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LiveSessionClient,
+  type LiveAudioTranscript,
   type LiveClientStatus,
   type LiveFallbackInfo,
   type LiveMode,
   type LiveReply,
+  type LiveServerMessage,
   type LiveSessionClientOptions,
 } from '../services/assistant/liveSessionClient';
 
 export interface UseLiveAssistantSessionOptions {
   url?: string;
   createSocket?: LiveSessionClientOptions['createSocket'];
+  /** Recebe todos os eventos do servidor (inclui `live.audio.partial`). */
+  onServerEvent?: (message: LiveServerMessage) => void;
 }
 
 export interface UseLiveAssistantSessionReturn {
@@ -26,6 +30,10 @@ export interface UseLiveAssistantSessionReturn {
   setMuted: (muted: boolean) => Promise<void>;
   setMode: (mode: LiveMode) => Promise<void>;
   requestAudioFallback: () => Promise<LiveFallbackInfo>;
+  beginAudioTurn: (mimeType?: string) => Promise<{ turnId: string }>;
+  pushAudioChunk: (chunkBase64: string) => void;
+  endAudioTurn: () => Promise<LiveAudioTranscript>;
+  cancelAudioTurn: () => void;
   dispose: () => void;
 }
 
@@ -44,11 +52,14 @@ export function useLiveAssistantSession(
   const [muted, setMutedState] = useState(false);
 
   const clientRef = useRef<LiveSessionClient | null>(null);
+  const onServerEventRef = useRef(options.onServerEvent);
+  onServerEventRef.current = options.onServerEvent;
   if (clientRef.current === null) {
     clientRef.current = new LiveSessionClient({
       url: options.url,
       createSocket: options.createSocket,
       onStatus: setStatus,
+      onServerEvent: (message) => onServerEventRef.current?.(message),
     });
   }
 
@@ -108,6 +119,26 @@ export function useLiveAssistantSession(
     return client.requestAudioFallback();
   }, []);
 
+  const beginAudioTurn = useCallback(async (mimeType?: string) => {
+    const client = clientRef.current;
+    if (!client) throw new Error('cliente Live indisponível');
+    return client.beginAudioTurn(mimeType);
+  }, []);
+
+  const pushAudioChunk = useCallback((chunkBase64: string) => {
+    clientRef.current?.pushAudioChunk(chunkBase64);
+  }, []);
+
+  const endAudioTurn = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client) throw new Error('cliente Live indisponível');
+    return client.endAudioTurn();
+  }, []);
+
+  const cancelAudioTurn = useCallback(() => {
+    clientRef.current?.cancelAudioTurn();
+  }, []);
+
   const dispose = useCallback(() => {
     clientRef.current?.dispose();
     setSessionId(null);
@@ -128,6 +159,10 @@ export function useLiveAssistantSession(
     setMuted,
     setMode,
     requestAudioFallback,
+    beginAudioTurn,
+    pushAudioChunk,
+    endAudioTurn,
+    cancelAudioTurn,
     dispose,
   };
 }

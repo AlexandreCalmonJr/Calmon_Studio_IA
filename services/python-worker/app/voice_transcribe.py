@@ -5,9 +5,17 @@ from __future__ import annotations
 import base64
 import os
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 class LocalSTTAdapter:
@@ -16,6 +24,22 @@ class LocalSTTAdapter:
     def __init__(self, model_name: str = "base"):
         self.model_name = model_name
         self._model = None
+        self._lock = threading.Lock()
+
+    def _load_model(self):
+        from faster_whisper import WhisperModel
+
+        with self._lock:
+            if self._model is None:
+                # Worker sem rede externa: por padrão só usa arquivos já baixados.
+                self._model = WhisperModel(
+                    os.getenv("JARVIS_STT_MODEL", self.model_name),
+                    device=os.getenv("JARVIS_STT_DEVICE", "cpu"),
+                    compute_type=os.getenv("JARVIS_STT_COMPUTE_TYPE", "int8"),
+                    download_root=os.getenv("JARVIS_MODEL_DIR") or None,
+                    local_files_only=_env_flag("JARVIS_STT_OFFLINE", True),
+                )
+            return self._model
 
     def transcribe_base64(self, audio_base64: str, language: str = "pt") -> dict[str, Any]:
         if not audio_base64.strip():
@@ -27,7 +51,7 @@ class LocalSTTAdapter:
             return {"ok": False, "error": "Áudio base64 inválido.", "available": True}
 
         try:
-            from faster_whisper import WhisperModel
+            import faster_whisper  # noqa: F401  (checagem rápida de disponibilidade)
         except ImportError:
             return {
                 "ok": False,
@@ -36,20 +60,21 @@ class LocalSTTAdapter:
             }
 
         start = time.perf_counter()
-        if self._model is None:
-            self._model = WhisperModel(
-                os.getenv("JARVIS_STT_MODEL", self.model_name),
-                device=os.getenv("JARVIS_STT_DEVICE", "cpu"),
-                compute_type=os.getenv("JARVIS_STT_COMPUTE_TYPE", "int8"),
-                download_root=os.getenv("JARVIS_MODEL_DIR") or None,
-            )
+        try:
+            model = self._load_model()
+        except Exception as exc:  # modelo ausente/offline ou lib incompatível
+            return {
+                "ok": False,
+                "available": False,
+                "error": f"STT local indisponível: {exc}",
+            }
 
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as audio_file:
             audio_file.write(audio_bytes)
             audio_path = Path(audio_file.name)
 
         try:
-            segments, info = self._model.transcribe(str(audio_path), language=language, vad_filter=True)
+            segments, info = model.transcribe(str(audio_path), language=language, vad_filter=True)
             segments = list(segments)
             text = " ".join(segment.text.strip() for segment in segments).strip()
             confidence = (
