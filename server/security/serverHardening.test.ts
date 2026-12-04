@@ -271,7 +271,7 @@ test('verifyWebSocketUpgrade enforces session authentication in production and a
   assert.equal(prodValidBearer.authorized, true);
   assert.equal(prodValidBearer.session?.username, 'admin_user');
 
-  // 6. Production with query token ?session_token=... -> Authorized
+  // 6. Production with query token ?session_token=... -> Rejected (token em URL vaza)
   const reqQuery = {
     headers: {},
     url: '/ws?session_token=sess_active_123',
@@ -281,8 +281,8 @@ test('verifyWebSocketUpgrade enforces session authentication in production and a
     sessionMap: sessions,
     userMap: users,
   });
-  assert.equal(prodValidQuery.authorized, true);
-  assert.equal(prodValidQuery.session?.username, 'admin_user');
+  assert.equal(prodValidQuery.authorized, false);
+  assert.equal(prodValidQuery.statusCode, 401);
 
   // 7. Non-production (development mode) without auth -> Rejected with 401 (auth enforced in all envs)
   const devNoAuth = verifyWebSocketUpgrade(reqNoAuth, {

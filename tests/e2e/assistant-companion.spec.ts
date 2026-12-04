@@ -96,7 +96,7 @@ test.describe('Calmon Assistente & Mobile Companion E2E', () => {
     const skipBtn = page.getByRole('button', { name: 'Fechar boas-vindas' });
     await skipBtn.click({ timeout: 8_000 }).catch(() => {});
 
-    const input = page.getByPlaceholder(/Digite um comando|Fale ou digite/i).first();
+    const input = page.getByRole('textbox', { name: /Mensagem para/i }).first();
     await expect(input).toBeVisible({ timeout: 15_000 });
     await input.fill('toca lofi beats');
     await input.press('Enter');

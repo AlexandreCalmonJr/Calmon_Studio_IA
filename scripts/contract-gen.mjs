@@ -196,6 +196,11 @@ function readIfExists(filePath) {
   }
 }
 
+/** Compara conteúdo independente de CRLF/LF (Windows vs. checkout do git). */
+function normalizeEol(text) {
+  return text.replace(/\r\n?/g, '\n');
+}
+
 function normalizeJson(value) {
   return JSON.stringify(value, null, 2);
 }
@@ -221,7 +226,7 @@ function main() {
 
     if (currentTypes === null) {
       problems.push('src/shared/contracts/pythonWorker.ts ausente');
-    } else if (currentTypes.trim() !== typesText.trim()) {
+    } else if (normalizeEol(currentTypes).trim() !== normalizeEol(typesText).trim()) {
       problems.push('tipos TS desatualizados');
     }
 

@@ -72,16 +72,9 @@ export function getSessionFromUpgradeRequest<S extends BaseSessionRecord, U exte
   const authHeader = String(headers['authorization'] || '').trim();
   const bearerToken = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
 
-  let queryToken = '';
-  try {
-    const parsedUrl = new URL(request.url || '', 'http://127.0.0.1');
-    // TODO(security): prefer header/cookie; query token leaks in logs/history
-    queryToken = parsedUrl.searchParams.get('session_token') || parsedUrl.searchParams.get('token') || '';
-  } catch {
-    // ignore malformed query URL
-  }
-
-  const sid = cookies[SESSION_COOKIE] || headerToken || bearerToken || queryToken;
+  // Autenticação do upgrade só por cookie, header ou Bearer. Token em query
+  // string vaza em logs/histórico/proxies e foi removido de propósito.
+  const sid = cookies[SESSION_COOKIE] || headerToken || bearerToken;
   if (!sid) return null;
 
   const session = sessionMap.get(sid);
