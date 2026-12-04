@@ -461,6 +461,8 @@ export async function startServer() {
                 headers: {
                   'Content-Type': 'application/json',
                   ...(cookie ? { cookie } : {}),
+                  // Token explícito evita o guard de CSRF em chamadas internas.
+                  ...(sess?.session_id ? { 'x-jarvis-session': sess.session_id } : {}),
                 },
                 body: JSON.stringify({ prompt, sessionId }),
                 signal,

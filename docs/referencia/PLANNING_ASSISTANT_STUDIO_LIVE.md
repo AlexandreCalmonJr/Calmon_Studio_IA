@@ -764,11 +764,13 @@ estruturados, e o streaming emite eventos `tool` (start/done).
 
 **Pendências conscientes:** o transporte WS do Live já cobre controle de sessão,
 turnos de texto, barge-in, mute, modo e stop via `/ws`, reutilizando o pipeline do
-assistente. Áudio bruto continua no caminho HTTP de transcrição/TTS (`live.audio`
-responde com `live.fallback`), e o WebRTC full-duplex nativo segue como evolução
-pendente. O catálogo de módulos do servidor
-(`server/control-plane/studioModules.ts`) espelha o do cliente e deve acompanhar
-novos módulos.
+assistente. O `VoiceLiveHudModal` ainda opera no ciclo HTTP antigo
+(`gravar → transcrever → responder → TTS`); migrá-lo para a sessão WS é o próximo
+passo de produto, mantendo o gravador como fallback. Áudio bruto continua no
+caminho HTTP de transcrição/TTS (`live.audio` responde `live.fallback`), e o
+WebRTC full-duplex nativo segue como evolução pendente. O catálogo de módulos do
+servidor (`server/control-plane/studioModules.ts`) espelha o do cliente e deve
+acompanhar novos módulos.
 
 ### 8.2 Como testar
 
@@ -802,8 +804,10 @@ curl -i -X POST http://127.0.0.1:3000/api/v1/auth/bootstrap/exchange \
   -d "{\"token\":\"<BOOTSTRAP_TOKEN>\"}"
 ```
 
-Guarde o cookie `jarvis_session=...` (ou o `session_token` retornado) e use-o nas
-chamadas abaixo.
+Guarde o `session_token` retornado. Chamadas `GET` aceitam o cookie
+`jarvis_session=...`; chamadas de escrita (`POST`) devem usar o header
+`x-jarvis-session: <SESSION_TOKEN>` (o guard de CSRF exige `Origin` +
+`x-csrf-token` quando a autenticação é só por cookie).
 
 **3. Control Plane por HTTP**
 
@@ -814,11 +818,33 @@ curl -H "Cookie: jarvis_session=<SESSAO>" \
 curl -H "Cookie: jarvis_session=<SESSAO>" \
   http://127.0.0.1:3000/api/v1/control-plane/commands/help
 
-# Resolver e executar um comando de Studio
-curl -X POST -H "Cookie: jarvis_session=<SESSAO>" -H "Content-Type: application/json" \
-  -d "{\"command\":\"abre o design studio\"}" \
+# Resolver e executar um comando de Studio (campo "text")
+curl -X POST -H "x-jarvis-session: <SESSION_TOKEN>" -H "Content-Type: application/json" \
+  -d "{\"text\":\"Quais módulos existem?\"}" \
   http://127.0.0.1:3000/api/v1/control-plane/commands/execute
 ```
+
+**3.1 Smoke automatizado ponta a ponta**
+
+O script `scripts/smoke-control-plane.mjs` autentica, exercita HTTP e o WebSocket
+do Live e falha com código 1 se algo estiver quebrado:
+
+```bash
+# use o Bootstrap token exibido no boot
+npm run smoke:control-plane -- --token <BOOTSTRAP_TOKEN>
+
+# ou reutilize uma sessão existente
+npm run smoke:control-plane -- --cookie "jarvis_session=<SESSAO>"
+
+# ou login por senha
+npm run smoke:control-plane -- --username admin --password <SENHA>
+```
+
+Ele cobre: `/auth/me`, catálogo de capacidades/comandos, execução de comando read,
+escrita reversível + undo, criação/recusa de aprovação, tick de proatividade,
+sumarização/listagem de memória longa e o ciclo Live (`start`, `text`, `barge_in`,
+`mute`, `mode`, `audio`, `stop`). Use `--skip-ws` ou `--skip-mutating` para
+recortes; `--timeout <ms>` ajusta a espera (default 30 s).
 
 **4. Aprovação e undo no chat**
 
@@ -833,7 +859,7 @@ curl -X POST -H "Cookie: jarvis_session=<SESSAO>" -H "Content-Type: application/
 ```bash
 curl -H "Cookie: jarvis_session=<SESSAO>" \
   http://127.0.0.1:3000/api/v1/control-plane/proactivity/queue
-curl -X POST -H "Cookie: jarvis_session=<SESSAO>" \
+curl -X POST -H "x-jarvis-session: <SESSION_TOKEN>" \
   http://127.0.0.1:3000/api/v1/control-plane/proactivity/tick
 ```
 
@@ -843,7 +869,7 @@ passagem e devolve o que foi enviado/pulado com o motivo.
 **6. Memória longa**
 
 ```bash
-curl -X POST -H "Cookie: jarvis_session=<SESSAO>" -H "Content-Type: application/json" \
+curl -X POST -H "x-jarvis-session: <SESSION_TOKEN>" -H "Content-Type: application/json" \
   -d "{\"session_id\":\"minha-sessao\",\"turns\":[{\"role\":\"user\",\"content\":\"planeje o lançamento\"},{\"role\":\"assistant\",\"content\":\"criei o plano\"}]}" \
   http://127.0.0.1:3000/api/v1/control-plane/memory/summarize
 
@@ -909,6 +935,13 @@ mensagens JSON:
 | P3 | Golden set de intenções PT-BR | P | registry | ✅ |
 | P3 | Métricas persistidas + exportação | M | SQLite | ✅ |
 | P3 | Continuidade de desambiguação + idempotência de voz | P | registry | ✅ |
+| P3 | Cards de aprovação/undo no chat | P | gateway | ✅ |
+| P3 | Scheduler de proatividade (fila + tick) | M | proatividade | ✅ |
+| P3 | Memória longa sumarizada e persistida | M | SQLite | ✅ |
+| P3 | Transporte WS do Live (texto, barge-in, mute, modo, stop) | M | sessão Live | ✅ |
+| P3 | Migrar `VoiceLiveHudModal` para a sessão Live via WS (gravador como fallback) | M | transporte WS | ⏳ |
+| P4 | WebRTC / speech-to-speech full-duplex nativo | G | transporte WS | ⏳ |
+| P4 | 7 especialistas restantes como templates com handoff (Live, Wake, Contexto, Memória, Proatividade, Agent Ops, Observabilidade) | G | catálogo | ⏳ |
 
 > P = pequeno (≤ 2 dias), M = médio (3–5 dias), G = grande (1–2 semanas), por pessoa.
 
