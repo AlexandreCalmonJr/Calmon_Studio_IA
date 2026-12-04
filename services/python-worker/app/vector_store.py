@@ -20,6 +20,7 @@ except ImportError:  # pragma: no cover
 
 try:
     import chromadb
+    from chromadb.config import Settings as ChromaSettings
     HAS_CHROMADB = True
 except ImportError:  # pragma: no cover
     HAS_CHROMADB = False
@@ -132,7 +133,12 @@ class OpenClawVectorStore:
         if not HAS_CHROMADB:
             return
         settings.chroma_persist_dir.mkdir(parents=True, exist_ok=True)
-        self._chroma_client = chromadb.PersistentClient(path=str(settings.chroma_persist_dir))
+        # O worker promete não acessar rede externa: desliga a telemetria do
+        # ChromaDB (que por padrão envia eventos ao PostHog).
+        self._chroma_client = chromadb.PersistentClient(
+            path=str(settings.chroma_persist_dir),
+            settings=ChromaSettings(anonymized_telemetry=False),
+        )
 
     def _get_embedder(self) -> Any:
         if self._embedder is None and HAS_SENTENCE_TRANSFORMERS:

@@ -336,7 +336,12 @@ def create_worker_job(payload: JobCreateRequest) -> JobCreateResponse:
             raise HTTPException(status_code=422, detail="rag_ingest exige source_ref e content.")
         submitted = job_queue.submit(
             payload.type,
-            lambda: store.ingest_document(workspace_slug, source_ref, content, metadata),
+            lambda: store.ingest_document(
+                workspace_slug=workspace_slug,
+                source_ref=source_ref,
+                content=content,
+                metadata=metadata,
+            ),
         )
         return JobCreateResponse(**submitted)
 

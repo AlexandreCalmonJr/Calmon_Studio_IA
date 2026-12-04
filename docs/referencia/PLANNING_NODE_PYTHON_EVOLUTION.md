@@ -446,7 +446,7 @@ Qualquer gate vermelho bloqueia merge.
 - [x] `npm run contract:gen` reproduzível
 - [x] Cliente tipado sem `any` (`callPythonWorkerRoute`)
 - [x] Teste de contrato quebra ao renomear campo (`contract:check` + `contract.test.ts`)
-- [x] ≥ 25 testes pytest verdes (45)
+- [x] ≥ 25 testes pytest verdes (46)
 - [x] `buildYouTubeEmbedUrl` em um único módulo
 - [x] Limites de body por rota (2 MB padrão / 15 MB áudio e mídia)
 - [x] Sidecar leve declarado como fallback (`kind: "light"` no `/health`)
