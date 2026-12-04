@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import re
+import warnings
 from typing import Any, TypedDict
 
 from .vector_store import OpenClawVectorStore
 
 try:
+    # langchain_core instala filtros de warning no import; precisamos carregá-lo
+    # antes do nosso filtro para que ele não seja sobrescrito.
+    import langchain_core  # noqa: F401
+
+    # langgraph 0.2.x cria `Reviver()` sem `allowed_objects`, o que emite um
+    # PendingDeprecationWarning com langchain-core >= 0.3.85. Não usamos
+    # checkpoint/serializer; silenciamos só esse aviso de importação.
+    warnings.filterwarnings(
+        "ignore",
+        message=r"The default value of `allowed_objects`.*",
+        category=PendingDeprecationWarning,
+    )
     from langgraph.graph import END, StateGraph
     HAS_LANGGRAPH = True
 except ImportError:  # pragma: no cover

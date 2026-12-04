@@ -13,7 +13,7 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | Build de produção | `npm run build` | ✅ |
 | Testes de servidor | `npm run test:server` | ✅ 221/221 |
 | Testes de cliente | `npm run test:services` | ✅ 171/171 |
-| Testes Python | `npm run test:python` | ✅ 45/45 |
+| Testes Python | `npm run test:python` | ✅ 46/46 |
 | E2E Playwright | `npm run test:e2e` | ✅ 8/8 (após correção do locator) |
 | Contratos Node ↔ Python | `npm run contract:check` | ✅ (após correção do comparador) |
 | Smoke do Control Plane | `npm run smoke:control-plane` | ✅ 11/11 (execução anterior) |
@@ -26,6 +26,8 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | A-02 | Alta (segurança) | Upgrade WebSocket aceitava sessão via `?session_token=`/`?token=`, que vaza em logs, histórico e proxies. | Removido o fallback de query string em `server/security/serverHardening.ts`; autenticação agora só por cookie, `x-jarvis-session` ou `Bearer`. Teste atualizado para exigir rejeição. |
 | A-03 | Média | `npm run contract:check` falhava no Windows apenas por CRLF vs LF nos tipos gerados. | `scripts/contract-gen.mjs` normaliza EOL antes de comparar; o contrato real continua idêntico. |
 | A-04 | Média | E2E de música/voz procurava placeholder antigo (`Digite um comando`), que não existe mais no HUD. | Teste passou a usar o `aria-label` real (`Mensagem para …`), mais estável a mudanças de texto. |
+| A-05 | Média | Startup do worker poluía o log com `LangChainPendingDeprecationWarning` e `Failed to send telemetry event ... capture() takes 1 positional argument`; o ChromaDB ainda enviava telemetria por padrão, contrariando a promessa de worker offline. | `posthog==3.25.0` fixado (API posicional exigida pelo chromadb 0.5.23), telemetria do ChromaDB desligada explicitamente e aviso do LangGraph filtrado apenas na importação. |
+| A-06 | Média | Job `rag_ingest` chamava `store.ingest_document(...)` com argumentos posicionais, mas a assinatura é keyword-only; o job falhava com `TypeError` em runtime. | Chamada convertida para argumentos nomeados e coberta por teste de integração em `tests/test_jobs.py`. |
 
 ## 3. Pendências confirmadas (não bloqueantes)
 
@@ -52,6 +54,8 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 - Execução de comandos administrativos remotos é allowlistada e ações de nível
   2 exigem aprovação consumida no servidor.
 - Contratos Node ↔ Python são gerados e verificados no CI local.
+- Worker Python não envia telemetria externa: ChromaDB configurado com
+  `anonymized_telemetry=False` e sem warnings de dependência no startup.
 - E2E cobre acessibilidade (axe-core), assistente, mobile companion, Studio,
   31 rotas e smoke.
 

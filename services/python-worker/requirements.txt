@@ -24,6 +24,10 @@ langgraph==0.2.62
 # Embeddings locais e armazenamento vetorial compatível com OpenClaw
 sentence-transformers==3.3.1
 chromadb==0.5.23
+# chromadb 0.5.23 chama `posthog.capture(distinct_id, event, props)`; a API
+# posicional foi removida no posthog 4 e gera "capture() takes 1 positional
+# argument" no startup. Fixe o major antigo até atualizar o chromadb.
+posthog==3.25.0
 numpy>=1.26,<3
 
 # Opcionais para TTS local offline (/tts): Kokoro/Piper.
