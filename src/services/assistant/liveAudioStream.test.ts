@@ -105,6 +105,26 @@ test('liveAudioStream: cancel descarta o turno e ignora chunks posteriores', asy
   assert.equal(chunks.length, 0);
 });
 
+test('liveAudioStream: pushBytes envia frames PCM em ordem e base64 correto', async () => {
+  const { port, chunks } = fakePort();
+  const stream = new LiveAudioStream({ live: port, mimeType: 'audio/pcm;rate=16000' });
+  await stream.begin();
+  stream.pushBytes(new Uint8Array([1, 2]));
+  stream.pushBytes(new Uint8Array([3, 4]));
+  assert.equal(Buffer.from(chunks[0], 'base64').toString('hex'), '0102');
+  assert.equal(Buffer.from(chunks[1], 'base64').toString('hex'), '0304');
+  await stream.finish();
+});
+
+test('liveAudioStream: pushBytes é ignorado depois do cancelamento', async () => {
+  const { port, chunks } = fakePort();
+  const stream = new LiveAudioStream({ live: port, mimeType: 'audio/pcm;rate=16000' });
+  await stream.begin();
+  stream.cancel();
+  stream.pushBytes(new Uint8Array([9]));
+  assert.equal(chunks.length, 0);
+});
+
 test('liveAudioStream: escolhe o mime suportado e converte blob em base64', async () => {
   assert.equal(pickRecorderMimeType((candidate) => candidate === 'audio/webm'), 'audio/webm');
   assert.equal(

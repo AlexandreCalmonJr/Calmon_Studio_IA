@@ -6,12 +6,15 @@ import {
   type LiveFallbackInfo,
   type LiveMode,
   type LiveReply,
+  type LiveServerMessage,
   type LiveSessionClientOptions,
 } from '../services/assistant/liveSessionClient';
 
 export interface UseLiveAssistantSessionOptions {
   url?: string;
   createSocket?: LiveSessionClientOptions['createSocket'];
+  /** Recebe todos os eventos do servidor (inclui `live.audio.partial`). */
+  onServerEvent?: (message: LiveServerMessage) => void;
 }
 
 export interface UseLiveAssistantSessionReturn {
@@ -49,11 +52,14 @@ export function useLiveAssistantSession(
   const [muted, setMutedState] = useState(false);
 
   const clientRef = useRef<LiveSessionClient | null>(null);
+  const onServerEventRef = useRef(options.onServerEvent);
+  onServerEventRef.current = options.onServerEvent;
   if (clientRef.current === null) {
     clientRef.current = new LiveSessionClient({
       url: options.url,
       createSocket: options.createSocket,
       onStatus: setStatus,
+      onServerEvent: (message) => onServerEventRef.current?.(message),
     });
   }
 
