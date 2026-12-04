@@ -12,7 +12,7 @@
 - **Acesso fora de casa:** use **Tailscale** apontando para a URL segura do seu PC.
 
 ## 3. Python Worker / Sidecar Opcional (`:8001`)
-- O aplicativo funciona sem Python instalado; quando disponível localmente em `services/python-worker`, habilita `/hardware/scan`, `/voice/transcribe` (`faster-whisper`), `/code/symbols`, RAG (`/rag/query`) **e o sidecar de voz/embeddings** (`/tts`, `/embeddings`):
+- O aplicativo funciona sem Python instalado; quando disponível localmente em `services/python-worker`, habilita `/hardware/scan`, `/voice/transcribe` (`faster-whisper`), `/code/symbols`, **o sidecar de voz/embeddings** (`/tts`, `/embeddings`) e o RAG experimental (`/rag/query`, opt-in — o chat usa o RAG nativo Node/SQLite, conforme [ADR-004](../referencia/ADR-004-RAG.md)):
 
 ### Rodar Node + Python com um único comando (recomendado)
 - `npm run dev` (ou `npm start`) agora **sobe o Node e o Python juntos**:

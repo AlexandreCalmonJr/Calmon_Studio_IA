@@ -31,13 +31,13 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | A-07 | Baixa | Os endpoints `/system/metrics` e `/system/health/details` existiam, mas nenhum componente do cliente os consumia: não havia superfície visual para latência/erros. | Adicionado `RuntimeMetricsPanel` em Servidor & Cérebro → Diagnóstico, com KPIs (uptime, latência média, erros HTTP, sidecar/worker) e tabela de rotas mais chamadas; atualiza a cada 15s sem sair da instância. |
 | A-08 | Baixa | A meta de p95 de leitura do SQLite (< 20 ms) não tinha benchmark reprodutível nem medição contínua, então não havia como detectar regressão. | Criado `npm run bench:sqlite` (banco temporário, 120 sessões/1.800 mensagens/2.000 logs/500 tarefas) e amostra cacheada de leitura exposta em `/system/metrics` como `sqlite_read_latency`; p95 publicado no painel de diagnóstico com orçamento explícito. Medição atual: p95 geral ≈ 1,3 ms. |
 | A-09 | Baixa | A fila de jobs do worker Python não era visível ao Node: o painel não mostrava profundidade nem jobs em execução. | `JobQueueManager.stats()` + `GET /jobs/stats` no worker (protegido pelo token interno), proxy cacheado por 5 s em `/system/metrics` (`python_worker_queue`) e KPI "Fila do Worker" no painel de diagnóstico. |
+| A-10 | Média | Não havia ADR formal do RAG: a decisão existia apenas como bullet do planejamento e a P-02 tratava `/rag/query` como se fosse o único RAG, ignorando o RAG nativo já ligado ao chat. | Registrado [`ADR-004-RAG.md`](./ADR-004-RAG.md): RAG nativo Node/SQLite é o oficial do chat (com citações e fallback offline); `/rag/query` do worker permanece opt-in, com critérios objetivos de qualidade/latência/testes e prazo de remoção em 2027-06-30. Planejamento e índice de documentação atualizados. |
 
 ## 3. Pendências confirmadas (não bloqueantes)
 
 | ID | Severidade | Pendência | Observação |
 | :--- | :--- | :--- | :--- |
 | P-01 | Média | 45 arquivos acima de 800 linhas (ex.: `AssistantHudView.tsx` 2368, `capabilities.ts` 2155). | Refatoração incremental; não é regressão desta auditoria. |
-| P-02 | Média | RAG não está ligado ao chat e não há ADR registrado. | Decisão de produto pendente (ligar após embeddings reais ou remover). |
 | P-05 | Baixa | `npm audit --omit=dev` reporta 2 moderadas (`exceljs` → `uuid < 11.1.1`). | Vulnerabilidade em `uuid` v3/v5/v6 com `buf`; o uso via ExcelJS é `v4`, sem caminho explorável conhecido. Acompanhar atualização do ExcelJS. |
 | P-06 | Planejada | Áudio do Live ainda em HTTP e WebRTC full-duplex nativo pendente. | Documentado em `PLANNING_ASSISTANT_STUDIO_LIVE.md` (P4). |
 | P-07 | Informativa | `.jarvis-brain/*.db` aparecem modificados no git. | Runtime local; permanecem fora dos commits, como combinado. |
@@ -66,8 +66,9 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 
 1. Priorizar a quebra dos god files com maior risco de merge: `AssistantHudView`,
    `assistantRouter`, `capabilities` e `sqliteBrainStore`.
-2. Registrar o ADR do RAG (D1) e, se a decisão for ligar, integrar `/rag/query`
-   ao assistente com citação de fontes.
+2. Seguir o [`ADR-004-RAG.md`](./ADR-004-RAG.md): manter o RAG nativo como padrão do chat
+   e só ligar `/rag/query` se os critérios de corpus, nDCG@5/MRR, latência e testes
+   forem cumpridos; caso contrário, remover o caminho experimental até 2027-06-30.
 3. Rodar `npm run bench:sqlite` no CI ou em cada release para detectar regressões
    de leitura do SQLite (p95 atual ≈ 1,3 ms, orçamento 20 ms).
 4. Reavaliar `exceljs`/`uuid` quando houver versão compatível; não usar

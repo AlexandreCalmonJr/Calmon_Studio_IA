@@ -38,7 +38,7 @@ O projeto já tem uma arquitetura **híbrida correta**: Node como orquestrador/B
 | ND-05 dedupe YouTube | ✅ Concluído | `src/shared/media/youtubeEmbed.ts` |
 | ND-06 limite de body por rota | ✅ Concluído | 2 MB padrão / 15 MB áudio e mídia |
 | PY-06 sidecar leve declarado | ✅ Concluído | `/health` → `kind: "light"` |
-| PY-07 decisão RAG (ADR-004) | ✅ Concluído | chat usa SQLite/FTS5 nativo; `/rag/query` mantido opt-in p/ perfil `full` |
+| PY-07 decisão RAG (ADR-004) | ✅ Concluído | [ADR-004](./ADR-004-RAG.md): chat usa RAG nativo Node/SQLite; `/rag/query` fica opt-in até 2027-06-30 |
 | PY-08 cache LRU embeddings + warmup | ✅ Concluído | `@lru_cache(maxsize=512)` + `voice_sidecar.warmup()` |
 | PY-09 semáforo concorrência TTS/STT | ✅ Concluído | `BoundedSemaphore(2)` em `/tts` e `/voice/transcribe` |
 | PY-10 `lifespan` + graceful shutdown | ✅ Concluído | `@asynccontextmanager lifespan` no FastAPI |
@@ -70,7 +70,7 @@ O projeto já tem uma arquitetura **híbrida correta**: Node como orquestrador/B
 - **ADR-001 — Manter híbrido Node + Python.** Rejeitada migração total para Python (risco de reescrever 43k linhas, perda de tipos compartilhados e integração Electron/Vite).
 - **ADR-002 — Python 3.11/3.12 como versão-alvo.** `chromadb` e `onnxruntime` têm suporte tardio em versões muito novas; 3.11/3.12 é o ponto de equilíbrio. O ambiente original rodava 3.15.1 e por isso as libs falhavam. O instalador prefere 3.12 e aceita 3.11 (foi o disponível nesta máquina).
 - **ADR-003 — Contrato via OpenAPI + codegen.** FastAPI já expõe `/openapi.json`; gerar tipos TS no build.
-- **ADR-004 — RAG só entra em produção com embeddings reais.** Não ligar `/rag/query` no chat enquanto o fallback determinístico estiver ativo.
+- **ADR-004 — RAG nativo no Node; worker semântico opt-in.** Detalhado em [ADR-004-RAG.md](./ADR-004-RAG.md): o chat usa o RAG nativo SQLite com citações; `/rag/query` não é ligado ao assistente e só entra se cumprir os critérios de corpus, qualidade (nDCG@5/MRR), latência e testes. Sem consumidor até 2027-06-30, o caminho Python é removido.
 - **ADR-005 — SQLite continua.** Sem Postgres até haver concorrência real comprovada por métrica.
 
 ---
@@ -401,7 +401,7 @@ Qualquer gate vermelho bloqueia merge.
 
 | # | Decisão | Opções | Recomendação |
 |---|---|---|---|
-| D1 | Destino do RAG | (a) ligar no chat (b) remover | **(a) ligar**, mas só depois de PY-08 (embeddings reais). Se não houver caso de uso até a Onda 2, remover e reavaliar. |
+| D1 | Destino do RAG | (a) ligar no chat (b) remover | **Decidido no [ADR-004](./ADR-004-RAG.md)**: o RAG nativo Node/SQLite é o oficial do chat; `/rag/query` fica opt-in e é removido se não houver consumidor até 2027-06-30. |
 | D2 | Versão do Python | 3.12 / 3.13 / 3.15 | **3.12** (compatibilidade de chromadb/onnxruntime). |
 | D3 | Fila de jobs | agora / depois | **Onda 3**, exceto transcrição se virar dor real antes. |
 | D4 | Postgres | migrar / manter SQLite | **Manter SQLite** até métrica de concorrência justificar. |
@@ -452,7 +452,7 @@ Qualquer gate vermelho bloqueia merge.
 - [x] Sidecar leve declarado como fallback (`kind: "light"` no `/health`)
 
 ### Onda 2
-- [ ] ADR do RAG registrado (decidir ligar no chat ou remover; `/rag/query` ainda não é chamado pelo assistente)
+- [x] ADR do RAG registrado ([ADR-004-RAG.md](./ADR-004-RAG.md): RAG nativo no chat; `/rag/query` opt-in com prazo de revisão em 2027-06-30)
 - [x] Embeddings reais com warmup (`all-MiniLM-L6-v2` quando instalado; fallback determinístico de 384 dimensões)
 - [x] Semáforo de concorrência ativo (`BoundedSemaphore(2)` em TTS e STT)
 - [x] SIGTERM encerra limpo (`lifespan` encerra a fila de jobs e o supervisor drena conexões)
