@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 import app.main as worker_main
 from app.config import settings
+from app.jobs import JobQueueManager
 from app.main import app
 
 client = TestClient(app)
@@ -47,6 +48,31 @@ def test_jobs_enfileira_e_conclui_transcricao() -> None:
 def test_jobs_inexistente_retorna_404() -> None:
     res = client.get("/jobs/job_nao_existe", headers=AUTH)
     assert res.status_code == 404
+
+
+def test_jobs_stats_resume_a_fila() -> None:
+    queue = JobQueueManager(max_workers=3, max_records=10)
+    try:
+        queue.submit("voice_transcribe", lambda: {"ok": True})
+        queue.submit("rag_ingest", lambda: {"ok": True})
+
+        res = client.get("/jobs/stats", headers=AUTH)
+        assert res.status_code == 200
+        stats = res.json()
+        assert stats["max_workers"] == 2
+        assert stats["max_records"] == 200
+        assert stats["tracked_jobs"] >= 0
+        assert stats["queued"] >= 0
+        assert stats["running"] >= 0
+        assert stats["completed"] >= 0
+        assert stats["failed"] >= 0
+    finally:
+        queue.shutdown()
+
+
+def test_jobs_stats_requer_token() -> None:
+    res = client.get("/jobs/stats")
+    assert res.status_code == 401
 
 
 def test_jobs_ingest_rag_chama_store_com_argumentos_nomeados(monkeypatch) -> None:

@@ -40,6 +40,7 @@ class JobQueueManager:
 
     def __init__(self, max_workers: int = 2, max_records: int = 200) -> None:
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="py-job")
+        self._max_workers = max_workers
         self._max_records = max_records
         self._lock = threading.Lock()
         self._jobs: OrderedDict[str, JobRecord] = OrderedDict()
@@ -82,6 +83,29 @@ class JobQueueManager:
         with self._lock:
             record = self._jobs.get(job_id)
             return record.to_dict() if record else None
+
+    def stats(self) -> dict[str, Any]:
+        """Retrato da fila em memória para diagnóstico (P-04).
+
+        `queued` conta jobs aceitos que ainda não começaram; `running` conta os
+        que estão ocupando uma thread do pool. Como o histórico é limitado a
+        `max_records`, os totais refletem apenas os registros retidos.
+        """
+        with self._lock:
+            counts: dict[str, int] = {}
+            for record in self._jobs.values():
+                counts[record.status] = counts.get(record.status, 0) + 1
+            tracked = len(self._jobs)
+
+        return {
+            "max_workers": self._max_workers,
+            "max_records": self._max_records,
+            "tracked_jobs": tracked,
+            "queued": counts.get("queued", 0),
+            "running": counts.get("running", 0),
+            "completed": counts.get("completed", 0),
+            "failed": counts.get("failed", 0),
+        }
 
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)

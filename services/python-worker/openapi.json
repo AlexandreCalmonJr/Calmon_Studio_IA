@@ -150,6 +150,49 @@
         "title": "JobCreateResponse",
         "type": "object"
       },
+      "JobQueueStats": {
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "max_records": {
+            "title": "Max Records",
+            "type": "integer"
+          },
+          "max_workers": {
+            "title": "Max Workers",
+            "type": "integer"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "tracked_jobs": {
+            "title": "Tracked Jobs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_workers",
+          "max_records",
+          "tracked_jobs",
+          "queued",
+          "running",
+          "completed",
+          "failed"
+        ],
+        "title": "JobQueueStats",
+        "type": "object"
+      },
       "JobStatusResponse": {
         "properties": {
           "created_at": {
@@ -700,6 +743,53 @@
           }
         },
         "summary": "Create Worker Job"
+      }
+    },
+    "/jobs/stats": {
+      "get": {
+        "description": "Profundidade e estado da fila em memória para o painel de diagnóstico.",
+        "operationId": "getWorkerJobQueueStats",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-worker-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Worker-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueueStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Worker Job Queue Stats"
       }
     },
     "/jobs/{job_id}": {

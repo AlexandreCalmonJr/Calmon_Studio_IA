@@ -44,6 +44,40 @@ export function getPythonWorkerBaseUrl(): string {
   return resolvePythonWorkerUrl();
 }
 
+export interface PythonWorkerQueueStats {
+  max_workers: number;
+  max_records: number;
+  tracked_jobs: number;
+  queued: number;
+  running: number;
+  completed: number;
+  failed: number;
+  /** Epoch ms da última coleta bem-sucedida (0 quando o worker está offline). */
+  measured_at: number;
+}
+
+let queueStatsCache: { expiresAt: number; value: PythonWorkerQueueStats | null } | null = null;
+
+export function resetPythonWorkerQueueStatsCache(): void {
+  queueStatsCache = null;
+}
+
+/**
+ * Profundidade/estado da fila do worker, com cache curto para não transformar
+ * o painel de diagnóstico em carga extra sobre o sidecar.
+ */
+export async function getPythonWorkerQueueStats(): Promise<PythonWorkerQueueStats | null> {
+  const now = Date.now();
+  if (queueStatsCache && now < queueStatsCache.expiresAt) {
+    return queueStatsCache.value;
+  }
+
+  const stats = await callPythonWorkerRoute('/jobs/stats', { timeoutMs: 900 });
+  const value = stats ? { ...stats, measured_at: Date.now() } : null;
+  queueStatsCache = { expiresAt: now + 5_000, value };
+  return value;
+}
+
 /**
  * Chamada tipada pelo contrato gerado (`src/shared/contracts/pythonWorker.ts`).
  * O compilador impede usar uma rota inexistente ou o corpo errado; se o worker
@@ -71,8 +105,7 @@ export async function callPythonWorkerJson<T = Record<string, unknown>>(
     body?: unknown;
     timeoutMs?: number;
   } = {}
-): Promise<T | null> {
-  const baseUrl = getPythonWorkerBaseUrl();
+): Promise<T | null> {  const baseUrl = getPythonWorkerBaseUrl();
   const method = options.method || 'GET';
   const timeoutMs = Math.max(400, options.timeoutMs ?? 2500);
   const headers: Record<string, string> = {};
