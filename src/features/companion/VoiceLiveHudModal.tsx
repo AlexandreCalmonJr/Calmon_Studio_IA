@@ -18,6 +18,11 @@ import {
   LiveSessionError,
   type LiveReply,
 } from '../../services/assistant/liveSessionClient';
+import {
+  LiveAudioStream,
+  blobToBase64,
+  pickRecorderMimeType,
+} from '../../services/assistant/liveAudioStream';
 import { useLiveAssistantSession } from '../../hooks/useLiveAssistantSession';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
@@ -221,6 +226,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+  const liveAudioStreamRef = useRef<LiveAudioStream | null>(null);
   const vadTimerRef = useRef<number | null>(null);
   const vadAudioCtxRef = useRef<AudioContext | null>(null);
   const isOpenRef = useRef(isOpen);
@@ -411,15 +417,24 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
       recordingStreamRef.current = stream;
       recordedChunksRef.current = [];
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : 'audio/webm';
+      const mimeType = pickRecorderMimeType((candidate) => MediaRecorder.isTypeSupported(candidate));
+
+      const audioStream = live.connected
+        ? new LiveAudioStream({ live, mimeType, onLog: appendVoiceLog })
+        : null;
+      const liveTurnActive = audioStream ? await audioStream.begin() : false;
+      liveAudioStreamRef.current = audioStream;
+
       const recorder = new MediaRecorder(stream, { mimeType });
       recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+        if (!ev.data || ev.data.size === 0) return;
+        recordedChunksRef.current.push(ev.data);
+        liveAudioStreamRef.current?.push(ev.data);
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
@@ -427,22 +442,34 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
         mediaRecorderRef.current = null;
         const blob = new Blob(recordedChunksRef.current, { type: mimeType });
         recordedChunksRef.current = [];
+        const liveStream = liveAudioStreamRef.current;
+        liveAudioStreamRef.current = null;
         if (blob.size < 400) {
+          liveStream?.cancel();
           appendVoiceLog('Áudio muito curto ignorado.');
           return;
         }
-        appendVoiceLog(`Áudio gravado (${(blob.size / 1024).toFixed(1)} KB) → enviando para /voice/transcribe...`);
+
+        if (liveStream) {
+          setProcessing(true);
+          const liveTranscript = await liveStream.finish();
+          if (liveTranscript?.transcript?.trim()) {
+            appendVoiceLog(
+              `Transcrito via Live WS (${liveTranscript.provider || 'live'}/${liveTranscript.model || 'stream'}): "${liveTranscript.transcript}"`
+            );
+            setProcessing(false);
+            void handleSendCommand(liveTranscript.transcript);
+            return;
+          }
+          setProcessing(false);
+        }
+
+        appendVoiceLog(
+          `Áudio gravado (${(blob.size / 1024).toFixed(1)} KB) → enviando para /voice/transcribe...`
+        );
         setProcessing(true);
         try {
-          const base64 = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              const raw = String(reader.result || '');
-              resolve(raw.includes(',') ? raw.split(',')[1] : raw);
-            };
-            reader.onerror = () => reject(new Error('Falha ao ler áudio'));
-            reader.readAsDataURL(blob);
-          });
+          const base64 = await blobToBase64(blob);
           const res = await transcribeVoiceAudio({
             audio_base64: base64,
             mime_type: mimeType,
@@ -460,10 +487,12 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
         }
       };
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(liveTurnActive ? 250 : undefined);
       setListening(true);
       setMicHint('Mãos-livres ativo — fale naturalmente, envio automático após pausa.');
-      appendVoiceLog(`MediaRecorder + VAD iniciado (${mimeType})`);
+      appendVoiceLog(
+        `MediaRecorder + VAD iniciado (${mimeType}${liveTurnActive ? ', streaming WS' : ''})`
+      );
 
       // Detecção automática de voz/silêncio (VAD) para envio mãos-livres
       try {
@@ -522,6 +551,8 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
         // segue com controle manual se AudioContext falhar
       }
     } catch (err: any) {
+      liveAudioStreamRef.current?.cancel();
+      liveAudioStreamRef.current = null;
       setListening(false);
       appendVoiceLog(`Falha MediaRecorder: ${err?.name || 'Error'} — ${err?.message || err}`);
       setMicHint('Permita o microfone no navegador ou digite abaixo.');

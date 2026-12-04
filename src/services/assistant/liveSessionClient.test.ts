@@ -142,6 +142,63 @@ test('LiveSessionClient: sessão, texto, mute, modo, áudio e stop', async () =>
   assert.equal(client.status, 'closed');
 });
 
+test('LiveSessionClient: streaming de áudio envia chunks e recebe transcrição', async () => {
+  const { client, sockets } = createClient();
+  await openStarted(client, sockets);
+  const socket = sockets[0];
+
+  const beginPromise = client.beginAudioTurn('audio/webm;codecs=opus');
+  await flush();
+  assert.equal(socket.lastType(), 'live.audio.begin');
+  const beginMessage = socket.sent[socket.sent.length - 1];
+  assert.equal(beginMessage.payload?.mime_type, 'audio/webm;codecs=opus');
+  const proposedTurn = String(beginMessage.payload?.turn_id || '');
+  assert.ok(proposedTurn.startsWith('turn_'));
+  socket.emit({
+    type: 'live.audio.started',
+    payload: { session_id: 'live_test', turn_id: 'turn_server' },
+  });
+  const begun = await beginPromise;
+  assert.equal(begun.turnId, 'turn_server');
+  assert.equal(client.audioTurnId, 'turn_server');
+
+  client.pushAudioChunk('aGVsbG8=');
+  assert.equal(socket.lastType(), 'live.audio.chunk');
+  assert.equal(socket.sent[socket.sent.length - 1].payload?.turn_id, 'turn_server');
+
+  const endPromise = client.endAudioTurn();
+  await flush();
+  assert.equal(socket.lastType(), 'live.audio.end');
+  socket.emit({
+    type: 'live.audio.transcript',
+    payload: { transcript: 'abrir o chat', provider: 'groq', model: 'whisper-large-v3-turbo' },
+  });
+  const transcript = await endPromise;
+  assert.equal(transcript.transcript, 'abrir o chat');
+  assert.equal(transcript.provider, 'groq');
+  assert.equal(client.audioTurnId, null);
+});
+
+test('LiveSessionClient: barge-in cancela o turno de áudio ativo', async () => {
+  const { client, sockets } = createClient();
+  await openStarted(client, sockets);
+  const socket = sockets[0];
+
+  const beginPromise = client.beginAudioTurn();
+  await flush();
+  socket.emit({ type: 'live.audio.started', payload: { session_id: 'live_test', turn_id: 'turn_cancel' } });
+  await beginPromise;
+
+  const bargePromise = client.bargeIn();
+  await flush();
+  assert.ok(socket.sent.some((event) => event.type === 'live.audio.cancel'));
+  assert.equal(socket.lastType(), 'live.barge_in');
+  socket.emit({ type: 'live.interrupted', payload: { session_id: 'live_test' } });
+  await bargePromise;
+  assert.equal(client.audioTurnId, null);
+  assert.throws(() => client.pushAudioChunk('aGVsbG8='), LiveSessionError);
+});
+
 test('LiveSessionClient: barge-in interrompe o turno em andamento', async () => {
   const { client, sockets } = createClient();
   await openStarted(client, sockets);

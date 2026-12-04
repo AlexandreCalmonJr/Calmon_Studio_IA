@@ -91,7 +91,141 @@ test('barge-in interrompe, mute/mode mudam o estado e stop encerra', async () =>
   assert.equal(stopped?.payload.session.status, 'closed');
 });
 
-test('sessão de outro usuário é rejeitada e áudio cai no fallback HTTP', async () => {
+test('live.audio.begin/chunk/end transcreve o buffer e devolve o texto', async () => {
+  resetControlPlaneState();
+  resetLiveTransport();
+  const ws = socket();
+  await handleLiveMessage(ws, { type: 'live.start', payload: {} }, { userId: 'audio-user' });
+  const sessionId = ws.sent.find((event) => event.type === 'live.started')?.payload.session.id as string;
+
+  const calls: Array<{ audioBase64: string; mimeType: string; language: string }> = [];
+  const ctx = {
+    userId: 'audio-user',
+    transcribeAudio: async (input: { audioBase64: string; mimeType: string; language: string }) => {
+      calls.push(input);
+      return { transcript: 'abrir o chat', provider: 'test' };
+    },
+  };
+
+  const begin = handleLiveMessage(
+    ws,
+    {
+      type: 'live.audio.begin',
+      payload: { session_id: sessionId, turn_id: 'turn_test', mime_type: 'audio/webm;codecs=opus' },
+    },
+    ctx
+  );
+  await begin;
+  const started = ws.sent.find((event) => event.type === 'live.audio.started');
+  assert.equal(started?.payload.turn_id, 'turn_test');
+
+  await handleLiveMessage(
+    ws,
+    {
+      type: 'live.audio.chunk',
+      payload: {
+        session_id: sessionId,
+        turn_id: 'turn_test',
+        audio_base64: Buffer.from('hello ').toString('base64'),
+      },
+    },
+    ctx
+  );
+  await handleLiveMessage(
+    ws,
+    {
+      type: 'live.audio.chunk',
+      payload: {
+        session_id: sessionId,
+        turn_id: 'turn_test',
+        chunk: Buffer.from('world').toString('base64'),
+      },
+    },
+    ctx
+  );
+
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.end', payload: { session_id: sessionId, turn_id: 'turn_test' } },
+    ctx
+  );
+
+  assert.equal(calls.length, 1);
+  assert.equal(Buffer.from(calls[0].audioBase64, 'base64').toString(), 'hello world');
+  assert.equal(calls[0].mimeType, 'audio/webm');
+  assert.equal(calls[0].language, 'pt');
+  const processing = ws.sent.find((event) => event.type === 'live.audio.processing');
+  assert.equal(processing?.payload.bytes, 11);
+  const transcript = ws.sent.find((event) => event.type === 'live.audio.transcript');
+  assert.equal(transcript?.payload.transcript, 'abrir o chat');
+  assert.equal(transcript?.payload.provider, 'test');
+});
+
+test('live.audio valida mime, ordem do turno e barge-in descarta o buffer', async () => {
+  resetControlPlaneState();
+  resetLiveTransport();
+  const ws = socket();
+  await handleLiveMessage(ws, { type: 'live.start', payload: {} }, { userId: 'u4' });
+  const sessionId = ws.sent.find((event) => event.type === 'live.started')?.payload.session.id as string;
+  const ctx = { userId: 'u4', transcribeAudio: async () => ({ transcript: 'não deveria', provider: 'test' }) };
+
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.begin', payload: { session_id: sessionId, mime_type: 'video/mp4' } },
+    ctx
+  );
+  assert.ok(ws.sent.some((event) => event.type === 'live.error' && event.payload.error === 'unsupported_audio_mime'));
+
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.begin', payload: { session_id: sessionId, turn_id: 'a', mime_type: 'audio/webm' } },
+    ctx
+  );
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.chunk', payload: { session_id: sessionId, turn_id: 'b', audio_base64: 'aGVsbG8=' } },
+    ctx
+  );
+  assert.ok(ws.sent.some((event) => event.type === 'live.error' && event.payload.error === 'audio_turn_mismatch'));
+
+  await handleLiveMessage(ws, { type: 'live.barge_in', payload: { session_id: sessionId } }, ctx);
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.end', payload: { session_id: sessionId, turn_id: 'a' } },
+    ctx
+  );
+  assert.ok(ws.sent.some((event) => event.type === 'live.error' && event.payload.error === 'audio_turn_not_started'));
+  assert.equal(ws.sent.some((event) => event.type === 'live.audio.transcript'), false);
+});
+
+test('live.audio.chunk sem begin e áudio vazio viram erro claro', async () => {
+  resetControlPlaneState();
+  resetLiveTransport();
+  const ws = socket();
+  await handleLiveMessage(ws, { type: 'live.start', payload: {} }, { userId: 'u5' });
+  const sessionId = ws.sent.find((event) => event.type === 'live.started')?.payload.session.id as string;
+
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.chunk', payload: { session_id: sessionId, audio_base64: 'aGVsbG8=' } },
+    { userId: 'u5' }
+  );
+  assert.ok(ws.sent.some((event) => event.type === 'live.error' && event.payload.error === 'audio_turn_not_started'));
+
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.begin', payload: { session_id: sessionId, turn_id: 'vazio' } },
+    { userId: 'u5' }
+  );
+  await handleLiveMessage(
+    ws,
+    { type: 'live.audio.end', payload: { session_id: sessionId, turn_id: 'vazio' } },
+    { userId: 'u5' }
+  );
+  assert.ok(ws.sent.some((event) => event.type === 'live.error' && event.payload.error === 'empty_audio'));
+});
+
+test('sessão de outro usuário é rejeitada e áudio legado cai no fallback HTTP', async () => {
   resetControlPlaneState();
   resetLiveTransport();
   const ws = socket();
