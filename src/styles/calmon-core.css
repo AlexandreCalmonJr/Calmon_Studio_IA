@@ -1,0 +1,373 @@
+/* ==========================================================================
+   CALMON CORE SLIME — Animações SVG leves e responsivas
+   ========================================================================== */
+
+.calmon-slime-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.calmon-slime-svg {
+  display: block;
+  overflow: visible;
+  transform-origin: 50% 82%;
+}
+
+.calmon-slime-body-group {
+  transform-origin: 80px 118px;
+}
+
+.calmon-slime-eyes {
+  transform-origin: 80px 76px;
+}
+
+/* Estados da máquina de estados */
+.calmon-slime--idle .calmon-slime-body-group {
+  animation: calmonSlimeFloat 3.6s ease-in-out infinite;
+}
+
+.calmon-slime--idle .calmon-slime-eyes {
+  animation: calmonSlimeBlink 4.8s ease-in-out infinite;
+}
+
+.calmon-slime--listening .calmon-slime-body-group {
+  animation: calmonSlimeListen 1.8s ease-in-out infinite;
+}
+
+.calmon-slime--thinking .calmon-slime-body-group {
+  animation: calmonSlimeThink 2.2s ease-in-out infinite;
+}
+
+.calmon-slime--working .calmon-slime-body-group {
+  animation: calmonSlimeWork 1.1s ease-in-out infinite;
+}
+
+.calmon-slime--speaking .calmon-slime-body-group {
+  animation: calmonSlimeSpeak 0.65s ease-in-out infinite;
+}
+
+.calmon-slime--success .calmon-slime-body-group {
+  animation: calmonSlimeHop 0.75s cubic-bezier(0.22, 1, 0.36, 1) 2;
+}
+
+.calmon-slime--error .calmon-slime-body-group {
+  animation: calmonSlimeAlert 0.5s ease-in-out 2;
+}
+
+.calmon-slime--sleeping .calmon-slime-body-group {
+  animation: calmonSlimeSleep 4.4s ease-in-out infinite;
+}
+
+.calmon-slime-mote {
+  animation: calmonMoteFloat 2.4s ease-in-out infinite;
+}
+
+.calmon-slime-mote--delay {
+  animation-delay: 0.75s;
+}
+
+/* Suspensão fora de tela / aba oculta / preferência do usuário */
+.calmon-slime--paused .calmon-slime-body-group,
+.calmon-slime--paused .calmon-slime-eyes,
+.calmon-slime--paused .calmon-slime-mote {
+  animation: none;
+}
+
+@keyframes calmonSlimeFloat {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-4px) scale(0.985, 1.02);
+  }
+}
+
+@keyframes calmonSlimeBlink {
+  0%,
+  44%,
+  48%,
+  100% {
+    transform: scaleY(1);
+  }
+  46% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes calmonSlimeListen {
+  0%,
+  100% {
+    transform: rotate(-2deg) scale(1.01, 0.99);
+  }
+  50% {
+    transform: rotate(2deg) translateY(-2px) scale(0.99, 1.02);
+  }
+}
+
+@keyframes calmonSlimeThink {
+  0%,
+  100% {
+    transform: scale(1.03, 0.96);
+  }
+  50% {
+    transform: scale(0.96, 1.05) translateY(-3px);
+  }
+}
+
+@keyframes calmonSlimeWork {
+  0%,
+  100% {
+    transform: translateY(0) scale(1.02, 0.97);
+  }
+  50% {
+    transform: translateY(-3px) scale(0.98, 1.03);
+  }
+}
+
+@keyframes calmonSlimeSpeak {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: translateY(-2px) scale(0.98, 1.03);
+  }
+}
+
+@keyframes calmonSlimeHop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  35% {
+    transform: translateY(-10px) scale(0.95, 1.07);
+  }
+  70% {
+    transform: translateY(0) scale(1.06, 0.93);
+  }
+}
+
+@keyframes calmonSlimeAlert {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes calmonSlimeSleep {
+  0%,
+  100% {
+    transform: scale(1.04, 0.93);
+  }
+  50% {
+    transform: scale(1.01, 0.97);
+  }
+}
+
+@keyframes calmonMoteFloat {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translateY(-6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calmon-slime-body-group,
+  .calmon-slime-eyes,
+  .calmon-slime-mote {
+    animation: none;
+  }
+}
+
+
+/* ==================== CALMON CORE HERO & DASHBOARD ==================== */
+.calmon-core-hero {
+  background: var(--bg-secondary);
+  border-color: var(--border-color);
+}
+
+.calmon-core-hero__body {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 22px 24px;
+}
+
+.calmon-core-hero__mascot-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.calmon-core-hero__content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.calmon-core-hero__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.calmon-core-hero__eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--slime-navy);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  padding: 2px 9px;
+}
+
+:root[data-theme='obsidian'] .calmon-core-hero__eyebrow,
+:root[data-theme='soft_dusk'] .calmon-core-hero__eyebrow,
+:root[data-theme='oled'] .calmon-core-hero__eyebrow {
+  color: var(--slime-cyan);
+}
+
+.calmon-core-hero__heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.calmon-core-hero__title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.calmon-core-hero__speech {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.calmon-core-hero__composer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+}
+
+.calmon-core-hero__composer:focus-within {
+  border-color: var(--accent-color);
+  box-shadow: var(--focus-ring-subtle);
+}
+
+.calmon-core-hero__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  outline: none;
+}
+
+.calmon-core-hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.calmon-core-hero__chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.calmon-core-hero__chip {
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--motion-fast, 120ms) ease, color var(--motion-fast, 120ms) ease, border-color var(--motion-fast, 120ms) ease;
+}
+
+.calmon-core-hero__chip:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+}
+
+.calmon-overview-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+
+.calmon-overview-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calmon-overview-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  font-size: 0.81rem;
+  color: var(--text-primary);
+}
+
+@media (max-width: 768px) {
+  .calmon-core-hero__body {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 18px 16px;
+    gap: 16px;
+  }
+
+  .calmon-core-hero__composer {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px;
+  }
+
+  .calmon-core-hero__actions {
+    justify-content: flex-end;
+  }
+}

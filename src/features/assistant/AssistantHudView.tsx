@@ -29,7 +29,30 @@ import {
 import { detectWakeWord } from '../../services/voice/voiceCompanion';
 import { useFocusTrap } from '../../shared/common/useFocusTrap';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { HolographicCoreC } from './HolographicCoreC';
+import { CalmonSlimeSvg } from './CalmonSlimeSvg';
+import type { CalmonCoreVisualState } from '../../services/assistant/calmonStateMachine';
+
+function mapHudStateToSlimeState(state: AssistantCoreState): CalmonCoreVisualState {
+  switch (state) {
+    case 'LISTENING':
+      return 'LISTENING';
+    case 'THINKING':
+    case 'PLANNING':
+      return 'THINKING';
+    case 'EXECUTING':
+    case 'WAITING_APPROVAL':
+      return 'WORKING';
+    case 'SPEAKING':
+      return 'SPEAKING';
+    case 'ERROR':
+      return 'ERROR';
+    case 'OFFLINE':
+      return 'SLEEPING';
+    case 'IDLE':
+    default:
+      return 'IDLE';
+  }
+}
 import { ExcelGenUiCard } from './ExcelGenUiCard';
 import {
   DEFAULT_BRIEFING_STEPS,
@@ -201,7 +224,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   onSwitchToStudio,
   onSendToMaestro,
 }) => {
-  const { assistantName, setAssistantName } = useAssistantIdentity();
+  const { assistantName, setAssistantName, profile } = useAssistantIdentity();
   const [coreState, setCoreState] = useState<AssistantCoreState>(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'OFFLINE' : 'IDLE'
   );
@@ -1446,15 +1469,48 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         </aside>
 
         <main className="calmon-hud-center">
-          <HolographicCoreC
-            assistantName={assistantName}
-            state={coreState}
-            ledStyle={ledStyle}
-            audioLevel={audioLevel}
-            accentColor={activeFolder?.color_hex || null}
-            identityConfirmed={identityConfirmed}
-            onCoreClick={() => void toggleMic()}
-          />
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              padding: '18px 24px',
+              borderRadius: 'var(--radius-xl)',
+              background: 'var(--bg-secondary)',
+              border: '1px solid var(--border-color)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => void toggleMic()}
+              aria-label={`Interagir por voz com ${assistantName} (${getAssistantStateLabelPt(coreState)})`}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                cursor: 'pointer',
+                padding: 4,
+              }}
+            >
+              <CalmonSlimeSvg
+                state={
+                  identityConfirmed && coreState === 'IDLE'
+                    ? 'SUCCESS'
+                    : mapHudStateToSlimeState(coreState)
+                }
+                avatarConfig={profile.calmonAvatar}
+                size={152}
+                audioLevel={audioLevel}
+                label={assistantName}
+              />
+            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="ds-badge ds-badge--accent">CALMON CORE</span>
+              <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                {assistantName} · {getAssistantStateLabelPt(coreState)}
+              </span>
+            </div>
+          </div>
 
           {musicTrack && (
             <MusicPlayerCard

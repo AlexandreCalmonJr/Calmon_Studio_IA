@@ -13,13 +13,19 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { sendVoiceTurn, synthesizeVoiceAudio, transcribeVoiceAudio } from '../../services/api';
+import { sendVoiceTurn, transcribeVoiceAudio } from '../../services/api';
 import {
   LiveSessionError,
   type LiveReply,
 } from '../../services/assistant/liveSessionClient';
+import {
+  LiveAudioStream,
+  blobToBase64,
+  pickRecorderMimeType,
+} from '../../services/assistant/liveAudioStream';
+import { LocalVoiceCapture } from '../../services/assistant/localVoiceCapture';
+import { BargeInMonitor } from '../../services/assistant/bargeInMonitor';
 import { useLiveAssistantSession } from '../../hooks/useLiveAssistantSession';
-import { getAccountStorageKey } from '../../services/security/accountScope';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { useOfflineQueue } from '../../shared/network/useOfflineQueue';
 import { notify } from '../../shared/common/Toast';
@@ -27,6 +33,12 @@ import {
   getVoiceAutoSpeakPref,
   setVoiceAutoSpeakPref,
 } from '../../hooks/useWakeWordListener';
+import {
+  playJarvisChime,
+  readVoiceSettings,
+  speakText,
+  stopSpeaking,
+} from './voiceSpeechOutput';
 
 interface VoiceLiveHudModalProps {
   isOpen: boolean;
@@ -45,149 +57,6 @@ interface VoiceTurnItem {
   role: 'user' | 'assistant';
   text: string;
   timestamp: string;
-}
-
-function playJarvisChime() {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const osc1 = ctx.createOscillator();
-    const gain1 = ctx.createGain();
-    osc1.type = 'sine';
-    osc1.frequency.setValueAtTime(523.25, now); // C5
-    osc1.frequency.exponentialRampToValueAtTime(783.99, now + 0.14); // G5
-    gain1.gain.setValueAtTime(0.001, now);
-    gain1.gain.exponentialRampToValueAtTime(0.12, now + 0.03);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-    osc1.connect(gain1);
-    gain1.connect(ctx.destination);
-    osc1.start(now);
-    osc1.stop(now + 0.3);
-  } catch {
-    // Web Audio bloqueado antes de gesto do usuário
-  }
-}
-
-function pickNaturalBrowserVoice(lang: 'pt-BR' | 'en-US'): SpeechSynthesisVoice | null {
-  try {
-    const voices = window.speechSynthesis.getVoices();
-    if (!voices.length) return null;
-    const prefix = lang.toLowerCase().split('-')[0];
-    const matching = voices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
-    const pool = matching.length > 0 ? matching : voices;
-    const preferred = pool.find((v) =>
-      /google|microsoft|natural|neural|luciana|francisca|maria|fernanda/i.test(v.name)
-    );
-    const nonRobotic = pool.find((v) => !/espeak|mbrola/i.test(v.name));
-    return preferred || nonRobotic || pool[0] || null;
-  } catch {
-    return null;
-  }
-}
-
-function readVoiceSettings(): {
-  voice: string;
-  speed: number;
-  model: string;
-  vadPauseMs: number;
-} {
-  try {
-    const raw = localStorage.getItem(getAccountStorageKey('jarvis_openbot_general_settings'));
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return {
-        voice: typeof parsed.selectedVoice === 'string' ? parsed.selectedVoice : 'female_1',
-        speed: typeof parsed.speechSpeed === 'number' ? parsed.speechSpeed : 1.0,
-        model: typeof parsed.ttsModel === 'string' ? parsed.ttsModel : 'edge_neural',
-        vadPauseMs: Math.max(700, Math.min(4000, Math.round((Number(parsed.vadPauseSeconds) || 1.5) * 1000))),
-      };
-    }
-  } catch {
-    // defaults
-  }
-  return { voice: 'female_1', speed: 1.0, model: 'edge_neural', vadPauseMs: 1500 };
-}
-
-let activeAudio: HTMLAudioElement | null = null;
-let activeAudioStop: (() => void) | null = null;
-
-/** Interrompe TTS neural e Web Speech (usado no barge-in). */
-export function stopSpeaking(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.speechSynthesis?.cancel();
-  } catch {
-    // ignore
-  }
-  const stop = activeAudioStop;
-  activeAudioStop = null;
-  if (activeAudio) {
-    try {
-      activeAudio.pause();
-    } catch {
-      // ignore
-    }
-    activeAudio = null;
-  }
-  try {
-    stop?.();
-  } catch {
-    // ignore
-  }
-}
-
-async function speakText(text: string, lang: 'pt-BR' | 'en-US'): Promise<void> {
-  const prefs = readVoiceSettings();
-  if (prefs.model !== 'webspeech') {
-    try {
-      const neural = await synthesizeVoiceAudio(text, {
-        voice: prefs.voice,
-        speed: prefs.speed,
-        model: prefs.model,
-      }).catch(() => null);
-      if (neural && !neural.fallback && neural.audio_base64) {
-        const audio = new Audio(`data:${neural.mime_type || 'audio/mpeg'};base64,${neural.audio_base64}`);
-        activeAudio = audio;
-        await new Promise<void>((resolve) => {
-          const done = () => {
-            if (activeAudio === audio) activeAudio = null;
-            if (activeAudioStop === done) activeAudioStop = null;
-            resolve();
-          };
-          activeAudioStop = done;
-          audio.onended = done;
-          audio.onerror = done;
-          void audio.play().catch(done);
-        });
-        return;
-      }
-    } catch {
-      // segue para Web Speech fallback
-    }
-  }
-
-  try {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    await new Promise<void>((resolve) => {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = lang;
-      utter.rate = prefs.speed;
-      utter.pitch = 1.0;
-      const voice = pickNaturalBrowserVoice(lang);
-      if (voice) utter.voice = voice;
-      utter.onend = () => resolve();
-      utter.onerror = () => resolve();
-      window.speechSynthesis.speak(utter);
-    });
-  } catch {
-    // ignore speech synthesis fallback
-  }
 }
 
 export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
@@ -213,7 +82,15 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
   const [voiceLogs, setVoiceLogs] = useState<string[]>([]);
   const [showLogs, setShowLogs] = useState(false);
 
-  const live = useLiveAssistantSession();
+  const live = useLiveAssistantSession({
+    onServerEvent: (message) => {
+      if (message.type !== 'live.audio.partial') return;
+      const transcript = String(message.payload?.transcript || '').trim();
+      if (!transcript) return;
+      setInputText(transcript);
+      appendVoiceLog(`Parcial local (${message.payload?.provider || 'worker'}): "${transcript}"`);
+    },
+  });
   const liveModeRef = useRef(live.mode);
   liveModeRef.current = live.mode;
 
@@ -221,6 +98,10 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+  const liveAudioStreamRef = useRef<LiveAudioStream | null>(null);
+  const localVoiceRef = useRef<LocalVoiceCapture | null>(null);
+  const bargeInMonitorRef = useRef<BargeInMonitor | null>(null);
+  const bargedInRef = useRef(false);
   const vadTimerRef = useRef<number | null>(null);
   const vadAudioCtxRef = useRef<AudioContext | null>(null);
   const isOpenRef = useRef(isOpen);
@@ -262,8 +143,17 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
     }
   }, [live.status]);
 
-  const stopMicrophone = () => {
+  const stopMicrophone = (discard = false) => {
     cleanupVad();
+    const monitor = bargeInMonitorRef.current;
+    bargeInMonitorRef.current = null;
+    monitor?.stop();
+    const local = localVoiceRef.current;
+    localVoiceRef.current = null;
+    if (local) {
+      if (discard) local.cancel();
+      else local.stop();
+    }
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -286,6 +176,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
   const handleSendCommand = async (rawTranscript?: string) => {
     const text = (rawTranscript ?? inputText).trim();
     if (!text || processing) return;
+    bargedInRef.current = false;
 
     const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setTurns((prev) => [
@@ -368,7 +259,27 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
       }
 
       if (speechOutEnabled && liveModeRef.current !== 'discreet') {
-        await speakText(replyText, 'pt-BR');
+        // Microfone separado durante o TTS: fala do usuário interrompe a
+        // resposta e já reabre a captura (barge-in sem mandar áudio à nuvem).
+        const monitor = new BargeInMonitor({
+          onLog: appendVoiceLog,
+          onBargeIn: () => {
+            bargedInRef.current = true;
+            stopSpeaking();
+            void live.bargeIn().catch(() => {
+              // best-effort: o próximo turno já cancela o anterior
+            });
+            if (isOpenRef.current) startMicrophone(true);
+          },
+        });
+        bargeInMonitorRef.current = monitor;
+        try {
+          await monitor.start();
+          await speakText(replyText, 'pt-BR');
+        } finally {
+          monitor.stop();
+          if (bargeInMonitorRef.current === monitor) bargeInMonitorRef.current = null;
+        }
       }
 
       if (navigateTab) {
@@ -377,7 +288,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
         } else if (onNavigate) {
           onNavigate(navigateTab);
         }
-      } else if (isOpenRef.current && autoListenOnOpen) {
+      } else if (isOpenRef.current && autoListenOnOpen && !bargedInRef.current) {
         // Ciclo contínuo mãos-livres: volta a escutar automaticamente após responder
         startMicrophone(true);
       }
@@ -404,6 +315,71 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
     }
   };
 
+  /** Envia um WAV/blob ao endpoint HTTP quando o WS não entregou transcrição. */
+  const transcribeBlobFallback = async (blob: Blob, mimeType: string) => {
+    setProcessing(true);
+    try {
+      const base64 = await blobToBase64(blob);
+      const res = await transcribeVoiceAudio({
+        audio_base64: base64,
+        mime_type: mimeType,
+        language: 'pt',
+      });
+      appendVoiceLog(`Transcrito (${res.provider}/${res.model}): "${res.transcript}"`);
+      setProcessing(false);
+      void handleSendCommand(res.transcript);
+    } catch (err: any) {
+      setProcessing(false);
+      const msg = err?.message || 'Falha na transcrição pelo servidor.';
+      appendVoiceLog(`Erro /voice/transcribe: ${msg}`);
+      setMicHint(msg);
+      setShowLogs(true);
+    }
+  };
+
+  /**
+   * Caminho local: PCM16 pelo AudioWorklet, parciais do faster-whisper no
+   * worker e transcrição final pelo WS. Sem SpeechRecognition (nuvem) e sem
+   * MediaRecorder/Opus no caminho felizes.
+   */
+  const startLocalVoiceCapture = async () => {
+    if (!live.connected) return false;
+    const { vadPauseMs } = readVoiceSettings();
+    const capture = new LocalVoiceCapture({
+      live,
+      vadPauseMs,
+      onLog: appendVoiceLog,
+      onListeningChange: setListening,
+      onTranscript: (result) => {
+        appendVoiceLog(
+          `Transcrito local (${result.provider || 'ws'}/${result.model || 'pcm'}): "${result.transcript}"`
+        );
+        setMicHint(null);
+        void handleSendCommand(result.transcript);
+      },
+      onFallback: (blob, mimeType) => {
+        appendVoiceLog(
+          `Captura local sem transcrição WS; enviando WAV de ${(blob.size / 1024).toFixed(1)} KB ao HTTP...`
+        );
+        void transcribeBlobFallback(blob, mimeType);
+      },
+      onError: (message) => {
+        appendVoiceLog(`Captura local falhou: ${message}`);
+        setMicHint('Captura local indisponível — usando fallback do navegador.');
+        setShowLogs(true);
+      },
+    });
+    localVoiceRef.current = capture;
+    const started = await capture.start();
+    if (!started) {
+      localVoiceRef.current = null;
+      return false;
+    }
+    setMicHint('Mãos-livres local — fale naturalmente; o turno fecha na pausa.');
+    appendVoiceLog('PCM16 16 kHz (AudioWorklet) + VAD local iniciado — sem SpeechRecognition.');
+    return true;
+  };
+
   const startMediaRecorderFallback = async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       appendVoiceLog('MediaRecorder indisponível neste navegador.');
@@ -411,15 +387,24 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
       recordingStreamRef.current = stream;
       recordedChunksRef.current = [];
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : 'audio/webm';
+      const mimeType = pickRecorderMimeType((candidate) => MediaRecorder.isTypeSupported(candidate));
+
+      const audioStream = live.connected
+        ? new LiveAudioStream({ live, mimeType, onLog: appendVoiceLog })
+        : null;
+      const liveTurnActive = audioStream ? await audioStream.begin() : false;
+      liveAudioStreamRef.current = audioStream;
+
       const recorder = new MediaRecorder(stream, { mimeType });
       recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+        if (!ev.data || ev.data.size === 0) return;
+        recordedChunksRef.current.push(ev.data);
+        liveAudioStreamRef.current?.push(ev.data);
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
@@ -427,43 +412,40 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
         mediaRecorderRef.current = null;
         const blob = new Blob(recordedChunksRef.current, { type: mimeType });
         recordedChunksRef.current = [];
+        const liveStream = liveAudioStreamRef.current;
+        liveAudioStreamRef.current = null;
         if (blob.size < 400) {
+          liveStream?.cancel();
           appendVoiceLog('Áudio muito curto ignorado.');
           return;
         }
-        appendVoiceLog(`Áudio gravado (${(blob.size / 1024).toFixed(1)} KB) → enviando para /voice/transcribe...`);
-        setProcessing(true);
-        try {
-          const base64 = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              const raw = String(reader.result || '');
-              resolve(raw.includes(',') ? raw.split(',')[1] : raw);
-            };
-            reader.onerror = () => reject(new Error('Falha ao ler áudio'));
-            reader.readAsDataURL(blob);
-          });
-          const res = await transcribeVoiceAudio({
-            audio_base64: base64,
-            mime_type: mimeType,
-            language: 'pt',
-          });
-          appendVoiceLog(`Transcrito (${res.provider}/${res.model}): "${res.transcript}"`);
+
+        if (liveStream) {
+          setProcessing(true);
+          const liveTranscript = await liveStream.finish();
+          if (liveTranscript?.transcript?.trim()) {
+            appendVoiceLog(
+              `Transcrito via Live WS (${liveTranscript.provider || 'live'}/${liveTranscript.model || 'stream'}): "${liveTranscript.transcript}"`
+            );
+            setProcessing(false);
+            void handleSendCommand(liveTranscript.transcript);
+            return;
+          }
           setProcessing(false);
-          void handleSendCommand(res.transcript);
-        } catch (err: any) {
-          setProcessing(false);
-          const msg = err?.message || 'Falha na transcrição pelo servidor.';
-          appendVoiceLog(`Erro /voice/transcribe: ${msg}`);
-          setMicHint(msg);
-          setShowLogs(true);
         }
+
+        appendVoiceLog(
+          `Áudio gravado (${(blob.size / 1024).toFixed(1)} KB) → enviando para /voice/transcribe...`
+        );
+        void transcribeBlobFallback(blob, mimeType);
       };
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(liveTurnActive ? 250 : undefined);
       setListening(true);
       setMicHint('Mãos-livres ativo — fale naturalmente, envio automático após pausa.');
-      appendVoiceLog(`MediaRecorder + VAD iniciado (${mimeType})`);
+      appendVoiceLog(
+        `MediaRecorder + VAD iniciado (${mimeType}${liveTurnActive ? ', streaming WS' : ''})`
+      );
 
       // Detecção automática de voz/silêncio (VAD) para envio mãos-livres
       try {
@@ -522,6 +504,8 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
         // segue com controle manual se AudioContext falhar
       }
     } catch (err: any) {
+      liveAudioStreamRef.current?.cancel();
+      liveAudioStreamRef.current = null;
       setListening(false);
       appendVoiceLog(`Falha MediaRecorder: ${err?.name || 'Error'} — ${err?.message || err}`);
       setMicHint('Permita o microfone no navegador ou digite abaixo.');
@@ -547,9 +531,33 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
       `Browser: ${navigator.userAgent.includes('Chromium') ? 'Chromium' : navigator.userAgent.includes('Chrome') ? 'Chrome' : 'Outro'} | SpeechRecognition=${Boolean(SpeechRecognitionCtor)}`
     );
 
-    if (!SpeechRecognitionCtor) {
-      appendVoiceLog('SpeechRecognition indisponível; ativando MediaRecorder (servidor).');
+    if (LocalVoiceCapture.isSupported() && live.connected) {
+      appendVoiceLog('Caminho local disponível: PCM16 via AudioWorklet (sem nuvem).');
+      stopMicrophone(true);
+      void startLocalVoiceCapture().then((started) => {
+        if (started) return;
+        appendVoiceLog('Captura PCM local indisponível; alternando para MediaRecorder.');
+        void startMediaRecorderFallback();
+      });
+      return;
+    }
+
+    // Sem PCM local, o MediaRecorder ainda mantém o áudio no loopback
+    // (cliente → WS/HTTP). SpeechRecognition só entra em último caso, porque
+    // ele envia o áudio ao motor do navegador (fora da rota local).
+    if (
+      typeof MediaRecorder !== 'undefined' &&
+      navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === 'function'
+    ) {
+      appendVoiceLog('PCM local indisponível; ativando MediaRecorder (sem SpeechRecognition).');
       if (!silentIfUnsupported) void startMediaRecorderFallback();
+      return;
+    }
+
+    if (!SpeechRecognitionCtor) {
+      appendVoiceLog('Sem captura local nem SpeechRecognition; digite no campo de texto.');
+      setMicHint('Microfone não suportado neste navegador.');
       return;
     }
 
@@ -641,7 +649,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) {
-      stopMicrophone();
+      stopMicrophone(true);
       stopSpeaking();
       void live.stop();
       return;
@@ -678,7 +686,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
 
     return () => {
       if (timer !== null) window.clearTimeout(timer);
-      stopMicrophone();
+      stopMicrophone(true);
       stopSpeaking();
       void live.stop();
     };

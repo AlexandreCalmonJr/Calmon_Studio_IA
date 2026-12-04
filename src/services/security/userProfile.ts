@@ -5,6 +5,11 @@ import {
   normalizeAssistantName,
   normalizeExperienceMode,
 } from '../assistant/assistantIdentity';
+import {
+  DEFAULT_CALMON_AVATAR_CONFIG,
+  sanitizeCalmonAvatarConfig,
+  type CalmonAvatarConfig,
+} from '../assistant/calmonAvatarEngine';
 
 export interface UserProfileData {
   displayName: string;
@@ -20,6 +25,7 @@ export interface UserProfileData {
   assistantName?: string;
   assistantGreeting?: string;
   experienceMode?: WorkspaceExperienceMode;
+  calmonAvatar?: CalmonAvatarConfig;
 }
 
 const DEFAULT_PROFILE: UserProfileData = {
@@ -36,6 +42,7 @@ const DEFAULT_PROFILE: UserProfileData = {
   assistantName: DEFAULT_ASSISTANT_NAME,
   assistantGreeting: '',
   experienceMode: 'engineering',
+  calmonAvatar: DEFAULT_CALMON_AVATAR_CONFIG,
 };
 
 export const USER_PROFILE_STORAGE_KEY = 'jarvis_user_profile_v1';
@@ -50,6 +57,7 @@ export function getUserProfile(): UserProfileData {
         ...parsed,
         assistantName: normalizeAssistantName(parsed.assistantName),
         experienceMode: normalizeExperienceMode(parsed.experienceMode),
+        calmonAvatar: sanitizeCalmonAvatarConfig(parsed.calmonAvatar),
       };
     }
   } catch {}
@@ -62,6 +70,9 @@ export function saveUserProfile(data: UserProfileData): void {
       ...data,
       assistantName: normalizeAssistantName(data.assistantName),
       experienceMode: normalizeExperienceMode(data.experienceMode),
+      calmonAvatar: data.calmonAvatar
+        ? sanitizeCalmonAvatarConfig(data.calmonAvatar)
+        : DEFAULT_CALMON_AVATAR_CONFIG,
       huggingfaceToken: '',
       groqApiKey: '',
       geminiApiKey: '',

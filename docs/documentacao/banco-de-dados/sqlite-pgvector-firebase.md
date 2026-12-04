@@ -5,7 +5,10 @@
 | Arquivo | Responsabilidade |
 | :--- | :--- |
 | `models.ts` | DDL completo das tabelas SQLite WAL + índices FTS5 (`BrainIdentityModel`, `BrainProfileModel`, `PairedDeviceModel`, `AgentModel`, `SkillModel`, `WorkflowModel`, `KnowledgeDocumentModel`, `AuditLogModel`, etc.). |
-| `sqliteBrainStore.ts` | Driver transacional sobre `node:sqlite` (`createLocalSqliteBrainStore`, `LocalSqliteBrainStore`): bootstrap WAL, auto-recuperação de banco corrompido em `backups/`, export/import `.jarvis-pack` e `VACUUM INTO`. |
+| `sqliteBrainStore.ts` | Fachada concreta do Cérebro (`createLocalSqliteBrainStore`, `LocalSqliteBrainStore`): identidade, saúde/uptime, cache de statements e inicialização dos repositórios. |
+| `brainStoreFacade.ts` | Delegações públicas por domínio (perfis, transferência, workspaces/MCP, cofre, pacotes, agentes, auth, chat, runs) para os repositórios SQLite. |
+| `sqliteBrainSchema.ts` | DDL/migrations versionadas, recuperação de banco corrompido em `backups/`, abertura WAL e seeds iniciais. |
+| `repos/*` | Repositórios SQLite por domínio (`authRepo`, `chatRepo`, `vaultRepo`, `packsRepo`, `agentsRepo`, `brainProfilesRepo`, `brainTransferRepo`, `workspaceMcpRepo`, `maintenanceRepo`, etc.). |
 | `brainRouter.ts` | `createBrainRouter`: expõe `/api/v1/brain/*` (perfis, memória Markdown, busca híbrida, lanes, servidores MCP, backups, `.jarvis-pack`). |
 | `brainServer.ts` | `resolveDeploymentOptions`, `buildDualModeBundleZip`, `probeBrainHealth`. |
 | `architectureAnalyzer.ts` | `analyzeProjectArchitecture`: escaneia o repositório, classifica camadas e detecta padrões arquiteturais. |

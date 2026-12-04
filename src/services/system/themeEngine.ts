@@ -33,9 +33,9 @@ export const THEME_CHANGED_EVENT = 'jarvis:theme-changed';
 
 export const DEFAULT_THEME_PREFERENCES: ThemePreferences = {
   themeMode: 'friendly_light',
-  accentColor: 'indigo',
+  accentColor: 'orange',
   uiDensity: 'comfortable',
-  glassmorphism: true,
+  glassmorphism: false,
   smoothAnimations: true,
 };
 
