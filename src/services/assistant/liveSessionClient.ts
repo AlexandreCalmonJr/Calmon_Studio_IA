@@ -51,6 +51,16 @@ export interface LiveFallbackInfo {
   tts_endpoint?: string;
 }
 
+export interface LiveAudioTranscript {
+  session_id?: string;
+  turn_id?: string;
+  transcript: string;
+  provider?: string;
+  model?: string | null;
+  bytes?: number;
+  duration_ms?: number;
+}
+
 export interface LiveServerMessage {
   type: string;
   payload?: Record<string, unknown>;
@@ -138,6 +148,7 @@ export class LiveSessionClient {
   private _mode: LiveMode = 'live';
   private _muted = false;
   private _session: LiveSession | null = null;
+  private _audioTurnId: string | null = null;
 
   private waiters: Waiter[] = [];
   private heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -228,6 +239,7 @@ export class LiveSessionClient {
   /** Interrompe o turno em andamento e silencia a sessão. */
   async bargeIn(): Promise<void> {
     if (!this.connected || !this.started) return;
+    this.cancelAudioTurn();
     try {
       await this.request(['live.interrupted'], 'live.barge_in', {}, 'live.interrupted', 2_000);
     } catch {
@@ -272,6 +284,73 @@ export class LiveSessionClient {
     return (message.payload || {}) as unknown as LiveFallbackInfo;
   }
 
+  get audioTurnId(): string | null {
+    return this._audioTurnId;
+  }
+
+  /** Abre um turno de áudio streaming; os chunks seguem em ordem pelo WS. */
+  async beginAudioTurn(mimeType = 'audio/webm'): Promise<{ turnId: string }> {
+    await this.ensureStarted();
+    const proposedId = `turn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const message = await this.request(
+      ['live.audio.started'],
+      'live.audio.begin',
+      {
+        session_id: this._sessionId,
+        turn_id: proposedId,
+        mime_type: mimeType,
+      },
+      'live.audio.started'
+    );
+    this._audioTurnId = String(message.payload?.turn_id || proposedId);
+    return { turnId: this._audioTurnId };
+  }
+
+  /** Envia um chunk base64. Não aguarda resposta; a ordem do WS é preservada. */
+  pushAudioChunk(chunkBase64: string): void {
+    if (!this._audioTurnId) {
+      throw new LiveSessionError('server', 'nenhum turno de áudio ativo');
+    }
+    this.rawSend('live.audio.chunk', {
+      session_id: this._sessionId,
+      turn_id: this._audioTurnId,
+      audio_base64: chunkBase64,
+    });
+  }
+
+  /** Fecha o turno e aguarda a transcrição do servidor. */
+  async endAudioTurn(): Promise<LiveAudioTranscript> {
+    const turnId = this._audioTurnId;
+    if (!turnId) {
+      throw new LiveSessionError('server', 'nenhum turno de áudio ativo');
+    }
+    try {
+      const message = await this.request(
+        ['live.audio.transcript'],
+        'live.audio.end',
+        { session_id: this._sessionId, turn_id: turnId },
+        'live.audio.transcript',
+        30_000
+      );
+      return (message.payload || {}) as unknown as LiveAudioTranscript;
+    } finally {
+      this._audioTurnId = null;
+    }
+  }
+
+  /** Descarta o turno de áudio em andamento (best-effort). */
+  cancelAudioTurn(): void {
+    const turnId = this._audioTurnId;
+    if (!turnId) return;
+    this._audioTurnId = null;
+    if (!this.connected) return;
+    try {
+      this.rawSend('live.audio.cancel', { session_id: this._sessionId, turn_id: turnId });
+    } catch {
+      // o turno será descartado no servidor por TTL
+    }
+  }
+
   /** Encerra a sessão e fecha o socket. */
   async stop(): Promise<void> {
     this.disposed = true;
@@ -287,6 +366,7 @@ export class LiveSessionClient {
     this._session = null;
     this._muted = false;
     this._mode = 'live';
+    this._audioTurnId = null;
     this.setStatus('closed');
   }
 
@@ -464,6 +544,7 @@ export class LiveSessionClient {
     this.started = false;
     this.socket = null;
     this.connecting = null;
+    this._audioTurnId = null;
     this.clearHeartbeat();
 
     // Fecha também uma conexão em andamento: sem isso, um `start()` pendente
@@ -575,6 +656,7 @@ export class LiveSessionClient {
     this.clearHeartbeat();
     this.connected = false;
     this.started = false;
+    this._audioTurnId = null;
     const socket = this.socket;
     this.socket = null;
     if (socket) {

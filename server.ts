@@ -451,7 +451,9 @@ export async function startServer() {
           const sess = (ws as WebSocket & { jarvisSession?: SessionRecord }).jarvisSession;
           void handleLiveMessage(ws, msg, {
             userId: String((sess as unknown as { userId?: string })?.userId || sess?.username || 'anonymous'),
+            ownerUserId: String(sess?.username || (sess as unknown as { userId?: string })?.userId || 'anonymous'),
             cookie: request.headers.cookie,
+            store: localStore || undefined,
             fetchAssistant: async ({ prompt, sessionId, cookie, signal }) => {
               const addr = server.address();
               const port =
