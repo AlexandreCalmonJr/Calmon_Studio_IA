@@ -14,6 +14,11 @@ import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
 import { requireRole, validateSafeExternalUrl } from '../security/serverHardening.ts';
 import { resolvePythonWorkerUrl } from '../python_sidecar/workerEndpoint.ts';
 import { getPythonWorkerMetrics } from '../brain/pythonWorkerHttpClient.ts';
+import {
+  createCoreReadScenarios,
+  runReadBenchmark,
+  type ReadBenchmarkResult,
+} from '../brain/sqliteReadBenchmark.ts';
 import { getRouteMetricsSnapshot } from '../state/telemetryLogger.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { getRegisteredSidecarStatus, getRegisteredSidecarSupervisor } from '../python_sidecar/pythonSidecarSupervisor.ts';
@@ -35,6 +40,24 @@ export interface SystemRouterDeps {
 export function createSystemRouter(deps: SystemRouterDeps): Router {
   const router = express.Router();
   const { store } = deps;
+
+  // Amostra rápida e cacheada de leitura do SQLite (P-03). Roda no máximo uma
+  // vez por minuto para não competir com o tráfego real.
+  let sqliteReadLatencyCache: { expiresAt: number; value: ReadBenchmarkResult | null } | null = null;
+  const getSqliteReadLatency = (): ReadBenchmarkResult | null => {
+    const now = Date.now();
+    if (sqliteReadLatencyCache && now < sqliteReadLatencyCache.expiresAt) {
+      return sqliteReadLatencyCache.value;
+    }
+    let value: ReadBenchmarkResult | null = null;
+    try {
+      value = runReadBenchmark(createCoreReadScenarios(store), 12);
+    } catch {
+      value = null;
+    }
+    sqliteReadLatencyCache = { expiresAt: now + 60_000, value };
+    return value;
+  };
 
   // --- SYSTEM ---
   router.get('/system/health', (_req: Request, res: Response) => {
@@ -71,6 +94,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
       python_sidecar: getRegisteredSidecarStatus(),
       python_worker_metrics: getPythonWorkerMetrics(),
       route_metrics: getRouteMetricsSnapshot(),
+      sqlite_read_latency: getSqliteReadLatency(),
     });
   });
 

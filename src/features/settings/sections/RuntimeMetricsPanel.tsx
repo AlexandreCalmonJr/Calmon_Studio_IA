@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, AlertTriangle, Clock, RefreshCw, ServerCog } from 'lucide-react';
+import { Activity, AlertTriangle, Clock, Database, RefreshCw, ServerCog } from 'lucide-react';
 
 interface RouteMetric {
   route: string;
@@ -30,7 +30,15 @@ interface SystemMetrics {
   python_sidecar: SidecarStatus | null;
   python_worker_metrics: PythonWorkerMetrics;
   route_metrics: RouteMetric[];
+  sqlite_read_latency: {
+    measuredAt: string;
+    iterations: number;
+    overallP95Ms: number;
+    scenarios: Array<{ name: string; p95Ms: number }>;
+  } | null;
 }
+
+const SQLITE_P95_BUDGET_MS = 20;
 
 const SIDECAR_LABELS: Record<string, string> = {
   running: 'Operacional',
@@ -108,6 +116,7 @@ export const RuntimeMetricsPanel: React.FC = () => {
   const sidecar = metrics?.python_sidecar;
   const sidecarLabel = sidecar ? SIDECAR_LABELS[sidecar.state] ?? sidecar.state : 'Desconhecido';
   const sidecarHealthy = sidecar?.state === 'running' || sidecar?.state === 'external';
+  const sqliteP95 = metrics?.sqlite_read_latency?.overallP95Ms ?? null;
 
   const cards = [
     {
@@ -130,6 +139,20 @@ export const RuntimeMetricsPanel: React.FC = () => {
       hint: totalRequests > 0 ? `${errorRate.toFixed(1)}% das requisições` : 'Sem requisições medidas',
       color: totalErrors > 0 ? '#f87171' : '#4ade80',
       icon: <AlertTriangle size={17} />,
+    },
+    {
+      label: 'Leitura SQLite (p95)',
+      value: sqliteP95 !== null ? formatLatency(sqliteP95) : '—',
+      hint: `Orçamento: ${SQLITE_P95_BUDGET_MS} ms por leitura`,
+      color:
+        sqliteP95 === null
+          ? 'var(--text-muted)'
+          : sqliteP95 > SQLITE_P95_BUDGET_MS
+            ? '#f87171'
+            : sqliteP95 > SQLITE_P95_BUDGET_MS / 2
+              ? '#fbbf24'
+              : '#4ade80',
+      icon: <Database size={17} />,
     },
     {
       label: 'Python Sidecar',

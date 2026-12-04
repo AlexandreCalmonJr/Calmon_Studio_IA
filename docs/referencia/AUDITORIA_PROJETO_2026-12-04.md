@@ -11,7 +11,7 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | Tipagem do servidor | `npm run typecheck:server` | ✅ |
 | Lint (TS + CSS + a11y) | `npm run lint` | ✅ 0 `!important`, ESLint sem erros |
 | Build de produção | `npm run build` | ✅ |
-| Testes de servidor | `npm run test:server` | ✅ 221/221 |
+| Testes de servidor | `npm run test:server` | ✅ 224/224 |
 | Testes de cliente | `npm run test:services` | ✅ 171/171 |
 | Testes Python | `npm run test:python` | ✅ 46/46 |
 | E2E Playwright | `npm run test:e2e` | ✅ 8/8 (após correção do locator) |
@@ -29,6 +29,7 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | A-05 | Média | Startup do worker poluía o log com `LangChainPendingDeprecationWarning` e `Failed to send telemetry event ... capture() takes 1 positional argument`; o ChromaDB ainda enviava telemetria por padrão, contrariando a promessa de worker offline. | `posthog==3.25.0` fixado (API posicional exigida pelo chromadb 0.5.23), telemetria do ChromaDB desligada explicitamente e aviso do LangGraph filtrado apenas na importação. |
 | A-06 | Média | Job `rag_ingest` chamava `store.ingest_document(...)` com argumentos posicionais, mas a assinatura é keyword-only; o job falhava com `TypeError` em runtime. | Chamada convertida para argumentos nomeados e coberta por teste de integração em `tests/test_jobs.py`. |
 | A-07 | Baixa | Os endpoints `/system/metrics` e `/system/health/details` existiam, mas nenhum componente do cliente os consumia: não havia superfície visual para latência/erros. | Adicionado `RuntimeMetricsPanel` em Servidor & Cérebro → Diagnóstico, com KPIs (uptime, latência média, erros HTTP, sidecar/worker) e tabela de rotas mais chamadas; atualiza a cada 15s sem sair da instância. |
+| A-08 | Baixa | A meta de p95 de leitura do SQLite (< 20 ms) não tinha benchmark reprodutível nem medição contínua, então não havia como detectar regressão. | Criado `npm run bench:sqlite` (banco temporário, 120 sessões/1.800 mensagens/2.000 logs/500 tarefas) e amostra cacheada de leitura exposta em `/system/metrics` como `sqlite_read_latency`; p95 publicado no painel de diagnóstico com orçamento explícito. Medição atual: p95 geral ≈ 1,3 ms. |
 
 ## 3. Pendências confirmadas (não bloqueantes)
 
@@ -36,7 +37,6 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | :--- | :--- | :--- | :--- |
 | P-01 | Média | 45 arquivos acima de 800 linhas (ex.: `AssistantHudView.tsx` 2368, `capabilities.ts` 2155). | Refatoração incremental; não é regressão desta auditoria. |
 | P-02 | Média | RAG não está ligado ao chat e não há ADR registrado. | Decisão de produto pendente (ligar após embeddings reais ou remover). |
-| P-03 | Baixa | p95 de leitura SQLite < 20 ms sem benchmark/medição contínua. | Adicionar benchmark versionado antes de marcar como concluído. |
 | P-04 | Baixa | Profundidade da fila de jobs do worker Python não é exposta ao Node. | Latência e erros por rota já têm painel (A-07); a fila exigiria um endpoint de `stats()` no worker e um proxy autenticado no Node. |
 | P-05 | Baixa | `npm audit --omit=dev` reporta 2 moderadas (`exceljs` → `uuid < 11.1.1`). | Vulnerabilidade em `uuid` v3/v5/v6 com `buf`; o uso via ExcelJS é `v4`, sem caminho explorável conhecido. Acompanhar atualização do ExcelJS. |
 | P-06 | Planejada | Áudio do Live ainda em HTTP e WebRTC full-duplex nativo pendente. | Documentado em `PLANNING_ASSISTANT_STUDIO_LIVE.md` (P4). |
@@ -66,7 +66,8 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
    `assistantRouter`, `capabilities` e `sqliteBrainStore`.
 2. Registrar o ADR do RAG (D1) e, se a decisão for ligar, integrar `/rag/query`
    ao assistente com citação de fontes.
-3. Criar benchmark de leitura SQLite e publicar p95 no painel de saúde.
+3. Rodar `npm run bench:sqlite` no CI ou em cada release para detectar regressões
+   de leitura do SQLite (p95 atual ≈ 1,3 ms, orçamento 20 ms).
 4. Reavaliar `exceljs`/`uuid` quando houver versão compatível; não usar
    `npm audit fix --force` às cegas.
 5. Manter o smoke e o E2E no CI para evitar regressões como as corrigidas aqui.

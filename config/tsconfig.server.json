@@ -13,6 +13,6 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node"]
   },
-  "include": ["../server.ts", "../server/**/*.ts"],
+  "include": ["../server.ts", "../server/**/*.ts", "../scripts/**/*.ts"],
   "exclude": ["../server/**/*.test.ts"]
 }
