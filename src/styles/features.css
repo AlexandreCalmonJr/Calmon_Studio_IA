@@ -3250,7 +3250,7 @@
 }
 
 
-/* ==================== MODO ASSISTENTE HUD ("C") ==================== */
+/* ==================== MODO ASSISTENTE CALMON CORE ==================== */
 .calmon-hud-root {
   display: flex;
   flex-direction: column;
@@ -3259,12 +3259,7 @@
   padding: 16px 22px 18px;
   gap: 14px;
   color: var(--text-primary);
-  background:
-    radial-gradient(circle at 50% 42%, rgba(14, 165, 233, 0.14), transparent 56%),
-    linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
-    var(--bg-primary);
-  background-size: 100% 100%, 34px 34px, 34px 34px, 100% 100%;
+  background: var(--bg-primary);
   user-select: none;
   overflow-y: auto;
   overscroll-behavior: contain;
