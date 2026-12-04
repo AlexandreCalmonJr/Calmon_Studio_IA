@@ -39,7 +39,7 @@
 | `app/symbol_indexer.py` | `index_workspace_symbols` (AST Python + parser TS/JS). |
 | `app/hardware_scanner.py` | `scan_hardware` (CPU, RAM, GPU). |
 | `app/voice_sidecar.py` | Embeddings ONNX 384d e TTS local opcional (Kokoro/Piper). |
-| `app/voice_transcribe.py` | `LocalSTTAdapter` (Whisper / `faster-whisper` opcional). |
+| `app/voice_transcribe.py` | `LocalSTTAdapter` (Whisper / `faster-whisper`), modo offline por padrão (`JARVIS_STT_OFFLINE=1`, `local_files_only`); o modelo vem de `JARVIS_MODEL_DIR`/`JARVIS_STT_MODEL` e nunca é baixado em runtime. |
 
 ---
 
