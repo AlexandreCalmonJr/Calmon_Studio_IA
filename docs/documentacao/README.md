@@ -16,4 +16,5 @@ Documentação completa do projeto dividida por camada, pasta e arquivo.
 | `funcoes/` | [motores-e-clientes-api.md](./funcoes/motores-e-clientes-api.md) | Motores puros e clientes REST em `src/services/` (12 subpastas por domínio). |
 | `mobile-desktop/` | [electron-android-e2e.md](./mobile-desktop/electron-android-e2e.md) | `electron/`, `android/` (Capacitor + JNI + Java), `tests/e2e/` e scripts do `package.json`. |
 | `../guias/` | [arquitetura-api.md](../guias/arquitetura-api.md), [guia-instalacao.md](../guias/guia-instalacao.md), [release.md](../guias/release.md), [seguranca-e-admin.md](../guias/seguranca-e-admin.md) | Guias operacionais, instalação, release e segurança/admin. |
+| `../referencia/` | [PLANNING_ASSISTANT_STUDIO_LIVE.md](../referencia/PLANNING_ASSISTANT_STUDIO_LIVE.md) + [assistant-studio-agents.json](../referencia/assistant-studio-agents.json) | Pesquisa e plano de evolução: Modo Live, comandos de voz, controle do Studio e decomposição em 17 agentes. |
 

@@ -22,6 +22,7 @@ import {
   normalizeAgentRoleSlug,
 } from '../../src/services/agents/agentCoreEngine.ts';
 import { getModulePackById } from '../../src/services/store/modulePackEngine.ts';
+import { capabilityManifest } from '../control-plane/capabilities.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface AgentsRouterDeps {
@@ -813,7 +814,7 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
   });
 
   router.get('/tools', requireAuth, (_req: Request, res: Response) => {
-    res.json([
+    const legacyTools = [
       { id: 'read_file', name: 'Leitura de Arquivo', category: 'filesystem' },
       { id: 'list_directory', name: 'Exploração de Pastas', category: 'filesystem' },
       { id: 'search_code', name: 'Busca em Código', category: 'filesystem' },
@@ -823,7 +824,19 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       { id: 'scan_secrets', name: 'Varredura de Segredos', category: 'security' },
       { id: 'delegate_agent', name: 'Delegação Multi-Agente', category: 'multiagent' },
       { id: 'request_approval', name: 'Solicitação de Aprovação', category: 'security' },
-    ]);
+    ];
+    // O catálogo agora é gerado a partir do CapabilityManifest (fonte única).
+    const controlPlaneTools = capabilityManifest().map((capability) => ({
+      id: capability.id,
+      name: capability.title,
+      category: capability.namespace,
+      description: capability.description,
+      risk: capability.risk,
+      requires_approval: capability.requiresApproval,
+      undoable: capability.undoable,
+      input_schema: capability.inputSchema,
+    }));
+    res.json([...legacyTools, ...controlPlaneTools]);
   });
 
   return router;
