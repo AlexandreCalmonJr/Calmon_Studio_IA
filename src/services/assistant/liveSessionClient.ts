@@ -61,6 +61,14 @@ export interface LiveAudioTranscript {
   duration_ms?: number;
 }
 
+export interface LiveAudioPartial {
+  session_id?: string;
+  turn_id?: string;
+  transcript: string;
+  provider?: string;
+  bytes?: number;
+}
+
 export interface LiveServerMessage {
   type: string;
   payload?: Record<string, unknown>;

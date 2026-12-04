@@ -7,6 +7,7 @@
  * `/voice/transcribe`, sem duplicar a lógica de fallback.
  */
 import type { LiveAudioTranscript } from './liveSessionClient';
+import { bytesToBase64 } from '../../shared/media/pcm';
 
 export interface LiveAudioStreamPort {
   connected: boolean;
@@ -96,6 +97,26 @@ export class LiveAudioStream {
         this.log(`Falha ao enviar chunk Live: ${errorMessage(err)}`);
       }
     });
+  }
+
+  /**
+   * Envia um frame PCM já em base64 (caminho AudioWorklet). A conversão é
+   * síncrona, então a ordem dos frames é a ordem de chegada do worklet.
+   */
+  pushBase64(chunkBase64: string): void {
+    if (!this.active) return;
+    try {
+      this.options.live.pushAudioChunk(chunkBase64);
+    } catch (err) {
+      this.active = false;
+      this.log(`Falha ao enviar frame PCM Live: ${errorMessage(err)}`);
+    }
+  }
+
+  /** Conveniência para o worklet, que entrega `Uint8Array` cru. */
+  pushBytes(bytes: Uint8Array): void {
+    if (!bytes.length) return;
+    this.pushBase64(bytesToBase64(bytes));
   }
 
   /**
