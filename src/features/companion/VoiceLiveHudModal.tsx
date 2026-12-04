@@ -24,6 +24,7 @@ import {
   pickRecorderMimeType,
 } from '../../services/assistant/liveAudioStream';
 import { LocalVoiceCapture } from '../../services/assistant/localVoiceCapture';
+import { BargeInMonitor } from '../../services/assistant/bargeInMonitor';
 import { useLiveAssistantSession } from '../../hooks/useLiveAssistantSession';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { useOfflineQueue } from '../../shared/network/useOfflineQueue';
@@ -99,6 +100,8 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
   const recordedChunksRef = useRef<Blob[]>([]);
   const liveAudioStreamRef = useRef<LiveAudioStream | null>(null);
   const localVoiceRef = useRef<LocalVoiceCapture | null>(null);
+  const bargeInMonitorRef = useRef<BargeInMonitor | null>(null);
+  const bargedInRef = useRef(false);
   const vadTimerRef = useRef<number | null>(null);
   const vadAudioCtxRef = useRef<AudioContext | null>(null);
   const isOpenRef = useRef(isOpen);
@@ -142,6 +145,9 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
 
   const stopMicrophone = (discard = false) => {
     cleanupVad();
+    const monitor = bargeInMonitorRef.current;
+    bargeInMonitorRef.current = null;
+    monitor?.stop();
     const local = localVoiceRef.current;
     localVoiceRef.current = null;
     if (local) {
@@ -170,6 +176,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
   const handleSendCommand = async (rawTranscript?: string) => {
     const text = (rawTranscript ?? inputText).trim();
     if (!text || processing) return;
+    bargedInRef.current = false;
 
     const nowTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     setTurns((prev) => [
@@ -252,7 +259,27 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
       }
 
       if (speechOutEnabled && liveModeRef.current !== 'discreet') {
-        await speakText(replyText, 'pt-BR');
+        // Microfone separado durante o TTS: fala do usuário interrompe a
+        // resposta e já reabre a captura (barge-in sem mandar áudio à nuvem).
+        const monitor = new BargeInMonitor({
+          onLog: appendVoiceLog,
+          onBargeIn: () => {
+            bargedInRef.current = true;
+            stopSpeaking();
+            void live.bargeIn().catch(() => {
+              // best-effort: o próximo turno já cancela o anterior
+            });
+            if (isOpenRef.current) startMicrophone(true);
+          },
+        });
+        bargeInMonitorRef.current = monitor;
+        try {
+          await monitor.start();
+          await speakText(replyText, 'pt-BR');
+        } finally {
+          monitor.stop();
+          if (bargeInMonitorRef.current === monitor) bargeInMonitorRef.current = null;
+        }
       }
 
       if (navigateTab) {
@@ -261,7 +288,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
         } else if (onNavigate) {
           onNavigate(navigateTab);
         }
-      } else if (isOpenRef.current && autoListenOnOpen) {
+      } else if (isOpenRef.current && autoListenOnOpen && !bargedInRef.current) {
         // Ciclo contínuo mãos-livres: volta a escutar automaticamente após responder
         startMicrophone(true);
       }

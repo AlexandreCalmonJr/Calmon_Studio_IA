@@ -42,7 +42,7 @@ Fontes completas no [Anexo B](#anexo-b--fontes).
 | Troca de modo por voz | `assistantHudEngine.ts` → `detectModeSwitchIntent` | "abrir modo Studio", "voltar ao assistente" | Só 2 destinos; sem confiança, sem confirmação |
 | Wake word | `src/services/voice/voiceCompanion.ts` → `detectWakeWord` | Variações fonéticas PT-BR, nome customizado, comando embutido | Só detecta; não classifica intenção nem resolve slots |
 | Captura de voz | `src/features/assistant/AssistantHudView.tsx` | Web Speech API, transcrição ao vivo, execução do comando | Depende do navegador; sem sessão contínua server-side |
-| Voz mãos-livres | `src/features/companion/VoiceLiveHudModal.tsx` | Sessão Live por WebSocket (`liveSessionClient`) com texto/controle, barge-in, modo discrição e streaming de áudio (`live.audio.begin/chunk/end/cancel`); caminho local captura PCM16 via AudioWorklet (`pcmCapture.ts`) com VAD por RMS, parciais do faster-whisper (`live.audio.partial`) e TTS Kokoro em streaming por sentença; `MediaRecorder` + `/voice/transcribe` ficam como fallback | VAD ainda por energia (semântico pendente) |
+| Voz mãos-livres | `src/features/companion/VoiceLiveHudModal.tsx` | Sessão Live por WebSocket (`liveSessionClient`) com texto/controle, barge-in, modo discrição e streaming de áudio (`live.audio.begin/chunk/end/cancel`); caminho local captura PCM16 via AudioWorklet (`pcmCapture.ts`) com VAD por RMS, parciais do faster-whisper (`live.audio.partial`), TTS Kokoro em streaming por sentença e barge-in automático por RMS durante o playback (`bargeInMonitor.ts`, com gate de AEC); `MediaRecorder` + `/voice/transcribe` ficam como fallback | VAD ainda por energia (semântico pendente) |
 | Streaming de resposta | `src/services/assistant/assistantStream.ts` | SSE de `/assistant/command/stream` | Texto/áudio em pipeline separado do Live |
 
 ### 2.2 Maestro e agentes
@@ -746,6 +746,7 @@ sob o prefixo `/control-plane`. O Modo Assistente consome o mesmo pipeline do Ch
 | P4 | Captura PCM16 local (`audio/pcm;rate=16000`) via AudioWorklet, WAV montado no servidor (`liveAudioPcm.ts`) e VAD por RMS sem blobs | ✅ |
 | P4 | Parciais do faster-whisper no worker a cada ~500 ms (janela de 8 s) via `live.audio.partial`, sem disparar nuvem | ✅ |
 | P4 | TTS local em streaming por sentença (`speechStreamPlayer.ts`, concorrência 2, barge-in limpa a fila) | ✅ |
+| P4 | Barge-in automático durante o playback (`bargeInMonitor.ts`): 3 frames RMS de 100 ms, sem enviar o eco do TTS ao STT e desligado sem AEC | ✅ |
 | P4 | Cliente/HUD: caminho local `LocalVoiceCapture`, com `MediaRecorder`/`/voice/transcribe` como fallback | ✅ |
 | P4 | Worker Python: `faster-whisper` nos requirements e modo offline (`local_files_only`) por padrão | ✅ |
 | P4 | WebRTC full-duplex nativo (codecs, jitter buffer, SFU) | ⏭️ descartado para loopback; LiveKit só para acesso remoto |
@@ -778,7 +779,10 @@ assistente, e o `VoiceLiveHudModal` já usa esse canal como transporte primário
 texto/controle (com `LiveSessionClient` + `useLiveAssistantSession`). O áudio
 full-duplex roda **local**: PCM16 16 kHz via AudioWorklet → WAV no servidor →
 transcrição final no worker (faster-whisper), com parciais de ~500 ms e TTS Kokoro
-em streaming por sentença. O caminho HTTP (`MediaRecorder` + `/voice/transcribe`)
+em streaming por sentença. Durante o TTS, um monitor PCM16 separado detecta fala
+do usuário por RMS e interrompe a resposta sem enviar o eco ao STT; sem AEC
+reportado pelo navegador, a interrupção fica no botão/Esc. O caminho HTTP
+(`MediaRecorder` + `/voice/transcribe`)
 continua como fallback quando AudioWorklet/WS/worker não estão disponíveis. WebRTC
 foi descartado para loopback; LiveKit self-hosted só será reavaliado se surgir
 acesso remoto/multi-dispositivo. O catálogo de módulos do servidor
