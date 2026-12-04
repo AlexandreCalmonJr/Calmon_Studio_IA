@@ -50,7 +50,10 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 │   ├── integrationsEngine.ts         # Conectores externos (GitHub, Figma, etc.)
 │   └── brain/                        # Núcleo do Cérebro SQLite WAL + OpenClaw/Hermes/GrokBot
 │       ├── models.ts                 # DDL completo (22 tabelas + índices) e tipos do Cérebro
-│       ├── sqliteBrainStore.ts       # Driver transacional node:sqlite, migrações seguras, backups e .jarvis-pack
+│       ├── sqliteBrainStore.ts       # Fachada concreta do Cérebro (374 linhas): identidade, saúde e delegação
+│       ├── brainStoreFacade.ts       # Delegações públicas por domínio para os repositórios SQLite
+│       ├── sqliteBrainSchema.ts      # DDL, migrations versionadas, recuperação de corrupção e seeds
+│       ├── repos/                    # Repositórios por domínio (auth, chat, vault, packs, agentes, perfis, transferência, MCP, manutenção)
 │       ├── workspaceMemoryStore.ts   # Memória editável MEMORY.md / SOUL.md + busca híbrida FTS5 + vetores + confinamento
 │       ├── sessionLaneQueue.ts       # Fila serial por sessão (single-writer lane queue)
 │       ├── pythonWorkerBridge.ts     # Ponte Node -> Worker Python local/remoto

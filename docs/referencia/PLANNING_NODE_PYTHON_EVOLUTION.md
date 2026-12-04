@@ -103,7 +103,7 @@ O projeto já tem uma arquitetura **híbrida correta**: Node como orquestrador/B
 | ND-E | Sem headers de segurança no Express | nenhum `X-Content-Type-Options`/`Referrer-Policy`/HSTS no server | Média |
 | ND-F | SQLite síncrono (`DatabaseSync`) no event loop | `server/brain/sqliteBrainStore.ts:13` | Média |
 | ND-G | Supervisor não faz probe contínuo; 3 falhas → desiste até reiniciar o Node | `pythonSidecarSupervisor.ts:199-214, 246-249` | Média |
-| ND-H | God files dificultam teste/evolução | `chatRouter.ts` 1.755 linhas; `sqliteBrainStore.ts` 1.880; `serverState.ts` 1.615 | Baixa |
+| ND-H | God files dificultam teste/evolução | `serverState.ts` 1.719 linhas; `AssistantHudView.tsx` 2.463; `sqliteBrainStore.ts` já fatiado (374 + `repos/*`) | Baixa |
 | ND-I | Duplicação de regra entre camadas | `buildYouTubeEmbedUrl` em `server/media/musicResolver.ts` e `src/services/assistant/musicIntent.ts` | Baixa |
 | ND-J | Build com chunk grande, sem code splitting manual | aviso do Vite no `npm run build` | Baixa |
 
