@@ -36,12 +36,13 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | A-12 | Baixa | `npm audit --omit=dev` acusava 2 moderadas: `exceljs@4.4.0` → `uuid < 11.1.1` (GHSA-w5hq-g745-h8pq, buffer bounds em v3/v5/v6). O ExcelJS usa apenas `uuid.v4`, mas o advisory seguia no relatório. | Adicionado `overrides` no `package.json` fixando `uuid ^11.1.1` sob `exceljs`; lockfile atualizado, `npm audit --omit=dev` passou a 0 vulnerabilidades e o round-trip de `.xlsx` foi validado (geração/leitura) além dos testes focados. |
 | A-13 | Baixa | `capabilities.ts` tinha 2.262 linhas e 80 capacidades em um único arquivo, concentrando navegação, mídia, agentes, governança e sistema; qualquer mudança de domínio gerava conflito de merge e revisão ampla. | Registro e helpers extraídos para `capabilityRegistry.ts` (77 linhas) e as 80 definições divididas em `capabilities/*.ts` por domínio (12 arquivos, todos < 550 linhas). `capabilities.ts` virou fachada de 29 linhas que preserva a API pública e a ordem do manifesto. Ordem e IDs conferidos contra o HEAD, `typecheck:server`, 224 testes e `contract:check` verdes. |
 | A-14 | Baixa | `assistantRouter.ts` tinha 1.764 linhas: pipeline do Maestro (`handleAssistantCommand`), rotas de automações/webhook/outbox e rotas de sessões, segurança e mobile no mesmo arquivo. | Pipeline extraído para `assistantCommandHandler.ts` (782 linhas) com contexto injetado (`db`, `offlineBrain`, `store`); mídia para `assistantMediaCommand.ts` (123); automações, webhook assinado, outbox e aprovação para `assistantAutomationRoutes.ts` (243). O router ficou com 621 linhas; as 40 rotas foram conferidas por conjunto contra o HEAD, com `typecheck:server`, 224 testes e `contract:check` verdes. |
+| A-15 | Baixa | `sqliteBrainStore.ts` tinha 2.294 linhas e misturava schema/migrações, perfis multi-brain, dispositivos pareados, transferência/backup, workspaces/MCP, estado operacional, chat, auth e runs duráveis, dificultando revisão e teste por domínio. | Schema, migrations e abertura extraídos para `sqliteBrainSchema.ts` (362 linhas); perfis/dispositivos para `repos/brainProfilesRepo.ts` (284); sync/exportação/backup/auditoria para `repos/brainTransferRepo.ts` (577); workspaces/filas/MCP para `repos/workspaceMcpRepo.ts` (448); estado/retenção para `repos/maintenanceRepo.ts` (113). As delegações públicas foram para `brainStoreFacade.ts` (539) e o store concreto ficou com 374 linhas. `typecheck` (cliente+servidor), 224 testes, `contract:check` e `bench:sqlite` (p95 0,81 ms) verdes. |
 
 ## 3. Pendências confirmadas (não bloqueantes)
 
 | ID | Severidade | Pendência | Observação |
 | :--- | :--- | :--- | :--- |
-| P-01 | Média | 52 arquivos-fonte acima de 800 linhas (ex.: `AssistantHudView.tsx` 2463, `sqliteBrainStore.ts` 2294). | Refatoração incremental; não é regressão desta auditoria. `capabilities.ts` (A-13) e `assistantRouter.ts` (A-14) já foram fatiados. |
+| P-01 | Média | 51 arquivos-fonte acima de 800 linhas no código commitado (52 no working tree porque `Overview.tsx` local passou de 800); ex.: `AssistantHudView.tsx` 2.463, `serverState.ts` 1.719. | Refatoração incremental; não é regressão desta auditoria. `capabilities.ts` (A-13), `assistantRouter.ts` (A-14) e `sqliteBrainStore.ts` (A-15) já foram fatiados. |
 | P-06 | Planejada | Áudio do Live ainda em HTTP e WebRTC full-duplex nativo pendente. | Documentado em `PLANNING_ASSISTANT_STUDIO_LIVE.md` (P4). |
 
 ## 4. Pontos fortes verificados
@@ -67,8 +68,8 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 ## 5. Recomendações de próximo ciclo
 
 1. Continuar a quebra dos god files de maior risco de merge: `AssistantHudView`
-   e `sqliteBrainStore`; `capabilities` e `assistantRouter` já foram fatiados
-   (A-13/A-14).
+   e `serverState`; `capabilities`, `assistantRouter` e `sqliteBrainStore` já
+   foram fatiados (A-13/A-14/A-15).
 2. Seguir o [`ADR-004-RAG.md`](./ADR-004-RAG.md): manter o RAG nativo como padrão do chat
    e só ligar `/rag/query` se os critérios de corpus, nDCG@5/MRR, latência e testes
    forem cumpridos; caso contrário, remover o caminho experimental até 2027-06-30.
