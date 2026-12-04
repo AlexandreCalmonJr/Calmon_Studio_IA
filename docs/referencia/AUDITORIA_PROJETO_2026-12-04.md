@@ -33,13 +33,13 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | A-09 | Baixa | A fila de jobs do worker Python não era visível ao Node: o painel não mostrava profundidade nem jobs em execução. | `JobQueueManager.stats()` + `GET /jobs/stats` no worker (protegido pelo token interno), proxy cacheado por 5 s em `/system/metrics` (`python_worker_queue`) e KPI "Fila do Worker" no painel de diagnóstico. |
 | A-10 | Média | Não havia ADR formal do RAG: a decisão existia apenas como bullet do planejamento e a P-02 tratava `/rag/query` como se fosse o único RAG, ignorando o RAG nativo já ligado ao chat. | Registrado [`ADR-004-RAG.md`](./ADR-004-RAG.md): RAG nativo Node/SQLite é o oficial do chat (com citações e fallback offline); `/rag/query` do worker permanece opt-in, com critérios objetivos de qualidade/latência/testes e prazo de remoção em 2027-06-30. Planejamento e índice de documentação atualizados. |
 | A-11 | Baixa | Os bancos de runtime `.jarvis-brain/brain.db` e dois `workspaces/*/state.db` estavam versionados: apareciam como modificados a cada execução e podiam ser commitados por acidente. | `.gitignore` passou a cobrir `*.db` na raiz e nos workspaces; os três arquivos foram removidos do índice com `git rm --cached` (continuam no disco) e são recriados pelo store no boot. |
+| A-12 | Baixa | `npm audit --omit=dev` acusava 2 moderadas: `exceljs@4.4.0` → `uuid < 11.1.1` (GHSA-w5hq-g745-h8pq, buffer bounds em v3/v5/v6). O ExcelJS usa apenas `uuid.v4`, mas o advisory seguia no relatório. | Adicionado `overrides` no `package.json` fixando `uuid ^11.1.1` sob `exceljs`; lockfile atualizado, `npm audit --omit=dev` passou a 0 vulnerabilidades e o round-trip de `.xlsx` foi validado (geração/leitura) além dos testes focados. |
 
 ## 3. Pendências confirmadas (não bloqueantes)
 
 | ID | Severidade | Pendência | Observação |
 | :--- | :--- | :--- | :--- |
 | P-01 | Média | 45 arquivos acima de 800 linhas (ex.: `AssistantHudView.tsx` 2368, `capabilities.ts` 2155). | Refatoração incremental; não é regressão desta auditoria. |
-| P-05 | Baixa | `npm audit --omit=dev` reporta 2 moderadas (`exceljs` → `uuid < 11.1.1`). | Vulnerabilidade em `uuid` v3/v5/v6 com `buf`; o uso via ExcelJS é `v4`, sem caminho explorável conhecido. Acompanhar atualização do ExcelJS. |
 | P-06 | Planejada | Áudio do Live ainda em HTTP e WebRTC full-duplex nativo pendente. | Documentado em `PLANNING_ASSISTANT_STUDIO_LIVE.md` (P4). |
 
 ## 4. Pontos fortes verificados
@@ -71,6 +71,7 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
    forem cumpridos; caso contrário, remover o caminho experimental até 2027-06-30.
 3. Rodar `npm run bench:sqlite` no CI ou em cada release para detectar regressões
    de leitura do SQLite (p95 atual ≈ 1,3 ms, orçamento 20 ms).
-4. Reavaliar `exceljs`/`uuid` quando houver versão compatível; não usar
-   `npm audit fix --force` às cegas.
+4. Manter o `overrides` de `uuid` sob `exceljs` até o ExcelJS adotar uma versão
+   corrigida; ao atualizar, remover o override e confirmar `npm audit --omit=dev`
+   e o round-trip de `.xlsx`. Nunca usar `npm audit fix --force` às cegas.
 5. Manter o smoke e o E2E no CI para evitar regressões como as corrigidas aqui.
