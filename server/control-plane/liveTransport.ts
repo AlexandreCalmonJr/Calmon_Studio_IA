@@ -16,6 +16,7 @@ import {
   setLiveMuted,
 } from './liveSessionManager.ts';
 import type { LiveSessionState } from './types.ts';
+import { resolveVoiceNavigationAction } from '../voice/navigationIntent.ts';
 
 const OPEN = 1;
 const BARGE_IN_BUDGET_MS = 150;
@@ -141,12 +142,16 @@ export async function handleLiveMessage(
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
+        const navAction = resolveVoiceNavigationAction(prompt);
         send(ws, 'live.reply', {
           session_id: session.id,
           reply: String(result.reply || ''),
           control: result.control,
           disambiguation: result.disambiguation,
           pendingApproval: result.pendingApproval,
+          // Mantém paridade com /voice/converse: intenções de navegação faladas
+          // continuam acionando a troca de aba no cliente.
+          action: navAction ? { type: 'navigate', tab: navAction.tab } : null,
         });
       } catch (err) {
         if (controller.signal.aborted) return;

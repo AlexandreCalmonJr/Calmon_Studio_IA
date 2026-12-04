@@ -44,6 +44,24 @@ test('live.start cria sessão e live.text executa o pipeline do assistente', asy
   assert.ok(ws.sent.some((event) => event.type === 'live.thinking'));
   const reply = ws.sent.find((event) => event.type === 'live.reply');
   assert.equal(reply?.payload.reply, 'Abrindo o Design Studio.');
+  assert.equal(reply?.payload.action, null);
+});
+
+test('live.reply entrega a navegação com a mesma forma de /voice/converse', async () => {
+  resetControlPlaneState();
+  resetLiveTransport();
+  const ws = socket();
+  await handleLiveMessage(ws, { type: 'live.start', payload: {} }, { userId: 'u3' });
+  const sessionId = ws.sent.find((event) => event.type === 'live.started')?.payload.session.id as string;
+
+  await handleLiveMessage(
+    ws,
+    { type: 'live.text', payload: { session_id: sessionId, prompt: 'abre o chat' } },
+    { userId: 'u3', fetchAssistant: async () => ({ reply: 'Abrindo o Chat.' }) }
+  );
+
+  const reply = ws.sent.find((event) => event.type === 'live.reply');
+  assert.deepEqual(reply?.payload.action, { type: 'navigate', tab: 'chat' });
 });
 
 test('barge-in interrompe, mute/mode mudam o estado e stop encerra', async () => {
