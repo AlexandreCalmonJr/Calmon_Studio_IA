@@ -1,0 +1,67 @@
+# Auditoria do projeto — 04/12/2026
+
+Auditoria técnica do repositório `Frontend_JarvisHub` cobrindo build, tipagem,
+testes Node/Python, E2E, contratos, segurança e pendências documentadas.
+
+## 1. Escopo executado
+
+| Verificação | Comando | Resultado |
+| :--- | :--- | :--- |
+| Tipagem do cliente | `npm run typecheck` | ✅ |
+| Tipagem do servidor | `npm run typecheck:server` | ✅ |
+| Lint (TS + CSS + a11y) | `npm run lint` | ✅ 0 `!important`, ESLint sem erros |
+| Build de produção | `npm run build` | ✅ |
+| Testes de servidor | `npm run test:server` | ✅ 221/221 |
+| Testes de cliente | `npm run test:services` | ✅ 171/171 |
+| Testes Python | `npm run test:python` | ✅ 45/45 |
+| E2E Playwright | `npm run test:e2e` | ✅ 8/8 (após correção do locator) |
+| Contratos Node ↔ Python | `npm run contract:check` | ✅ (após correção do comparador) |
+| Smoke do Control Plane | `npm run smoke:control-plane` | ✅ 11/11 (execução anterior) |
+
+## 2. Correções aplicadas
+
+| ID | Severidade | Achado | Correção |
+| :--- | :--- | :--- | :--- |
+| A-01 | Alta | `/health` do worker Python perdeu `python_version`, `data_dir`, `storage` e `sidecar` em refatoração anterior; 4 testes pytest falhavam. | Campos restaurados em `services/python-worker/app/main.py`, mantendo `/health` sem segredos. |
+| A-02 | Alta (segurança) | Upgrade WebSocket aceitava sessão via `?session_token=`/`?token=`, que vaza em logs, histórico e proxies. | Removido o fallback de query string em `server/security/serverHardening.ts`; autenticação agora só por cookie, `x-jarvis-session` ou `Bearer`. Teste atualizado para exigir rejeição. |
+| A-03 | Média | `npm run contract:check` falhava no Windows apenas por CRLF vs LF nos tipos gerados. | `scripts/contract-gen.mjs` normaliza EOL antes de comparar; o contrato real continua idêntico. |
+| A-04 | Média | E2E de música/voz procurava placeholder antigo (`Digite um comando`), que não existe mais no HUD. | Teste passou a usar o `aria-label` real (`Mensagem para …`), mais estável a mudanças de texto. |
+
+## 3. Pendências confirmadas (não bloqueantes)
+
+| ID | Severidade | Pendência | Observação |
+| :--- | :--- | :--- | :--- |
+| P-01 | Média | 45 arquivos acima de 800 linhas (ex.: `AssistantHudView.tsx` 2368, `capabilities.ts` 2155). | Refatoração incremental; não é regressão desta auditoria. |
+| P-02 | Média | RAG não está ligado ao chat e não há ADR registrado. | Decisão de produto pendente (ligar após embeddings reais ou remover). |
+| P-03 | Baixa | p95 de leitura SQLite < 20 ms sem benchmark/medição contínua. | Adicionar benchmark versionado antes de marcar como concluído. |
+| P-04 | Baixa | Painel dedicado de latência/erro/fila inexistente. | Métricas existem no Control Plane; falta superfície visual. |
+| P-05 | Baixa | `npm audit --omit=dev` reporta 2 moderadas (`exceljs` → `uuid < 11.1.1`). | Vulnerabilidade em `uuid` v3/v5/v6 com `buf`; o uso via ExcelJS é `v4`, sem caminho explorável conhecido. Acompanhar atualização do ExcelJS. |
+| P-06 | Planejada | Áudio do Live ainda em HTTP e WebRTC full-duplex nativo pendente. | Documentado em `PLANNING_ASSISTANT_STUDIO_LIVE.md` (P4). |
+| P-07 | Informativa | `.jarvis-brain/*.db` aparecem modificados no git. | Runtime local; permanecem fora dos commits, como combinado. |
+
+## 4. Pontos fortes verificados
+
+- Segurança de autenticação: senhas com `scrypt`, comparações com
+  `timingSafeEqual`, rate limit em login/registro/bootstrap, CSRF para escrita
+  por cookie e sessão obrigatória em todas as envs.
+- Nenhum `.env` ou segredo versionado; `.gitignore` cobre runtime, `dist`,
+  `release`, `test-results` e modelos.
+- Nenhum `eval`/`new Function` no cliente. O único `dangerouslySetInnerHTML`
+  usa SVG estático do servidor (`buildProfessorLesson`), sem interpolação de
+  entrada do usuário.
+- Execução de comandos administrativos remotos é allowlistada e ações de nível
+  2 exigem aprovação consumida no servidor.
+- Contratos Node ↔ Python são gerados e verificados no CI local.
+- E2E cobre acessibilidade (axe-core), assistente, mobile companion, Studio,
+  31 rotas e smoke.
+
+## 5. Recomendações de próximo ciclo
+
+1. Priorizar a quebra dos god files com maior risco de merge: `AssistantHudView`,
+   `assistantRouter`, `capabilities` e `sqliteBrainStore`.
+2. Registrar o ADR do RAG (D1) e, se a decisão for ligar, integrar `/rag/query`
+   ao assistente com citação de fontes.
+3. Criar benchmark de leitura SQLite e publicar p95 no painel de saúde.
+4. Reavaliar `exceljs`/`uuid` quando houver versão compatível; não usar
+   `npm audit fix --force` às cegas.
+5. Manter o smoke e o E2E no CI para evitar regressões como as corrigidas aqui.

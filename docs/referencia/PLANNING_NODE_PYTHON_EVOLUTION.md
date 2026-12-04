@@ -446,23 +446,23 @@ Qualquer gate vermelho bloqueia merge.
 - [x] `npm run contract:gen` reproduzível
 - [x] Cliente tipado sem `any` (`callPythonWorkerRoute`)
 - [x] Teste de contrato quebra ao renomear campo (`contract:check` + `contract.test.ts`)
-- [x] ≥ 25 testes pytest verdes (42)
+- [x] ≥ 25 testes pytest verdes (45)
 - [x] `buildYouTubeEmbedUrl` em um único módulo
 - [x] Limites de body por rota (2 MB padrão / 15 MB áudio e mídia)
 - [x] Sidecar leve declarado como fallback (`kind: "light"` no `/health`)
 
 ### Onda 2
-- [ ] ADR do RAG registrado
-- [ ] Embeddings reais com warmup
-- [ ] Semáforo de concorrência ativo
-- [ ] SIGTERM encerra limpo
-- [ ] Worker reinicia sozinho após kill
-- [ ] p95 de leitura SQLite < 20 ms
+- [ ] ADR do RAG registrado (decidir ligar no chat ou remover; `/rag/query` ainda não é chamado pelo assistente)
+- [x] Embeddings reais com warmup (`all-MiniLM-L6-v2` quando instalado; fallback determinístico de 384 dimensões)
+- [x] Semáforo de concorrência ativo (`BoundedSemaphore(2)` em TTS e STT)
+- [x] SIGTERM encerra limpo (`lifespan` encerra a fila de jobs e o supervisor drena conexões)
+- [x] Worker reinicia sozinho após kill (probe contínuo + backoff 1s → 5s → 15s → 60s)
+- [ ] p95 de leitura SQLite < 20 ms (sem medição contínua/benchmark versionado)
 
 ### Onda 3
-- [ ] `/jobs` funcionando para transcrição
-- [ ] Nenhum arquivo > 800 linhas
-- [ ] Bundle inicial < 350 KB gzip
-- [ ] Painel com latência/erro/fila
-- [ ] E2E música/voz verde
-- [ ] Runbook publicado
+- [x] `/jobs` funcionando para transcrição (`POST /jobs` com `voice_transcribe`, `rag_ingest` e AST)
+- [ ] Nenhum arquivo > 800 linhas (45 arquivos acima do limite no momento da auditoria)
+- [x] Bundle inicial < 350 KB gzip (~286 KB gzip no build auditado)
+- [ ] Painel com latência/erro/fila (métricas existem no Control Plane, mas sem painel dedicado)
+- [x] E2E música/voz verde (8/8 no Playwright após corrigir o locator do HUD)
+- [x] Runbook publicado (`docs/guias/runbook-operacional.md`)

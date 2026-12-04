@@ -113,11 +113,19 @@ class OpenClawSyncRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict[str, Any]:
+    # Diagnóstico sem segredos: caminhos, capacidades e limites configurados.
+    # Os campos abaixo são consumidos por testes, painel e runbook; não remover
+    # sem atualizar os consumidores.
     return {
         "status": "online",
         "kind": "full",
         "service": settings.service_name,
         "version": __version__,
+        "python_version": sys.version.split()[0],
+        "data_dir": str(settings.data_dir),
+        "max_body_bytes": settings.max_request_bytes,
+        "storage": store.diagnostics(),
+        "sidecar": voice_sidecar.capabilities(),
         "uptime_seconds": int(time.time() - STARTED_AT),
     }
 

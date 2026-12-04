@@ -1,6 +1,18 @@
+/**
+ * Captura screenshots responsivos do HUD do assistente e despeja geometria
+ * útil para depurar layout. Requer o app rodando em BASE_URL.
+ *
+ * Uso: BASE_URL=http://127.0.0.1:3000 node scripts/dev/screenshot-responsive.mjs
+ * Saída: SHOT_DIR (padrão: <tmp>/jarvis-screenshots).
+ */
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
 import { chromium, request as pwRequest } from 'playwright';
 
-const base = 'http://127.0.0.1:3000';
+const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const outDir = process.env.SHOT_DIR || path.join(os.tmpdir(), 'jarvis-screenshots');
+fs.mkdirSync(outDir, { recursive: true });
 const uname = `shot_${Date.now().toString(36)}`;
 const req = await pwRequest.newContext({ baseURL: base });
 const reg = await req.post('/api/v1/auth/register-personal', {
@@ -24,7 +36,7 @@ for (const [w, h, name] of [
   const skip = page.getByRole('button', { name: 'Fechar boas-vindas' });
   if (await skip.isVisible().catch(() => false)) await skip.click();
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: `C:/Users/Administrator/AppData/Local/Temp/opencode/${name}.png`, fullPage: false });
+  await page.screenshot({ path: path.join(outDir, `${name}.png`), fullPage: false });
   const info = await page.evaluate(() => {
     const root = document.querySelector('.calmon-hud-root');
     const stage = document.querySelector('.calmon-hud-stage');
