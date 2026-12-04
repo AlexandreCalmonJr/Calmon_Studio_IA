@@ -35,6 +35,15 @@ export interface PythonWorkerSchemas {
     status: string;
     type: string;
   };
+  JobQueueStats: {
+    completed: number;
+    failed: number;
+    max_records: number;
+    max_workers: number;
+    queued: number;
+    running: number;
+    tracked_jobs: number;
+  };
   JobStatusResponse: {
     created_at: number;
     error?: string | null;
@@ -113,6 +122,11 @@ export interface PythonWorkerRoutes {
     method: "POST";
     request: PythonWorkerSchemas['JobCreateRequest'];
     response: unknown;
+  };
+  "/jobs/stats": {
+    method: "GET";
+    request: undefined;
+    response: PythonWorkerSchemas['JobQueueStats'];
   };
   "/jobs/{job_id}": {
     method: "GET";

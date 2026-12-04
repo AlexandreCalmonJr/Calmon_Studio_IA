@@ -13,7 +13,7 @@ import {
 import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
 import { requireRole, validateSafeExternalUrl } from '../security/serverHardening.ts';
 import { resolvePythonWorkerUrl } from '../python_sidecar/workerEndpoint.ts';
-import { getPythonWorkerMetrics } from '../brain/pythonWorkerHttpClient.ts';
+import { getPythonWorkerMetrics, getPythonWorkerQueueStats } from '../brain/pythonWorkerHttpClient.ts';
 import {
   createCoreReadScenarios,
   runReadBenchmark,
@@ -88,11 +88,13 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     });
   });
 
-  router.get('/system/metrics', requireAuth, (_req: Request, res: Response) => {
+  router.get('/system/metrics', requireAuth, async (_req: Request, res: Response) => {
+    const pythonWorkerQueue = await getPythonWorkerQueueStats();
     res.json({
       uptime_seconds: Math.floor((Date.now() - BOOT_TIME) / 1000),
       python_sidecar: getRegisteredSidecarStatus(),
       python_worker_metrics: getPythonWorkerMetrics(),
+      python_worker_queue: pythonWorkerQueue,
       route_metrics: getRouteMetricsSnapshot(),
       sqlite_read_latency: getSqliteReadLatency(),
     });

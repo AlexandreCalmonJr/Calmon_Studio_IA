@@ -310,6 +310,27 @@ class JobStatusResponse(BaseModel):
     updated_at: float
 
 
+class JobQueueStats(BaseModel):
+    max_workers: int
+    max_records: int
+    tracked_jobs: int
+    queued: int
+    running: int
+    completed: int
+    failed: int
+
+
+@app.get(
+    "/jobs/stats",
+    dependencies=[Depends(verify_internal_token)],
+    response_model=JobQueueStats,
+    operation_id="getWorkerJobQueueStats",
+)
+def get_worker_job_queue_stats() -> JobQueueStats:
+    """Profundidade e estado da fila em memória para o painel de diagnóstico."""
+    return JobQueueStats(**job_queue.stats())
+
+
 @app.post(
     "/jobs",
     dependencies=[Depends(verify_internal_token)],

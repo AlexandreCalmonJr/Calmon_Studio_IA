@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, AlertTriangle, Clock, Database, RefreshCw, ServerCog } from 'lucide-react';
+import { Activity, AlertTriangle, Clock, Database, ListOrdered, RefreshCw, ServerCog } from 'lucide-react';
 
 interface RouteMetric {
   route: string;
@@ -25,10 +25,22 @@ interface PythonWorkerMetrics {
   lastFailureAt: number | null;
 }
 
+interface PythonWorkerQueueStats {
+  max_workers: number;
+  max_records: number;
+  tracked_jobs: number;
+  queued: number;
+  running: number;
+  completed: number;
+  failed: number;
+  measured_at: number;
+}
+
 interface SystemMetrics {
   uptime_seconds: number;
   python_sidecar: SidecarStatus | null;
   python_worker_metrics: PythonWorkerMetrics;
+  python_worker_queue: PythonWorkerQueueStats | null;
   route_metrics: RouteMetric[];
   sqlite_read_latency: {
     measuredAt: string;
@@ -117,6 +129,7 @@ export const RuntimeMetricsPanel: React.FC = () => {
   const sidecarLabel = sidecar ? SIDECAR_LABELS[sidecar.state] ?? sidecar.state : 'Desconhecido';
   const sidecarHealthy = sidecar?.state === 'running' || sidecar?.state === 'external';
   const sqliteP95 = metrics?.sqlite_read_latency?.overallP95Ms ?? null;
+  const queue = metrics?.python_worker_queue;
 
   const cards = [
     {
@@ -163,13 +176,28 @@ export const RuntimeMetricsPanel: React.FC = () => {
       color: sidecarHealthy ? '#4ade80' : sidecar ? '#fbbf24' : 'var(--text-muted)',
       icon: <ServerCog size={17} />,
     },
+    {
+      label: 'Fila do Worker',
+      value: queue ? `${queue.queued}` : '—',
+      hint: queue
+        ? `${queue.running}/${queue.max_workers} em execução · ${queue.completed} concluído(s)`
+        : 'Worker offline ou sem amostra',
+      color: queue
+        ? queue.queued > queue.max_workers * 2
+          ? '#f87171'
+          : queue.queued > 0
+            ? '#fbbf24'
+            : '#4ade80'
+        : 'var(--text-muted)',
+      icon: <ListOrdered size={17} />,
+    },
   ];
 
   return (
     <section className="jarvis-settings-section" aria-labelledby="runtime-metrics-title">
       <h3 className="jarvis-settings-section__title" id="runtime-metrics-title">
         <Activity size={14} color="var(--accent-light)" />
-        <span>Métricas de Runtime (Latência &amp; Erros)</span>
+        <span>Métricas de Runtime (Latência, Erros &amp; Fila)</span>
       </h3>
 
       <div className="jarvis-settings-card">

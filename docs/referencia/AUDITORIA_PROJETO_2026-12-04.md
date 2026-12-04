@@ -13,7 +13,7 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | Build de produção | `npm run build` | ✅ |
 | Testes de servidor | `npm run test:server` | ✅ 224/224 |
 | Testes de cliente | `npm run test:services` | ✅ 171/171 |
-| Testes Python | `npm run test:python` | ✅ 46/46 |
+| Testes Python | `npm run test:python` | ✅ 48/48 |
 | E2E Playwright | `npm run test:e2e` | ✅ 8/8 (após correção do locator) |
 | Contratos Node ↔ Python | `npm run contract:check` | ✅ (após correção do comparador) |
 | Smoke do Control Plane | `npm run smoke:control-plane` | ✅ 11/11 (execução anterior) |
@@ -30,6 +30,7 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | A-06 | Média | Job `rag_ingest` chamava `store.ingest_document(...)` com argumentos posicionais, mas a assinatura é keyword-only; o job falhava com `TypeError` em runtime. | Chamada convertida para argumentos nomeados e coberta por teste de integração em `tests/test_jobs.py`. |
 | A-07 | Baixa | Os endpoints `/system/metrics` e `/system/health/details` existiam, mas nenhum componente do cliente os consumia: não havia superfície visual para latência/erros. | Adicionado `RuntimeMetricsPanel` em Servidor & Cérebro → Diagnóstico, com KPIs (uptime, latência média, erros HTTP, sidecar/worker) e tabela de rotas mais chamadas; atualiza a cada 15s sem sair da instância. |
 | A-08 | Baixa | A meta de p95 de leitura do SQLite (< 20 ms) não tinha benchmark reprodutível nem medição contínua, então não havia como detectar regressão. | Criado `npm run bench:sqlite` (banco temporário, 120 sessões/1.800 mensagens/2.000 logs/500 tarefas) e amostra cacheada de leitura exposta em `/system/metrics` como `sqlite_read_latency`; p95 publicado no painel de diagnóstico com orçamento explícito. Medição atual: p95 geral ≈ 1,3 ms. |
+| A-09 | Baixa | A fila de jobs do worker Python não era visível ao Node: o painel não mostrava profundidade nem jobs em execução. | `JobQueueManager.stats()` + `GET /jobs/stats` no worker (protegido pelo token interno), proxy cacheado por 5 s em `/system/metrics` (`python_worker_queue`) e KPI "Fila do Worker" no painel de diagnóstico. |
 
 ## 3. Pendências confirmadas (não bloqueantes)
 
@@ -37,7 +38,6 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 | :--- | :--- | :--- | :--- |
 | P-01 | Média | 45 arquivos acima de 800 linhas (ex.: `AssistantHudView.tsx` 2368, `capabilities.ts` 2155). | Refatoração incremental; não é regressão desta auditoria. |
 | P-02 | Média | RAG não está ligado ao chat e não há ADR registrado. | Decisão de produto pendente (ligar após embeddings reais ou remover). |
-| P-04 | Baixa | Profundidade da fila de jobs do worker Python não é exposta ao Node. | Latência e erros por rota já têm painel (A-07); a fila exigiria um endpoint de `stats()` no worker e um proxy autenticado no Node. |
 | P-05 | Baixa | `npm audit --omit=dev` reporta 2 moderadas (`exceljs` → `uuid < 11.1.1`). | Vulnerabilidade em `uuid` v3/v5/v6 com `buf`; o uso via ExcelJS é `v4`, sem caminho explorável conhecido. Acompanhar atualização do ExcelJS. |
 | P-06 | Planejada | Áudio do Live ainda em HTTP e WebRTC full-duplex nativo pendente. | Documentado em `PLANNING_ASSISTANT_STUDIO_LIVE.md` (P4). |
 | P-07 | Informativa | `.jarvis-brain/*.db` aparecem modificados no git. | Runtime local; permanecem fora dos commits, como combinado. |
@@ -55,6 +55,8 @@ testes Node/Python, E2E, contratos, segurança e pendências documentadas.
 - Execução de comandos administrativos remotos é allowlistada e ações de nível
   2 exigem aprovação consumida no servidor.
 - Contratos Node ↔ Python são gerados e verificados no CI local.
+- Diagnóstico cobre latência/erros por rota, p95 de leitura do SQLite e
+  profundidade/estado da fila do worker Python, sem expor segredos.
 - Worker Python não envia telemetria externa: ChromaDB configurado com
   `anonymized_telemetry=False` e sem warnings de dependência no startup.
 - E2E cobre acessibilidade (axe-core), assistente, mobile companion, Studio,
