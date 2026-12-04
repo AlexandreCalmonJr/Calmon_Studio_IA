@@ -42,7 +42,7 @@ Fontes completas no [Anexo B](#anexo-b--fontes).
 | Troca de modo por voz | `assistantHudEngine.ts` → `detectModeSwitchIntent` | "abrir modo Studio", "voltar ao assistente" | Só 2 destinos; sem confiança, sem confirmação |
 | Wake word | `src/services/voice/voiceCompanion.ts` → `detectWakeWord` | Variações fonéticas PT-BR, nome customizado, comando embutido | Só detecta; não classifica intenção nem resolve slots |
 | Captura de voz | `src/features/assistant/AssistantHudView.tsx` | Web Speech API, transcrição ao vivo, execução do comando | Depende do navegador; sem sessão contínua server-side |
-| Voz mãos-livres | `src/features/companion/VoiceLiveHudModal.tsx` | `MediaRecorder` + VAD por RMS em intervalo + `vadPauseMs` 0,7–4 s + loop | Latência alta; VAD por energia; sem barge-in real; sem tool calls durante a fala |
+| Voz mãos-livres | `src/features/companion/VoiceLiveHudModal.tsx` | Sessão Live por WebSocket (`liveSessionClient`) para texto/controle, barge-in e modo discrição; `MediaRecorder` + VAD por RMS + `/voice/transcribe`/`/voice/tts` como caminho de áudio e fallback | Áudio ainda em HTTP; VAD por energia; WebRTC full-duplex pendente |
 | Streaming de resposta | `src/services/assistant/assistantStream.ts` | SSE de `/assistant/command/stream` | Texto/áudio em pipeline separado do Live |
 
 ### 2.2 Maestro e agentes
@@ -676,10 +676,11 @@ Regras: máximo 3 iterações por especialista (5 para código); orçamento de t
 
 ### Fase 1 — Modo Live P0 (2–4 semanas)
 
-- Sessão full-duplex com token efêmero, WebRTC + fallback WS.
+- Sessão full-duplex com token efêmero, WebSocket + fallback texto (WebRTC pendente).
 - Barge-in, VAD + fim de turno semântico, legendas, fallback texto.
 - Comandos universais (cancelar, desfaz, repete, ajuda, modo discrição).
-- Migrar `VoiceLiveHudModal` para a nova sessão (mantendo o gravador como fallback).
+- `VoiceLiveHudModal` migrado para a sessão Live (WS como transporte primário;
+  gravador + HTTP como caminho de áudio e fallback).
 
 **Saída:** latência p95 ≤ 1,5 s; barge-in ≤ 150 ms; 0 sessão muda.
 
@@ -762,15 +763,14 @@ executar pelo gateway. Capacidades de autoelevação/contenção global
 Resultados pendentes de aprovação ou negados voltam ao modelo como dados
 estruturados, e o streaming emite eventos `tool` (start/done).
 
-**Pendências conscientes:** o transporte WS do Live já cobre controle de sessão,
+**Pendências conscientes:** o transporte WS do Live cobre controle de sessão,
 turnos de texto, barge-in, mute, modo e stop via `/ws`, reutilizando o pipeline do
-assistente. O `VoiceLiveHudModal` ainda opera no ciclo HTTP antigo
-(`gravar → transcrever → responder → TTS`); migrá-lo para a sessão WS é o próximo
-passo de produto, mantendo o gravador como fallback. Áudio bruto continua no
-caminho HTTP de transcrição/TTS (`live.audio` responde `live.fallback`), e o
-WebRTC full-duplex nativo segue como evolução pendente. O catálogo de módulos do
-servidor (`server/control-plane/studioModules.ts`) espelha o do cliente e deve
-acompanhar novos módulos.
+assistente, e o `VoiceLiveHudModal` já usa esse canal como transporte primário de
+texto/controle (com `LiveSessionClient` + `useLiveAssistantSession`). Áudio bruto
+continua no caminho HTTP de transcrição/TTS (`live.audio` responde
+`live.fallback`), e o WebRTC full-duplex nativo segue como evolução pendente. O
+catálogo de módulos do servidor (`server/control-plane/studioModules.ts`) espelha
+o do cliente e deve acompanhar novos módulos.
 
 ### 8.2 Como testar
 
@@ -781,12 +781,16 @@ npm install
 npm run typecheck:server        # server + control plane
 npm run typecheck               # cliente React
 npx tsx --test server/control-plane/*.test.ts   # foco no Control Plane
-npm run test:server             # regressão de servidor (esperado: 220/220)
+npm run test:server             # regressão de servidor (esperado: 221/221)
+npm run test:services           # cliente (inclui liveSessionClient, esperado: 171/171)
 ```
 
 Os testes do Control Plane cobrem catálogo/registry, política, gateway, undo,
 desambiguação, idempotência, tool-calling, golden set PT-BR, métricas, scheduler,
-memória longa e transporte Live.
+memória longa e transporte Live (incluindo a ação de navegação em `live.reply`).
+No cliente, `src/services/assistant/liveSessionClient.test.ts` exercita o
+WebSocket com um socket falso: sessão, texto, barge-in, mute, modo, fallback de
+áudio, queda de conexão e reabertura após `session_not_found`.
 
 **2. Subir o projeto**
 
@@ -843,8 +847,10 @@ npm run smoke:control-plane -- --username admin --password <SENHA>
 Ele cobre: `/auth/me`, catálogo de capacidades/comandos, execução de comando read,
 escrita reversível + undo, criação/recusa de aprovação, tick de proatividade,
 sumarização/listagem de memória longa e o ciclo Live (`start`, `text`, `barge_in`,
-`mute`, `mode`, `audio`, `stop`). Use `--skip-ws` ou `--skip-mutating` para
-recortes; `--timeout <ms>` ajusta a espera (default 30 s).
+`mute`, `mode`, `audio`, `stop`). No turno Live de navegação ("abre o chat"), o
+smoke exige `action: { type: "navigate", tab: "chat" }` em `live.reply`. Use
+`--skip-ws` ou `--skip-mutating` para recortes; `--timeout <ms>` ajusta a espera
+(default 30 s).
 
 **4. Aprovação e undo no chat**
 
@@ -899,15 +905,29 @@ mensagens JSON:
 ```
 
 `live.text` reutiliza o pipeline do assistente (mesmo endpoint
-`/assistant/command`). `live.audio` responde `live.fallback` apontando para
+`/assistant/command`). A resposta `live.reply` carrega `reply`, `control`,
+`disambiguation`, `pendingApproval` e `action`; quando o turno é uma intenção de
+navegação falada, `action` vem no mesmo formato de `/voice/converse`
+(`{ "type": "navigate", "tab": "chat" }`), então o HUD troca de aba sem duplicar
+regras no cliente. `live.audio` responde `live.fallback` apontando para
 `/voice/transcribe` e `/voice/tts`, que seguem sendo o caminho de áudio atual.
+
+No cliente React, o transporte é encapsulado em
+`src/services/assistant/liveSessionClient.ts` (socket injetável, timeouts,
+barge-in e heartbeat) e exposto pelo hook `useLiveAssistantSession`. O HUD usa o
+WebSocket como caminho primário de texto/controle e só repete um turno por
+`/voice/converse` quando a falha aconteceu comprovadamente antes de o turno
+chegar ao pipeline (socket indisponível); queda no meio do turno ou timeout não
+disparam fallback para não duplicar ações.
 
 **8. UI**
 
 - **HUD do assistente** (`src/features/assistant/AssistantHudView.tsx`): cards de
   aprovação/undo, trilha de passos e "Parar tudo".
-- **Modo Live** (`src/features/companion/VoiceLiveHudModal.tsx`): sessão, legendas,
-  barge-in e modo discrição; o gravador continua como fallback.
+- **Modo Live** (`src/features/companion/VoiceLiveHudModal.tsx`): sessão via
+  WebSocket (`liveSessionClient`), legendas, barge-in e modo discrição; o
+  gravador + `/voice/transcribe`/`/voice/tts` continua como caminho de áudio e
+  fallback de texto quando o WS está indisponível.
 - **Central de Aprovações** e **Governança**: autonomia, kill switch e auditoria.
 
 ---
@@ -939,7 +959,8 @@ mensagens JSON:
 | P3 | Scheduler de proatividade (fila + tick) | M | proatividade | ✅ |
 | P3 | Memória longa sumarizada e persistida | M | SQLite | ✅ |
 | P3 | Transporte WS do Live (texto, barge-in, mute, modo, stop) | M | sessão Live | ✅ |
-| P3 | Migrar `VoiceLiveHudModal` para a sessão Live via WS (gravador como fallback) | M | transporte WS | ⏳ |
+| P3 | Migrar `VoiceLiveHudModal` para a sessão Live via WS (gravador como fallback) | M | transporte WS | ✅ |
+| P3 | `LiveSessionClient` + `useLiveAssistantSession` (socket injetável, heartbeat, fallback seguro) | M | transporte WS | ✅ |
 | P4 | WebRTC / speech-to-speech full-duplex nativo | G | transporte WS | ⏳ |
 | P4 | 7 especialistas restantes como templates com handoff (Live, Wake, Contexto, Memória, Proatividade, Agent Ops, Observabilidade) | G | catálogo | ⏳ |
 
@@ -1024,7 +1045,10 @@ Cenário: baixa confiança desambigua
 | `src/services/voice/voiceCompanion.ts` | `detectWakeWord` mantém variantes; exportar normalização e confiança |
 | `src/services/voice/commandRegistry.ts` *(novo)* | Registro único de comandos/slots/risco/confirmação |
 | `src/features/assistant/AssistantHudView.tsx` | Estados Live, legendas, cartões de ação, "assumir o controle", "parar tudo" |
-| `src/features/companion/VoiceLiveHudModal.tsx` | Migrar para sessão Live; manter gravador como fallback |
+| `src/features/companion/VoiceLiveHudModal.tsx` | Usa `LiveSessionClient`/`useLiveAssistantSession`; WS primário para texto/controle, HTTP para áudio e fallback |
+| `src/services/assistant/liveSessionClient.ts` *(novo)* | Cliente WS testável: sessão, texto, barge-in, mute, modo, fallback de áudio, heartbeat e reconexão |
+| `src/hooks/useLiveAssistantSession.ts` *(novo)* | Hook React com snapshot e métodos estáveis da sessão Live |
+| `server/voice/navigationIntent.ts` *(novo)* | Resolução compartilhada de navegação falada entre `/voice/converse` e `live.reply` |
 | `server/routes/assistantRouter.ts` | Reutilizar `planMultiAgentExecution` + `agentsList`; `/assistant/live/session`, `/assistant/live/tool`, `/assistant/commands` |
 | `server/services/streamOrchestrator.ts` | Fonte única de orquestração: Chat e Assistente usam o mesmo plano; catálogo por `role` |
 | `server/maestro/maestroEngine.ts` | Regex → `intent.classify` com fallback; manter `routeMaestroCommand` compatível |

@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Eye,
+  EyeOff,
   MessageSquare,
   Mic,
   MicOff,
@@ -12,6 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { sendVoiceTurn, synthesizeVoiceAudio, transcribeVoiceAudio } from '../../services/api';
+import {
+  LiveSessionError,
+  type LiveReply,
+} from '../../services/assistant/liveSessionClient';
+import { useLiveAssistantSession } from '../../hooks/useLiveAssistantSession';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { useOfflineQueue } from '../../shared/network/useOfflineQueue';
@@ -106,6 +113,34 @@ function readVoiceSettings(): {
   return { voice: 'female_1', speed: 1.0, model: 'edge_neural', vadPauseMs: 1500 };
 }
 
+let activeAudio: HTMLAudioElement | null = null;
+let activeAudioStop: (() => void) | null = null;
+
+/** Interrompe TTS neural e Web Speech (usado no barge-in). */
+export function stopSpeaking(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.speechSynthesis?.cancel();
+  } catch {
+    // ignore
+  }
+  const stop = activeAudioStop;
+  activeAudioStop = null;
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+    } catch {
+      // ignore
+    }
+    activeAudio = null;
+  }
+  try {
+    stop?.();
+  } catch {
+    // ignore
+  }
+}
+
 async function speakText(text: string, lang: 'pt-BR' | 'en-US'): Promise<void> {
   const prefs = readVoiceSettings();
   if (prefs.model !== 'webspeech') {
@@ -117,10 +152,17 @@ async function speakText(text: string, lang: 'pt-BR' | 'en-US'): Promise<void> {
       }).catch(() => null);
       if (neural && !neural.fallback && neural.audio_base64) {
         const audio = new Audio(`data:${neural.mime_type || 'audio/mpeg'};base64,${neural.audio_base64}`);
+        activeAudio = audio;
         await new Promise<void>((resolve) => {
-          audio.onended = () => resolve();
-          audio.onerror = () => resolve();
-          void audio.play().catch(() => resolve());
+          const done = () => {
+            if (activeAudio === audio) activeAudio = null;
+            if (activeAudioStop === done) activeAudioStop = null;
+            resolve();
+          };
+          activeAudioStop = done;
+          audio.onended = done;
+          audio.onerror = done;
+          void audio.play().catch(done);
         });
         return;
       }
@@ -171,6 +213,10 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
   const [voiceLogs, setVoiceLogs] = useState<string[]>([]);
   const [showLogs, setShowLogs] = useState(false);
 
+  const live = useLiveAssistantSession();
+  const liveModeRef = useRef(live.mode);
+  liveModeRef.current = live.mode;
+
   const recognitionRef = useRef<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingStreamRef = useRef<MediaStream | null>(null);
@@ -207,6 +253,14 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
     window.addEventListener('jarvis_voice_prefs_changed', syncVoicePref);
     return () => window.removeEventListener('jarvis_voice_prefs_changed', syncVoicePref);
   }, []);
+
+  useEffect(() => {
+    if (live.status === 'connected') {
+      appendVoiceLog('Live WS conectado ao /ws.');
+    } else if (live.status === 'error') {
+      appendVoiceLog('Live WS indisponível; usando fallback HTTP (/voice/converse).');
+    }
+  }, [live.status]);
 
   const stopMicrophone = () => {
     cleanupVad();
@@ -262,28 +316,66 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
 
     setProcessing(true);
     try {
-      const res = await sendVoiceTurn({
-        transcript: text,
-        practice_mode: 'general',
-      });
-      if (res.detected_wake_word) playJarvisChime();
+      let replyText = '';
+      let navigateTab: string | null = null;
+      let pendingApprovalTitle = '';
+
+      try {
+        // Transporte primário: sessão Live por WebSocket (`live.text` → `live.reply`).
+        const liveReply: LiveReply = await live.sendText(text);
+        replyText = liveReply.reply || 'Comando processado.';
+        if (liveReply.action?.type === 'navigate' && liveReply.action.tab) {
+          navigateTab = liveReply.action.tab;
+        }
+        const approval = liveReply.pendingApproval as
+          | { titlePt?: string; dryRunPreviewPt?: string }
+          | undefined;
+        if (approval) {
+          pendingApprovalTitle = approval.titlePt || approval.dryRunPreviewPt || 'ação sensível';
+        }
+      } catch (liveErr) {
+        if (liveErr instanceof LiveSessionError && liveErr.code === 'barge_in') {
+          appendVoiceLog('Turno Live interrompido por barge-in.');
+          return;
+        }
+        if (!(liveErr instanceof LiveSessionError) || !liveErr.canFallbackToHttp) {
+          throw liveErr;
+        }
+        // Fallback: só quando o turno comprovadamente não chegou ao pipeline.
+        appendVoiceLog(
+          `Live WS falhou (${liveErr.code}); repetindo por HTTP /voice/converse: ${liveErr.message}`
+        );
+        const fallback = await sendVoiceTurn({ transcript: text, practice_mode: 'general' });
+        if (fallback.detected_wake_word) playJarvisChime();
+        replyText = fallback.reply || 'Comando processado.';
+        if (fallback.action?.type === 'navigate' && fallback.action.tab) {
+          navigateTab = fallback.action.tab;
+        }
+      }
+
       setTurns((prev) => [
         ...prev,
         {
           id: `a_${Date.now()}`,
           role: 'assistant',
-          text: res.reply,
+          text: replyText,
           timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
-      if (speechOutEnabled) {
-        await speakText(res.reply, 'pt-BR');
+
+      if (pendingApprovalTitle) {
+        notify(`Aguardando aprovação: ${pendingApprovalTitle}.`, 'warning');
       }
-      if (res.action?.type === 'navigate' && res.action.tab) {
-        if (res.action.tab === 'chat' && onOpenChat) {
+
+      if (speechOutEnabled && liveModeRef.current !== 'discreet') {
+        await speakText(replyText, 'pt-BR');
+      }
+
+      if (navigateTab) {
+        if (navigateTab === 'chat' && onOpenChat) {
           onOpenChat();
         } else if (onNavigate) {
-          onNavigate(res.action.tab);
+          onNavigate(navigateTab);
         }
       } else if (isOpenRef.current && autoListenOnOpen) {
         // Ciclo contínuo mãos-livres: volta a escutar automaticamente após responder
@@ -436,7 +528,17 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
     }
   };
 
-  const startMicrophone = (silentIfUnsupported = false) => {
+  const interruptAssistant = () => {
+    stopSpeaking();
+    void live.bargeIn().catch(() => {
+      // barge-in é best-effort; o próximo turno já cancela o anterior.
+    });
+  };
+
+  const startMicrophone = (silentIfUnsupported = false, allowBargeIn = false) => {
+    if (allowBargeIn && processing) {
+      interruptAssistant();
+    }
     const SpeechRecognitionCtor =
       (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
@@ -519,16 +621,49 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
       return;
     }
     playJarvisChime();
-    startMicrophone(false);
+    startMicrophone(false, true);
+  };
+
+  const toggleDiscreetMode = async () => {
+    const next = live.mode === 'discreet' ? 'live' : 'discreet';
+    try {
+      await live.setMode(next);
+      if (next === 'discreet') stopSpeaking();
+      appendVoiceLog(`Modo Live: ${next}.`);
+      setMicHint(next === 'discreet' ? 'Modo discrição: respostas só em legenda.' : null);
+    } catch (err) {
+      notify(
+        `Não foi possível alterar o modo Live: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    }
   };
 
   useEffect(() => {
     if (!isOpen) {
       stopMicrophone();
+      stopSpeaking();
+      void live.stop();
       return;
     }
     playJarvisChime();
     setMicHint(null);
+
+    void live
+      .start('live')
+      .then(() => live.requestAudioFallback())
+      .then((fallback) => {
+        if (fallback?.transcribe_endpoint) {
+          appendVoiceLog(
+            `Live WS ativo; áudio em HTTP: ${fallback.transcribe_endpoint} / ${fallback.tts_endpoint}`
+          );
+        }
+      })
+      .catch((err) => {
+        appendVoiceLog(
+          `Live WS indisponível: ${err instanceof Error ? err.message : String(err)}. Fallback HTTP pronto.`
+        );
+      });
 
     let timer: number | null = null;
     if (initialCommand && initialCommand.trim()) {
@@ -544,6 +679,8 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
     return () => {
       if (timer !== null) window.clearTimeout(timer);
       stopMicrophone();
+      stopSpeaking();
+      void live.stop();
     };
   }, [isOpen]);
 
@@ -569,7 +706,9 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
         ? `Ouvindo... pode falar com ${assistantName}`
         : micHint
           ? micHint
-          : `Pronto · Diga "Ei ${assistantName}"`;
+          : live.status === 'connected'
+            ? `Pronto · Live WS${live.mode === 'discreet' ? ' · discrição' : ''} · Diga "Ei ${assistantName}"`
+            : `Pronto · Diga "Ei ${assistantName}"`;
 
   const latestTurn = turns[turns.length - 1];
   const lastUserPrompt = [...turns].reverse().find((t) => t.role === 'user')?.text;
@@ -662,6 +801,20 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
             aria-label="Alternar áudio de resposta"
           >
             {speechOutEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => void toggleDiscreetMode()}
+            className={`btn btn-icon-sm ${live.mode === 'discreet' ? 'btn-secondary is-active' : 'btn-ghost'}`}
+            title={
+              live.mode === 'discreet'
+                ? 'Sair do modo discrição (volta a falar)'
+                : 'Modo discrição: respostas só em legenda, sem TTS'
+            }
+            aria-label="Alternar modo discrição"
+            aria-pressed={live.mode === 'discreet'}
+          >
+            {live.mode === 'discreet' ? <EyeOff size={14} /> : <Eye size={14} />}
           </button>
           {onOpenChat && (
             <button

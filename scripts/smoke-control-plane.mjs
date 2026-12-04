@@ -421,6 +421,25 @@ async function run() {
           60_000
         );
         assert(reply.type === 'live.reply', `live.error: ${summarize(reply.payload)}`);
+        assert(!reply.payload?.action, 'pergunta neutra não deveria disparar navegação');
+
+        ws.send(
+          JSON.stringify({
+            type: 'live.text',
+            payload: { session_id: sessionId, prompt: 'abre o chat' },
+          })
+        );
+        const navReply = await inbox.waitFor(
+          (m) => m.type === 'live.reply' || m.type === 'live.error',
+          'live.reply (navegação)',
+          60_000
+        );
+        assert(navReply.type === 'live.reply', `live.error: ${summarize(navReply.payload)}`);
+        assert(
+          navReply.payload?.action?.type === 'navigate',
+          'live.reply sem ação de navegação'
+        );
+        assert(navReply.payload?.action?.tab === 'chat', 'navegação apontou para a aba errada');
 
         ws.send(JSON.stringify({ type: 'live.barge_in', payload: { session_id: sessionId } }));
         await inbox.waitFor((m) => m.type === 'live.interrupted', 'live.interrupted');
