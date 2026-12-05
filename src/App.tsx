@@ -228,6 +228,7 @@ const TAB_LABELS: Record<string, { section: string; title: string }> = {
   executive_report: { section: 'Governança', title: 'Relatório Executivo ROI' },
   advisor: { section: 'Inteligência', title: 'Diagnóstico de Hardware' },
   server_logs: { section: 'Sistema', title: 'Logs do Servidor' },
+  remote: { section: 'Ecossistema', title: 'Controle Remoto' },
   learning: { section: 'Suporte', title: 'Central de Ajuda' },
   settings: { section: 'Sistema', title: 'Configurações' },
   companion: { section: 'Ecossistema', title: 'Voz, PWA & Companion' },
