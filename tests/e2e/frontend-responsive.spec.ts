@@ -173,34 +173,7 @@ test('active module updates the browser title with Calmon Studio branding', asyn
   await expect(page).toHaveTitle('Visão Geral • Calmon Studio', { timeout: 15_000 });
 
   await page.locator('.jarvis-sidebar').getByRole('button', { name: 'Tarefas' }).click();
-  await expect(page).toHaveURL(new RegExp('tasks  await expect(page).toHaveTitle('Tarefas • Calmon Studio', { timeout: 15_000 });
-});
-
-test('desktop sidebar collapses and expands without covering the workspace', async ({
-  page,
-  request,
-  context,
-}) => {
-  const state = await authenticate(request);
-  if (state.cookies.length > 0) await context.addCookies(state.cookies);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/overview', { waitUntil: 'domcontentloaded' });
-
-  const sidebar = page.getByRole('navigation', { name: 'Navegação Principal' });
-  await expect(sidebar).toBeVisible();
-
-  const initialWidth = (await sidebar.boundingBox())?.width ?? 0;
-  await sidebar.getByRole('button', { name: 'Recolher barra lateral' }).click();
-  await expect(sidebar).toHaveClass(/is-collapsed/);
-
-  await expect.poll(async () => (await sidebar.boundingBox())?.width ?? 999).toBeLessThan(initialWidth);
-
-  await sidebar.getByRole('button', { name: 'Expandir barra lateral' }).click();
-  await expect(sidebar).not.toHaveClass(/is-collapsed/);
-  await expect(sidebar).toBeVisible();
-});
-));
+  await expect(page).toHaveURL(new RegExp('tasks$'));
   await expect(page).toHaveTitle('Tarefas • Calmon Studio', { timeout: 15_000 });
 });
 
@@ -221,9 +194,7 @@ test('desktop sidebar collapses and expands without covering the workspace', asy
   const initialWidth = (await sidebar.boundingBox())?.width ?? 0;
   await sidebar.getByRole('button', { name: 'Recolher barra lateral' }).click();
   await expect(sidebar).toHaveClass(/is-collapsed/);
-
-  const collapsedWidth = (await sidebar.boundingBox())?.width ?? 999;
-  expect(collapsedWidth).toBeLessThan(initialWidth);
+  await expect.poll(async () => (await sidebar.boundingBox())?.width ?? 999).toBeLessThan(initialWidth);
 
   await sidebar.getByRole('button', { name: 'Expandir barra lateral' }).click();
   await expect(sidebar).not.toHaveClass(/is-collapsed/);
