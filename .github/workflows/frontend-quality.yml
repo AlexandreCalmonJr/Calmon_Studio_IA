@@ -28,8 +28,9 @@ concurrency:
 
 jobs:
   responsive:
-    name: Frontend responsive smoke (Chromium)
+    name: Frontend responsive and module verification (Chromium)
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -48,7 +49,16 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Verify all modules at four viewport sizes
         run: npx playwright test --config config/playwright.config.ts frontend-responsive.spec.ts
-      - name: Upload responsive diagnostics
+      - name: Verify module navigation, tabs, contracts and functional flows
+        run: >-
+          npx playwright test --config config/playwright.config.ts
+          frontend-verification.spec.ts
+          frontend-tabs-verification.spec.ts
+          frontend-modules.spec.ts
+          frontend-modules-flows.spec.ts
+          phase1-contracts.spec.ts
+          phase2-contracts.spec.ts
+      - name: Upload frontend diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
