@@ -2,6 +2,14 @@ name: Frontend Responsive Quality
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'feat/**'
+    paths:
+      - 'src/**'
+      - 'tests/e2e/**'
+      - 'config/playwright.config.ts'
+      - '.github/workflows/frontend-quality.yml'
   pull_request:
     branches:
       - main
