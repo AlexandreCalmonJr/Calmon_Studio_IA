@@ -411,7 +411,6 @@ export const ExecutiveReportView: React.FC = () => {
 
         {reportMarkdown && (
           {/* O relatório é longo e rolável; permitir foco para navegação por teclado. */}
-          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
           <pre
             role="region"
             tabIndex={0}
