@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isKnownTab, pathForTab, tabFromLocation, TAB_PATHS, updateDocumentTitle } from './router';
+import { NAV_MODULES_CATALOG } from './services/system/navigationShell';
 
 test('all domain tabs round-trip between tab id and canonical URL path', () => {
   for (const [tab, expectedPath] of Object.entries(TAB_PATHS)) {
@@ -48,4 +49,19 @@ test('document titles consistently use Calmon Studio branding', () => {
       Reflect.deleteProperty(globalThis, 'document');
     }
   }
+});
+
+
+test('every canonical route is discoverable or has an explicit direct-entry reason', () => {
+  const directEntryTabs = new Set(['assistant', 'mobile_companion']);
+  const catalogIds = new Set(NAV_MODULES_CATALOG.map((item) => item.id));
+  const missingRoutes = Object.keys(TAB_PATHS).filter(
+    (tab) => !catalogIds.has(tab) && !directEntryTabs.has(tab)
+  );
+  const staleCatalogItems = NAV_MODULES_CATALOG
+    .map((item) => item.id)
+    .filter((tab) => !Object.hasOwn(TAB_PATHS, tab));
+
+  assert.deepEqual(missingRoutes, []);
+  assert.deepEqual(staleCatalogItems, []);
 });
