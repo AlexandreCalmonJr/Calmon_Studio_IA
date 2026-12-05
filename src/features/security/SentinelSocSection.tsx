@@ -414,7 +414,6 @@ export const SentinelSocSection: React.FC<{
               onClick={() => void handleToggleNetworkIsolation()}
               disabled={controlBusy || !cyberShield}
               className={`btn btn-sm ${cyberShield?.network_isolated ? 'btn-danger' : 'btn-secondary'}`}
-              aria-label={cyberShield?.network_isolated ? 'Desativar isolamento de rede' : 'Ativar isolamento de rede'}
             >
               <Network size={13} />
               {cyberShield?.network_isolated ? 'Desativar isolamento' : 'Isolar rede agora'}
