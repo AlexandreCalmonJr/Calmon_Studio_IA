@@ -39,20 +39,15 @@ async function authenticate(request: APIRequestContext) {
   return request.storageState();
 }
 
-async function preparePage(page: Page): Promise<void> {
+async function prepareDesktopPage(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => {
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (key && key.includes('experience_mode')) {
-        localStorage.setItem(key, 'engineering');
-      }
-    }
+    localStorage.setItem('jarvis_experience_mode', 'engineering');
     localStorage.setItem('jarvis_models_ui_mode', 'advanced');
   });
 }
 
-test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', async ({
+test('todas as páginas mantêm conteúdo utilizável nas quatro resoluções desktop', async ({
   page,
   request,
   context,
@@ -61,7 +56,7 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
 
   const state = await authenticate(request);
   if (state.cookies.length > 0) await context.addCookies(state.cookies);
-  await preparePage(page);
+  await prepareDesktopPage(page);
 
   const results: LayoutResult[] = [];
   let pageErrors: string[] = [];
@@ -82,7 +77,6 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
           contentLength: (root?.innerText || '').trim().length,
           documentWidth: document.documentElement.scrollWidth,
           viewportWidth: window.innerWidth,
-          rootWidth: root?.getBoundingClientRect().width || 0,
         };
       });
 
@@ -102,7 +96,7 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
         const screenshotDir = path.resolve(OUT_DIR, 'screenshots');
         fs.mkdirSync(screenshotDir, { recursive: true });
         await page.screenshot({
-          path: path.join(screenshotDir, `${module}.png`),
+          path: path.join(screenshotDir, module + '.png'),
           fullPage: true,
         });
       }
@@ -110,7 +104,7 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
       if (result.horizontalOverflow || result.contentLength <= 100 || result.pageErrors.length > 0) {
         fs.mkdirSync(OUT_DIR, { recursive: true });
         await page.screenshot({
-          path: path.join(OUT_DIR, `${module}-${viewport.name}.png`),
+          path: path.join(OUT_DIR, module + '-' + viewport.name + '.png'),
           fullPage: false,
         });
       }
@@ -119,7 +113,7 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
 
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(
-    path.join(OUT_DIR, 'responsive-report.json'),
+    path.join(OUT_DIR, 'desktop-layout-report.json'),
     JSON.stringify(
       {
         generatedAt: new Date().toISOString(),
@@ -144,28 +138,34 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
         routes: Object.keys(TAB_PATHS).length,
         viewports: VIEWPORTS.map((viewport) => viewport.name),
         checks: results.length,
-        horizontalOverflow: overflow.map((item) => `${item.route} @ ${item.viewport} (${item.documentWidth}px)`),
-        blankPages: blank.map((item) => `${item.route} @ ${item.viewport}`),
-        pageErrors: errors.map((item) => ({ route: item.route, viewport: item.viewport, errors: item.pageErrors })),
+        horizontalOverflow: overflow.map(
+          (item) => item.route + ' @ ' + item.viewport + ' (' + item.documentWidth + 'px)',
+        ),
+        blankPages: blank.map((item) => item.route + ' @ ' + item.viewport),
+        pageErrors: errors.map((item) => ({
+          route: item.route,
+          viewport: item.viewport,
+          errors: item.pageErrors,
+        })),
       },
       null,
       2,
     ),
   );
 
-  expect(blank, 'páginas vazias em algum tamanho de tela').toEqual([]);
-  expect(errors, 'exceções JavaScript ao abrir páginas').toEqual([]);
-  expect(overflow, 'scroll horizontal no documento em algum tamanho de tela').toEqual([]);
+  expect(blank, 'páginas vazias em alguma resolução desktop').toEqual([]);
+  expect(errors, 'exceções JavaScript ao abrir páginas desktop').toEqual([]);
+  expect(overflow, 'scroll horizontal do documento em desktop').toEqual([]);
 });
 
-
-test('active module updates the browser title with Calmon Studio branding', async ({
+test('o título do navegador acompanha o módulo ativo e a marca Calmon Studio', async ({
   page,
   request,
   context,
 }) => {
   const state = await authenticate(request);
   if (state.cookies.length > 0) await context.addCookies(state.cookies);
+  await prepareDesktopPage(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/overview', { waitUntil: 'domcontentloaded' });
@@ -177,13 +177,14 @@ test('active module updates the browser title with Calmon Studio branding', asyn
   await expect(page).toHaveTitle('Tarefas • Calmon Studio', { timeout: 15_000 });
 });
 
-test('desktop sidebar collapses and expands without covering the workspace', async ({
+test('a sidebar desktop recolhe e expande sem cobrir a área de trabalho', async ({
   page,
   request,
   context,
 }) => {
   const state = await authenticate(request);
   if (state.cookies.length > 0) await context.addCookies(state.cookies);
+  await prepareDesktopPage(page);
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/overview', { waitUntil: 'domcontentloaded' });
@@ -194,15 +195,16 @@ test('desktop sidebar collapses and expands without covering the workspace', asy
   const initialWidth = (await sidebar.boundingBox())?.width ?? 0;
   await sidebar.getByRole('button', { name: 'Recolher barra lateral' }).click();
   await expect(sidebar).toHaveClass(/is-collapsed/);
-  await expect.poll(async () => (await sidebar.boundingBox())?.width ?? 999).toBeLessThan(initialWidth);
+  await expect
+    .poll(async () => (await sidebar.boundingBox())?.width ?? 999)
+    .toBeLessThan(initialWidth);
 
   await sidebar.getByRole('button', { name: 'Expandir barra lateral' }).click();
   await expect(sidebar).not.toHaveClass(/is-collapsed/);
   await expect(sidebar).toBeVisible();
 });
 
-
-test('desktop accessibility audit across all canonical modules', async ({
+test('a auditoria de acessibilidade percorre todos os módulos desktop', async ({
   page,
   request,
   context,
@@ -210,6 +212,7 @@ test('desktop accessibility audit across all canonical modules', async ({
   test.setTimeout(300_000);
   const state = await authenticate(request);
   if (state.cookies.length > 0) await context.addCookies(state.cookies);
+  await prepareDesktopPage(page);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   const audit: Array<{
@@ -217,157 +220,7 @@ test('desktop accessibility audit across all canonical modules', async ({
     route: string;
     violations: Array<{
       id: string;
-      impact: string | null;
-      description: string;
-      help: string;
-      nodes: number;
-    }>;
-  }> = [];
-
-  for (const [module, route] of Object.entries(TAB_PATHS)) {
-    await page.goto(route, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(350);
-    const results = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze();
-
-    audit.push({
-      module,
-      route,
-      violations: results.violations.map((violation) => ({
-        id: violation.id,
-        impact: violation.impact || 'unknown',
-        description: violation.description,
-        help: violation.help,
-        nodes: violation.nodes.length,
-      })),
-    });
-  }
-
-  fs.mkdirSync(OUT_DIR, { recursive: true });
-  fs.writeFileSync(
-    path.join(OUT_DIR, 'accessibility-report.json'),
-    JSON.stringify({ generatedAt: new Date().toISOString(), modules: audit }, null, 2),
-    'utf8',
-  );
-
-  const blockers = audit.flatMap((item) =>
-    item.violations
-      .filter((violation) => violation.impact === 'critical' || violation.impact === 'serious')
-      .map((violation) => ({
-        module: item.module,
-        route: item.route,
-        id: violation.id,
-        impact: violation.impact,
-        nodes: violation.nodes,
-        help: violation.help,
-      })),
-  );
-  const summary = audit.flatMap((item) =>
-    item.violations.map((violation) => ({
-      module: item.module,
-      route: item.route,
-      id: violation.id,
-      impact: violation.impact,
-      nodes: violation.nodes,
-    })),
-  );
-
-  console.log(
-    JSON.stringify(
-      {
-        modulesAudited: audit.length,
-        totalViolations: summary.length,
-        seriousOrCritical: blockers,
-        byImpact: {
-          critical: summary.filter((item) => item.impact === 'critical').length,
-          serious: summary.filter((item) => item.impact === 'serious').length,
-          moderate: summary.filter((item) => item.impact === 'moderate').length,
-          minor: summary.filter((item) => item.impact === 'minor').length,
-        },
-      },
-      null,
-      2,
-    ),
-  );
-
-  expect(blockers, 'violações WCAG críticas ou graves nas páginas desktop').toEqual([]);
-});
-));
-  await expect(page).toHaveTitle('Tarefas • Calmon Studio', { timeout: 15_000 });
-});
-
-test('desktop sidebar collapses and expands without covering the workspace', async ({
-  page,
-  request,
-  context,
-}) => {
-  const state = await authenticate(request);
-  if (state.cookies.length > 0) await context.addCookies(state.cookies);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/overview', { waitUntil: 'domcontentloaded' });
-
-  const sidebar = page.getByRole('navigation', { name: 'Navegação Principal' });
-  await expect(sidebar).toBeVisible();
-
-  const initialWidth = (await sidebar.boundingBox())?.width ?? 0;
-  await sidebar.getByRole('button', { name: 'Recolher barra lateral' }).click();
-  await expect(sidebar).toHaveClass(/is-collapsed/);
-
-  await expect.poll(async () => (await sidebar.boundingBox())?.width ?? 999).toBeLessThan(initialWidth);
-
-  await sidebar.getByRole('button', { name: 'Expandir barra lateral' }).click();
-  await expect(sidebar).not.toHaveClass(/is-collapsed/);
-  await expect(sidebar).toBeVisible();
-});
-));
-  await expect(page).toHaveTitle('Tarefas • Calmon Studio', { timeout: 15_000 });
-});
-
-test('desktop sidebar collapses and expands without covering the workspace', async ({
-  page,
-  request,
-  context,
-}) => {
-  const state = await authenticate(request);
-  if (state.cookies.length > 0) await context.addCookies(state.cookies);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/overview', { waitUntil: 'domcontentloaded' });
-
-  const sidebar = page.getByRole('navigation', { name: 'Navegação Principal' });
-  await expect(sidebar).toBeVisible();
-
-  const initialWidth = (await sidebar.boundingBox())?.width ?? 0;
-  await sidebar.getByRole('button', { name: 'Recolher barra lateral' }).click();
-  await expect(sidebar).toHaveClass(/is-collapsed/);
-
-  const collapsedWidth = (await sidebar.boundingBox())?.width ?? 999;
-  expect(collapsedWidth).toBeLessThan(initialWidth);
-
-  await sidebar.getByRole('button', { name: 'Expandir barra lateral' }).click();
-  await expect(sidebar).not.toHaveClass(/is-collapsed/);
-  await expect(sidebar).toBeVisible();
-});
-
-
-test('desktop accessibility audit across all canonical modules', async ({
-  page,
-  request,
-  context,
-}) => {
-  test.setTimeout(300_000);
-  const state = await authenticate(request);
-  if (state.cookies.length > 0) await context.addCookies(state.cookies);
-  await page.setViewportSize({ width: 1440, height: 900 });
-
-  const audit: Array<{
-    module: string;
-    route: string;
-    violations: Array<{
-      id: string;
-      impact: string | null;
+      impact: string;
       description: string;
       help: string;
       nodes: number;
