@@ -191,3 +191,58 @@ test.describe('Fluxos funcionais por módulo', () => {
     expect(installable, 'nenhum pacote oficial pendente de instalação').toBe(0);
   });
 });
+
+
+  test('Modelos: configura o Gateway híbrido com os contratos existentes', async ({
+    page,
+    request,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    const failures = track(page);
+    await prepare(request, page, context, '/models');
+
+    await page.getByRole('button', { name: 'Avançado' }).click();
+    const gatewayTab = page.getByRole('tab', { name: 'Gateway Híbrido' });
+    await expect(gatewayTab).toBeVisible();
+
+    const [configResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/v1/models/hybrid-config',
+        { timeout: 30_000 },
+      ),
+      gatewayTab.click(),
+    ]);
+    expect(configResponse.status(), 'GET /models/hybrid-config').toBe(200);
+
+    const gateway = page.getByTestId('hybrid-gateway-panel');
+    await expect(gateway).toBeVisible();
+    await expect(gateway.getByRole('heading', { name: 'Gateway híbrido' })).toBeVisible();
+
+    const [testResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/v1/models/hybrid-config/test',
+        { timeout: 30_000 },
+      ),
+      gateway.getByRole('button', { name: 'Testar ligação' }).click(),
+    ]);
+    expect(testResponse.status(), 'POST /models/hybrid-config/test').toBe(200);
+    await expect(gateway.getByTestId('hybrid-gateway-test-result')).toBeVisible();
+
+    const [saveResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/v1/models/hybrid-config',
+        { timeout: 30_000 },
+      ),
+      gateway.getByRole('button', { name: 'Guardar configuração' }).click(),
+    ]);
+    expect(saveResponse.status(), 'POST /models/hybrid-config').toBe(200);
+    await expect(gateway.getByTestId('hybrid-gateway-save-result')).toContainText(
+      'guardada com sucesso'
+    );
+    expect(failures, 'falhas HTTP no fluxo do Gateway Híbrido').toEqual([]);
+  });
