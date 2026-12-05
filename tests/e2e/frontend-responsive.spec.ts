@@ -15,6 +15,18 @@ const ADMIN = {
   password: process.env.E2E_ADMIN_PASSWORD || 'E2EAdminPassword123!',
 };
 
+const ALL_PACKS = [
+  'engineering_architecture',
+  'fullstack_dev',
+  'security_soc',
+  'creative_productivity',
+  'voice_mobile_local',
+] as const;
+
+const DESKTOP_ROUTE_ENTRIES = Object.entries(TAB_PATHS).filter(
+  ([tab]) => tab !== 'mobile_companion',
+);
+
 const VIEWPORTS = [
   { name: 'desktop-1024', width: 1024, height: 768 },
   { name: 'desktop-1280', width: 1280, height: 800 },
@@ -36,6 +48,22 @@ type LayoutResult = {
 async function authenticate(request: APIRequestContext) {
   const response = await request.post('/api/v1/auth/password-login', { data: ADMIN });
   expect(response.status(), 'login da conta administrativa E2E').toBe(200);
+
+  const initialState = await request.storageState();
+  const csrf = initialState.cookies.find((cookie) => cookie.name === 'jarvis_csrf')?.value ?? '';
+  const headers = {
+    Origin: 'http://127.0.0.1:3099',
+    'x-csrf-token': csrf,
+  };
+
+  for (const packId of ALL_PACKS) {
+    const installed = await request.post('/api/v1/packs/' + packId + '/install', {
+      headers,
+      data: {},
+    });
+    expect(installed.status(), 'instalar pacote E2E ' + packId).toBe(200);
+  }
+
   return request.storageState();
 }
 
@@ -70,7 +98,7 @@ test('todas as páginas mantêm conteúdo utilizável nas quatro resoluções de
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
-    for (const [module, route] of Object.entries(TAB_PATHS)) {
+    for (const [module, route] of DESKTOP_ROUTE_ENTRIES) {
       pageErrors = [];
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       await page.locator('#root').waitFor({ state: 'visible' });
@@ -123,7 +151,7 @@ test('todas as páginas mantêm conteúdo utilizável nas quatro resoluções de
       {
         generatedAt: new Date().toISOString(),
         viewportMatrix: VIEWPORTS,
-        totalRoutes: Object.keys(TAB_PATHS).length,
+        totalRoutes: DESKTOP_ROUTE_ENTRIES.length,
         totalChecks: results.length,
         results,
       },
@@ -140,7 +168,7 @@ test('todas as páginas mantêm conteúdo utilizável nas quatro resoluções de
   console.log(
     JSON.stringify(
       {
-        routes: Object.keys(TAB_PATHS).length,
+        routes: DESKTOP_ROUTE_ENTRIES.length,
         viewports: VIEWPORTS.map((viewport) => viewport.name),
         checks: results.length,
         horizontalOverflow: overflow.map(
@@ -232,7 +260,7 @@ test('a auditoria de acessibilidade percorre todos os módulos desktop', async (
     }>;
   }> = [];
 
-  for (const [module, route] of Object.entries(TAB_PATHS)) {
+  for (const [module, route] of DESKTOP_ROUTE_ENTRIES) {
     await page.goto(route, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(350);
     const results = await new AxeBuilder({ page })
