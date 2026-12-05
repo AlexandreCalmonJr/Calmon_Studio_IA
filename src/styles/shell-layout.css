@@ -1487,3 +1487,38 @@
   box-shadow: var(--focus-ring-subtle);
 }
 
+
+/* Mobile navigation drawer — the backdrop is rendered by App.tsx at z-index 90. */
+@media (max-width: 768px) {
+  .jarvis-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(var(--sidebar-width), calc(100vw - 48px));
+    min-width: 0;
+    height: 100dvh;
+    margin: 0;
+    border-radius: 0 16px 16px 0;
+    z-index: 100;
+    transform: translateX(calc(-100% - 8px));
+    visibility: hidden;
+    pointer-events: none;
+    box-shadow: var(--shadow-lg);
+    transition:
+      transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+      visibility 0s linear 0.24s;
+  }
+
+  .jarvis-sidebar.is-collapsed {
+    width: min(var(--sidebar-width), calc(100vw - 48px));
+  }
+
+  .jarvis-sidebar.is-mobile-open {
+    width: min(var(--sidebar-width), calc(100vw - 48px));
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+      visibility 0s;
+  }
+}
