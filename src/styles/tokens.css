@@ -202,10 +202,10 @@
   /* Vibrant, Cheerful Light-Mode Semantic Colors (WCAG AA compliant) */
   --success-color: #047857;
   --success-soft: rgba(16, 185, 129, 0.11);
-  --success-text: #047857;
+  --success-text: #065f46;
   --warning-color: #92400e;
   --warning-soft: rgba(245, 158, 11, 0.13);
-  --warning-text: #b45309;
+  --warning-text: #92400e;
   --danger-color: #b91c1c;
   --danger-soft: rgba(239, 68, 68, 0.1);
   --danger-text: #b91c1c;
