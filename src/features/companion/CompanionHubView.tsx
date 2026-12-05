@@ -343,7 +343,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       <span
                         style={{
                           ...s.statusBadge,
-                          color: dev.status === 'online' ? '#4ade80' : '#fbbf24',
+                          color: dev.status === 'online' ? 'var(--success-color)' : 'var(--warning-color)',
                           backgroundColor:
                             dev.status === 'online' ? 'rgba(34, 197, 94, 0.12)' : 'rgba(245, 158, 11, 0.12)',
                           borderColor:
@@ -365,13 +365,13 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       </div>
                       <div style={s.metricBox}>
                         <span style={s.metricLabel}>Ollama Local</span>
-                        <strong style={{ ...s.metricValue, color: dev.ollama_online ? '#4ade80' : 'var(--text-muted)' }}>
+                        <strong style={{ ...s.metricValue, color: dev.ollama_online ? 'var(--success-color)' : 'var(--text-muted)' }}>
                           {dev.ollama_online ? 'Conectado' : 'Pausado'}
                         </strong>
                       </div>
                       <div style={s.metricBox}>
                         <span style={s.metricLabel}>Vault Lock</span>
-                        <strong style={{ ...s.metricValue, color: dev.vault_locked ? '#fbbf24' : '#4ade80' }}>
+                        <strong style={{ ...s.metricValue, color: dev.vault_locked ? 'var(--warning-color)' : 'var(--success-color)' }}>
                           {dev.vault_locked ? 'Travado' : 'Aberto'}
                         </strong>
                       </div>
@@ -510,9 +510,9 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                               ...s.statusBadge,
                               color:
                                 cmd.status === 'executed'
-                                  ? '#4ade80'
+                                  ? 'var(--success-color)'
                                   : cmd.status === 'pending_approval'
-                                    ? '#fbbf24'
+                                    ? 'var(--warning-color)'
                                     : '#f87171',
                               backgroundColor:
                                 cmd.status === 'executed'
@@ -605,7 +605,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
               <section style={s.card}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                   <h2 style={s.sectionTitle}>
-                    {isOnline ? <Wifi size={16} color="#4ade80" /> : <WifiOff size={16} color="#fbbf24" />}
+                    {isOnline ? <Wifi size={16} color="var(--success-color)" /> : <WifiOff size={16} color="var(--warning-color)" />}
                     <span>Fila Offline do PWA ({queue.length})</span>
                   </h2>
                   <button
@@ -714,7 +714,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                               : prev
                           )
                         }
-                        style={{ accentColor: '#f97316', width: '15px', height: '15px' }}
+                        style={{ accentColor: 'var(--accent-color)', width: '15px', height: '15px' }}
                       />
                       <span>{label}</span>
                     </label>
@@ -729,7 +729,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       onChange={(e) =>
                         setPushConfig((prev) => (prev ? { ...prev, telegram_enabled: e.target.checked } : prev))
                       }
-                      style={{ accentColor: '#f97316', width: '15px', height: '15px' }}
+                      style={{ accentColor: 'var(--accent-color)', width: '15px', height: '15px' }}
                     />
                     <span style={{ fontWeight: 600 }}>Ativar Ponte Telegram para alertas no celular</span>
                   </label>
@@ -784,7 +784,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
 
               <section style={s.card}>
                 <h2 style={s.sectionTitle}>
-                  <CheckCircle2 size={16} color="#4ade80" />
+                  <CheckCircle2 size={16} color="var(--success-color)" />
                   <span>Histórico de Notificações Entregues ({pushConfig.recent_notifications.length})</span>
                 </h2>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '360px', overflowY: 'auto' }}>
@@ -828,7 +828,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                   ].map((item) => (
                     <div key={item.label} style={s.metricBox}>
                       <span style={s.metricLabel}>{item.label}</span>
-                      <strong style={{ ...s.metricValue, fontSize: '0.8rem', color: item.ok ? '#4ade80' : '#fbbf24' }}>
+                      <strong style={{ ...s.metricValue, fontSize: '0.8rem', color: item.ok ? 'var(--success-color)' : 'var(--warning-color)' }}>
                         {item.status}
                       </strong>
                     </div>
