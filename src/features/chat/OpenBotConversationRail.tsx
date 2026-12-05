@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Search,
   Plus,
@@ -23,6 +23,7 @@ import {
   deleteChatFolder,
   fetchStudioProjects,
   fetchAgents,
+  searchChatHistory,
 } from '../../api';
 import { AgentInfo, ChatFolderItem, ChatSessionItem, StudioProjectItem } from '../../types';
 import {
@@ -62,6 +63,14 @@ interface DisplaySession {
   studioProjectId: string | null;
 }
 
+interface ChatContentSearchHit {
+  session_id: string;
+  title: string;
+  role: string;
+  snippet: string;
+  created_at: string;
+}
+
 export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = ({
   activeSessionId,
   onSelectSession,
@@ -80,6 +89,9 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
   const [activeAgents, setActiveAgents] = useState<AgentInfo[]>([]);
   const [sessionToDelete, setSessionToDelete] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [contentResults, setContentResults] = useState<ChatContentSearchHit[]>([]);
+  const [searchingContent, setSearchingContent] = useState(false);
+  const searchRequestIdRef = useRef(0);
 
   // Inline create folder & rename session state
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -345,6 +357,60 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     const q = searchTerm.toLowerCase();
     return list.filter((s) => s.title.toLowerCase().includes(q) || s.subtitle.toLowerCase().includes(q));
   }, [localCatalog, remoteSessions, searchTerm, activeStudioProjectId, activeSessionId]);
+
+  // Busca no conteúdo das mensagens (backend) com debounce e descarte de respostas obsoletas.
+  // Complementa o filtro instantâneo por título/subtítulo acima.
+  useEffect(() => {
+    const term = searchTerm.trim();
+    if (!term) {
+      searchRequestIdRef.current += 1;
+      setContentResults([]);
+      setSearchingContent(false);
+      return;
+    }
+
+    const requestId = ++searchRequestIdRef.current;
+    let cancelled = false;
+    setSearchingContent(true);
+
+    const timer = setTimeout(() => {
+      searchChatHistory(term)
+        .then((hits) => {
+          if (cancelled || requestId !== searchRequestIdRef.current) return;
+          const normalized: ChatContentSearchHit[] = (Array.isArray(hits) ? hits : [])
+            .filter((hit) => hit && typeof hit.session_id === 'string' && hit.session_id)
+            .map((hit) => ({
+              session_id: String(hit.session_id),
+              title: String(hit.title || 'Conversa'),
+              role: String(hit.role || ''),
+              snippet: String(hit.snippet || ''),
+              created_at: String(hit.created_at || ''),
+            }));
+          setContentResults(normalized);
+        })
+        .catch(() => {
+          // Falha silenciosa: a lista local continua funcionando.
+          if (!cancelled && requestId === searchRequestIdRef.current) setContentResults([]);
+        })
+        .finally(() => {
+          if (!cancelled && requestId === searchRequestIdRef.current) setSearchingContent(false);
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchTerm]);
+
+  const contentSearchHits = useMemo(() => {
+    const seen = new Map<string, ChatContentSearchHit>();
+    contentResults.forEach((hit) => {
+      if (!hit.snippet.trim()) return;
+      if (!seen.has(hit.session_id)) seen.set(hit.session_id, hit);
+    });
+    return Array.from(seen.values());
+  }, [contentResults]);
 
   const pinnedSessions = useMemo(() => userSessions.filter((s) => s.pinned), [userSessions]);
   const unpinnedSessions = useMemo(() => userSessions.filter((s) => !s.pinned), [userSessions]);
@@ -767,6 +833,76 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                 Fixadas ({pinnedSessions.length})
               </div>
               {pinnedSessions.map((s) => renderCard(s, false))}
+            </div>
+          )}
+
+          {/* Seção: Resultados no conteúdo (busca no backend) */}
+          {searchTerm.trim() && (contentSearchHits.length > 0 || searchingContent) && (
+            <div
+              data-testid="chat-content-search-results"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '3px',
+                borderTop: '1px solid var(--border-subtle)',
+                paddingTop: '8px',
+              }}
+            >
+              <div style={{ padding: '2px 4px', fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                Resultados no conteúdo
+              </div>
+              {searchingContent && contentSearchHits.length === 0 ? (
+                <div style={{ padding: '4px 6px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  Pesquisando no conteúdo...
+                </div>
+              ) : (
+                contentSearchHits.map((hit) => {
+                  const roleLabel =
+                    hit.role === 'user' ? 'Você' : hit.role === 'assistant' ? 'Calmon IA' : 'Ferramenta';
+                  return (
+                    <button
+                      key={hit.session_id}
+                      type="button"
+                      data-testid="chat-content-search-hit"
+                      onClick={() => onSelectSession(hit.session_id, hit.title)}
+                      className="btn btn-ghost btn-block"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        gap: '2px',
+                        textAlign: 'left',
+                        padding: '6px 8px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          maxWidth: '100%',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {hit.title}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.69rem',
+                          color: 'var(--text-muted)',
+                          maxWidth: '100%',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {roleLabel} · {hit.snippet}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
             </div>
           )}
 

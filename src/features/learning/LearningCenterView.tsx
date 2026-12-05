@@ -292,8 +292,8 @@ export const LearningCenterView: React.FC<Props> = ({
       })
       .then(async (data) => {
         if (cancelled) return;
-        const remote = Array.isArray(data.completed_ids)
-          ? data.completed_ids.filter((id: string) => QUICK_GUIDES.some((g) => g.id === id))
+        const remote = Array.isArray(data.completed_modules)
+          ? data.completed_modules.filter((id: string) => QUICK_GUIDES.some((g) => g.id === id))
           : [];
         const local = localLoad();
         const merged = Array.from(new Set([...remote, ...local]));
@@ -322,10 +322,10 @@ export const LearningCenterView: React.FC<Props> = ({
     saveQueue.current = saveQueue.current
       .then(async () => {
         const response = await fetch(API_BASE + '/learning/progress', {
-          method: 'PUT',
+          method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ completed_ids: next }),
+          body: JSON.stringify({ completed_modules: next }),
         });
         if (!response.ok) throw new Error('Falha ao sincronizar.');
       })

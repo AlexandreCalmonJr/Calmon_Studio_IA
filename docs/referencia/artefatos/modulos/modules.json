@@ -1,0 +1,1970 @@
+{
+  "generatedAt": "2026-12-05T11:25:28.300Z",
+  "installResults": [
+    {
+      "pack": "engineering_architecture",
+      "status": 200
+    },
+    {
+      "pack": "fullstack_dev",
+      "status": 200
+    },
+    {
+      "pack": "security_soc",
+      "status": 200
+    },
+    {
+      "pack": "creative_productivity",
+      "status": 200
+    },
+    {
+      "pack": "voice_mobile_local",
+      "status": 200
+    }
+  ],
+  "pages": [
+    {
+      "tab": "assistant",
+      "route": "/assistente",
+      "locked": false,
+      "textLen": 1113,
+      "baseActions": [],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "mobile_companion",
+      "route": "/mobile-companion",
+      "locked": false,
+      "textLen": 876,
+      "baseActions": [],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "chat",
+      "route": "/chat",
+      "locked": false,
+      "textLen": 1907,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "Novo Chat",
+          "textLen": 1907,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "office",
+      "route": "/office",
+      "locked": false,
+      "textLen": 2065,
+      "baseActions": [
+        "Atualizar escritório"
+      ],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "coding",
+      "route": "/coding",
+      "locked": false,
+      "textLen": 1112,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "IDE · Diff & Checkpoints",
+          "textLen": 1112,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Terminal do Agente",
+          "textLen": 1164,
+          "actionsTriggered": [
+            "Recarregar MCP"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "overview",
+      "route": "/overview",
+      "locked": false,
+      "textLen": 2322,
+      "baseActions": [
+        "Atualizar métricas"
+      ],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "workspace",
+      "route": "/workspace",
+      "locked": false,
+      "textLen": 973,
+      "baseActions": [
+        "Atualizar workspaces"
+      ],
+      "tabs": [
+        {
+          "label": "Todos",
+          "textLen": 973,
+          "actionsTriggered": [
+            "Atualizar workspaces"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Recentes",
+          "textLen": 971,
+          "actionsTriggered": [
+            "Atualizar workspaces"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Avulsos",
+          "textLen": 975,
+          "actionsTriggered": [
+            "Atualizar workspaces"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Agentes",
+          "textLen": 773,
+          "actionsTriggered": [
+            "Atualizar workspaces"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "tasks",
+      "route": "/tasks",
+      "locked": false,
+      "textLen": 813,
+      "baseActions": [
+        "Atualizar"
+      ],
+      "tabs": [
+        {
+          "label": "Hub",
+          "textLen": 813,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Lista",
+          "textLen": 700,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Quadro",
+          "textLen": 700,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Tabela",
+          "textLen": 700,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Todas",
+          "textLen": 700,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Em andamento",
+          "textLen": 700,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Concluídas",
+          "textLen": 700,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "agents",
+      "route": "/agents",
+      "locked": false,
+      "textLen": 8896,
+      "baseActions": [
+        "Atualizar"
+      ],
+      "tabs": [
+        {
+          "label": "Meus Agentes (22)",
+          "textLen": 8896,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Modo Schema (22)",
+          "textLen": 21077,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Loja de Agentes Prontos (43)",
+          "textLen": 8088,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Todos (43)",
+          "textLen": 8088,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Dia a Dia (3)",
+          "textLen": 1451,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Estudos (4)",
+          "textLen": 1604,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Finanças (6)",
+          "textLen": 1958,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Criativo (6)",
+          "textLen": 1950,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Dados & BI (6)",
+          "textLen": 1944,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Engenharia (8)",
+          "textLen": 2228,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Segurança (10)",
+          "textLen": 2599,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "skills",
+      "route": "/skills",
+      "locked": false,
+      "textLen": 6427,
+      "baseActions": [
+        "Atualizar"
+      ],
+      "tabs": [
+        {
+          "label": "Apps 15",
+          "textLen": 1584,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Agentes 43",
+          "textLen": 8086,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Habilidades 25",
+          "textLen": 6427,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Integrações & Context Sets",
+          "textLen": 2356,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Telegram",
+          "textLen": 2892,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "WhatsApp",
+          "textLen": 3342,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "GitHub",
+          "textLen": 3792,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Vercel",
+          "textLen": 4137,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "C Canva",
+          "textLen": 4482,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "C7 Context7",
+          "textLen": 4827,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "HF Hugging Face",
+          "textLen": 5172,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "knowledge",
+      "route": "/knowledge",
+      "locked": false,
+      "textLen": 6010,
+      "baseActions": [
+        "Atualizar catálogo de habilidades"
+      ],
+      "tabs": [
+        {
+          "label": "Habilidades (Skills) (25)",
+          "textLen": 6010,
+          "actionsTriggered": [
+            "Atualizar catálogo de habilidades"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Mapa do Cérebro",
+          "textLen": 1137,
+          "actionsTriggered": [
+            "Atualizar memórias"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Documentos & RAG (9)",
+          "textLen": 1407,
+          "actionsTriggered": [
+            "Atualizar lista"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Pastas Inteligentes",
+          "textLen": 1057,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Assistentes Conectados",
+          "textLen": 1891,
+          "actionsTriggered": [
+            "Atualizar assistentes conectados"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "models",
+      "route": "/models",
+      "locked": false,
+      "textLen": 1410,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "Geral",
+          "textLen": 1824,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Aparência",
+          "textLen": 2548,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Voz & Áudio",
+          "textLen": 3021,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Notificações",
+          "textLen": 1374,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Perfil",
+          "textLen": 1887,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Cobrança",
+          "textLen": 1296,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Celular & Mobile",
+          "textLen": 1354,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Modelos & Provedores",
+          "textLen": 2753,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Comportamento & Dock",
+          "textLen": 1717,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Uso do computador",
+          "textLen": 1449,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Servidor & Cérebro",
+          "textLen": 5045,
+          "actionsTriggered": [
+            "Atualizar métricas de runtime"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Logs & Custos",
+          "textLen": 5996,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Sentinela & Segurança",
+          "textLen": 2429,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Arquitetura",
+          "textLen": 7603,
+          "actionsTriggered": [
+            "Reanalisar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Atualizações",
+          "textLen": 1310,
+          "actionsTriggered": [
+            "Verificar Atualizações"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "approvals",
+      "route": "/approvals",
+      "locked": false,
+      "textLen": 806,
+      "baseActions": [
+        "Atualizar pedidos de aprovação"
+      ],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "security",
+      "route": "/security",
+      "locked": false,
+      "textLen": 2098,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "Sentinela & Incidentes",
+          "textLen": 2098,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Matriz de Permissões",
+          "textLen": 2183,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Contenção & Auditoria",
+          "textLen": 1433,
+          "actionsTriggered": [
+            "Recarregar logs"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "DevSecOps & CVEs",
+          "textLen": 1072,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "advisor",
+      "route": "/advisor",
+      "locked": false,
+      "textLen": 2205,
+      "baseActions": [
+        "Reescanear Hardware"
+      ],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "server_logs",
+      "route": "/logs",
+      "locked": false,
+      "textLen": 8866,
+      "baseActions": [],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "workflows",
+      "route": "/workflows",
+      "locked": false,
+      "textLen": 668,
+      "baseActions": [],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "usage",
+      "route": "/usage",
+      "locked": false,
+      "textLen": 1735,
+      "baseActions": [
+        "Atualizar telemetria"
+      ],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "store",
+      "route": "/store",
+      "locked": false,
+      "textLen": 2569,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "Pacotes & Núcleos 5",
+          "textLen": 2569,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Apps & Conectores 15",
+          "textLen": 6774,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Agentes 43",
+          "textLen": 8255,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Habilidades 25",
+          "textLen": 6108,
+          "actionsTriggered": [
+            "Atualizar catálogo de habilidades"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Telegram",
+          "textLen": 7224,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens",
+            "Atualizar conexão"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "WhatsApp",
+          "textLen": 7694,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens",
+            "Atualizar conexão"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "GitHub",
+          "textLen": 8183,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens",
+            "Atualizar conexão"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Vercel",
+          "textLen": 8670,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens",
+            "Atualizar conexão"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "C Canva",
+          "textLen": 9013,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens",
+            "Atualizar conexão"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "C7 Context7",
+          "textLen": 9355,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens",
+            "Atualizar conexão"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "HF Hugging Face",
+          "textLen": 9702,
+          "actionsTriggered": [
+            "Atualizar integrações",
+            "Sincronizar Tokens",
+            "Atualizar conexão"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Central de Agentes",
+          "textLen": 9329,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Meus Agentes (22)",
+          "textLen": 9188,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Modo Schema (22)",
+          "textLen": 21225,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Loja de Agentes Prontos (43)",
+          "textLen": 8088,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Todos (43)",
+          "textLen": 8088,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Dia a Dia (3)",
+          "textLen": 1451,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Estudos (4)",
+          "textLen": 1604,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Finanças (6)",
+          "textLen": 1958,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Criativo (6)",
+          "textLen": 1950,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Dados & BI (6)",
+          "textLen": 1944,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Engenharia (8)",
+          "textLen": 2228,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Segurança (10)",
+          "textLen": 2599,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "backend_studio",
+      "route": "/backend-studio",
+      "locked": false,
+      "textLen": 785,
+      "baseActions": [
+        "Atualizar"
+      ],
+      "tabs": [
+        {
+          "label": "Mock Server Nativo",
+          "textLen": 785,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Playground SQL & Índices",
+          "textLen": 930,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "quality",
+      "route": "/quality",
+      "locked": false,
+      "textLen": 1482,
+      "baseActions": [
+        "Recarregar testes"
+      ],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "design",
+      "route": "/design",
+      "locked": false,
+      "textLen": 786,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "Paleta de Cores",
+          "textLen": 786,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Acessibilidade (WCAG)",
+          "textLen": 663,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Componentes Prontos",
+          "textLen": 1334,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Barra de Navegação",
+          "textLen": 1334,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Card de Recursos",
+          "textLen": 1112,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Grid de Estatísticas",
+          "textLen": 1318,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "executive_report",
+      "route": "/executive-report",
+      "locked": false,
+      "textLen": 2706,
+      "baseActions": [],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "learning",
+      "route": "/learning",
+      "locked": false,
+      "textLen": 1401,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "Novidades",
+          "textLen": 1401,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Guias Rápidos 0/10",
+          "textLen": 2141,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Meus Agentes 22",
+          "textLen": 3951,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Dúvidas Comuns",
+          "textLen": 1288,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "settings",
+      "route": "/settings",
+      "locked": false,
+      "textLen": 1803,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "Geral",
+          "textLen": 1803,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Aparência",
+          "textLen": 2527,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Voz & Áudio",
+          "textLen": 3000,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Notificações",
+          "textLen": 1353,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Perfil",
+          "textLen": 1866,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Cobrança",
+          "textLen": 1275,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Celular & Mobile",
+          "textLen": 1333,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Modelos & Provedores",
+          "textLen": 1389,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Comportamento & Dock",
+          "textLen": 1696,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Uso do computador",
+          "textLen": 1428,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Servidor & Cérebro",
+          "textLen": 5026,
+          "actionsTriggered": [
+            "Atualizar métricas de runtime"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Logs & Custos",
+          "textLen": 6230,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Sentinela & Segurança",
+          "textLen": 2408,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Arquitetura",
+          "textLen": 7582,
+          "actionsTriggered": [
+            "Reanalisar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Atualizações",
+          "textLen": 1289,
+          "actionsTriggered": [
+            "Verificar Atualizações"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "companion",
+      "route": "/companion",
+      "locked": false,
+      "textLen": 1761,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "Desktop Companion & QR",
+          "textLen": 1761,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Voz & Fila Offline",
+          "textLen": 1384,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Push & Telegram",
+          "textLen": 1281,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "PWA & Instalar App",
+          "textLen": 1286,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "remote",
+      "route": "/remote",
+      "locked": false,
+      "textLen": 1185,
+      "baseActions": [
+        "Sincronizar PC"
+      ],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "creative_studio",
+      "route": "/creative-studio",
+      "locked": false,
+      "textLen": 1694,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "Planilhas (0)",
+          "textLen": 1694,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Imagens (0)",
+          "textLen": 1266,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Vídeos (0)",
+          "textLen": 1326,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "app_builder",
+      "route": "/app-builder",
+      "locked": false,
+      "textLen": 2044,
+      "baseActions": [],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "github_import",
+      "route": "/github-import",
+      "locked": false,
+      "textLen": 1021,
+      "baseActions": [],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "android_app",
+      "route": "/android-app",
+      "locked": false,
+      "textLen": 1311,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "QR Code & Dispositivos",
+          "textLen": 1311,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Recursos Nativos & Prévia",
+          "textLen": 1992,
+          "actionsTriggered": [
+            "Atualizar Prévia & Artefatos Android"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [
+            "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-BiwaF0RRRyTzJi3qkXIOtG98pRH74nc5xKH0jFgbdgg='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+          ],
+          "pageErrors": []
+        },
+        {
+          "label": "Arquivos Android (10)",
+          "textLen": 2260,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Guia APK & Play Store (.aab)",
+          "textLen": 1668,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "brain_server",
+      "route": "/brain-server",
+      "locked": false,
+      "textLen": 2969,
+      "baseActions": [
+        "Atualizar"
+      ],
+      "tabs": [
+        {
+          "label": "Meus Cérebros (3)",
+          "textLen": 2969,
+          "actionsTriggered": [
+            "Atualizar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Infra, Sandbox & Canais 24/7",
+          "textLen": 2733,
+          "actionsTriggered": [
+            "Verificar fila"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Versões & Updates 27",
+          "textLen": 6453,
+          "actionsTriggered": [
+            "Verificar versões",
+            "Atualizar no Estúdio de Pacotes"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "1. Identidade",
+          "textLen": 1484,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "2. Módulos (2)",
+          "textLen": 1545,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "3. Agentes (1)",
+          "textLen": 1321,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "4. Skills & Trilhas",
+          "textLen": 1527,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Atualizações",
+          "textLen": 5811,
+          "actionsTriggered": [
+            "Verificar",
+            "Atualizar Todos (27)",
+            "Atualizar pacote Desenvolvimento Full-Stack",
+            "Atualizar pacote Engenharia & Arquitetura",
+            "Atualizar pacote Produtividade & Estúdio Criativo",
+            "Atualizar pacote Segurança, Auditoria & Governança",
+            "Atualizar pacote Voz, Mobile & Cérebro Local",
+            "Atualizar agente Aegis",
+            "Atualizar agente Atlas",
+            "Atualizar agente Bia",
+            "Atualizar agente Caio",
+            "Atualizar agente Clara",
+            "Atualizar agente Dante",
+            "Atualizar agente Helena",
+            "Atualizar agente Kira",
+            "Atualizar agente Léo",
+            "Atualizar agente Maestro",
+            "Atualizar agente Maya",
+            "Atualizar agente Milo",
+            "Atualizar agente Neo",
+            "Atualizar agente Newton",
+            "Atualizar agente Orion",
+            "Atualizar agente Sentinela",
+            "Atualizar agente Sofia",
+            "Atualizar agente Theo",
+            "Atualizar agente Vega",
+            "Atualizar agente Vetor"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "architecture",
+      "route": "/architecture",
+      "locked": false,
+      "textLen": 7272,
+      "baseActions": [
+        "Reanalisar"
+      ],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "pack_studio",
+      "route": "/pack-studio",
+      "locked": false,
+      "textLen": 1427,
+      "baseActions": [],
+      "tabs": [
+        {
+          "label": "1. Identidade",
+          "textLen": 1427,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "2. Módulos (2)",
+          "textLen": 1488,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "3. Agentes (1)",
+          "textLen": 1321,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "4. Skills & Trilhas",
+          "textLen": 1527,
+          "actionsTriggered": [],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        },
+        {
+          "label": "Atualizações",
+          "textLen": 2473,
+          "actionsTriggered": [
+            "Verificar"
+          ],
+          "api4xx": [],
+          "api5xx": [],
+          "consoleErrors": [],
+          "pageErrors": []
+        }
+      ],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    },
+    {
+      "tab": "studios_hub",
+      "route": "/studios",
+      "locked": false,
+      "textLen": 2543,
+      "baseActions": [],
+      "tabs": [],
+      "loadIssues": {
+        "api4xx": [],
+        "api5xx": [],
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    }
+  ]
+}

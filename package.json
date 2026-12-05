@@ -18,6 +18,7 @@
     "contract:check": "node scripts/contract-gen.mjs --check && npm run contract:node:check",
     "contract:node:gen": "tsx scripts/node-contract-gen.mjs",
     "contract:node:check": "tsx scripts/node-contract-gen.mjs --check",
+    "audit:integration": "node scripts/audit-integration.mjs",
     "test:python": "node scripts/sidecar-test.mjs",
     "bench:sqlite": "tsx scripts/bench/sqlite-read-bench.ts",
     "build": "tsc && vite build",
@@ -49,6 +50,7 @@
     "test:architecture": "tsx --test server/brain/architectureAnalyzer.test.ts src/services/brain/brainArchitectureEngine.test.ts",
     "test:e2e": "playwright test --config config/playwright.config.ts",
     "test:e2e:headed": "playwright test --config config/playwright.config.ts --headed",
+    "test:e2e:modules": "playwright test --config config/playwright.config.ts frontend-modules.spec.ts frontend-modules-flows.spec.ts",
     "test:e2e:report": "playwright show-report"
   },
   "dependencies": {

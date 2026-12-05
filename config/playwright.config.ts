@@ -22,6 +22,8 @@ export default defineConfig({
       PORT: '3099',
       NODE_ENV: 'production',
       SQLITE_DATA_DIR: path.join(os.tmpdir(), `calmon-e2e-${Date.now()}`),
+      // Conta admin determinística para os testes E2E (sem troca de senha obrigatória).
+      ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD || 'E2EAdminPassword123!',
     },
   },
 });

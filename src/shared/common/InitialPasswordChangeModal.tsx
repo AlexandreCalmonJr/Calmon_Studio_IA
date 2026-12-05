@@ -36,7 +36,7 @@ export const InitialPasswordChangeModal: React.FC<{
         current_password: oldValue,
         new_password: newValue,
       };
-      const r = await apiFetch(`${API_BASE}/auth/password/change`, {
+      const r = await apiFetch(`${API_BASE}/auth/change-password`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

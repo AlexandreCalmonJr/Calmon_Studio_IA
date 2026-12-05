@@ -78,11 +78,17 @@ export const TaskManagerView: React.FC = () => {
         body: JSON.stringify({ prompt, mode: 'ask' }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.ok && (data.degraded === true || data.status === 'degraded')) {
+        const detail =
+          data.detail || `O especialista ${selectedAgent.name} não está disponível no momento.`;
+        notify(data.hint ? `${detail} ${data.hint}` : detail, 'warning');
+        return;
+      }
       if (!res.ok) {
         notify(data.detail || `O especialista ${selectedAgent.name} não concluiu a tarefa.`, 'error');
         return;
       }
-      const summary = data.summary || data.objective || 'Tarefa registada.';
+      const summary = data.final_summary || data.summary || data.objective || 'Tarefa registada.';
       notify(`${selectedAgent.name} respondeu: ${String(summary).slice(0, 160)}`, 'success');
       setDelegationPrompt('');
       await loadTasks();
