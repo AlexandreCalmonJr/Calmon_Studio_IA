@@ -42,7 +42,12 @@ async function authenticate(request: APIRequestContext) {
 async function prepareDesktopPage(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => {
-    localStorage.setItem('jarvis_experience_mode', 'engineering');
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key && key.includes('experience_mode')) {
+        localStorage.setItem(key, 'engineering');
+      }
+    }
     localStorage.setItem('jarvis_models_ui_mode', 'advanced');
   });
 }
