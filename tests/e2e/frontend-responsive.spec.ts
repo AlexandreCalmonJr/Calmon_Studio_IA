@@ -98,6 +98,15 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
       };
       results.push(result);
 
+      if (viewport.name === 'desktop-1440') {
+        const screenshotDir = path.resolve(OUT_DIR, 'screenshots');
+        fs.mkdirSync(screenshotDir, { recursive: true });
+        await page.screenshot({
+          path: path.join(screenshotDir, `${module}.png`),
+          fullPage: true,
+        });
+      }
+
       if (result.horizontalOverflow || result.contentLength <= 100 || result.pageErrors.length > 0) {
         fs.mkdirSync(OUT_DIR, { recursive: true });
         await page.screenshot({
