@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   EyeOff,
   Lock,
+  Network,
   OctagonAlert,
   Radio,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
 } from '../../services/api';
 import type { ThreatScanResult } from '../../services/security/sentinelSecurity';
 import { notify } from '../../shared/common/Toast';
+import { fetchCyberShieldStatus, toggleNetworkIsolation } from '../../services/api/security';
 
 const SCAN_PRESETS = [
   {
@@ -76,8 +78,21 @@ const SEVERITY_META: Record<
   },
 };
 
-export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRefresh }) => {
+interface CyberShieldStatus {
+  status: 'isolated' | 'protected';
+  network_isolated: boolean;
+  kill_switch_active: boolean;
+  pending_approvals: number;
+  active_policies: number;
+}
+
+export const SentinelSocSection: React.FC<{
+  onRefresh?: () => void;
+  canManageNetworkIsolation?: boolean;
+}> = ({ onRefresh, canManageNetworkIsolation = false }) => {
   const [state, setState] = useState<SentinelHubState | null>(null);
+  const [cyberShield, setCyberShield] = useState<CyberShieldStatus | null>(null);
+  const [cyberShieldError, setCyberShieldError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [pinInput, setPinInput] = useState('');
   const [controlBusy, setControlBusy] = useState(false);
@@ -101,8 +116,50 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
     }
   };
 
+  const loadCyberShieldStatus = async () => {
+    try {
+      const data = (await fetchCyberShieldStatus()) as CyberShieldStatus;
+      setCyberShield(data);
+      setCyberShieldError(null);
+    } catch (error) {
+      setCyberShieldError(
+        error instanceof Error ? error.message : 'Falha ao consultar o estado do Cyber Shield.'
+      );
+    }
+  };
+
+  const handleToggleNetworkIsolation = async () => {
+    if (!cyberShield || !canManageNetworkIsolation) return;
+    const nextIsolated = !cyberShield.network_isolated;
+    setControlBusy(true);
+    try {
+      await toggleNetworkIsolation(
+        nextIsolated,
+        nextIsolated
+          ? 'Isolamento de rede ativado pela Central de Segurança.'
+          : 'Isolamento de rede desativado pela Central de Segurança.'
+      );
+      await loadCyberShieldStatus();
+      notify(
+        nextIsolated
+          ? 'Isolamento de rede ativado pelo servidor.'
+          : 'Isolamento de rede desativado pelo servidor.',
+        nextIsolated ? 'warning' : 'success'
+      );
+      onRefresh?.();
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : 'Falha ao alterar isolamento de rede.',
+        'error'
+      );
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
   useEffect(() => {
     void loadState();
+    void loadCyberShieldStatus();
   }, []);
 
   const filteredIncidents = useMemo(() => {
@@ -317,6 +374,56 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               {state.pii_shield_enabled ? 'Pausar Escudo PII' : 'Reativar Escudo PII'}
             </button>
           </div>
+        </div>
+
+
+        {/* Cyber Shield / Isolamento de Rede */}
+        <div style={s.postureCard} data-testid="cyber-shield-card">
+          <div style={s.cardTopRow}>
+            <div>
+              <div style={s.eyebrow}>Cyber Shield</div>
+              <h3 style={s.cardTitle}>
+                <Network
+                  size={15}
+                  color={cyberShield?.network_isolated ? 'var(--warning-text)' : 'var(--success-text)'}
+                />
+                <span>
+                  Rede: {cyberShield
+                    ? cyberShield.network_isolated
+                      ? 'Isolada'
+                      : 'Protegida'
+                    : 'Indisponível'}
+                </span>
+              </h3>
+            </div>
+            <span className="tabular-nums" style={s.monoMeta}>
+              {cyberShield ? `${cyberShield.active_policies} políticas` : '—'}
+            </span>
+          </div>
+          <p style={s.cardBody}>
+            Consulta o estado de contenção no servidor. O isolamento restringe o tráfego de rede do ambiente até ser desativado por um administrador.
+          </p>
+          {cyberShieldError && (
+            <p role="alert" style={{ ...s.cardBody, color: 'var(--danger-text)' }}>
+              {cyberShieldError}
+            </p>
+          )}
+          {canManageNetworkIsolation ? (
+            <button
+              type="button"
+              onClick={() => void handleToggleNetworkIsolation()}
+              disabled={controlBusy || !cyberShield}
+              className={`btn btn-sm ${cyberShield?.network_isolated ? 'btn-danger' : 'btn-secondary'}`}
+              aria-label={cyberShield?.network_isolated ? 'Desativar isolamento de rede' : 'Ativar isolamento de rede'}
+            >
+              <Network size={13} />
+              {cyberShield?.network_isolated ? 'Desativar isolamento' : 'Isolar rede agora'}
+            </button>
+          ) : (
+            <span className="jarvis-text-muted" style={{ fontSize: '0.74rem' }}>
+              Apenas administradores podem alterar o isolamento de rede.
+            </span>
+          )}
         </div>
 
         {/* Kill Switch Global */}
