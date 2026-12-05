@@ -190,20 +190,29 @@
   --text-muted: #526075;
   --btn-primary-text: #ffffff;
 
+  /* Contraste AA no tema claro: laranja Calmon permanece como acento, */
+  /* mas textos e ações usam tons mais profundos para leitura confortável. */
+  --accent-color: #9a3412;
+  --accent-btn: #c2410c;
+  --accent-hover: #9a3412;
+  --accent-light: #9a3412;
+  --btn-primary-bg: #c2410c;
+  --btn-primary-hover: #9a3412;
+
   /* Vibrant, Cheerful Light-Mode Semantic Colors (WCAG AA compliant) */
-  --success-color: #10b981;
+  --success-color: #047857;
   --success-soft: rgba(16, 185, 129, 0.11);
-  --success-text: #047857;
-  --warning-color: #f59e0b;
+  --success-text: #065f46;
+  --warning-color: #92400e;
   --warning-soft: rgba(245, 158, 11, 0.13);
-  --warning-text: #b45309;
-  --danger-color: #ef4444;
+  --warning-text: #92400e;
+  --danger-color: #b91c1c;
   --danger-soft: rgba(239, 68, 68, 0.1);
   --danger-text: #b91c1c;
-  --info-color: #0284c7;
+  --info-color: #0369a1;
   --info-soft: rgba(2, 132, 199, 0.11);
   --info-text: #0369a1;
-  --purple-accent: #7c3aed;
+  --purple-accent: #6d28d9;
   --purple-soft: rgba(124, 58, 237, 0.11);
   --purple-text: #6d28d9;
 
@@ -288,16 +297,16 @@
    ========================================================================== */
 :root[data-theme='friendly_light'][data-accent='orange'],
 :root[data-theme='friendly_light']:not([data-accent]) {
-  --accent-color: #ea580c;
-  --accent-btn: #ea580c;
-  --accent-hover: #c2410c;
-  --accent-light: #c2410c;
+  --accent-color: #9a3412;
+  --accent-btn: #c2410c;
+  --accent-hover: #9a3412;
+  --accent-light: #9a3412;
   --accent-soft: rgba(234, 88, 12, 0.1);
   --accent-soft-hover: rgba(234, 88, 12, 0.16);
   --accent-glow: rgba(234, 88, 12, 0.24);
   --border-accent: rgba(234, 88, 12, 0.36);
-  --btn-primary-bg: #ea580c;
-  --btn-primary-hover: #c2410c;
+  --btn-primary-bg: #c2410c;
+  --btn-primary-hover: #9a3412;
 }
 
 :root[data-accent='indigo'] {

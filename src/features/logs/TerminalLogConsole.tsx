@@ -142,8 +142,12 @@ export const TerminalLogConsole: React.FC<TerminalLogConsoleProps> = ({
       </div>
 
       {/* Corpo do Terminal com Logs */}
+      {/* A região de logs é rolável e precisa receber foco para PageUp/PageDown. */}
       <div
-        className="calmon-tabular"
+        role="region"
+        className="jarvis-tabular"
+        tabIndex={0}
+        aria-label="Registros do servidor"
         style={{
           flex: 1,
           overflowY: 'auto',

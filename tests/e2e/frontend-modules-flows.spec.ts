@@ -191,3 +191,117 @@ test.describe('Fluxos funcionais por módulo', () => {
     expect(installable, 'nenhum pacote oficial pendente de instalação').toBe(0);
   });
 });
+
+
+  test('Modelos: configura o Gateway híbrido com os contratos existentes', async ({
+    page,
+    request,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    const failures = track(page);
+    await prepare(request, page, context, '/models');
+
+    await page.getByRole('button', { name: 'Avançado' }).click();
+    const gatewayTab = page.getByRole('tab', { name: 'Gateway Híbrido' });
+    await expect(gatewayTab).toBeVisible();
+
+    const [configResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/v1/models/hybrid-config',
+        { timeout: 30_000 },
+      ),
+      gatewayTab.click(),
+    ]);
+    expect(configResponse.status(), 'GET /models/hybrid-config').toBe(200);
+
+    const gateway = page.getByTestId('hybrid-gateway-panel');
+    await expect(gateway).toBeVisible();
+    await expect(gateway.getByRole('heading', { name: 'Gateway híbrido' })).toBeVisible();
+
+    const [testResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/v1/models/hybrid-config/test',
+        { timeout: 30_000 },
+      ),
+      gateway.getByRole('button', { name: 'Testar ligação' }).click(),
+    ]);
+    expect(testResponse.status(), 'POST /models/hybrid-config/test').toBe(200);
+    await expect(gateway.getByTestId('hybrid-gateway-test-result')).toBeVisible();
+
+    const [saveResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/v1/models/hybrid-config',
+        { timeout: 30_000 },
+      ),
+      gateway.getByRole('button', { name: 'Guardar configuração' }).click(),
+    ]);
+    expect(saveResponse.status(), 'POST /models/hybrid-config').toBe(200);
+    await expect(gateway.getByTestId('hybrid-gateway-save-result')).toContainText(
+      'guardada com sucesso'
+    );
+    expect(failures, 'falhas HTTP no fluxo do Gateway Híbrido').toEqual([]);
+  });
+
+
+  test('Segurança: o Cyber Shield acompanha o estado real do isolamento de rede', async ({
+    page,
+    request,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    const failures = track(page);
+    await prepare(request, page, context, '/security');
+
+    const initialResponse = await request.get('/api/v1/security/cyber-shield-status');
+    expect(initialResponse.status(), 'GET /security/cyber-shield-status').toBe(200);
+    const initialStatus = await initialResponse.json();
+    const card = page.getByTestId('cyber-shield-card');
+    await expect(card).toBeVisible();
+    const toggleButton = card.getByRole('button', {
+      name: /Definir como isolada|Definir como protegida/,
+    });
+    await expect(toggleButton).toBeVisible();
+
+    const [activateResponse, updatedStatusResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/v1/security/network-isolation',
+        { timeout: 30_000 },
+      ),
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/v1/security/cyber-shield-status',
+        { timeout: 30_000 },
+      ),
+      toggleButton.click(),
+    ]);
+    expect(activateResponse.status(), 'POST /security/network-isolation').toBe(200);
+    const changedStatus = await updatedStatusResponse.json();
+    expect(changedStatus.network_isolated).toBe(!initialStatus.network_isolated);
+
+    const restoreButton = card.getByRole('button', {
+      name: /Isolar rede agora|Desativar isolamento/,
+    });
+    const [restoreResponse, restoredStatusResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/v1/security/network-isolation',
+        { timeout: 30_000 },
+      ),
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/v1/security/cyber-shield-status',
+        { timeout: 30_000 },
+      ),
+      restoreButton.click(),
+    ]);
+    expect(restoreResponse.status(), 'restaurar estado inicial do isolamento').toBe(200);
+    const restoredStatus = await restoredStatusResponse.json();
+    expect(restoredStatus.network_isolated).toBe(initialStatus.network_isolated);
+    expect(failures, 'falhas HTTP no controle Cyber Shield').toEqual([]);
+  });

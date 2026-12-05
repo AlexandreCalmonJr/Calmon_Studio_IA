@@ -40,7 +40,9 @@ export const ToastContainer: React.FC = () => {
 
   return (
     <div
-      className="calmon-toast-stack"
+      className="jarvis-toast-stack"
+      role="region"
+      aria-label="Notificações"
       style={{
         position: 'fixed',
         bottom: 'calc(20px + var(--calmon-dock-clearance, 0px))',
@@ -75,6 +77,8 @@ export const ToastContainer: React.FC = () => {
         return (
           <div
             key={t.id}
+            role={t.type === 'error' ? 'alert' : 'status'}
+            aria-atomic="true"
             style={{
               padding: '12px 16px',
               borderRadius: '10px',

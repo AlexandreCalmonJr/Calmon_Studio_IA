@@ -40,7 +40,8 @@ export type NavIconKey =
   | 'pack_studio'
   | 'studios_hub'
   | 'learning'
-  | 'settings';
+  | 'settings'
+  | 'remote';
 
 export interface NavigationModuleItem {
   id: string;
@@ -402,7 +403,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     id: 'server_logs',
     label: 'Logs do Servidor',
     shortLabel: 'Logs',
-    description: 'Terminal de eventos do servidor FastAPI em tempo real.',
+    description: 'Terminal de eventos do servidor local em tempo real.',
     groupId: 'governance',
     groupTitle: 'Estúdios & Governança',
     iconKey: 'server_logs',
@@ -410,6 +411,20 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     isSimpleCore: false,
     collapsibleGroup: true,
     adminOnly: true,
+  },
+  {
+    id: 'remote',
+    label: 'Controle Remoto',
+    shortLabel: 'Remoto',
+    description: 'Controle e acompanhe o dispositivo pareado com segurança.',
+    groupId: 'governance',
+    groupTitle: 'Estúdios & Governança',
+    iconKey: 'remote',
+    color: '#0ea5e9',
+    isSimpleCore: false,
+    collapsibleGroup: true,
+    adminOnly: true,
+    launchpadOnly: true,
   },
 
   // Sistema & Loja

@@ -321,7 +321,7 @@ export const RemoteControlView: React.FC = () => {
               <MousePointer2 size={16} color="#f97316" />
               <span>Trackpad {wsConnected ? 'WS' : 'HTTP'} & Teclado</span>
             </strong>
-            <span style={{ fontSize: '0.72rem', color: status?.online ? '#4ade80' : '#fbbf24' }}>
+            <span style={{ fontSize: '0.72rem', color: status?.online ? 'var(--success-color)' : 'var(--warning-color)' }}>
               {status?.online ? `${status.hostname} (${status.platform})` : 'Conectando...'}
             </span>
           </div>
@@ -420,20 +420,24 @@ export const RemoteControlView: React.FC = () => {
           </strong>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('previous')}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('previous')}
+              aria-label="Faixa anterior">
               <SkipBack size={14} />
             </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void sendMedia('play_pause')}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void sendMedia('play_pause')}
+              aria-label="Reproduzir ou pausar mídia">
               <Play size={13} />
               <Pause size={13} />
             </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('next')}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('next')}
+              aria-label="Próxima faixa">
               <SkipForward size={14} />
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('volume_down')}>
               Vol -
             </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('volume_mute')}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('volume_mute')}
+              aria-label="Silenciar ou ativar volume">
               <VolumeX size={14} />
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('volume_up')}>

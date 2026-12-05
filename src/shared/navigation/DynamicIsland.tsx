@@ -36,7 +36,6 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
       type="button"
       className={`openbot-dynamic-island ${variant === 'floating' ? 'openbot-dynamic-island--floating' : ''} ${voiceState !== 'idle' ? 'is-active' : ''}`}
       onClick={onOpenVoice}
-      aria-label="Status do sistema e assistente de voz calmon"
       title={`${activeAgentName} · Ctrl+Shift+J para voz`}
     >
       {voiceState === 'listening' ? (

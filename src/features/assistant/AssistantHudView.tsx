@@ -1594,7 +1594,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               <p>{cardStage.spotlightCard.summary}</p>
               {cardStage.spotlightCard.kind === 'pomodoro' && (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
-                  <strong style={{ fontSize: '1.4rem', fontVariantNumeric: 'tabular-nums', color: '#38bdf8' }}>
+                  <strong style={{ fontSize: '1.4rem', fontVariantNumeric: 'tabular-nums', color: 'var(--info-color)' }}>
                     {formatPomodoroClock(pomodoroSeconds)}
                   </strong>
                   <div style={{ display: 'flex', gap: '6px' }}>
@@ -1633,7 +1633,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   href={cardStage.spotlightCard.linkUrl}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.78rem', color: '#38bdf8', marginBottom: '6px' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.78rem', color: 'var(--info-color)', marginBottom: '6px' }}
                 >
                   <span>Abrir fonte completa</span>
                   <ExternalLink size={12} />
@@ -1845,7 +1845,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   href={professorLesson.youtubeSearchUrl}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem', color: '#38bdf8' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem', color: 'var(--info-color)' }}
                 >
                   <span>{professorLesson.youtubeTitle}</span>
                   <ExternalLink size={12} />
@@ -1908,7 +1908,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   ))}
                 </div>
                 {quizSelectedIdx !== null && (
-                  <p style={{ fontSize: '0.78rem', marginTop: '6px', color: quizSelectedIdx === professorLesson.quiz.correctIndex ? '#34d399' : '#fbbf24' }}>
+                  <p style={{ fontSize: '0.78rem', marginTop: '6px', color: quizSelectedIdx === professorLesson.quiz.correctIndex ? 'var(--success-color)' : 'var(--warning-color)' }}>
                     {quizSelectedIdx === professorLesson.quiz.correctIndex
                       ? `Correto! ${professorLesson.quiz.explanationPt}`
                       : `Quase! ${professorLesson.quiz.reinforcementHintPt || professorLesson.quiz.explanationPt}`}
@@ -2019,7 +2019,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               Gerar código de pareamento
             </button>
             {pairingCodeBox && (
-              <div style={{ marginTop: '8px', fontSize: '0.78rem', color: '#38bdf8', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ marginTop: '8px', fontSize: '0.78rem', color: 'var(--info-color)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <svg
                   width="88"
                   height="88"

@@ -70,7 +70,7 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
             key="pending-count"
             className="calmon-tabular"
             style={{
-              color: pendingList.length > 0 ? 'var(--warning-color)' : '#4ade80',
+              color: pendingList.length > 0 ? 'var(--warning-color)' : 'var(--success-color)',
               fontWeight: 600,
             }}
           >

@@ -19,6 +19,8 @@ export const EmptyState: React.FC<{
   icon?: React.ReactNode;
 }> = ({ title, description, action, icon }) => (
   <div
+    role="status"
+    aria-live="polite"
     style={{
       padding: '40px 24px',
       borderRadius: 'var(--radius-lg)',

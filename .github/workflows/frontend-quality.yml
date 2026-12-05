@@ -1,0 +1,69 @@
+name: Frontend Desktop Quality
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'feat/**'
+    paths:
+      - 'src/**'
+      - 'tests/e2e/**'
+      - 'config/playwright.config.ts'
+      - '.github/workflows/frontend-quality.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'tests/e2e/**'
+      - 'config/playwright.config.ts'
+      - '.github/workflows/frontend-quality.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  responsive:
+    name: Frontend desktop and module verification (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint, accessibility rules and typecheck
+        run: npm run lint
+      - name: Router unit tests
+        run: npm run test:router
+      - name: Build production frontend
+        run: npm run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Verify all modules at four desktop resolutions
+        run: npx playwright test --config config/playwright.config.ts frontend-responsive.spec.ts
+      - name: Verify module navigation, tabs, contracts and functional flows
+        run: >-
+          npx playwright test --config config/playwright.config.ts
+          frontend-verification.spec.ts
+          frontend-tabs-verification.spec.ts
+          frontend-modules.spec.ts
+          frontend-modules-flows.spec.ts
+          phase1-contracts.spec.ts
+          phase2-contracts.spec.ts
+      - name: Upload frontend diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calmon-frontend-desktop-report
+          path: |
+            test-results/frontend-responsive/**
+            test-results/**
+          if-no-files-found: ignore

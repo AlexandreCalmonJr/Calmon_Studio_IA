@@ -361,7 +361,6 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('overview')}
-              aria-label="Ir para Visão Geral"
               className="btn btn-ghost btn-sm btn-start"
               title={`${assistantName} · Calmon Studio`}
               style={{ padding: '4px 6px', height: 'auto', textAlign: 'left', overflow: 'hidden' }}
@@ -720,7 +719,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
             onClick={onToggleExperienceMode}
             className="calmon-sidebar-item"
             title={isSimpleMode ? 'Mudar para Modo Completo (Engenharia)' : 'Mudar para Modo Simples (Pessoal)'}
-            aria-label={isSimpleMode ? 'Alternar para Modo Completo' : 'Alternar para Modo Simples'}
+            aria-label={isSimpleMode ? 'Ativar Modo Completo' : 'Usar Modo Simples'}
           >
             <SlidersHorizontal size={16} color="var(--accent-light)" />
             {!collapsed && (
