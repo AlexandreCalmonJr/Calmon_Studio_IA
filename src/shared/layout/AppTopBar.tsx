@@ -143,7 +143,6 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
         onClick={onOpenCommandPalette}
         className="btn btn-secondary btn-sm"
         title="Paleta de Comandos (Ctrl+K)"
-        aria-label="Buscar — abrir busca rápida e comandos (Ctrl+K)"
       >
         <Search size={13} />
         <span className="hide-mobile jarvis-topbar-hide-narrow">Buscar...</span>
