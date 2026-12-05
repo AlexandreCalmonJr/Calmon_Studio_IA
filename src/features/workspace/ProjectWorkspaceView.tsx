@@ -139,7 +139,7 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
       : 'Projetos de Agentes';
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         icon={<FolderGit2 size={18} />}
         title={pageTitle}
@@ -197,8 +197,8 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
       />
 
       {/* Barra Unificada de Filtros, Busca e Modo de Visualização */}
-      <div className="jarvis-filter-bar">
-        <div className="jarvis-search-box" style={{ flex: '1 1 240px', maxWidth: '340px' }}>
+      <div className="calmon-filter-bar">
+        <div className="calmon-search-box" style={{ flex: '1 1 240px', maxWidth: '340px' }}>
           <Search size={14} />
           <input
             type="text"
@@ -206,7 +206,7 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
             onChange={(e) => setSearchFilter(e.target.value)}
             placeholder="Pesquisar workspace, stack ou caminho..."
             aria-label="Pesquisar workspace"
-            className="jarvis-search-box__input"
+            className="calmon-search-box__input"
           />
           {searchFilter && (
             <button
@@ -222,7 +222,7 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <div className="jarvis-segmented" role="tablist" aria-label="Categorias de workspace">
+          <div className="calmon-segmented" role="tablist" aria-label="Categorias de workspace">
             {[
               { key: 'all', label: 'Todos', icon: Folder },
               { key: 'recent', label: 'Recentes', icon: Clock },
@@ -238,7 +238,7 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setActiveCategory(tab.key as any)}
-                  className={`jarvis-segmented-btn ${isActive ? 'is-active' : ''}`}
+                  className={`calmon-segmented-btn ${isActive ? 'is-active' : ''}`}
                 >
                   <Icon size={13} />
                   <span>{tab.label}</span>
@@ -247,11 +247,11 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
             })}
           </div>
 
-          <div className="jarvis-segmented" role="group" aria-label="Modo de visualização">
+          <div className="calmon-segmented" role="group" aria-label="Modo de visualização">
             <button
               type="button"
               onClick={() => setViewMode('rows')}
-              className={`jarvis-segmented-btn ${viewMode === 'rows' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${viewMode === 'rows' ? 'is-active' : ''}`}
               title="Visualização em Linhas"
               aria-label="Visualização em Linhas"
               aria-pressed={viewMode === 'rows'}
@@ -261,7 +261,7 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
             <button
               type="button"
               onClick={() => setViewMode('grid')}
-              className={`jarvis-segmented-btn ${viewMode === 'grid' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${viewMode === 'grid' ? 'is-active' : ''}`}
               title="Visualização em Grade"
               aria-label="Visualização em Grade"
               aria-pressed={viewMode === 'grid'}
@@ -271,7 +271,7 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`jarvis-segmented-btn ${viewMode === 'table' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${viewMode === 'table' ? 'is-active' : ''}`}
               title="Visualização em Tabela"
               aria-label="Visualização em Tabela"
               aria-pressed={viewMode === 'table'}
@@ -283,14 +283,14 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
       </div>
 
       {loadError && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           <span>Não foi possível carregar os projetos: {loadError}</span>
         </div>
       )}
 
       {/* Conteúdo */}
       {filteredProjects.length === 0 && !loading ? (
-        <div className="jarvis-empty-state" style={{ minHeight: '300px' }}>
+        <div className="calmon-empty-state" style={{ minHeight: '300px' }}>
           <div
             style={{
               width: '48px',
@@ -358,8 +358,8 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
           ))}
         </div>
       ) : (
-        <div className="jarvis-table-wrap">
-          <table className="jarvis-table">
+        <div className="calmon-table-wrap">
+          <table className="calmon-table">
             <thead>
               <tr>
                 <th>Nome</th>

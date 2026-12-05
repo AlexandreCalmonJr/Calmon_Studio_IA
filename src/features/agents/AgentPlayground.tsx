@@ -360,11 +360,11 @@ export const AgentPlayground: React.FC<AgentPlaygroundProps> = ({
           {/* Seletor de Modo */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Modo:</span>
-            <div className="jarvis-segmented">
+            <div className="calmon-segmented">
               <button
                 type="button"
                 onClick={() => setMode('plan')}
-                className={`jarvis-segmented-btn ${mode === 'plan' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${mode === 'plan' ? 'is-active' : ''}`}
                 title="Modo Planejamento: somente leitura e arquitetura"
               >
                 📋 Plano
@@ -372,7 +372,7 @@ export const AgentPlayground: React.FC<AgentPlaygroundProps> = ({
               <button
                 type="button"
                 onClick={() => setMode('ask')}
-                className={`jarvis-segmented-btn ${mode === 'ask' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${mode === 'ask' ? 'is-active' : ''}`}
                 title="Modo Assistido: solicita aprovação para operações críticas"
               >
                 🛡️ Assistido
@@ -380,7 +380,7 @@ export const AgentPlayground: React.FC<AgentPlaygroundProps> = ({
               <button
                 type="button"
                 onClick={() => setMode('auto')}
-                className={`jarvis-segmented-btn ${mode === 'auto' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${mode === 'auto' ? 'is-active' : ''}`}
                 title="Modo Autônomo: executa ferramentas no sandbox de forma contínua"
               >
                 ⚡ Autônomo

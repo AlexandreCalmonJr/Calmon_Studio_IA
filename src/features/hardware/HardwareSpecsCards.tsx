@@ -11,7 +11,7 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: '12px' }}>
       {/* CPU */}
-      <section className="jarvis-settings-card" style={{ gap: '10px' }}>
+      <section className="calmon-settings-card" style={{ gap: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Cpu size={17} color="var(--accent-light)" />
@@ -20,7 +20,7 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
             </span>
           </div>
           <span
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--accent-light)', fontFamily: 'var(--font-mono)' }}
           >
             {cpu.logical_cores || 8} threads
@@ -31,14 +31,14 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
           {cpu.name || 'Intel Core'}
         </div>
 
-        <div className="jarvis-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+        <div className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
           {cpu.physical_cores} núcleos físicos · {cpu.logical_cores} threads ·{' '}
           {cpu.max_clock_mhz ? `${(cpu.max_clock_mhz / 1000).toFixed(1)} GHz` : 'Multithread'}
         </div>
 
         <div>
           <div
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{ marginBottom: '6px', display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem' }}
           >
             <span style={{ color: 'var(--text-muted)' }}>Carga instantânea</span>
@@ -68,7 +68,7 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
       </section>
 
       {/* Memória RAM */}
-      <section className="jarvis-settings-card" style={{ gap: '10px' }}>
+      <section className="calmon-settings-card" style={{ gap: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <HardDrive size={17} color="#4ade80" />
@@ -77,7 +77,7 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
             </span>
           </div>
           <span
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{ fontSize: '0.74rem', fontWeight: 600, color: '#4ade80', fontFamily: 'var(--font-mono)' }}
           >
             {ram.total_gb} GB total
@@ -85,13 +85,13 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
         </div>
 
         <div
-          className="jarvis-tabular"
+          className="calmon-tabular"
           style={{ fontSize: '1.18rem', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}
         >
           {ram.available_gb} GB livres
         </div>
 
-        <div className="jarvis-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+        <div className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
           {ram.used_gb} GB em uso ({ram.percent}% ocupado)
         </div>
 
@@ -122,7 +122,7 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
       </section>
 
       {/* Placa de Vídeo (GPU) */}
-      <section className="jarvis-settings-card" style={{ gap: '10px' }}>
+      <section className="calmon-settings-card" style={{ gap: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Monitor size={17} color="#fbbf24" />

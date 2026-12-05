@@ -31,7 +31,7 @@ export const AppearanceSection: React.FC = () => {
   const [smoothAnimations, setSmoothAnimations] = useState<boolean>(initialThemePrefs.smoothAnimations);
   const [railAgentsMode, setRailAgentsMode] = useState<'auto' | 'always' | 'never'>(() => {
     try {
-      const saved = localStorage.getItem(getAccountStorageKey('jarvis_rail_agents_mode')) as any;
+      const saved = localStorage.getItem(getAccountStorageKey('calmon_rail_agents_mode')) as any;
       return saved && ['auto', 'always', 'never'].includes(saved) ? saved : 'auto';
     } catch {
       return 'auto';
@@ -40,7 +40,7 @@ export const AppearanceSection: React.FC = () => {
 
   const [dynamicIslandEnabled, setDynamicIslandEnabled] = useState<boolean>(() => {
     try {
-      const v = localStorage.getItem(getAccountStorageKey('jarvis_pref_dynamic_island'));
+      const v = localStorage.getItem(getAccountStorageKey('calmon_pref_dynamic_island'));
       return v !== null ? v !== 'false' : true;
     } catch {
       return true;
@@ -48,7 +48,7 @@ export const AppearanceSection: React.FC = () => {
   });
   const [agentDockEnabled, setAgentDockEnabled] = useState<boolean>(() => {
     try {
-      const v = localStorage.getItem(getAccountStorageKey('jarvis_pref_agent_dock'));
+      const v = localStorage.getItem(getAccountStorageKey('calmon_pref_agent_dock'));
       return v !== null ? v !== 'false' : true;
     } catch {
       return true;
@@ -67,17 +67,17 @@ export const AppearanceSection: React.FC = () => {
     };
     const syncLayout = () => {
       try {
-        const dockVal = localStorage.getItem(getAccountStorageKey('jarvis_pref_agent_dock'));
+        const dockVal = localStorage.getItem(getAccountStorageKey('calmon_pref_agent_dock'));
         setAgentDockEnabled(dockVal !== null ? dockVal !== 'false' : true);
       } catch {}
       setSidebarHiddenPref(loadSidebarHidden());
     };
     window.addEventListener(THEME_CHANGED_EVENT, syncTheme);
-    window.addEventListener('jarvis_ui_preferences_changed', syncLayout);
+    window.addEventListener('calmon_ui_preferences_changed', syncLayout);
     window.addEventListener(SIDEBAR_HIDDEN_UPDATED_EVENT, syncLayout);
     return () => {
       window.removeEventListener(THEME_CHANGED_EVENT, syncTheme);
-      window.removeEventListener('jarvis_ui_preferences_changed', syncLayout);
+      window.removeEventListener('calmon_ui_preferences_changed', syncLayout);
       window.removeEventListener(SIDEBAR_HIDDEN_UPDATED_EVENT, syncLayout);
     };
   }, []);
@@ -105,8 +105,8 @@ export const AppearanceSection: React.FC = () => {
     const nextVal = !dynamicIslandEnabled;
     setDynamicIslandEnabled(nextVal);
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_pref_dynamic_island'), String(nextVal));
-      window.dispatchEvent(new Event('jarvis_ui_preferences_changed'));
+      localStorage.setItem(getAccountStorageKey('calmon_pref_dynamic_island'), String(nextVal));
+      window.dispatchEvent(new Event('calmon_ui_preferences_changed'));
     } catch {}
     notify(`Dynamic Island ${nextVal ? 'ativada' : 'ocultada'}.`, 'info');
   };
@@ -115,8 +115,8 @@ export const AppearanceSection: React.FC = () => {
     const nextVal = !agentDockEnabled;
     setAgentDockEnabled(nextVal);
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_pref_agent_dock'), String(nextVal));
-      window.dispatchEvent(new Event('jarvis_ui_preferences_changed'));
+      localStorage.setItem(getAccountStorageKey('calmon_pref_agent_dock'), String(nextVal));
+      window.dispatchEvent(new Event('calmon_ui_preferences_changed'));
     } catch {}
     notify(`Dock macOS ${nextVal ? 'ativado' : 'ocultado'}.`, 'info');
   };
@@ -135,8 +135,8 @@ export const AppearanceSection: React.FC = () => {
   const handleRailAgentsModeChange = (mode: 'auto' | 'always' | 'never') => {
     setRailAgentsMode(mode);
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_rail_agents_mode'), mode);
-      window.dispatchEvent(new Event('jarvis_rail_agents_mode_changed'));
+      localStorage.setItem(getAccountStorageKey('calmon_rail_agents_mode'), mode);
+      window.dispatchEvent(new Event('calmon_rail_agents_mode_changed'));
     } catch {}
     notify(
       `Modo de especialistas definido para: ${
@@ -154,7 +154,7 @@ export const AppearanceSection: React.FC = () => {
         subtitle="Personalize o tema, a cor de destaque, a densidade e os efeitos visuais em tempo real em todas as páginas."
       />
 
-      <div className="jarvis-callout jarvis-callout--success" role="status">
+      <div className="calmon-callout calmon-callout--success" role="status">
         <strong>Tema dinâmico ativo:</strong> todas as alterações abaixo são aplicadas instantaneamente em toda a plataforma e salvas automaticamente neste navegador.
         {themeMode === 'auto' && (
           <span>
@@ -170,8 +170,8 @@ export const AppearanceSection: React.FC = () => {
         )}
       </div>
 
-      <section className="jarvis-settings-section">
-        <h3 className="jarvis-settings-section__title">Tema do Sistema</h3>
+      <section className="calmon-settings-section">
+        <h3 className="calmon-settings-section__title">Tema do Sistema</h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
           {THEME_CATALOG.map((t) => (
             <button
@@ -179,7 +179,7 @@ export const AppearanceSection: React.FC = () => {
               type="button"
               data-theme-choice={t.id}
               onClick={() => updateThemePref({ themeMode: t.id }, `Tema alterado para ${t.shortLabel}.`)}
-              className={`jarvis-choice-card ${themeMode === t.id ? 'is-active' : ''}`}
+              className={`calmon-choice-card ${themeMode === t.id ? 'is-active' : ''}`}
               aria-pressed={themeMode === t.id}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '10px' }}>
@@ -215,8 +215,8 @@ export const AppearanceSection: React.FC = () => {
         </div>
       </section>
 
-      <section className="jarvis-settings-section">
-        <h3 className="jarvis-settings-section__title">Cor de Destaque (Accent)</h3>
+      <section className="calmon-settings-section">
+        <h3 className="calmon-settings-section__title">Cor de Destaque (Accent)</h3>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           {ACCENT_CATALOG.map((c) => (
             <button
@@ -244,58 +244,58 @@ export const AppearanceSection: React.FC = () => {
         </div>
       </section>
 
-      <section className="jarvis-settings-section">
-        <h3 className="jarvis-settings-section__title">Superfície, Painéis & Densidade</h3>
-        <div className="jarvis-settings-card">
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Exibir Dynamic Island</div>
-              <div className="jarvis-setting-row__desc">
+      <section className="calmon-settings-section">
+        <h3 className="calmon-settings-section__title">Superfície, Painéis & Densidade</h3>
+        <div className="calmon-settings-card">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Exibir Dynamic Island</div>
+              <div className="calmon-setting-row__desc">
                 Cápsula superior com estado operacional e telemetria rápida.
               </div>
             </div>
-            <div className="jarvis-setting-row__control">
+            <div className="calmon-setting-row__control">
               {renderSettingToggle(dynamicIslandEnabled, handleToggleIsland, 'Exibir Dynamic Island')}
             </div>
           </div>
 
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Exibir Dock Flutuante macOS</div>
-              <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Exibir Dock Flutuante macOS</div>
+              <div className="calmon-setting-row__desc">
                 Dock centralizado no rodapé com Launchpad, favoritos e atalhos para especialistas.
               </div>
             </div>
-            <div className="jarvis-setting-row__control">
+            <div className="calmon-setting-row__control">
               {renderSettingToggle(agentDockEnabled, handleToggleDock, 'Exibir Dock Flutuante macOS')}
             </div>
           </div>
 
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Ocultar Barra Lateral (Modo Dock Puro)</div>
-              <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Ocultar Barra Lateral (Modo Dock Puro)</div>
+              <div className="calmon-setting-row__desc">
                 Navegue exclusivamente pelo Dock flutuante e pelo Launchpad sem barra lateral esquerda.
               </div>
             </div>
-            <div className="jarvis-setting-row__control">
+            <div className="calmon-setting-row__control">
               {renderSettingToggle(sidebarHiddenPref, handleToggleSidebarHiddenPref, 'Ocultar Barra Lateral (Modo Dock Puro)')}
             </div>
           </div>
 
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Especialistas na Barra Lateral do Chat</div>
-              <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Especialistas na Barra Lateral do Chat</div>
+              <div className="calmon-setting-row__desc">
                 Controla como os atalhos dos seus agentes ativos (incluindo os criados por você) aparecem na barra lateral do Chat.
               </div>
             </div>
-            <div className="jarvis-setting-row__control">
+            <div className="calmon-setting-row__control">
               <select
                 aria-label="Especialistas na Barra Lateral do Chat"
                 value={railAgentsMode}
                 onChange={(e) => handleRailAgentsModeChange(e.target.value as 'auto' | 'always' | 'never')}
-                className="jarvis-select"
+                className="calmon-select"
                 style={{ width: 'auto', minWidth: '230px' }}
               >
                 <option value="auto">Automático (Ocultar ao ter conversas)</option>
@@ -305,14 +305,14 @@ export const AppearanceSection: React.FC = () => {
             </div>
           </div>
 
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Desfoque Glassmorphism</div>
-              <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Desfoque Glassmorphism</div>
+              <div className="calmon-setting-row__desc">
                 Aplica translucidez sutil em janelas modais e sobreposições.
               </div>
             </div>
-            <div className="jarvis-setting-row__control">
+            <div className="calmon-setting-row__control">
               {renderSettingToggle(
                 glassmorphism,
                 () => updateThemePref({ glassmorphism: !glassmorphism }),
@@ -321,14 +321,14 @@ export const AppearanceSection: React.FC = () => {
             </div>
           </div>
 
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Animações Suaves</div>
-              <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Animações Suaves</div>
+              <div className="calmon-setting-row__desc">
                 Habilita transições sutis entre painéis e micro-interações (desative para movimento reduzido).
               </div>
             </div>
-            <div className="jarvis-setting-row__control">
+            <div className="calmon-setting-row__control">
               {renderSettingToggle(
                 smoothAnimations,
                 () => updateThemePref({ smoothAnimations: !smoothAnimations }),
@@ -337,19 +337,19 @@ export const AppearanceSection: React.FC = () => {
             </div>
           </div>
 
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Densidade da Interface</div>
-              <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Densidade da Interface</div>
+              <div className="calmon-setting-row__desc">
                 Controla o espaçamento entre cards, tabelas e blocos de todas as páginas.
               </div>
             </div>
-            <div className="jarvis-setting-row__control">
+            <div className="calmon-setting-row__control">
               <select
                 aria-label="Densidade da Interface"
                 value={uiDensity}
                 onChange={(e) => updateThemePref({ uiDensity: e.target.value as UiDensity }, 'Densidade atualizada.')}
-                className="jarvis-select"
+                className="calmon-select"
                 style={{ width: 'auto', minWidth: '200px' }}
               >
                 <option value="comfortable">Confortável (Amigável)</option>

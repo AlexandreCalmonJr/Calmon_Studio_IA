@@ -10,12 +10,12 @@ function makeTempDir(prefix: string): string {
 }
 
 test('LocalSqliteBrainStore bootstraps WAL SQLite database on disk with all 12 core tables and persists across reopen', () => {
-  const tempDir = makeTempDir('jarvis-brain-sqlite-');
+  const tempDir = makeTempDir('calmon-brain-sqlite-');
   try {
     const store1 = createLocalSqliteBrainStore({
       dataDir: tempDir,
       brainName: 'Cérebro Teste Local',
-      assistantName: 'JARVIS',
+      assistantName: 'calmon',
     });
 
     const health = store1.getDatabaseHealth();
@@ -73,9 +73,9 @@ test('LocalSqliteBrainStore bootstraps WAL SQLite database on disk with all 12 c
   }
 });
 
-test('LocalSqliteBrainStore syncs workspace models, exports .jarvis-pack, imports transactionally, and creates valid SQLite backups', () => {
-  const dirA = makeTempDir('jarvis-brain-a-');
-  const dirB = makeTempDir('jarvis-brain-b-');
+test('LocalSqliteBrainStore syncs workspace models, exports .calmon-pack, imports transactionally, and creates valid SQLite backups', () => {
+  const dirA = makeTempDir('calmon-brain-a-');
+  const dirB = makeTempDir('calmon-brain-b-');
   try {
     const storeA = createLocalSqliteBrainStore({ dataDir: dirA, brainName: 'Cérebro Origem' });
     storeA.syncWorkspaceSnapshot({
@@ -119,8 +119,8 @@ test('LocalSqliteBrainStore syncs workspace models, exports .jarvis-pack, import
       ],
     });
 
-    const pack = storeA.exportJarvisPack();
-    assert.equal(pack.format, 'jarvis-brain-pack');
+    const pack = storeA.exportcalmonPack();
+    assert.equal(pack.format, 'calmon-brain-pack');
     assert.equal(pack.agents.length, 1);
     assert.equal(pack.skills.length, 1);
     assert.deepEqual(pack.skills[0].assigned_agents, ['iris_excel']);
@@ -135,16 +135,16 @@ test('LocalSqliteBrainStore syncs workspace models, exports .jarvis-pack, import
     assert.equal(storeA.listBackups().length, 1);
     storeA.close();
 
-    // Importa o pacote .jarvis-pack em um segundo banco SQLite totalmente limpo
+    // Importa o pacote .calmon-pack em um segundo banco SQLite totalmente limpo
     const storeB = createLocalSqliteBrainStore({ dataDir: dirB, brainName: 'Cérebro Destino' });
-    const importedRes = storeB.importJarvisPack(pack);
+    const importedRes = storeB.importcalmonPack(pack);
     assert.deepEqual(importedRes.imported, {
       agents: 1,
       skills: 1,
       workflows: 1,
       knowledge: 1,
     });
-    const exportedB = storeB.exportJarvisPack();
+    const exportedB = storeB.exportcalmonPack();
     assert.equal(exportedB.agents[0].role, 'iris_excel');
     assert.equal(exportedB.knowledge[0].name, 'guia-financeiro.md');
     storeB.close();
@@ -155,7 +155,7 @@ test('LocalSqliteBrainStore syncs workspace models, exports .jarvis-pack, import
 });
 
 test('LocalSqliteBrainStore persists installed_packs and agent_cores across reopen and writes SOUL.md/MEMORY.md', () => {
-  const tempDir = makeTempDir('jarvis-packs-cores-');
+  const tempDir = makeTempDir('calmon-packs-cores-');
   try {
     const store1 = createLocalSqliteBrainStore({ dataDir: tempDir });
     const initialPacks = store1.listInstalledPacks('admin');
@@ -197,7 +197,7 @@ test('LocalSqliteBrainStore persists installed_packs and agent_cores across reop
 });
 
 test('LocalSqliteBrainStore persists custom_packs created in Dev/Admin Pack Studio across reopen', () => {
-  const tempDir = makeTempDir('jarvis-custom-packs-');
+  const tempDir = makeTempDir('calmon-custom-packs-');
   try {
     const store1 = createLocalSqliteBrainStore({ dataDir: tempDir });
     const saved = store1.upsertCustomPack('admin', {
@@ -237,7 +237,7 @@ test('LocalSqliteBrainStore persists custom_packs created in Dev/Admin Pack Stud
 });
 
 test('LocalSqliteBrainStore persists chat_sessions and chat_messages relationally and migrates legacy snapshots', () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-chat-rel-'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-chat-rel-'));
   try {
     const store1 = createLocalSqliteBrainStore({ dataDir: tempDir });
     store1.saveStateNamespace('chat_sessions', [
@@ -287,7 +287,7 @@ test('LocalSqliteBrainStore persists chat_sessions and chat_messages relationall
 });
 
 test('LocalSqliteBrainStore persiste auth_users e auth_sessions no SQLite (Fase 2)', () => {
-  const tempDir = makeTempDir('jarvis-auth-sqlite-');
+  const tempDir = makeTempDir('calmon-auth-sqlite-');
   try {
     const store1 = createLocalSqliteBrainStore({ dataDir: tempDir });
 
@@ -374,7 +374,7 @@ test('LocalSqliteBrainStore persiste auth_users e auth_sessions no SQLite (Fase 
 });
 
 test('LocalSqliteBrainStore auto-recovers when SQLite database file is corrupted by quarantining into backups/', () => {
-  const tempDir = makeTempDir('jarvis-corrupt-recovery-');
+  const tempDir = makeTempDir('calmon-corrupt-recovery-');
   try {
     const dbPath = path.join(tempDir, 'brain.db');
     fs.writeFileSync(dbPath, Buffer.from('NOT_A_VALID_SQLITE_DATABASE_HEADER_00000000'));
@@ -394,7 +394,7 @@ test('LocalSqliteBrainStore auto-recovers when SQLite database file is corrupted
 });
 
 test('LocalSqliteBrainStore persists active auth_sessions, durable agent_runs/steps/artifacts, crash recovery, scheduled_jobs, and channel_bindings across reopen', () => {
-  const tempDir = makeTempDir('jarvis-v3-durable-');
+  const tempDir = makeTempDir('calmon-v3-durable-');
   try {
     const store1 = createLocalSqliteBrainStore({ dataDir: tempDir });
     store1.upsertAuthUser({
@@ -461,7 +461,7 @@ test('LocalSqliteBrainStore persists active auth_sessions, durable agent_runs/st
       provider: 'telegram',
       label: 'Grupo Ops',
       external_chat_id: 'tg_991122',
-      agent_role: 'jarvis_master',
+      agent_role: 'calmon_master',
       workspace_slug: 'default',
     });
     store1.close();

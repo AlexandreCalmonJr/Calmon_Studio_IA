@@ -213,7 +213,7 @@ export const serverState = {
   telemetryRecords: [] as RealTelemetryRecord[],
   agentsList: [
     {
-      role: 'jarvis_master',
+      role: 'calmon_master',
       name: 'Maestro Orquestrador',
       proper_name: 'Maestro',
       handle: '@maestro',
@@ -405,7 +405,7 @@ export const serverState = {
       is_read_only: false,
       strict_focus: false,
       strict_topic: 'Automação e criação de workflows',
-      delegation_targets: ['jarvis_master'],
+      delegation_targets: ['calmon_master'],
       allowed_tools: ['delegate_agent'],
       system_prompt: 'Você é Léo, arquiteto de fluxos. Quebre qualquer rotina em passos claros, gatilhos e responsáveis.',
       mascot: { id: 'maestro_slime', color: '#f97316', accessory: 'crown', mood: 'idle' },
@@ -556,7 +556,7 @@ export const serverState = {
   agentVersions: new Map<string, Array<{ version: number; saved_at: string; summary: string; snapshot: Record<string, unknown> }>>(),
   agentRoutes: [
     {
-      agent_role: 'jarvis_master',
+      agent_role: 'calmon_master',
       key_id: 'gemini-server-default',
       model: 'gemini-4-hydrogen',
       key_label: 'Gemini Online Runtime',
@@ -568,10 +568,10 @@ export const serverState = {
   agentMemories: new Map<string, Array<Record<string, unknown>>>(),
   workspaceProjects: [
     {
-      id: 'jarvis-ai-hub',
+      id: 'calmon-ai-hub',
       name: 'Calmon Studio',
       type: 'web',
-      path: '/workspace/jarvis-ai-hub',
+      path: '/workspace/calmon-ai-hub',
       mode: 'managed',
       description: 'Interface de orquestração multi-agente, observabilidade e governança de modelos.',
       file_count: 84,
@@ -592,7 +592,7 @@ export const serverState = {
   ],
   projectMemories: new Map<string, Array<Record<string, unknown>>>([
     [
-      'jarvis-ai-hub',
+      'calmon-ai-hub',
       [
         {
           id: 'pm_1',
@@ -669,7 +669,7 @@ export const serverState = {
       domain: 'research',
       allowed_tools: ['web_search', 'brain_save'],
       required_permissions: ['chat:read'],
-      assigned_agents: ['research_analyst', 'jarvis_master'],
+      assigned_agents: ['research_analyst', 'calmon_master'],
       content_hash: 'sha256:3c94e2f7a0',
       is_approved: true,
       is_revoked: false,
@@ -723,7 +723,7 @@ export const serverState = {
       domain: 'automation',
       allowed_tools: ['workflow_builder', 'cron_scheduler'],
       required_permissions: ['studios:read'],
-      assigned_agents: ['flow_architect', 'jarvis_master'],
+      assigned_agents: ['flow_architect', 'calmon_master'],
       content_hash: 'sha256:1b85f4a9e7',
       is_approved: true,
       is_revoked: false,
@@ -825,7 +825,7 @@ export const serverState = {
   assistantPeers: [
     {
       id: 'peer-principal',
-      assistant_name: 'João (JARVIS)',
+      assistant_name: 'João (calmon)',
       owner_name: 'Notebook Principal',
       device_label: 'Notebook Engenharia · RTX 4060',
       status: 'online',
@@ -853,7 +853,7 @@ export const serverState = {
       asset_name: 'Clara · Professora de Inglês (Pack Viagem)',
       summary: 'Configuração de foco estrito com vocabulário prático de viagem, café e reuniões.',
       from_assistant: 'Maria',
-      to_assistant: 'João (JARVIS)',
+      to_assistant: 'João (calmon)',
       status: 'pending',
       created_at: new Date(Date.now() - 1000 * 60 * 12).toISOString(),
       accepted_at: null,
@@ -878,7 +878,7 @@ export const serverState = {
       tagline: 'Importe tokens de cor, tipografia e componentes direto para a Vega (Design) e o Neo (Frontend).',
       connected: true,
       masked_token: '',
-      target_ref: 'https://www.figma.com/design/JarvisObsidian2026/Design-System',
+      target_ref: 'https://www.figma.com/design/calmonObsidian2026/Design-System',
       allowed_agents: ['ux_ui_designer', 'frontend_mobile_developer', 'presentation_creator'],
       last_synced_at: null,
       last_sync_summary: 'Pronto para sincronizar tokens de design.',
@@ -890,7 +890,7 @@ export const serverState = {
       connected: true,
       masked_token: '',
       target_ref: 'https://huggingface.co/api/models',
-      allowed_agents: ['jarvis_master', 'sentinel_security', 'software_architect'],
+      allowed_agents: ['calmon_master', 'sentinel_security', 'software_architect'],
       last_synced_at: nowIso(),
       last_sync_summary: 'Sincronizado com a Central de Modelos.',
     },
@@ -898,11 +898,11 @@ export const serverState = {
   contextSets: [
     {
       id: 'ctx_obsidian_brand',
-      name: 'Guia Visual Obsidian & Laranja JARVIS',
+      name: 'Guia Visual Obsidian & Laranja calmon',
       description: 'Tokens de cor, contraste AA, tipografia e regra zero-pílulas para Design e Frontend.',
       source_type: 'figma',
       source_ref: 'Figma · Design System',
-      content: 'Canvas #0B0D12, Superfície #12161F, Acento Laranja JARVIS #F97316, Fontes Plus Jakarta Sans + DM Sans + JetBrains Mono.',
+      content: 'Canvas #0B0D12, Superfície #12161F, Acento Laranja calmon #F97316, Fontes Plus Jakarta Sans + DM Sans + JetBrains Mono.',
       token_estimate: 145,
       allowed_agents: ['ux_ui_designer', 'frontend_mobile_developer', 'presentation_creator'],
       tags: ['figma', 'design-system', 'obsidian'],
@@ -1046,7 +1046,7 @@ export function VaultBanner({ locked }: { locked: boolean }) {
     {
       path: 'workspace/docs/SECURITY_POLICY.md',
       language: 'markdown',
-      content: `# Política de Segurança do Workspace JARVIS
+      content: `# Política de Segurança do Workspace calmon
 
 1. Nenhum agente pode alterar arquivos \`.env\` ou chaves privadas sem desbloqueio explícito do Vault Lock.
 2. Toda edição proposta por agente de código gera Diff visual lado a lado e Checkpoint reversível.
@@ -1059,7 +1059,7 @@ export function VaultBanner({ locked }: { locked: boolean }) {
       language: 'dotenv',
       protected: true,
       content: `# Arquivo protegido pelo Vault Lock da Kira Sentinela
-DATABASE_URL=postgres://jarvis_local:***@127.0.0.1:5432/jarvis
+DATABASE_URL=postgres://calmon_local:***@127.0.0.1:5432/calmon
 JWT_SIGNING_SECRET=[PROTEGIDO_PELO_COFRE]
 VAULT_LOCK_POLICY=strict
 `,
@@ -1434,7 +1434,7 @@ export function detectInvokedAgent(prompt: string, sessionId?: string): AgentSer
     }
   }
   for (const ag of serverState.agentsList) {
-    if (ag.role === 'jarvis_master') continue;
+    if (ag.role === 'calmon_master') continue;
     const pname = (ag.proper_name || '').trim();
     if (pname.length >= 3) {
       const rx = new RegExp(`\\b${pname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
@@ -1602,7 +1602,7 @@ export function getCompanionStatePayload(req: Request) {
   const qrPayload = JSON.stringify({
     hub: baseUrl,
     code: serverState.currentPairingCode,
-    protocol: 'jarvis-companion-v1',
+    protocol: 'calmon-companion-v1',
   });
   return {
     pairing_code: serverState.currentPairingCode,

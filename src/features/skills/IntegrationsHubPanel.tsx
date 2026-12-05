@@ -75,7 +75,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
   const [githubInspection, setGithubInspection] = useState<any | null>(null);
 
   // Figma live sync
-  const [figmaUrlInput, setFigmaUrlInput] = useState('https://www.figma.com/design/JARVIS2026UI/Jarvis-Design-System');
+  const [figmaUrlInput, setFigmaUrlInput] = useState('https://www.figma.com/design/calmon2026UI/calmon-Design-System');
   const [figmaTokenInput, setFigmaTokenInput] = useState('');
   const [figmaSyncing, setFigmaSyncing] = useState(false);
   const [figmaPack, setFigmaPack] = useState<FigmaDesignTokenPack | null>(null);
@@ -327,8 +327,8 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
         title="Integrações Reais & Context Sets"
         subtitle="Conecte GitHub, Figma e Hugging Face com controle granular de quais agentes especialistas podem ler cada fonte."
         meta={[
-          <span key="conn" className="jarvis-tabular">{connectedCount}/{connectors.length} conectores ativos</span>,
-          <span key="sets" className="jarvis-tabular">{contextSets.length} Context Sets</span>,
+          <span key="conn" className="calmon-tabular">{connectedCount}/{connectors.length} conectores ativos</span>,
+          <span key="sets" className="calmon-tabular">{contextSets.length} Context Sets</span>,
         ]}
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -355,7 +355,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
       />
 
       {error && (
-        <div role="alert" className="jarvis-callout jarvis-callout--danger">
+        <div role="alert" className="calmon-callout calmon-callout--danger">
           {error}
         </div>
       )}
@@ -411,7 +411,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               value={githubRepoInput}
               onChange={(e) => setGithubRepoInput(e.target.value)}
               placeholder="ex.: NVIDIA/skills ou npx skills add NVIDIA/skills --skill rag-blueprint"
-              className="jarvis-input"
+              className="calmon-input"
             />
             <input
               type="text"
@@ -419,7 +419,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               onChange={(e) => setGithubSkillInput(e.target.value)}
               placeholder="Skill específica opcional (ex.: rag-blueprint)"
               aria-label="Skill específica opcional"
-              className="jarvis-input"
+              className="calmon-input"
             />
             <input
               type="password"
@@ -427,7 +427,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               onChange={(e) => setGithubTokenInput(e.target.value)}
               placeholder="Personal Access Token opcional (repos privados)"
               aria-label="Token opcional do GitHub"
-              className="jarvis-input"
+              className="calmon-input"
             />
           </div>
 
@@ -474,7 +474,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                 {githubInspection.selected_skill_name ? ` · ${githubInspection.selected_skill_name}` : ''}
               </div>
               <div>{githubInspection.description}</div>
-              <div className="jarvis-tabular" style={{ color: 'var(--text-muted)' }}>
+              <div className="calmon-tabular" style={{ color: 'var(--text-muted)' }}>
                 {githubInspection.stars ?? 0} estrelas ·{' '}
                 {githubInspection.has_skill_md
                   ? `SKILL.md detectado${githubInspection.selected_skill_path ? ` (${githubInspection.selected_skill_path})` : ''}`
@@ -589,7 +589,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               value={figmaUrlInput}
               onChange={(e) => setFigmaUrlInput(e.target.value)}
               placeholder="https://www.figma.com/design/..."
-              className="jarvis-input"
+              className="calmon-input"
             />
             <input
               type="password"
@@ -597,7 +597,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               onChange={(e) => setFigmaTokenInput(e.target.value)}
               placeholder="Figma Personal Token opcional (API ao vivo)"
               aria-label="Token opcional do Figma"
-              className="jarvis-input"
+              className="calmon-input"
             />
           </div>
 
@@ -629,7 +629,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               }}
             >
               <div style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                {figmaPack.file_name} · <span className="jarvis-tabular">{figmaPack.components_count} componentes</span>
+                {figmaPack.file_name} · <span className="calmon-tabular">{figmaPack.components_count} componentes</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 {figmaPack.colors.map((c) => (
@@ -647,7 +647,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                         display: 'inline-block',
                       }}
                     />
-                    <span className="jarvis-tabular">{c.hex}</span>
+                    <span className="calmon-tabular">{c.hex}</span>
                   </div>
                 ))}
               </div>
@@ -809,7 +809,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
             </div>
           </div>
 
-          <span className="jarvis-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+          <span className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
             {contextSets.length} pacotes ativos
           </span>
         </div>
@@ -839,7 +839,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                       {SOURCE_TYPE_LABELS[cs.source_type]} · {cs.source_ref} ·{' '}
-                      <span className="jarvis-tabular">~{cs.token_estimate} tokens</span>
+                      <span className="calmon-tabular">~{cs.token_estimate} tokens</span>
                     </div>
                     <p style={{ margin: '6px 0 0 0', fontSize: '0.81rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                       {cs.description}
@@ -925,7 +925,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               value={csName}
               onChange={(e) => setCsName(e.target.value)}
               placeholder="Ex.: Guia de API REST e Padrões TypeScript"
-              className="jarvis-input"
+              className="calmon-input"
               required
             />
           </div>
@@ -939,7 +939,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                 id="cs-source-type"
                 value={csSourceType}
                 onChange={(e) => setCsSourceType(e.target.value as ContextSetRecord['source_type'])}
-                className="jarvis-input"
+                className="calmon-input"
               >
                 <option value="markdown">Markdown</option>
                 <option value="docs">Documentação</option>
@@ -958,7 +958,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                 value={csSourceRef}
                 onChange={(e) => setCsSourceRef(e.target.value)}
                 placeholder="ex.: docs/arquitetura.md"
-                className="jarvis-input"
+                className="calmon-input"
               />
             </div>
           </div>
@@ -973,7 +973,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               value={csDesc}
               onChange={(e) => setCsDesc(e.target.value)}
               placeholder="Para que os agentes devem usar este contexto"
-              className="jarvis-input"
+              className="calmon-input"
             />
           </div>
 
@@ -987,7 +987,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               value={csContent}
               onChange={(e) => setCsContent(e.target.value)}
               placeholder="Cole aqui diretrizes, contratos de API, tokens ou resumo de PDF..."
-              className="jarvis-input"
+              className="calmon-input"
               style={{ resize: 'vertical', minHeight: '110px' }}
               required
             />

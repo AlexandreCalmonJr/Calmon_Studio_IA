@@ -10,7 +10,7 @@ import {
   normalizeExperienceMode,
 } from './assistantIdentity';
 
-test('normalizeAssistantName defaults to JARVIS and trims/caps at 40 chars', () => {
+test('normalizeAssistantName defaults to calmon and trims/caps at 40 chars', () => {
   assert.equal(normalizeAssistantName(''), DEFAULT_ASSISTANT_NAME);
   assert.equal(normalizeAssistantName('   '), DEFAULT_ASSISTANT_NAME);
   assert.equal(normalizeAssistantName('  Maria  '), 'Maria');
@@ -33,9 +33,9 @@ test('getTimeBasedGreeting adapts to hour of day and assistant name', () => {
   assert.equal(afternoon.headline, 'Boa tarde, Alexandre');
   assert.match(afternoon.subtitle, /João/);
 
-  const evening = getTimeBasedGreeting('JARVIS', '', 21);
+  const evening = getTimeBasedGreeting('calmon', '', 21);
   assert.equal(evening.headline, 'Boa noite');
-  assert.match(evening.subtitle, /JARVIS/);
+  assert.match(evening.subtitle, /calmon/);
 });
 
 test('formatAssistantPlaceholder reflects assistant name and mode', () => {

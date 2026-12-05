@@ -1,5 +1,5 @@
 {
-  "name": "jarvis-dashboard",
+  "name": "calmon-dashboard",
   "private": true,
   "version": "3.2.0",
   "description": "Calmon Studio — Plataforma de IA Local-First e Multi-Agentes",
@@ -175,7 +175,7 @@
       {
         "provider": "github",
         "owner": "AlexandreCalmonJr",
-        "repo": "Frontend_JarvisHub"
+        "repo": "Frontend_calmonHub"
       }
     ]
   }

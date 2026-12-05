@@ -66,10 +66,10 @@ test('buildVersionCheckReport flags outdated official packs, custom packs, and a
         version: 1,
       },
       {
-        role: 'jarvis_master',
+        role: 'calmon_master',
         name: 'Orquestrador Mestre',
-        proper_name: 'JARVIS',
-        handle: '@jarvis',
+        proper_name: 'calmon',
+        handle: '@calmon',
         preferred_model: 'gemini-4-hydrogen',
         installed_skills: ['Orquestração'],
         version: TARGET_AGENT_RUNTIME_VERSION,
@@ -102,7 +102,7 @@ test('buildVersionCheckReport flags outdated official packs, custom packs, and a
   assert.equal(maya?.latest_version, formatAgentSemver(TARGET_AGENT_RUNTIME_VERSION));
   assert.equal(maya?.recommended_model, 'gemini-4-hydrogen');
 
-  const master = report.agents.find((a) => a.role === 'jarvis_master');
+  const master = report.agents.find((a) => a.role === 'calmon_master');
   assert.equal(master?.has_update, false);
 });
 

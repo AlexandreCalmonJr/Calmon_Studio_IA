@@ -91,18 +91,18 @@ export abstract class BrainStoreFacade {
     this.transferRepo.syncWorkspaceSnapshot(snapshot);
   }
 
-  // ==================== EXPORTAÇÃO & IMPORTAÇÃO .jarvis-pack ====================
+  // ==================== EXPORTAÇÃO & IMPORTAÇÃO .calmon-pack ====================
 
   public listKnowledgeDocuments(limit?: number, offset?: number) {
     return this.transferRepo.listKnowledgeDocuments(limit, offset);
   }
 
-  public exportJarvisPack() {
-    return this.transferRepo.exportJarvisPack();
+  public exportcalmonPack() {
+    return this.transferRepo.exportcalmonPack();
   }
 
-  public importJarvisPack(rawPack: unknown) {
-    return this.transferRepo.importJarvisPack(rawPack);
+  public importcalmonPack(rawPack: unknown) {
+    return this.transferRepo.importcalmonPack(rawPack);
   }
 
   // ==================== BACKUPS REAIS DO SQLITE ====================

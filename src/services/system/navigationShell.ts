@@ -476,14 +476,14 @@ export const DEFAULT_DOCK_FAVORITES: readonly string[] = [
 export const MAX_DOCK_FAVORITES = 6;
 export const MAX_DOCK_AGENTS = 6;
 
-export const DOCK_FAVORITES_STORAGE_KEY = 'jarvis_dock_favorites_v1';
-export const SIDEBAR_HIDDEN_STORAGE_KEY = 'jarvis_sidebar_hidden_v1';
-export const DOCK_MINIMIZED_STORAGE_KEY = 'jarvis_dock_minimized_v1';
-export const SIDEBAR_PINNED_STORAGE_KEY = 'jarvis_sidebar_pinned_v1';
+export const DOCK_FAVORITES_STORAGE_KEY = 'calmon_dock_favorites_v1';
+export const SIDEBAR_HIDDEN_STORAGE_KEY = 'calmon_sidebar_hidden_v1';
+export const DOCK_MINIMIZED_STORAGE_KEY = 'calmon_dock_minimized_v1';
+export const SIDEBAR_PINNED_STORAGE_KEY = 'calmon_sidebar_pinned_v1';
 
-export const DOCK_FAVORITES_UPDATED_EVENT = 'jarvis:dock-favorites-changed';
-export const SIDEBAR_HIDDEN_UPDATED_EVENT = 'jarvis:sidebar-visibility-changed';
-export const DOCK_MINIMIZED_UPDATED_EVENT = 'jarvis:dock-minimized-changed';
+export const DOCK_FAVORITES_UPDATED_EVENT = 'calmon:dock-favorites-changed';
+export const SIDEBAR_HIDDEN_UPDATED_EVENT = 'calmon:sidebar-visibility-changed';
+export const DOCK_MINIMIZED_UPDATED_EVENT = 'calmon:dock-minimized-changed';
 
 function getStorageSafe(): Storage | null {
   try {

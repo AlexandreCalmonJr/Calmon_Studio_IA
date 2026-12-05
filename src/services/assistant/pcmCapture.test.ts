@@ -20,7 +20,7 @@ function loadProcessor(hardwareSampleRate = 48_000) {
     'AudioWorkletProcessor',
     'registerProcessor',
     'sampleRate',
-    `${buildPcmWorkletSource()}\nreturn JarvisPcmCaptureProcessor;`
+    `${buildPcmWorkletSource()}\nreturn calmonPcmCaptureProcessor;`
   ) as (
     base: unknown,
     register: (name: string, ctor: new (options: FakeProcessorOptions) => unknown) => void,
@@ -46,7 +46,7 @@ function loadProcessor(hardwareSampleRate = 48_000) {
 
 test('pcmCapture: worklet registra o processor esperado', () => {
   const { registered } = loadProcessor();
-  assert.equal(registered.value?.name, 'jarvis-pcm-capture');
+  assert.equal(registered.value?.name, 'calmon-pcm-capture');
 });
 
 test('pcmCapture: worklet reamostra 48 kHz para 16 kHz e emite frames de 100 ms', () => {

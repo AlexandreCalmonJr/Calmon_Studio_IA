@@ -16,10 +16,10 @@ export const VAULT_PIN_FILE_NAME = 'vault-pin.secret';
 export function resolveVaultDataDir(): string {
   const configured = String(process.env.SQLITE_DATA_DIR || '').trim();
   if (!configured) {
-    return path.join(process.cwd(), '.jarvis-brain');
+    return path.join(process.cwd(), '.calmon-brain');
   }
   // Mesma expansão usada pelo SQLite (`resolveSafeSqliteStorageDir`): sem ela,
-  // `~/JARVIS-Brain` virava um diretório literal `~` dentro do projeto.
+  // `~/calmon-Brain` virava um diretório literal `~` dentro do projeto.
   if (configured === '~') {
     return os.homedir();
   }
@@ -39,7 +39,7 @@ export function resolveVaultSecretPath(): string {
  * A geração é persistida para sobreviver a restarts; falhas de escrita não derrubam o servidor.
  */
 export function resolveVaultSecret(): VaultSecretResolution {
-  const envPin = String(process.env.JARVIS_VAULT_PIN || '').trim();
+  const envPin = String(process.env.calmon_VAULT_PIN || '').trim();
   if (envPin) {
     return { secret: envPin, source: 'env' };
   }

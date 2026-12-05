@@ -39,19 +39,19 @@ export const DocumentListGrid: React.FC<DocumentListGridProps> = ({
       </div>
 
       {loading ? (
-        <div role="status" className="jarvis-empty-state">
+        <div role="status" className="calmon-empty-state">
           <RefreshCw size={22} className="spin" />
-          <div className="jarvis-empty-state-title">Carregando inventário de documentos…</div>
+          <div className="calmon-empty-state-title">Carregando inventário de documentos…</div>
         </div>
       ) : error ? (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {error}
         </div>
       ) : documents.length === 0 ? (
-        <div className="jarvis-empty-state">
+        <div className="calmon-empty-state">
           <BookOpen size={28} />
-          <div className="jarvis-empty-state-title">Nenhum documento indexado na Base de Conhecimento</div>
-          <div className="jarvis-empty-state-desc">
+          <div className="calmon-empty-state-title">Nenhum documento indexado na Base de Conhecimento</div>
+          <div className="calmon-empty-state-desc">
             {canManage
               ? 'Faça upload de manuais, ficheiros Markdown ou indexe uma pasta autorizada do servidor. O conteúdo será dividido em blocos semânticos para recuperação contextual.'
               : 'Ainda não existem documentos nesta base de conhecimento da conta.'}
@@ -86,7 +86,7 @@ export const DocumentListGrid: React.FC<DocumentListGridProps> = ({
             return (
               <article
                 key={doc.id || `${doc.doc_name || 'doc'}-${index}`}
-                className="jarvis-settings-card"
+                className="calmon-settings-card"
                 style={{ padding: '16px', justifyContent: 'space-between', gap: '12px' }}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -126,7 +126,7 @@ export const DocumentListGrid: React.FC<DocumentListGridProps> = ({
                   </div>
 
                   <div
-                    className="jarvis-tabular"
+                    className="calmon-tabular"
                     style={{
                       display: 'flex',
                       flexWrap: 'wrap',
@@ -155,7 +155,7 @@ export const DocumentListGrid: React.FC<DocumentListGridProps> = ({
                 </div>
 
                 <div
-                  className="jarvis-tabular"
+                  className="calmon-tabular"
                   style={{
                     fontSize: '0.73rem',
                     color: 'var(--text-muted)',

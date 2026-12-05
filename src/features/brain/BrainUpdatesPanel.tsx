@@ -43,7 +43,7 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }} data-testid="brain-updates-panel">
       {/* Banner de Status & Ação para Admin */}
       <section
-        className="jarvis-settings-card"
+        className="calmon-settings-card"
         style={{
           padding: '20px 22px',
           display: 'flex',
@@ -157,7 +157,7 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
         }}
       >
         {/* Pacotes Modulares */}
-        <section className="jarvis-settings-card" style={{ padding: '20px', gap: '12px' }}>
+        <section className="calmon-settings-card" style={{ padding: '20px', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Package size={17} color="var(--accent-primary)" />
@@ -180,7 +180,7 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
               {(report?.packages || []).map((pkg) => (
                 <article
                   key={pkg.pack_id}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   data-testid={`brain-pack-version-${pkg.pack_id}`}
                   style={{
                     padding: '13px 14px',
@@ -284,7 +284,7 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
         </section>
 
         {/* Agentes Ativos */}
-        <section className="jarvis-settings-card" style={{ padding: '20px', gap: '12px' }}>
+        <section className="calmon-settings-card" style={{ padding: '20px', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Cpu size={17} color="var(--accent-primary)" />
@@ -307,7 +307,7 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
               {(report?.agents || []).map((ag) => (
                 <article
                   key={ag.role}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   data-testid={`brain-agent-version-${ag.role}`}
                   style={{
                     padding: '12px 14px',

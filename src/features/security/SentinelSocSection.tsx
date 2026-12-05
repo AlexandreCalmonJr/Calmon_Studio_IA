@@ -499,25 +499,25 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               <Radio size={15} color="var(--accent-color)" />
               <span>Feed de Incidentes SOC & Playbooks</span>
             </h2>
-            <div className="jarvis-segmented" role="tablist" aria-label="Filtro de incidentes">
+            <div className="calmon-segmented" role="tablist" aria-label="Filtro de incidentes">
               <button
                 type="button"
                 onClick={() => setIncidentFilter('all')}
-                className={`jarvis-segmented-btn ${incidentFilter === 'all' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${incidentFilter === 'all' ? 'is-active' : ''}`}
               >
                 Todos ({state.incidents.length})
               </button>
               <button
                 type="button"
                 onClick={() => setIncidentFilter('open')}
-                className={`jarvis-segmented-btn ${incidentFilter === 'open' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${incidentFilter === 'open' ? 'is-active' : ''}`}
               >
                 Abertos ({openCount})
               </button>
               <button
                 type="button"
                 onClick={() => setIncidentFilter('resolved')}
-                className={`jarvis-segmented-btn ${incidentFilter === 'resolved' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${incidentFilter === 'resolved' ? 'is-active' : ''}`}
               >
                 Mitigados
               </button>

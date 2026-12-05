@@ -9,7 +9,7 @@ export interface AssistantNamePreset {
 export const DEFAULT_ASSISTANT_NAME = 'Calmon';
 
 export const ASSISTANT_NAME_PRESETS: AssistantNamePreset[] = [
-  { name: 'JARVIS', tagline: 'Clássico & Estratégico', recommendedMode: 'engineering' },
+  { name: 'calmon', tagline: 'Clássico & Estratégico', recommendedMode: 'engineering' },
   { name: 'João', tagline: 'Direto & Parceiro de Projetos', recommendedMode: 'engineering' },
   { name: 'Maria', tagline: 'Acolhedora & Foco em Estudos', recommendedMode: 'simple' },
   { name: 'Luna', tagline: 'Criativa & Organizada', recommendedMode: 'simple' },

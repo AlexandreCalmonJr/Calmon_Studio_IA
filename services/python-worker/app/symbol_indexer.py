@@ -21,7 +21,7 @@ def index_workspace_symbols(root_path: str, max_files: int = 300) -> dict[str, A
         return {"ok": False, "error": "Symlinks não são permitidos como raiz de projeto.", "files_scanned": 0, "symbols": []}
 
     root = raw_root.resolve()
-    allowed_base_env = os.environ.get("JARVIS_WORKSPACE_ROOT", "").strip()
+    allowed_base_env = os.environ.get("calmon_WORKSPACE_ROOT", "").strip()
     if allowed_base_env:
         allowed_base = Path(allowed_base_env).resolve()
         if not root.is_relative_to(allowed_base):

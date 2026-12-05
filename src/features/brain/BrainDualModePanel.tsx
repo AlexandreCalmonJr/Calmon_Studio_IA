@@ -23,7 +23,7 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
       {/* Comparativo 2 Colunas: Sem Docker vs Com Docker */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '16px' }}>
         <section
-          className="jarvis-settings-card"
+          className="calmon-settings-card"
           style={{
             padding: '22px',
             gap: '12px',
@@ -60,7 +60,7 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
         </section>
 
         <section
-          className="jarvis-settings-card"
+          className="calmon-settings-card"
           style={{
             padding: '22px',
             gap: '12px',
@@ -98,7 +98,7 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
       </div>
 
       {/* Personalizador do Pacote Dual-Mode */}
-      <section className="jarvis-settings-card" style={{ padding: '22px', gap: '14px' }}>
+      <section className="calmon-settings-card" style={{ padding: '22px', gap: '14px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
           <div>
             <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -124,7 +124,7 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
             <span>Nome deste Cérebro</span>
             <input
               type="text"
-              className="jarvis-input"
+              className="calmon-input"
               value={deployOpts.brainName}
               onChange={(e) => setDeployOpts((prev) => ({ ...prev, brainName: e.target.value }))}
             />
@@ -133,7 +133,7 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
             <span>Porta HTTP da API</span>
             <input
               type="number"
-              className="jarvis-input"
+              className="calmon-input"
               value={deployOpts.port}
               onChange={(e) => setDeployOpts((prev) => ({ ...prev, port: Number(e.target.value) || 3000 }))}
             />
@@ -142,7 +142,7 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
             <span>Nome do Banco PostgreSQL</span>
             <input
               type="text"
-              className="jarvis-input"
+              className="calmon-input"
               value={deployOpts.postgresDb}
               onChange={(e) => setDeployOpts((prev) => ({ ...prev, postgresDb: e.target.value }))}
             />
@@ -151,7 +151,7 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
             <span>Pasta do SQLite Local</span>
             <input
               type="text"
-              className="jarvis-input"
+              className="calmon-input"
               value={deployOpts.dataDir}
               onChange={(e) => setDeployOpts((prev) => ({ ...prev, dataDir: e.target.value }))}
             />
@@ -213,7 +213,7 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
       </section>
 
       {/* Por que TypeScript + Node.js 22 LTS? */}
-      <section className="jarvis-settings-card" style={{ padding: '22px', gap: '14px' }}>
+      <section className="calmon-settings-card" style={{ padding: '22px', gap: '14px' }}>
         <div>
           <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
             Melhor Linguagem para o Servidor (&quot;Cérebro&quot;): Decisão Arquitetural
@@ -227,7 +227,7 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
           {SERVER_LANGUAGE_COMPARISON.map((row) => (
             <div
               key={row.stack}
-              className="jarvis-settings-subcard"
+              className="calmon-settings-subcard"
               style={{
                 padding: '15px',
                 gap: '8px',

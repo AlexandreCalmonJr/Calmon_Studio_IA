@@ -25,7 +25,7 @@ async function prepare(request: APIRequestContext, page: Page, context: any, rou
   const login = await request.post('/api/v1/auth/password-login', { data: ADMIN });
   expect(login.status(), 'login admin').toBe(200);
   const state = await request.storageState();
-  const csrf = state.cookies.find((c) => c.name === 'jarvis_csrf')?.value ?? '';
+  const csrf = state.cookies.find((c) => c.name === 'calmon_csrf')?.value ?? '';
   const headers = { Origin: 'http://127.0.0.1:3099', 'x-csrf-token': csrf };
   for (const packId of ALL_PACKS) {
     const res = await request.post(`/api/v1/packs/${packId}/install`, { headers, data: {} });

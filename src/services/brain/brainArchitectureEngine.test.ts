@@ -4,13 +4,13 @@ import {
   buildDualModeServerArtifacts,
   createDefaultBrainProfiles,
   validateBrainProfileUrl,
-  validateJarvisBrainPack,
+  validatecalmonBrainPack,
 } from './brainArchitectureEngine.ts';
 
 test('validateBrainProfileUrl allows HTTPS remotely and local LAN/mDNS HTTP while blocking external HTTP and metadata IPs', () => {
-  const httpsRes = validateBrainProfileUrl('https://meu-jarvis.ts.net/');
+  const httpsRes = validateBrainProfileUrl('https://meu-calmon.ts.net/');
   assert.equal(httpsRes.valid, true);
-  assert.equal(httpsRes.normalizedUrl, 'https://meu-jarvis.ts.net');
+  assert.equal(httpsRes.normalizedUrl, 'https://meu-calmon.ts.net');
   assert.equal(httpsRes.isLocalLan, false);
 
   const lanRes = validateBrainProfileUrl('http://192.168.1.50:3000/');
@@ -18,7 +18,7 @@ test('validateBrainProfileUrl allows HTTPS remotely and local LAN/mDNS HTTP whil
   assert.equal(lanRes.normalizedUrl, 'http://192.168.1.50:3000');
   assert.equal(lanRes.isLocalLan, true);
 
-  const mdnsRes = validateBrainProfileUrl('http://jarvis-casa.local:3000');
+  const mdnsRes = validateBrainProfileUrl('http://calmon-casa.local:3000');
   assert.equal(mdnsRes.valid, true);
   assert.equal(mdnsRes.isLocalLan, true);
 
@@ -28,7 +28,7 @@ test('validateBrainProfileUrl allows HTTPS remotely and local LAN/mDNS HTTP whil
   const metadata = validateBrainProfileUrl('http://169.254.169.254/latest/meta-data');
   assert.equal(metadata.valid, false);
 
-  const creds = validateBrainProfileUrl('https://user:pass@meu-jarvis.ts.net');
+  const creds = validateBrainProfileUrl('https://user:pass@meu-calmon.ts.net');
   assert.equal(creds.valid, false);
 });
 
@@ -41,13 +41,13 @@ test('createDefaultBrainProfiles provides active local SQLite brain plus Docker 
   assert.equal(profiles[2].mode, 'cloud');
 });
 
-test('validateJarvisBrainPack validates and sanitizes valid .jarvis-pack exports while rejecting malformed payloads', () => {
-  const bad = validateJarvisBrainPack({ format: 'wrong', schemaVersion: '0.1' });
+test('validatecalmonBrainPack validates and sanitizes valid .calmon-pack exports while rejecting malformed payloads', () => {
+  const bad = validatecalmonBrainPack({ format: 'wrong', schemaVersion: '0.1' });
   assert.equal(bad.valid, false);
 
-  const good = validateJarvisBrainPack({
+  const good = validatecalmonBrainPack({
     schemaVersion: '1.0',
-    format: 'jarvis-brain-pack',
+    format: 'calmon-brain-pack',
     exportedAt: '2026-11-21T12:00:00.000Z',
     sourceBrain: {
       name: 'Cérebro Notebook',
@@ -109,8 +109,8 @@ test('buildDualModeServerArtifacts generates polyglot server files (Node + Pytho
     enableRemoteGateway: true,
     enablePythonWorker: true,
     enableGoGateway: true,
-    postgresDb: 'jarvis_casa',
-    assistantName: 'JARVIS',
+    postgresDb: 'calmon_casa',
+    assistantName: 'calmon',
   });
 
   assert.equal(files.length, 14);
@@ -137,8 +137,8 @@ test('buildDualModeServerArtifacts generates polyglot server files (Node + Pytho
   assert.ok(compose.includes('redis:7-alpine'));
   assert.ok(compose.includes('ollama/ollama:latest'));
   assert.ok(compose.includes('caddy:2-alpine'));
-  assert.ok(compose.includes('jarvis-python-worker'));
-  assert.ok(compose.includes('jarvis-go-gateway'));
+  assert.ok(compose.includes('calmon-python-worker'));
+  assert.ok(compose.includes('calmon-go-gateway'));
   assert.ok(compose.includes('POSTGRES_PASSWORD:?'));
   assert.ok(compose.includes('JWT_SECRET:?'));
 

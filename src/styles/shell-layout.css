@@ -1,7 +1,7 @@
 /* ==========================================================================
    App Shell — macOS Floating Sidebar, Top Bar, Floating Dock & Launchpad
    ========================================================================== */
-.jarvis-sidebar {
+.calmon-sidebar {
   width: var(--sidebar-width);
   height: calc(100dvh - 20px);
   margin: 10px 6px 10px 10px;
@@ -19,12 +19,12 @@
   transition: width 0.24s cubic-bezier(0.16, 1, 0.3, 1), margin 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease, visibility 0.24s ease, background-color 0.2s ease;
 }
 
-.jarvis-sidebar.is-collapsed {
+.calmon-sidebar.is-collapsed {
   width: var(--sidebar-collapsed);
 }
 
 @media (min-width: 769px) {
-  .jarvis-sidebar.is-hidden {
+  .calmon-sidebar.is-hidden {
     width: 0;
     min-width: 0;
     margin: 10px 0;
@@ -36,7 +36,7 @@
   }
 }
 
-.jarvis-sidebar-item {
+.calmon-sidebar-item {
   width: 100%;
   display: flex;
   align-items: center;
@@ -54,12 +54,12 @@
   transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
 }
 
-.jarvis-sidebar-item:hover {
+.calmon-sidebar-item:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.jarvis-sidebar-item:focus-visible {
+.calmon-sidebar-item:focus-visible {
   outline: none;
   background: var(--bg-active);
   color: var(--text-primary);
@@ -67,23 +67,23 @@
   box-shadow: var(--focus-ring-subtle);
 }
 
-.jarvis-sidebar-item.is-active {
+.calmon-sidebar-item.is-active {
   background: var(--accent-soft);
   color: var(--accent-light);
   border-color: var(--border-accent);
   font-weight: 600;
 }
 
-.jarvis-sidebar-item.is-active svg {
+.calmon-sidebar-item.is-active svg {
   color: var(--accent-color);
 }
 
-.jarvis-sidebar.is-collapsed .jarvis-sidebar-item {
+.calmon-sidebar.is-collapsed .calmon-sidebar-item {
   justify-content: center;
   padding: 10px;
 }
 
-.jarvis-sidebar-group-toggle {
+.calmon-sidebar-group-toggle {
   width: 100%;
   display: flex;
   align-items: center;
@@ -104,12 +104,12 @@
   transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.jarvis-sidebar-group-toggle:hover {
+.calmon-sidebar-group-toggle:hover {
   color: var(--text-primary);
   background: var(--bg-hover);
 }
 
-.jarvis-sidebar-group-toggle:focus-visible {
+.calmon-sidebar-group-toggle:focus-visible {
   outline: none;
   color: var(--text-primary);
   border-color: var(--accent-light);
@@ -119,7 +119,7 @@
 /* ============================================================
    Minimalist Flush Topbar (Desktop Titlebar Drag-Ready)
    ============================================================ */
-.jarvis-topbar {
+.calmon-topbar {
   height: var(--topbar-height);
   margin: 0;
   padding: 0 calc(100vw - env(titlebar-area-width, 100vw) + 20px) 0 20px;
@@ -142,27 +142,27 @@
   transition: border-color 0.15s ease;
 }
 
-.jarvis-topbar button,
-.jarvis-topbar a,
-.jarvis-topbar input,
-.jarvis-topbar select,
-.jarvis-topbar [role="button"] {
+.calmon-topbar button,
+.calmon-topbar a,
+.calmon-topbar input,
+.calmon-topbar select,
+.calmon-topbar [role="button"] {
   -webkit-app-region: no-drag;
 }
 
 @container topbar-area (max-width: 860px) {
-  .jarvis-topbar .jarvis-topbar-hide-tablet,
-  .jarvis-topbar-hide-tablet {
+  .calmon-topbar .calmon-topbar-hide-tablet,
+  .calmon-topbar-hide-tablet {
     display: none;
   }
 }
 
 @container topbar-area (max-width: 680px) {
-  .jarvis-topbar .jarvis-topbar-hide-narrow,
-  .jarvis-topbar-hide-narrow {
+  .calmon-topbar .calmon-topbar-hide-narrow,
+  .calmon-topbar-hide-narrow {
     display: none;
   }
-  .jarvis-topbar {
+  .calmon-topbar {
     padding: 0 10px;
     gap: 8px;
     border-radius: 14px;
@@ -172,7 +172,7 @@
 /* ==========================================================================
    macOS Floating Bottom Dock (Favoritos | Agentes Instalados | Controles)
    ========================================================================== */
-.jarvis-macos-dock-layer {
+.calmon-macos-dock-layer {
   position: absolute;
   bottom: 12px;
   left: 0;
@@ -187,7 +187,7 @@
   container-name: dock-area;
 }
 
-.jarvis-macos-dock-anchor {
+.calmon-macos-dock-anchor {
   position: relative;
   display: inline-flex;
   flex-direction: column;
@@ -196,7 +196,7 @@
   pointer-events: none;
 }
 
-.jarvis-macos-dock {
+.calmon-macos-dock {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
@@ -207,10 +207,10 @@
   border: 1px solid var(--dock-glass-border);
   box-shadow: var(--dock-glass-shadow);
   max-width: 100%;
-  animation: jarvisCardFadeIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: calmonCardFadeIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.jarvis-macos-dock-item {
+.calmon-macos-dock-item {
   position: relative;
   display: inline-flex;
   flex-direction: column;
@@ -219,7 +219,7 @@
   flex-shrink: 0;
 }
 
-.jarvis-macos-dock-tile {
+.calmon-macos-dock-tile {
   position: relative;
   width: 40px;
   height: 40px;
@@ -235,22 +235,22 @@
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
-.jarvis-macos-dock-tile--launchpad {
+.calmon-macos-dock-tile--launchpad {
   background: var(--bg-elevated);
   border-color: var(--border-hover);
 }
 
-.jarvis-macos-dock-tile--agent {
+.calmon-macos-dock-tile--agent {
   font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
 
-.jarvis-macos-dock-tile--neutral {
+.calmon-macos-dock-tile--neutral {
   color: var(--text-secondary);
 }
 
-.jarvis-macos-dock-tile--mini {
+.calmon-macos-dock-tile--mini {
   width: 30px;
   height: 36px;
   border-radius: 10px;
@@ -259,32 +259,32 @@
   border-color: transparent;
 }
 
-.jarvis-macos-dock-tile:hover {
+.calmon-macos-dock-tile:hover {
   border-color: var(--border-hover);
   box-shadow: 0 8px 18px -6px rgba(2, 6, 23, 0.35);
 }
 
-.jarvis-macos-dock-tile:focus-visible {
+.calmon-macos-dock-tile:focus-visible {
   outline: none;
   border-color: var(--accent-light);
   box-shadow: var(--focus-ring-accent);
 }
 
-.jarvis-macos-dock-tile.is-active {
+.calmon-macos-dock-tile.is-active {
   box-shadow: 0 0 0 2px var(--accent-soft), 0 6px 14px -4px rgba(2, 6, 23, 0.28);
 }
 
-.jarvis-macos-dock-item:hover .jarvis-macos-dock-tile,
-.jarvis-macos-dock-item:focus-within .jarvis-macos-dock-tile {
+.calmon-macos-dock-item:hover .calmon-macos-dock-tile,
+.calmon-macos-dock-item:focus-within .calmon-macos-dock-tile {
   transform: translateY(-6px) scale(1.13);
 }
 
-.jarvis-macos-dock-item:hover + .jarvis-macos-dock-item .jarvis-macos-dock-tile,
-.jarvis-macos-dock-item:has(+ .jarvis-macos-dock-item:hover) .jarvis-macos-dock-tile {
+.calmon-macos-dock-item:hover + .calmon-macos-dock-item .calmon-macos-dock-tile,
+.calmon-macos-dock-item:has(+ .calmon-macos-dock-item:hover) .calmon-macos-dock-tile {
   transform: translateY(-2px) scale(1.05);
 }
 
-.jarvis-macos-dock-dot {
+.calmon-macos-dock-dot {
   position: absolute;
   bottom: -7px;
   left: 50%;
@@ -297,12 +297,12 @@
   transition: opacity 0.16s ease, transform 0.18s ease;
 }
 
-.jarvis-macos-dock-dot.is-visible {
+.calmon-macos-dock-dot.is-visible {
   opacity: 1;
   transform: translateX(-50%) scale(1);
 }
 
-.jarvis-macos-dock-divider {
+.calmon-macos-dock-divider {
   width: 1px;
   height: 28px;
   margin: 0 3px;
@@ -312,7 +312,7 @@
   opacity: 0.72;
 }
 
-.jarvis-macos-dock-badge {
+.calmon-macos-dock-badge {
   position: absolute;
   top: -4px;
   right: -4px;
@@ -330,12 +330,12 @@
   border: 1.5px solid var(--bg-secondary);
 }
 
-.jarvis-macos-dock-badge--neutral {
+.calmon-macos-dock-badge--neutral {
   background-color: var(--accent-color);
   color: #ffffff;
 }
 
-.jarvis-macos-dock-tooltip {
+.calmon-macos-dock-tooltip {
   position: absolute;
   bottom: calc(100% + 14px);
   left: 50%;
@@ -353,13 +353,13 @@
   animation: fadeIn 0.12s ease-out;
 }
 
-.jarvis-macos-dock-tooltip__title {
+.calmon-macos-dock-tooltip__title {
   font-size: 0.76rem;
   font-weight: 600;
   line-height: 1.25;
 }
 
-.jarvis-macos-dock-tooltip__sub {
+.calmon-macos-dock-tooltip__sub {
   font-size: 0.68rem;
   color: var(--text-muted);
   max-width: 220px;
@@ -368,7 +368,7 @@
   white-space: nowrap;
 }
 
-.jarvis-macos-dock-mini {
+.calmon-macos-dock-mini {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
@@ -380,7 +380,7 @@
   box-shadow: var(--dock-glass-shadow);
 }
 
-.jarvis-macos-dock-mini__btn {
+.calmon-macos-dock-mini__btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -395,24 +395,24 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.jarvis-macos-dock-mini__btn:hover {
+.calmon-macos-dock-mini__btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.jarvis-macos-dock-mini__dots {
+.calmon-macos-dock-mini__dots {
   display: inline-flex;
   align-items: center;
   gap: 3px;
 }
 
-.jarvis-macos-dock-mini__dots > span {
+.calmon-macos-dock-mini__dots > span {
   width: 6px;
   height: 6px;
   border-radius: 999px;
 }
 
-.jarvis-macos-dock-stack {
+.calmon-macos-dock-stack {
   pointer-events: auto;
   position: absolute;
   bottom: calc(100% + 12px);
@@ -428,10 +428,10 @@
   flex-direction: column;
   gap: 10px;
   z-index: 90;
-  animation: jarvisCardFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: calmonCardFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.jarvis-macos-dock-stack__header {
+.calmon-macos-dock-stack__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -439,18 +439,18 @@
   padding: 0 2px;
 }
 
-.jarvis-macos-dock-stack__title {
+.calmon-macos-dock-stack__title {
   font-size: 0.84rem;
   font-weight: 700;
   color: var(--text-primary);
 }
 
-.jarvis-macos-dock-stack__sub {
+.calmon-macos-dock-stack__sub {
   font-size: 0.71rem;
   color: var(--text-muted);
 }
 
-.jarvis-macos-dock-stack__list {
+.calmon-macos-dock-stack__list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -459,17 +459,17 @@
   gap: 4px;
 }
 
-.jarvis-macos-dock-stack__footer {
+.calmon-macos-dock-stack__footer {
   padding-top: 6px;
   border-top: 1px solid var(--border-subtle);
 }
 
 @container dock-area (max-width: 700px) {
-  .jarvis-macos-dock {
+  .calmon-macos-dock {
     padding: 6px 8px 9px;
     gap: 4px;
   }
-  .jarvis-macos-dock-tile {
+  .calmon-macos-dock-tile {
     width: 34px;
     height: 34px;
     border-radius: 10px;
@@ -477,11 +477,11 @@
 }
 
 @container dock-area (max-width: 580px) {
-  .jarvis-macos-dock {
+  .calmon-macos-dock {
     padding: 5px 7px 8px;
     gap: 3px;
   }
-  .jarvis-macos-dock-tile {
+  .calmon-macos-dock-tile {
     width: 30px;
     height: 30px;
     border-radius: 9px;
@@ -522,7 +522,7 @@
 /* ==========================================================================
    macOS Launchpad Overlay (Grade de Módulos)
    ========================================================================== */
-.jarvis-launchpad-overlay {
+.calmon-launchpad-overlay {
   position: fixed;
   inset: 0;
   z-index: 8500;
@@ -534,7 +534,7 @@
   animation: fadeIn 0.18s ease-out;
 }
 
-.jarvis-launchpad-panel {
+.calmon-launchpad-panel {
   width: min(1060px, 100%);
   max-height: min(86dvh, 840px);
   background: var(--launchpad-panel-bg);
@@ -544,10 +544,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: jarvisCardFadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: calmonCardFadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.jarvis-launchpad-header {
+.calmon-launchpad-header {
   padding: 18px 22px 12px;
   display: flex;
   align-items: center;
@@ -556,7 +556,7 @@
   flex-wrap: wrap;
 }
 
-.jarvis-launchpad-brand-badge {
+.calmon-launchpad-brand-badge {
   width: 38px;
   height: 38px;
   border-radius: 11px;
@@ -568,37 +568,37 @@
   flex-shrink: 0;
 }
 
-.jarvis-launchpad-title {
+.calmon-launchpad-title {
   margin: 0;
   font-size: 1.08rem;
   font-weight: 700;
   color: var(--text-primary);
 }
 
-.jarvis-launchpad-subtitle {
+.calmon-launchpad-subtitle {
   margin: 2px 0 0;
   font-size: 0.78rem;
   color: var(--text-secondary);
 }
 
-.jarvis-launchpad-search-wrap {
+.calmon-launchpad-search-wrap {
   padding: 0 22px 14px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.jarvis-launchpad-search {
+.calmon-launchpad-search {
   max-width: 460px;
   margin: 0 auto;
 }
 
-.jarvis-launchpad-scroll {
+.calmon-launchpad-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 18px 22px 22px;
 }
 
-.jarvis-launchpad-section-title {
+.calmon-launchpad-section-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -612,31 +612,31 @@
   padding: 0 4px;
 }
 
-.jarvis-launchpad-grid {
+.calmon-launchpad-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
   gap: 10px;
 }
 
-.jarvis-launchpad-tile {
+.calmon-launchpad-tile {
   position: relative;
   border-radius: 16px;
   border: 1px solid transparent;
   transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 
-.jarvis-launchpad-tile:hover {
+.calmon-launchpad-tile:hover {
   background: var(--bg-hover);
   border-color: var(--border-color);
   transform: translateY(-2px);
 }
 
-.jarvis-launchpad-tile.is-active {
+.calmon-launchpad-tile.is-active {
   background: var(--accent-soft);
   border-color: var(--border-accent);
 }
 
-.jarvis-launchpad-tile__launch {
+.calmon-launchpad-tile__launch {
   width: 100%;
   padding: 14px 8px 12px;
   background: transparent;
@@ -650,13 +650,13 @@
   text-align: center;
 }
 
-.jarvis-launchpad-tile__launch:focus-visible {
+.calmon-launchpad-tile__launch:focus-visible {
   outline: none;
   border-radius: 16px;
   box-shadow: var(--focus-ring-accent);
 }
 
-.jarvis-launchpad-tile-icon {
+.calmon-launchpad-tile-icon {
   position: relative;
   width: 52px;
   height: 52px;
@@ -668,7 +668,7 @@
   box-shadow: var(--shadow-sm);
 }
 
-.jarvis-launchpad-badge {
+.calmon-launchpad-badge {
   position: absolute;
   top: -5px;
   right: -5px;
@@ -685,7 +685,7 @@
   justify-content: center;
 }
 
-.jarvis-launchpad-tile__label {
+.calmon-launchpad-tile__label {
   font-size: 0.77rem;
   font-weight: 600;
   line-height: 1.28;
@@ -696,13 +696,13 @@
   overflow: hidden;
 }
 
-.jarvis-launchpad-active-dot {
+.calmon-launchpad-active-dot {
   width: 5px;
   height: 5px;
   border-radius: 999px;
 }
 
-.jarvis-launchpad-pin-btn {
+.calmon-launchpad-pin-btn {
   position: absolute;
   top: 6px;
   right: 6px;
@@ -720,31 +720,31 @@
   transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
-.jarvis-launchpad-tile:hover .jarvis-launchpad-pin-btn,
-.jarvis-launchpad-tile:focus-within .jarvis-launchpad-pin-btn,
-.jarvis-launchpad-pin-btn.is-pinned {
+.calmon-launchpad-tile:hover .calmon-launchpad-pin-btn,
+.calmon-launchpad-tile:focus-within .calmon-launchpad-pin-btn,
+.calmon-launchpad-pin-btn.is-pinned {
   opacity: 1;
 }
 
-.jarvis-launchpad-pin-btn:hover {
+.calmon-launchpad-pin-btn:hover {
   background: var(--bg-surface);
   color: var(--text-primary);
   border-color: var(--border-color);
 }
 
-.jarvis-launchpad-pin-btn.is-pinned {
+.calmon-launchpad-pin-btn.is-pinned {
   color: var(--accent-light);
   background: var(--accent-soft);
   border-color: var(--border-accent);
 }
 
-.jarvis-launchpad-agents-row {
+.calmon-launchpad-agents-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 8px;
 }
 
-.jarvis-launchpad-agent-chip {
+.calmon-launchpad-agent-chip {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -758,13 +758,13 @@
   transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.14s ease;
 }
 
-.jarvis-launchpad-agent-chip:hover {
+.calmon-launchpad-agent-chip:hover {
   border-color: var(--border-hover);
   background: var(--bg-elevated);
   transform: translateY(-1px);
 }
 
-.jarvis-launchpad-agent-avatar {
+.calmon-launchpad-agent-avatar {
   width: 30px;
   height: 30px;
   border-radius: 9px;
@@ -777,7 +777,7 @@
   flex-shrink: 0;
 }
 
-.jarvis-launchpad-agent-name {
+.calmon-launchpad-agent-name {
   display: block;
   font-size: 0.8rem;
   font-weight: 600;
@@ -787,14 +787,14 @@
   white-space: nowrap;
 }
 
-.jarvis-launchpad-agent-sub {
+.calmon-launchpad-agent-sub {
   display: block;
   font-size: 0.7rem;
   font-family: var(--font-mono);
   color: var(--accent-light);
 }
 
-.jarvis-launchpad-footer {
+.calmon-launchpad-footer {
   padding: 10px 22px;
   border-top: 1px solid var(--border-subtle);
   display: flex;
@@ -804,7 +804,7 @@
   flex-wrap: wrap;
 }
 
-.jarvis-launchpad-kbd {
+.calmon-launchpad-kbd {
   padding: 1px 6px;
   border-radius: 5px;
   font-size: 0.7rem;
@@ -814,10 +814,10 @@
   color: var(--text-primary);
 }
 
-:root[data-reduced-motion='true'] .jarvis-macos-dock-item:hover .jarvis-macos-dock-tile,
-:root[data-reduced-motion='true'] .jarvis-macos-dock-item:focus-within .jarvis-macos-dock-tile,
-:root[data-reduced-motion='true'] .jarvis-macos-dock-item:hover + .jarvis-macos-dock-item .jarvis-macos-dock-tile,
-:root[data-reduced-motion='true'] .jarvis-macos-dock-item:has(+ .jarvis-macos-dock-item:hover) .jarvis-macos-dock-tile {
+:root[data-reduced-motion='true'] .calmon-macos-dock-item:hover .calmon-macos-dock-tile,
+:root[data-reduced-motion='true'] .calmon-macos-dock-item:focus-within .calmon-macos-dock-tile,
+:root[data-reduced-motion='true'] .calmon-macos-dock-item:hover + .calmon-macos-dock-item .calmon-macos-dock-tile,
+:root[data-reduced-motion='true'] .calmon-macos-dock-item:has(+ .calmon-macos-dock-item:hover) .calmon-macos-dock-tile {
   transform: none;
 }
 
@@ -1242,7 +1242,7 @@
 /* ==========================================================================
    AI Voice Orb ("C" Animated Orb centered in Topbars)
    ========================================================================== */
-@keyframes jarvis-orb-breathe {
+@keyframes calmon-orb-breathe {
   0%, 100% {
     box-shadow: 0 0 10px rgba(99, 102, 241, 0.25), 0 0 2px rgba(56, 189, 248, 0.35);
   }
@@ -1251,7 +1251,7 @@
   }
 }
 
-.jarvis-ai-orb-btn {
+.calmon-ai-orb-btn {
   position: relative;
   width: 34px;
   height: 34px;
@@ -1264,11 +1264,11 @@
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  animation: jarvis-orb-breathe 3.6s ease-in-out infinite;
+  animation: calmon-orb-breathe 3.6s ease-in-out infinite;
   transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
 }
 
-.jarvis-ai-orb-btn--centered {
+.calmon-ai-orb-btn--centered {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -1276,21 +1276,21 @@
   z-index: 5;
 }
 
-.jarvis-ai-orb-btn:hover {
+.calmon-ai-orb-btn:hover {
   transform: scale(1.08);
   border-color: var(--accent-light);
 }
 
-.jarvis-ai-orb-btn--centered:hover {
+.calmon-ai-orb-btn--centered:hover {
   transform: translate(-50%, -50%) scale(1.08);
 }
 
-.jarvis-ai-orb-btn:focus-visible {
+.calmon-ai-orb-btn:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring-accent);
 }
 
-.jarvis-ai-orb-ring {
+.calmon-ai-orb-ring {
   position: absolute;
   inset: 2px;
   border-radius: 999px;
@@ -1307,7 +1307,7 @@
   animation: spin 4s linear infinite;
 }
 
-.jarvis-ai-orb-sphere {
+.calmon-ai-orb-sphere {
   width: 24px;
   height: 24px;
   border-radius: 999px;
@@ -1318,7 +1318,7 @@
   box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.22);
 }
 
-.jarvis-ai-orb-letter {
+.calmon-ai-orb-letter {
   font-size: 0.8rem;
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -1330,13 +1330,13 @@
   user-select: none;
 }
 
-.jarvis-ai-orb-btn.is-active {
+.calmon-ai-orb-btn.is-active {
   border-color: rgba(34, 197, 94, 0.65);
   box-shadow: 0 0 18px rgba(34, 197, 94, 0.42);
   animation: none;
 }
 
-.jarvis-ai-orb-btn.is-active .jarvis-ai-orb-ring {
+.calmon-ai-orb-btn.is-active .calmon-ai-orb-ring {
   animation-duration: 1.4s;
   background: conic-gradient(
     from 0deg,
@@ -1347,7 +1347,7 @@
   );
 }
 
-.jarvis-ai-orb-btn.is-active .jarvis-ai-orb-letter {
+.calmon-ai-orb-btn.is-active .calmon-ai-orb-letter {
   background: linear-gradient(135deg, #ffffff 0%, #86efac 100%);
   -webkit-background-clip: text;
   background-clip: text;

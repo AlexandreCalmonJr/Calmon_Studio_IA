@@ -7,7 +7,7 @@
 ## 2. Mobile Android (`.apk`)
 - Instale `android/app/build/outputs/apk/debug/app-debug.apk` no seu celular Android.
 - **Pareamento no Wi-Fi (LAN):**
-  1. No PC, inicie com `JARVIS_ALLOW_LAN=1` para liberar o acesso na rede local.
+  1. No PC, inicie com `calmon_ALLOW_LAN=1` para liberar o acesso na rede local.
   2. No celular, abra a aba **Controle** (`/remote`) e toque em **Buscar no Wi-Fi** (descoberta UDP porta `41234`) ou informe `http://<IP-DO-PC>:3000`.
 - **Acesso fora de casa:** use **Tailscale** apontando para a URL segura do seu PC.
 
@@ -31,7 +31,7 @@
   - Ele é idempotente: só reinstala quando o `requirements` muda (`--force` força).
 - Desativar o autostart: `CALMON_ENABLE_PYTHON_WORKER=0`.
 - **URL do worker:** `PYTHON_SIDECAR_URL` e `PYTHON_WORKER_URL` são aceitas (a primeira tem precedência). Padrão: `http://127.0.0.1:8001`.
-- **Dados e token:** o worker grava em `.jarvis-brain/python-worker/` (SQLite, ChromaDB e `.worker-token`). O token é gerado automaticamente e compartilhado com o Node — o worker recusa requisições sem ele.
+- **Dados e token:** o worker grava em `.calmon-brain/python-worker/` (SQLite, ChromaDB e `.worker-token`). O token é gerado automaticamente e compartilhado com o Node — o worker recusa requisições sem ele.
 - Status em tempo real: `GET /api/v1/system/sidecar` (também aparece em `/api/v1/system/health/details` e em `/api/v1/voice/engines`).
 - Controle pela interface: **Configurações → Modelos & Provedores → Provedores & API Keys → “Python Worker / Sidecar”** com botões **Iniciar / Parar / Atualizar** (perfil admin ou developer).
 - O desktop (Electron) também inicia o worker automaticamente.

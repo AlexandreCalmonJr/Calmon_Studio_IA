@@ -11,7 +11,7 @@
 
 ## 0. Sumário executivo
 
-O JarvisHub já tem as peças certas: HUD do assistente com estados, wake word em PT-BR, Maestro com roteamento por domínio, multi-orquestração, runtime de agentes com `allowed_tools`, central de aprovações e um Hub com 20+ estúdios. O que falta é a **cola** entre elas:
+O calmonHub já tem as peças certas: HUD do assistente com estados, wake word em PT-BR, Maestro com roteamento por domínio, multi-orquestração, runtime de agentes com `allowed_tools`, central de aprovações e um Hub com 20+ estúdios. O que falta é a **cola** entre elas:
 
 1. **Modo Live real** — hoje a voz é um ciclo `gravar → transcrever → responder → TTS` com VAD por timer. O mercado já opera em **speech-to-speech full-duplex** com barge-in, VAD semântico e tool calls durante a fala.
 2. **Gramática de comandos** — o roteamento é feito por regex espalhadas (`routeMaestroCommand`, `detectModeSwitchIntent`, `detectWakeWord`). Falta um **registro único de intenções** com slots, confiança, aliases, confirmação e undo.
@@ -419,7 +419,7 @@ sequenceDiagram
 
 ### 6.7 MCP como contrato externo
 
-- Expor cada namespace como **MCP server** (`jarvis-studio-design`, `jarvis-studio-creative`, etc.).
+- Expor cada namespace como **MCP server** (`calmon-studio-design`, `calmon-studio-creative`, etc.).
 - O próprio assistente é um **MCP client** desses servidores — mesma API para uso interno e externo (Claude Code, Cursor, agentes de terceiros).
 - Vantagem: um único contrato; o que o assistente pode fazer, um agente externo autorizado também pode, sob a mesma política.
 - Segurança: MCP exposto só em localhost/rede confiável, com token e escopos; nunca sem autenticação.
@@ -457,7 +457,7 @@ Existem duas camadas de catálogo:
 
 | Agente existente | Já resolve | Falta para o plano | Papel proposto |
 | :--- | :--- | :--- | :--- |
-| `jarvis_master` (`@maestro`) | Orquestração, delegação, síntese | Live, handoff tipado, orçamento | **Maestro Live** (reuso) |
+| `calmon_master` (`@maestro`) | Orquestração, delegação, síntese | Live, handoff tipado, orçamento | **Maestro Live** (reuso) |
 | `sentinel_security` (`@kira`) | Golpes, PDFs, privacidade | Política, aprovação, kill switch | **Safety & Approval** (reuso) |
 | `cybersecurity_engineer` (`@aegis`) | Auditoria OWASP | Ferramentas de política | Safety (apoio) |
 | `research_analyst` (`@atlas`) | Pesquisa web e síntese | Memória/RAG, citações | **Knowledge** (reuso) |
@@ -535,7 +535,7 @@ flowchart TD
 
 | # | Agente | Base no catálogo | Missão | Ferramentas | Autonomia |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | **Maestro Live** (`@maestro`) | `jarvis_master` | Supervisiona, mantém contexto, escolhe especialista, sintetiza | `delegate_agent`, `request_approval`, `read_state` | 2 |
+| 1 | **Maestro Live** (`@maestro`) | `calmon_master` | Supervisiona, mantém contexto, escolhe especialista, sintetiza | `delegate_agent`, `request_approval`, `read_state` | 2 |
 | 2 | **Live Session** (`@live`) | **novo** (serviço) | Abrir/encerrar sessão, transporte, barge-in, fallback | `live.open`, `live.close`, `live.mute`, `live.interrupt` | 3 |
 | 3 | **Wake & Intent** (`@intent`) | **novo** (NLU) | Wake word, ASR, gramática, confiança, desambiguação | `intent.classify`, `intent.disambiguate` | 3 |
 | 4 | **Context & Screen** (`@contexto`) | **novo** | Contexto de tela/app sob demanda e opt-in; redigir PII | `context.snapshot`, `context.describe`, `context.redact` | 1 |
@@ -553,7 +553,7 @@ flowchart TD
 | 16 | **Safety & Approval** (`@sentinela`) | `sentinel_security`, `cybersecurity_engineer` | Aplicar política, aprovar/negar, kill switch | `policy.evaluate`, `approval.*`, `audit.*` | 3 |
 | 17 | **Observability & Cost** (`@observa`) | **novo** | Latência, custo, falhas, loop, qualidade | `metrics.read`, `cost.read`, `trace.read` | 1 |
 
-> 17 papéis no total: **1 supervisor existente** (`jarvis_master`), **7 especialistas existentes**, **7 lacunas reais** e **2 ferramentas**. Nomes de exibição, prompts, ferramentas permitidas e KPIs estão em [`assistant-studio-agents.json`](./assistant-studio-agents.json).
+> 17 papéis no total: **1 supervisor existente** (`calmon_master`), **7 especialistas existentes**, **7 lacunas reais** e **2 ferramentas**. Nomes de exibição, prompts, ferramentas permitidas e KPIs estão em [`assistant-studio-agents.json`](./assistant-studio-agents.json).
 
 ### 7.4 Contrato de handoff
 
@@ -826,21 +826,21 @@ curl -i -X POST http://127.0.0.1:3000/api/v1/auth/bootstrap/exchange \
 ```
 
 Guarde o `session_token` retornado. Chamadas `GET` aceitam o cookie
-`jarvis_session=...`; chamadas de escrita (`POST`) devem usar o header
-`x-jarvis-session: <SESSION_TOKEN>` (o guard de CSRF exige `Origin` +
+`calmon_session=...`; chamadas de escrita (`POST`) devem usar o header
+`x-calmon-session: <SESSION_TOKEN>` (o guard de CSRF exige `Origin` +
 `x-csrf-token` quando a autenticação é só por cookie).
 
 **3. Control Plane por HTTP**
 
 ```bash
 # Catálogo declarativo e ajuda de comandos
-curl -H "Cookie: jarvis_session=<SESSAO>" \
+curl -H "Cookie: calmon_session=<SESSAO>" \
   http://127.0.0.1:3000/api/v1/control-plane/capabilities
-curl -H "Cookie: jarvis_session=<SESSAO>" \
+curl -H "Cookie: calmon_session=<SESSAO>" \
   http://127.0.0.1:3000/api/v1/control-plane/commands/help
 
 # Resolver e executar um comando de Studio (campo "text")
-curl -X POST -H "x-jarvis-session: <SESSION_TOKEN>" -H "Content-Type: application/json" \
+curl -X POST -H "x-calmon-session: <SESSION_TOKEN>" -H "Content-Type: application/json" \
   -d "{\"text\":\"Quais módulos existem?\"}" \
   http://127.0.0.1:3000/api/v1/control-plane/commands/execute
 ```
@@ -855,7 +855,7 @@ do Live e falha com código 1 se algo estiver quebrado:
 npm run smoke:control-plane -- --token <BOOTSTRAP_TOKEN>
 
 # ou reutilize uma sessão existente
-npm run smoke:control-plane -- --cookie "jarvis_session=<SESSAO>"
+npm run smoke:control-plane -- --cookie "calmon_session=<SESSAO>"
 
 # ou login por senha
 npm run smoke:control-plane -- --username admin --password <SENHA>
@@ -880,9 +880,9 @@ smoke exige `action: { type: "navigate", tab: "chat" }` em `live.reply`. Use
 **5. Proatividade**
 
 ```bash
-curl -H "Cookie: jarvis_session=<SESSAO>" \
+curl -H "Cookie: calmon_session=<SESSAO>" \
   http://127.0.0.1:3000/api/v1/control-plane/proactivity/queue
-curl -X POST -H "x-jarvis-session: <SESSION_TOKEN>" \
+curl -X POST -H "x-calmon-session: <SESSION_TOKEN>" \
   http://127.0.0.1:3000/api/v1/control-plane/proactivity/tick
 ```
 
@@ -892,11 +892,11 @@ passagem e devolve o que foi enviado/pulado com o motivo.
 **6. Memória longa**
 
 ```bash
-curl -X POST -H "x-jarvis-session: <SESSION_TOKEN>" -H "Content-Type: application/json" \
+curl -X POST -H "x-calmon-session: <SESSION_TOKEN>" -H "Content-Type: application/json" \
   -d "{\"session_id\":\"minha-sessao\",\"turns\":[{\"role\":\"user\",\"content\":\"planeje o lançamento\"},{\"role\":\"assistant\",\"content\":\"criei o plano\"}]}" \
   http://127.0.0.1:3000/api/v1/control-plane/memory/summarize
 
-curl -H "Cookie: jarvis_session=<SESSAO>" \
+curl -H "Cookie: calmon_session=<SESSAO>" \
   http://127.0.0.1:3000/api/v1/control-plane/memory/summaries
 ```
 

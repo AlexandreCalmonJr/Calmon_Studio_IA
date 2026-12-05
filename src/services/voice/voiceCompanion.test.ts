@@ -7,9 +7,9 @@ import {
 } from './voiceCompanion';
 
 test('detectWakeWord recognizes PT-BR natural wake phrases with custom assistant names', () => {
-  const r1 = detectWakeWord('Ei JARVIS, qual é o meu resumo de hoje?', 'JARVIS');
+  const r1 = detectWakeWord('Ei calmon, qual é o meu resumo de hoje?', 'calmon');
   assert.equal(r1.detected, true);
-  assert.equal(r1.triggerPhrase, 'Ei JARVIS');
+  assert.equal(r1.triggerPhrase, 'Ei calmon');
   assert.equal(r1.command, 'qual é o meu resumo de hoje?');
 
   const r2 = detectWakeWord('Oi Luna cria uma planilha de despesas', 'Luna');
@@ -27,7 +27,7 @@ test('detectWakeWord recognizes PT-BR natural wake phrases with custom assistant
 });
 
 test('detectWakeWord detects wake phrase inside ambient speech and direct name call', () => {
-  const ambient = detectWakeWord('ah sim ei jarvis abre minha agenda', 'JARVIS');
+  const ambient = detectWakeWord('ah sim ei calmon abre minha agenda', 'calmon');
   assert.equal(ambient.detected, true);
   assert.equal(ambient.command, 'abre minha agenda');
 
@@ -35,7 +35,7 @@ test('detectWakeWord detects wake phrase inside ambient speech and direct name c
   assert.equal(direct.detected, true);
   assert.equal(direct.command, 'me ajude com uma ideia');
 
-  const unrelated = detectWakeWord('hoje o tempo está ótimo', 'JARVIS');
+  const unrelated = detectWakeWord('hoje o tempo está ótimo', 'calmon');
   assert.equal(unrelated.detected, false);
   assert.equal(unrelated.command, 'hoje o tempo está ótimo');
 });
@@ -53,7 +53,7 @@ test('buildContextualGreeting formats salutation by time of day', () => {
   assert.match(morning.briefingLine, /2 rotina/);
 
   const night = buildContextualGreeting({
-    assistantName: 'JARVIS',
+    assistantName: 'calmon',
     userName: 'Carlos',
     hour: 21,
     pendingApprovals: 0,

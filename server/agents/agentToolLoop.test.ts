@@ -56,7 +56,7 @@ test('planAutonomousToolActions parses /sandbox, /mcp, natural diagnostic intent
 });
 
 test('executeAutonomousToolLoop executes real Sandbox + approved HTTP MCP JSON-RPC 2.0, persists steps & .log artifact, and updates observability stats', async () => {
-  const tempDir = makeTempDir('jarvis-tool-loop-');
+  const tempDir = makeTempDir('calmon-tool-loop-');
   const httpServer = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => {

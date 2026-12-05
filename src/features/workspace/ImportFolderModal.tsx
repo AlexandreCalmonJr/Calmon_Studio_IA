@@ -48,7 +48,7 @@ export const ImportFolderModal: React.FC<ImportFolderModalProps> = ({
       <form onSubmit={handleImportSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
           Informe o caminho absoluto de qualquer pasta ou projeto no seu computador (ex:{' '}
-          <code>C:\meus-projetos\api-python</code> ou <code>D:\workspace\app-java</code>). O JARVIS registrará os
+          <code>C:\meus-projetos\api-python</code> ou <code>D:\workspace\app-java</code>). O calmon registrará os
           arquivos com permissões seguras para auditoria e edição pelo chat.
         </p>
 
@@ -63,7 +63,7 @@ export const ImportFolderModal: React.FC<ImportFolderModalProps> = ({
             placeholder="Ex: C:\Users\SeuUsuario\Projetos\meu-backend"
             value={importPath}
             onChange={(e) => setImportPath(e.target.value)}
-            className="jarvis-input"
+            className="calmon-input"
             style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
           />
         </div>
@@ -78,12 +78,12 @@ export const ImportFolderModal: React.FC<ImportFolderModalProps> = ({
             placeholder="Ex: API de Autenticação"
             value={importName}
             onChange={(e) => setImportName(e.target.value)}
-            className="jarvis-input"
+            className="calmon-input"
           />
         </div>
 
         {importError && (
-          <div role="alert" className="jarvis-error-banner">
+          <div role="alert" className="calmon-error-banner">
             <AlertCircle size={15} />
             <span>{importError}</span>
           </div>

@@ -20,10 +20,10 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   className = '',
 }) => {
   const filteredMeta = (meta || []).filter(Boolean);
-  const variantClass = variant === 'flat' ? ' jarvis-page-header--flat' : '';
+  const variantClass = variant === 'flat' ? ' calmon-page-header--flat' : '';
 
   return (
-    <header className={`jarvis-page-header${variantClass}${className ? ` ${className}` : ''}`}>
+    <header className={`calmon-page-header${variantClass}${className ? ` ${className}` : ''}`}>
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           {icon && (
@@ -45,11 +45,11 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
               {icon}
             </span>
           )}
-          <h1 className="jarvis-page-header__title">{title}</h1>
+          <h1 className="calmon-page-header__title">{title}</h1>
         </div>
-        {subtitle && <p className="jarvis-page-header__subtitle">{subtitle}</p>}
+        {subtitle && <p className="calmon-page-header__subtitle">{subtitle}</p>}
         {filteredMeta.length > 0 && (
-          <div className="jarvis-page-header__meta">
+          <div className="calmon-page-header__meta">
             {filteredMeta.map((item, idx) => (
               <React.Fragment key={idx}>
                 {idx > 0 && <span aria-hidden="true">·</span>}
@@ -59,7 +59,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           </div>
         )}
       </div>
-      {actions && <div className="jarvis-page-header__actions">{actions}</div>}
+      {actions && <div className="calmon-page-header__actions">{actions}</div>}
     </header>
   );
 };

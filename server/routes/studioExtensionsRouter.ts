@@ -33,12 +33,12 @@ export interface StudioExtensionsRouterDeps {
 }
 
 function getOwner(req: Request): string {
-  const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+  const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
   return user?.username || 'admin';
 }
 
 function isAdminUser(req: Request): boolean {
-  const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+  const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
   return user?.role === 'admin';
 }
 
@@ -114,7 +114,7 @@ export function createStudioExtensionsRouter(deps: StudioExtensionsRouterDeps): 
       description: req.body?.description ? String(req.body.description) : '',
       system_instructions: req.body?.system_instructions ? String(req.body.system_instructions) : '',
       default_model: req.body?.default_model ? String(req.body.default_model) : '',
-      default_agent_role: req.body?.default_agent_role ? String(req.body.default_agent_role) : 'jarvis_master',
+      default_agent_role: req.body?.default_agent_role ? String(req.body.default_agent_role) : 'calmon_master',
       color: req.body?.color ? String(req.body.color) : '#3b82f6',
     });
     res.status(201).json({ project });

@@ -22,7 +22,7 @@ export const BrainFilesPanel: React.FC<BrainFilesPanelProps> = ({
   onCopy,
 }) => (
   <section
-    className="jarvis-settings-card"
+    className="calmon-settings-card"
     style={{
       padding: '20px',
       display: 'grid',
@@ -31,7 +31,7 @@ export const BrainFilesPanel: React.FC<BrainFilesPanelProps> = ({
       alignItems: 'start',
     }}
   >
-    <div className="jarvis-settings-subcard" style={{ padding: '10px', gap: '4px' }}>
+    <div className="calmon-settings-subcard" style={{ padding: '10px', gap: '4px' }}>
       <div
         style={{
           fontSize: '0.72rem',
@@ -44,7 +44,7 @@ export const BrainFilesPanel: React.FC<BrainFilesPanelProps> = ({
         }}
       >
         <FolderOpen size={13} />
-        <span>jarvis-brain-server/</span>
+        <span>calmon-brain-server/</span>
       </div>
       {serverFiles.map((file) => {
         const selected = activeFile?.path === file.path;
@@ -93,7 +93,7 @@ export const BrainFilesPanel: React.FC<BrainFilesPanelProps> = ({
     </div>
 
     {activeFile && (
-      <div className="jarvis-settings-subcard" style={{ padding: 0, overflow: 'hidden', minWidth: 0 }}>
+      <div className="calmon-settings-subcard" style={{ padding: 0, overflow: 'hidden', minWidth: 0 }}>
         <div
           style={{
             padding: '12px 16px',
@@ -159,7 +159,7 @@ export const BrainApiMapPanel: React.FC<BrainApiMapPanelProps> = ({
   schemaInfo,
 }) => (
   <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-    <section className="jarvis-settings-card" style={{ padding: '22px', gap: '14px' }}>
+    <section className="calmon-settings-card" style={{ padding: '22px', gap: '14px' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
         <div>
           <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -177,7 +177,7 @@ export const BrainApiMapPanel: React.FC<BrainApiMapPanelProps> = ({
           />
           <input
             type="text"
-            className="jarvis-input"
+            className="calmon-input"
             value={apiSearch}
             onChange={(e) => setApiSearch(e.target.value)}
             placeholder="Filtrar rota (ex.: brain, excel, devices)..."
@@ -193,7 +193,7 @@ export const BrainApiMapPanel: React.FC<BrainApiMapPanelProps> = ({
           return (
             <div
               key={`${route.method}-${route.path}`}
-              className="jarvis-settings-subcard"
+              className="calmon-settings-subcard"
               style={{
                 padding: '10px 14px',
                 display: 'flex',
@@ -235,7 +235,7 @@ export const BrainApiMapPanel: React.FC<BrainApiMapPanelProps> = ({
       </div>
     </section>
 
-    <section className="jarvis-settings-card" style={{ padding: '22px', gap: '14px' }}>
+    <section className="calmon-settings-card" style={{ padding: '22px', gap: '14px' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
         <div>
           <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -256,7 +256,7 @@ export const BrainApiMapPanel: React.FC<BrainApiMapPanelProps> = ({
           {schemaInfo.tables.map((tbl) => (
             <div
               key={tbl.table}
-              className="jarvis-settings-subcard"
+              className="calmon-settings-subcard"
               style={{
                 padding: '8px 12px',
                 display: 'flex',
@@ -278,7 +278,7 @@ export const BrainApiMapPanel: React.FC<BrainApiMapPanelProps> = ({
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '10px' }}>
         {UNIFIED_SCHEMA_TABLES.map((table) => (
-          <div key={table.name} className="jarvis-settings-subcard" style={{ padding: '12px 14px', gap: '4px' }}>
+          <div key={table.name} className="calmon-settings-subcard" style={{ padding: '12px 14px', gap: '4px' }}>
             <code style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-light)' }}>
               {table.name}
             </code>

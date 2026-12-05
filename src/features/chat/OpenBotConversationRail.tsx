@@ -111,14 +111,14 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
 
   useEffect(() => {
     void loadMyAgents();
-    return subscribeAppEvent('jarvis:agents-updated', () => {
+    return subscribeAppEvent('calmon:agents-updated', () => {
       void loadMyAgents();
     });
   }, [loadMyAgents]);
 
   const [agentsMode, setAgentsMode] = useState<RailAgentsMode>(() => {
     try {
-      const saved = localStorage.getItem(getAccountStorageKey('jarvis_rail_agents_mode'));
+      const saved = localStorage.getItem(getAccountStorageKey('calmon_rail_agents_mode'));
       if (saved === 'auto' || saved === 'always' || saved === 'never') return saved;
       return 'auto';
     } catch {
@@ -132,8 +132,8 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     setAgentsMode(mode);
     setShowModeMenu(false);
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_rail_agents_mode'), mode);
-      window.dispatchEvent(new Event('jarvis_rail_agents_mode_changed'));
+      localStorage.setItem(getAccountStorageKey('calmon_rail_agents_mode'), mode);
+      window.dispatchEvent(new Event('calmon_rail_agents_mode_changed'));
     } catch {}
     const labels = {
       auto: 'Modo Automático: especialistas visíveis apenas enquanto vazio.',
@@ -185,14 +185,14 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
   useEffect(() => {
     const handleModeUpdate = () => {
       try {
-        const saved = localStorage.getItem(getAccountStorageKey('jarvis_rail_agents_mode'));
+        const saved = localStorage.getItem(getAccountStorageKey('calmon_rail_agents_mode'));
         if (saved === 'auto' || saved === 'always' || saved === 'never') {
           setAgentsMode(saved);
         }
       } catch {}
     };
-    window.addEventListener('jarvis_rail_agents_mode_changed', handleModeUpdate);
-    return () => window.removeEventListener('jarvis_rail_agents_mode_changed', handleModeUpdate);
+    window.addEventListener('calmon_rail_agents_mode_changed', handleModeUpdate);
+    return () => window.removeEventListener('calmon_rail_agents_mode_changed', handleModeUpdate);
   }, []);
 
   const handleDeleteConfirmed = async () => {
@@ -201,7 +201,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
     setSessionToDelete(null);
 
     try {
-      emitAppEvent('jarvis:session-deleted', { sessionId: sid });
+      emitAppEvent('calmon:session-deleted', { sessionId: sid });
       if (activeSessionId === sid) {
         onNewChat();
       }
@@ -471,7 +471,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                 if (e.key === 'Enter') void handleCommitRename(session.id);
                 if (e.key === 'Escape') setRenamingSessionId(null);
               }}
-              className="jarvis-input"
+              className="calmon-input"
               style={{ fontSize: '0.78rem', padding: '2px 6px', width: '100%' }}
             />
           ) : (
@@ -633,7 +633,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '4px 8px calc(12px + var(--jarvis-dock-clearance, 0px)) 8px',
+            padding: '4px 8px calc(12px + var(--calmon-dock-clearance, 0px)) 8px',
             display: 'flex',
             flexDirection: 'column',
             gap: '10px',
@@ -756,7 +756,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                   onChange={(e) => setNewFolderName(e.target.value)}
                   placeholder="Nome da pasta…"
                   aria-label="Nome da nova pasta"
-                  className="jarvis-input"
+                  className="calmon-input"
                   style={{ flex: 1, fontSize: '0.76rem', padding: '4px 7px' }}
                 />
                 <button type="submit" className="btn btn-primary btn-xs" aria-label="Salvar nova pasta">

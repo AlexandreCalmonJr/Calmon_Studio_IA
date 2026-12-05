@@ -487,7 +487,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
       <div
         key={item.provider}
         data-testid={`provider-key-card-${item.provider}`}
-        className="jarvis-settings-subcard"
+        className="calmon-settings-subcard"
         style={{
           padding: '16px',
           display: 'flex',
@@ -593,7 +593,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
               <input
                 id={`provider-apikey-${item.provider}`}
                 type={draft.showKey ? 'text' : 'password'}
-                className="jarvis-input"
+                className="calmon-input"
                 autoComplete="off"
                 spellCheck={false}
                 placeholder={item.configured ? `Salva (${item.masked_key}) — cole para substituir` : item.key_prefix_hint}
@@ -623,7 +623,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
             <input
               id={`provider-model-${item.provider}`}
               type="text"
-              className="jarvis-input"
+              className="calmon-input"
               list={`models-list-${item.provider}`}
               placeholder={item.default_model || 'ex: gpt-4o-mini'}
               value={draft.defaultModel}
@@ -672,7 +672,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
             <input
               id={`provider-url-${item.provider}`}
               type="url"
-              className="jarvis-input"
+              className="calmon-input"
               placeholder="https://api.exemplo.com/v1"
               value={draft.baseUrl}
               onChange={(e) => updateDraft(item.provider, { baseUrl: e.target.value })}
@@ -867,12 +867,12 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
         {/* Feedback de salvamento / alteração de padrão / remoção */}
         {feedback && (
           <div
-            className={`jarvis-callout ${
+            className={`calmon-callout ${
               feedback.tone === 'error'
-                ? 'jarvis-callout--danger'
+                ? 'calmon-callout--danger'
                 : feedback.tone === 'success'
-                  ? 'jarvis-callout--success'
-                  : 'jarvis-callout--info'
+                  ? 'calmon-callout--success'
+                  : 'calmon-callout--info'
             }`}
             style={{ fontSize: '0.76rem', padding: '8px 10px' }}
           >
@@ -882,7 +882,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
 
         {!ping && !feedback && item.last_test_message && item.last_test_status === 'error' && (
           <div
-            className="jarvis-callout jarvis-callout--danger"
+            className="calmon-callout calmon-callout--danger"
             style={{ fontSize: '0.75rem', padding: '7px 10px' }}
           >
             Último erro de ping registrado: {item.last_test_message}
@@ -894,7 +894,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      <div className="jarvis-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 280px', minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -946,7 +946,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
         </div>
 
         <div
-          className="jarvis-callout jarvis-callout--info"
+          className="calmon-callout calmon-callout--info"
           style={{ fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '6px' }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -954,7 +954,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
             <strong>Blindagem contra exposição em localStorage:</strong>
             <span>
               Chaves são criptografadas em <strong>AES-256-GCM</strong> no servidor e seladas em{' '}
-              <strong>Cookie HttpOnly</strong> (<code>jarvis_provider_vault</code>) inacessível a scripts do navegador
+              <strong>Cookie HttpOnly</strong> (<code>calmon_provider_vault</code>) inacessível a scripts do navegador
               {webCryptoReady ? ' · Web Crypto API (AES-GCM 256-bit) ativo na aba.' : '.'}
             </span>
           </div>
@@ -977,7 +977,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
 
         {activeDefaultProvider && (
           <div
-            className="jarvis-settings-subcard"
+            className="calmon-settings-subcard"
             style={{
               padding: '10px 12px',
               display: 'flex',
@@ -1003,7 +1003,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
         )}
 
         {globalError && (
-          <div className="jarvis-callout jarvis-callout--danger" style={{ fontSize: '0.78rem' }}>
+          <div className="calmon-callout calmon-callout--danger" style={{ fontSize: '0.78rem' }}>
             {globalError}
           </div>
         )}

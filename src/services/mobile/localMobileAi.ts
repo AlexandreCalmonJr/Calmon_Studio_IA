@@ -169,7 +169,7 @@ export async function downloadLocalModelNative(modelId: string): Promise<{ ok: b
 export async function checkAppUpdateNative() {
   const native = getCalmonNative();
   if (!native?.checkAppUpdate) return null;
-  return native.checkAppUpdate({ repo: 'AlexandreCalmonJr/Frontend_JarvisHub' });
+  return native.checkAppUpdate({ repo: 'AlexandreCalmonJr/Frontend_calmonHub' });
 }
 
 export async function downloadAndInstallApkNative(apkUrl: string): Promise<boolean> {

@@ -9,8 +9,8 @@ import type { AddressInfo } from 'node:net';
 
 // Define o token antes de carregar os módulos de autenticação (lidos no import).
 const TEST_ADMIN_TOKEN = 'routes-test-admin-token';
-process.env.JARVIS_ADMIN_TOKEN = TEST_ADMIN_TOKEN;
-process.env.JARVIS_BOOTSTRAP_TOKEN = 'routes-test-bootstrap-token';
+process.env.calmon_ADMIN_TOKEN = TEST_ADMIN_TOKEN;
+process.env.calmon_BOOTSTRAP_TOKEN = 'routes-test-bootstrap-token';
 process.env.ADMIN_PASSWORD = 'RoutesTest@Admin#2026';
 process.env.DEV_PASSWORD = 'RoutesTest@Dev#2026';
 
@@ -29,20 +29,20 @@ function makeTempDir(prefix: string): string {
 }
 
 test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and enforces route contracts', async (t) => {
-  const tempDir = makeTempDir('jarvis-routes-test-');
+  const tempDir = makeTempDir('calmon-routes-test-');
   const tempStore = createLocalSqliteBrainStore({
     dataDir: tempDir,
     brainName: 'Brain Teste Rotas',
-    assistantName: 'JARVIS',
+    assistantName: 'calmon',
   });
 
   // Simula uma instalação antiga com as senhas padrão conhecidas. A hidratação
   // deve invalidá-las e substituí-las pelas senhas de ADMIN_PASSWORD/DEV_PASSWORD.
   tempStore.upsertAuthUser(
-    makeAccount('admin', 'Administrador', 'Jarvis@2026!Admin', 'admin', false)
+    makeAccount('admin', 'Administrador', 'calmon@2026!Admin', 'admin', false)
   );
   tempStore.upsertAuthUser(
-    makeAccount('dev', 'Desenvolvedor', 'Jarvis@2026!Dev', 'developer', false)
+    makeAccount('dev', 'Desenvolvedor', 'calmon@2026!Dev', 'developer', false)
   );
 
   const app = express();
@@ -75,7 +75,7 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
   }
 
   const authHeaders = {
-    'x-jarvis-session': adminSessionId,
+    'x-calmon-session': adminSessionId,
     'Content-Type': 'application/json',
   };
 
@@ -149,7 +149,7 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       const loginRes = await fetch(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: 'jarvis-admin-2026' }),
+        body: JSON.stringify({ token: 'calmon-admin-2026' }),
       });
       assert.equal(loginRes.status, 401);
       const loginJson = await loginRes.json();
@@ -160,14 +160,14 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       const legacyRes = await fetch(`${baseUrl}/auth/password-login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'admin', password: 'Jarvis@2026!Admin' }),
+        body: JSON.stringify({ username: 'admin', password: 'calmon@2026!Admin' }),
       });
       assert.equal(legacyRes.status, 401);
 
       const legacyDevRes = await fetch(`${baseUrl}/auth/password-login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'dev', password: 'Jarvis@2026!Dev' }),
+        body: JSON.stringify({ username: 'dev', password: 'calmon@2026!Dev' }),
       });
       assert.equal(legacyDevRes.status, 401);
 
@@ -189,7 +189,7 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       const devSessionId = (await loginRes.json()).session_token as string;
       const changeHeaders = {
         'Content-Type': 'application/json',
-        'x-jarvis-session': devSessionId,
+        'x-calmon-session': devSessionId,
       };
 
       const missingCurrent = await fetch(`${baseUrl}/auth/change-password`, {
@@ -236,7 +236,7 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       assert.equal(newLogin.status, 200);
       const newLoginJson = await newLogin.json();
       const meRes = await fetch(`${baseUrl}/auth/me`, {
-        headers: { 'x-jarvis-session': newLoginJson.session_token },
+        headers: { 'x-calmon-session': newLoginJson.session_token },
       });
       assert.equal(meRes.status, 200);
       assert.equal((await meRes.json()).must_change_password, false);
@@ -254,13 +254,13 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
 
       const devRes = await fetch(`${baseUrl}/brain/sandbox/exec`, {
         method: 'POST',
-        headers: { 'x-jarvis-session': devSessionId, 'Content-Type': 'application/json' },
+        headers: { 'x-calmon-session': devSessionId, 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: 'node', args: ['-v'] }),
       });
       assert.equal(devRes.status, 403);
 
       const devRemote = await fetch(`${baseUrl}/remote/status`, {
-        headers: { 'x-jarvis-session': devSessionId },
+        headers: { 'x-calmon-session': devSessionId },
       });
       assert.equal(devRemote.status, 403);
 
@@ -321,7 +321,7 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       assert.equal(agentsRes.status, 200);
       const agentsJson = await agentsRes.json();
       assert.ok(Array.isArray(agentsJson));
-      assert.ok(agentsJson.some((a: any) => a.role === 'jarvis_master'));
+      assert.ok(agentsJson.some((a: any) => a.role === 'calmon_master'));
 
       const coresRes = await fetch(`${baseUrl}/agents/cores`, { headers: authHeaders });
       assert.equal(coresRes.status, 200);

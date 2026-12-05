@@ -83,7 +83,7 @@ const writeAccountSetting = (key: string, value: string | null) => {
 };
 
 const getInitialMode = (): Mode => {
-  const saved = readAccountSetting('jarvis_coding_mode');
+  const saved = readAccountSetting('calmon_coding_mode');
   return saved === 'plan' || saved === 'ask' || saved === 'auto' ? saved : 'ask';
 };
 
@@ -95,14 +95,14 @@ const RISK_COLORS: Record<string, string> = {
 
 export const CodingAgentView: React.FC = () => {
   const [projects, setProjects] = useState<any[]>([]);
-  const [projectId, setProjectId] = useState<string>(() => readAccountSetting('jarvis_coding_project') || '');
+  const [projectId, setProjectId] = useState<string>(() => readAccountSetting('calmon_coding_project') || '');
   const [mode, setMode] = useState<Mode>(getInitialMode);
-  const [model, setModel] = useState<string>(() => readAccountSetting('jarvis_coding_model') || '');
+  const [model, setModel] = useState<string>(() => readAccountSetting('calmon_coding_model') || '');
   const [sessionId, setSessionId] = useState<string>(() => {
-    const saved = readAccountSetting('jarvis_coding_session');
+    const saved = readAccountSetting('calmon_coding_session');
     if (saved) return saved;
     const created = newSessionId();
-    writeAccountSetting('jarvis_coding_session', created);
+    writeAccountSetting('calmon_coding_session', created);
     return created;
   });
   const [tools, setTools] = useState<CodingToolInfo[]>([]);
@@ -173,16 +173,16 @@ export const CodingAgentView: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    writeAccountSetting('jarvis_coding_session', sessionId);
+    writeAccountSetting('calmon_coding_session', sessionId);
   }, [sessionId]);
   useEffect(() => {
-    writeAccountSetting('jarvis_coding_mode', mode);
+    writeAccountSetting('calmon_coding_mode', mode);
   }, [mode]);
   useEffect(() => {
-    writeAccountSetting('jarvis_coding_project', projectId || null);
+    writeAccountSetting('calmon_coding_project', projectId || null);
   }, [projectId]);
   useEffect(() => {
-    writeAccountSetting('jarvis_coding_model', model || null);
+    writeAccountSetting('calmon_coding_model', model || null);
   }, [model]);
 
   useEffect(() => {
@@ -389,7 +389,7 @@ export const CodingAgentView: React.FC = () => {
     const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `jarvis-coding-${sessionId.slice(0, 12)}.md`;
+    anchor.download = `calmon-coding-${sessionId.slice(0, 12)}.md`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
@@ -536,20 +536,20 @@ export const CodingAgentView: React.FC = () => {
   };
 
   return (
-    <div className="jarvis-page-shell--fluid" style={{ gap: 'var(--section-gap)' }}>
+    <div className="calmon-page-shell--fluid" style={{ gap: 'var(--section-gap)' }}>
       <PageHeader
         icon={<Terminal size={18} />}
         title="IDE & Código"
         subtitle="Editor integrado com Diff visual lado a lado, checkpoints reversíveis em 1 clique e terminal de agente confinado ao projeto."
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <div className="jarvis-settings-tabs" role="tablist" aria-label="Modo da IDE">
+            <div className="calmon-settings-tabs" role="tablist" aria-label="Modo da IDE">
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeSurface === 'ide'}
                 onClick={() => setActiveSurface('ide')}
-                className={`jarvis-settings-tab-btn ${activeSurface === 'ide' ? 'is-active' : ''}`}
+                className={`calmon-settings-tab-btn ${activeSurface === 'ide' ? 'is-active' : ''}`}
               >
                 IDE · Diff &amp; Checkpoints
               </button>
@@ -558,7 +558,7 @@ export const CodingAgentView: React.FC = () => {
                 role="tab"
                 aria-selected={activeSurface === 'terminal'}
                 onClick={() => setActiveSurface('terminal')}
-                className={`jarvis-settings-tab-btn ${activeSurface === 'terminal' ? 'is-active' : ''}`}
+                className={`calmon-settings-tab-btn ${activeSurface === 'terminal' ? 'is-active' : ''}`}
               >
                 Terminal do Agente
               </button>

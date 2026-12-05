@@ -157,7 +157,7 @@ class OpenClawVectorStore:
             return None
         safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", workspace_slug).strip("_") or "default"
         return self._chroma_client.get_or_create_collection(
-            name=f"jarvis_openclaw_{safe_slug}",
+            name=f"calmon_openclaw_{safe_slug}",
             metadata={"hnsw:space": "cosine"},
         )
 

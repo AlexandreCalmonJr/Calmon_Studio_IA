@@ -33,11 +33,11 @@ class LocalSTTAdapter:
             if self._model is None:
                 # Worker sem rede externa: por padrão só usa arquivos já baixados.
                 self._model = WhisperModel(
-                    os.getenv("JARVIS_STT_MODEL", self.model_name),
-                    device=os.getenv("JARVIS_STT_DEVICE", "cpu"),
-                    compute_type=os.getenv("JARVIS_STT_COMPUTE_TYPE", "int8"),
-                    download_root=os.getenv("JARVIS_MODEL_DIR") or None,
-                    local_files_only=_env_flag("JARVIS_STT_OFFLINE", True),
+                    os.getenv("calmon_STT_MODEL", self.model_name),
+                    device=os.getenv("calmon_STT_DEVICE", "cpu"),
+                    compute_type=os.getenv("calmon_STT_COMPUTE_TYPE", "int8"),
+                    download_root=os.getenv("calmon_MODEL_DIR") or None,
+                    local_files_only=_env_flag("calmon_STT_OFFLINE", True),
                 )
             return self._model
 

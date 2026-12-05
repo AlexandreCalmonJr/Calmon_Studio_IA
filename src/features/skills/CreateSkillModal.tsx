@@ -38,7 +38,7 @@ export const CreateSkillModal: React.FC<CreateSkillModalProps> = ({
   const [customDomain, setCustomDomain] = useState('');
   const [description, setDescription] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [selectedAgents, setSelectedAgents] = useState<string[]>(['jarvis_master']);
+  const [selectedAgents, setSelectedAgents] = useState<string[]>(['calmon_master']);
   const [markdownContent, setMarkdownContent] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -158,12 +158,12 @@ Ao analisar demandas de estoque ou compras:
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {/* Abas */}
-        <div className="jarvis-segmented" role="tablist">
+        <div className="calmon-segmented" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'create'}
-            className={`jarvis-segmented-btn ${activeTab === 'create' ? 'is-active' : ''}`}
+            className={`calmon-segmented-btn ${activeTab === 'create' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('create')}
           >
             <Plus size={14} /> Criar Nova Habilidade
@@ -172,7 +172,7 @@ Ao analisar demandas de estoque ou compras:
             type="button"
             role="tab"
             aria-selected={activeTab === 'import'}
-            className={`jarvis-segmented-btn ${activeTab === 'import' ? 'is-active' : ''}`}
+            className={`calmon-segmented-btn ${activeTab === 'import' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('import')}
           >
             <Upload size={14} /> Importar Skill (Markdown)
@@ -220,7 +220,7 @@ Ao analisar demandas de estoque ou compras:
                   placeholder="ex: Roteirização de Entregas, Controle de Estoque, Cardápio Semanal"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="jarvis-input"
+                  className="calmon-input"
                   required
                 />
               </div>
@@ -233,7 +233,7 @@ Ao analisar demandas de estoque ou compras:
                   id="skill-domain-select"
                   value={domain}
                   onChange={(e) => setDomain(e.target.value)}
-                  className="jarvis-select"
+                  className="calmon-select"
                 >
                   <optgroup label="Gestão, Negócios & Operações">
                     {OPERATIONS_DOMAINS.map((dom) => (
@@ -272,7 +272,7 @@ Ao analisar demandas de estoque ou compras:
                   placeholder="Ex: Agronegócio, RH & Recrutamento, Psicologia, Arquitetura..."
                   value={customDomain}
                   onChange={(e) => setCustomDomain(e.target.value)}
-                  className="jarvis-input"
+                  className="calmon-input"
                   required
                 />
               </div>
@@ -288,7 +288,7 @@ Ao analisar demandas de estoque ou compras:
                 placeholder="Breve resumo do que esta habilidade ensina o agente a fazer"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="jarvis-input"
+                className="calmon-input"
               />
             </div>
 
@@ -302,7 +302,7 @@ Ao analisar demandas de estoque ou compras:
                 rows={5}
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
-                className="jarvis-textarea"
+                className="calmon-textarea"
                 style={{ fontSize: '0.84rem' }}
                 required
               />
@@ -310,11 +310,11 @@ Ao analisar demandas de estoque ou compras:
 
             {/* Agentes Iniciais */}
             <div>
-              <div className="user-profile-field-label jarvis-tabular">
+              <div className="user-profile-field-label calmon-tabular">
                 Vincular a Especialistas ({selectedAgents.length} selecionados)
               </div>
               <div
-                className="jarvis-settings-subcard"
+                className="calmon-settings-subcard"
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 195px), 1fr))',
@@ -399,7 +399,7 @@ Ao analisar demandas de estoque ou compras:
                 rows={11}
                 value={markdownContent}
                 onChange={(e) => setMarkdownContent(e.target.value)}
-                className="jarvis-textarea"
+                className="calmon-textarea"
                 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
                 required
               />

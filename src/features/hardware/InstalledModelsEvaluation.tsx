@@ -14,13 +14,13 @@ export const InstalledModelsEvaluation: React.FC<InstalledModelsEvaluationProps>
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Modelos Instalados no Ollama Local & Classificação */}
-      <section className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <section className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div>
-            <h3 className="jarvis-settings-card-title">
+            <h3 className="calmon-settings-card-title">
               Modelos Instalados no Ollama Local ({modelsEval.length})
             </h3>
-            <p className="jarvis-settings-card-desc">
+            <p className="calmon-settings-card-desc">
               Classificação de adequação técnica para o processador e memória do computador.
             </p>
           </div>
@@ -48,7 +48,7 @@ export const InstalledModelsEvaluation: React.FC<InstalledModelsEvaluationProps>
           }}
         >
           {modelsEval.map((m: any, idx: number) => (
-            <div key={m.model_name || idx} className="jarvis-settings-subcard" style={{ gap: '10px' }}>
+            <div key={m.model_name || idx} className="calmon-settings-subcard" style={{ gap: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                 <span
                   style={{
@@ -71,7 +71,7 @@ export const InstalledModelsEvaluation: React.FC<InstalledModelsEvaluationProps>
               </p>
 
               <div
-                className="jarvis-tabular"
+                className="calmon-tabular"
                 style={{
                   display: 'grid',
                   gridTemplateColumns: '1fr 1fr',
@@ -112,15 +112,15 @@ export const InstalledModelsEvaluation: React.FC<InstalledModelsEvaluationProps>
       </section>
 
       {/* Aceleração Híbrida em Nuvem Gratuita */}
-      <section className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <section className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Sparkles size={17} color="#fbbf24" />
             <div>
-              <h3 className="jarvis-settings-card-title">
+              <h3 className="calmon-settings-card-title">
                 Opções de Aceleração Híbrida sem Custo (Tiers Gratuitos)
               </h3>
-              <p className="jarvis-settings-card-desc">
+              <p className="calmon-settings-card-desc">
                 Provedores externos gratuitos disponíveis para respostas extensas ou geração rápida sem sobrecarregar o hardware local.
               </p>
             </div>
@@ -137,7 +137,7 @@ export const InstalledModelsEvaluation: React.FC<InstalledModelsEvaluationProps>
           {cloudOptions.map((opt: any, idx: number) => (
             <div
               key={opt.provider || idx}
-              className="jarvis-settings-subcard"
+              className="calmon-settings-subcard"
               style={{ gap: '8px', borderColor: 'var(--border-accent)' }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
@@ -155,7 +155,7 @@ export const InstalledModelsEvaluation: React.FC<InstalledModelsEvaluationProps>
                 </code>
               </div>
               <div
-                className="jarvis-tabular"
+                className="calmon-tabular"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',

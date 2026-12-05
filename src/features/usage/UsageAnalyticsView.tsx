@@ -329,7 +329,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
 
   return (
     <div
-      className={embedded ? '' : 'jarvis-page-shell'}
+      className={embedded ? '' : 'calmon-page-shell'}
       style={
         embedded
           ? { display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }
@@ -368,7 +368,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
       )}
 
       {/* Barra de Filtros */}
-      <div className="jarvis-filter-bar" ref={filterBarRef}>
+      <div className="calmon-filter-bar" ref={filterBarRef}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           {/* Filtro Agente */}
           <div style={{ position: 'relative' }}>
@@ -386,7 +386,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
 
             {openMenu === 'agent' && (
               <div
-                className="jarvis-popover"
+                className="calmon-popover"
                 role="menu"
                 style={{
                   position: 'absolute',
@@ -398,7 +398,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
                   zIndex: 50,
                 }}
               >
-                <div className="jarvis-popover__label">Filtrar por especialista</div>
+                <div className="calmon-popover__label">Filtrar por especialista</div>
                 {agentOptions.map((agent) => (
                   <button
                     key={agent}
@@ -433,7 +433,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
 
             {openMenu === 'metric' && (
               <div
-                className="jarvis-popover"
+                className="calmon-popover"
                 role="menu"
                 style={{
                   position: 'absolute',
@@ -443,7 +443,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
                   zIndex: 50,
                 }}
               >
-                <div className="jarvis-popover__label">Série temporal</div>
+                <div className="calmon-popover__label">Série temporal</div>
                 {(['Custo', 'Tokens', 'Latência'] as Metric[]).map((metric) => (
                   <button
                     key={metric}
@@ -478,7 +478,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
 
             {openMenu === 'period' && (
               <div
-                className="jarvis-popover"
+                className="calmon-popover"
                 role="menu"
                 style={{
                   position: 'absolute',
@@ -488,7 +488,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
                   zIndex: 50,
                 }}
               >
-                <div className="jarvis-popover__label">Janela de análise</div>
+                <div className="calmon-popover__label">Janela de análise</div>
                 {Object.keys(PERIOD_DAYS).map((period) => (
                   <button
                     key={period}
@@ -508,7 +508,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
           </div>
         </div>
 
-        <div className="jarvis-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+        <div className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
           Taxa de sucesso:{' '}
           <strong style={{ color: 'var(--text-primary)' }}>
             {totals.inferences ? `${totals.successRate}%` : '—'}
@@ -518,20 +518,20 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
       </div>
 
       {telemetryError && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           Telemetria indisponível: {telemetryError}
         </div>
       )}
 
       {/* Métrica Principal + Gráfico Temporal */}
-      <section className="jarvis-settings-card" style={{ gap: '18px' }}>
+      <section className="calmon-settings-card" style={{ gap: '18px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
           <div>
             <div style={{ fontSize: '0.74rem', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>
               {selectedMetric} acumulado · {selectedPeriod}
             </div>
             <div
-              className="jarvis-tabular"
+              className="calmon-tabular"
               style={{
                 fontSize: '2.1rem',
                 fontWeight: 600,
@@ -544,7 +544,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
               {mainValue}
             </div>
           </div>
-          <div className="jarvis-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+          <div className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
             {formatInteger(totals.inferences)} inferências · {formatCompact(totals.tokens)} tokens
           </div>
         </div>
@@ -606,7 +606,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
           </svg>
 
           <div
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{
               display: 'flex',
               justifyContent: 'space-between',
@@ -624,12 +624,12 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
       </section>
 
       {/* Totais de Tokens */}
-      <section className="jarvis-settings-section">
-        <h2 className="jarvis-settings-section__title">
+      <section className="calmon-settings-section">
+        <h2 className="calmon-settings-section__title">
           Totais de Execução ({selectedPeriod})
         </h2>
 
-        <div className="jarvis-kpi-strip">
+        <div className="calmon-kpi-strip">
           {[
             { label: 'Inferências', value: formatInteger(totals.inferences) },
             { label: 'Tokens de entrada', value: formatInteger(totals.inputTokens) },
@@ -640,9 +640,9 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
               value: totals.averageLatencyMs > 0 ? `${(totals.averageLatencyMs / 1000).toFixed(2)} s` : '—',
             },
           ].map((item) => (
-            <div key={item.label} className="jarvis-kpi-card">
+            <div key={item.label} className="calmon-kpi-card">
               <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{item.label}</div>
-              <div className="jarvis-kpi-card__value" style={{ fontSize: '1.28rem' }}>
+              <div className="calmon-kpi-card__value" style={{ fontSize: '1.28rem' }}>
                 {item.value}
               </div>
             </div>
@@ -651,11 +651,11 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
       </section>
 
       {/* Detalhamento por Provedor */}
-      <section className="jarvis-settings-section">
-        <h2 className="jarvis-settings-section__title">Detalhamento por Provedor</h2>
+      <section className="calmon-settings-section">
+        <h2 className="calmon-settings-section__title">Detalhamento por Provedor</h2>
 
         {providers.length === 0 ? (
-          <div className="jarvis-settings-card" style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+          <div className="calmon-settings-card" style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
             Nenhuma chamada a provedores registada neste período.
           </div>
         ) : (
@@ -674,7 +674,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
                 >
                   <button
                     type="button"
-                    className="jarvis-accordion-trigger"
+                    className="calmon-accordion-trigger"
                     aria-expanded={isExpanded}
                     onClick={() => setExpandedProvider(isExpanded ? null : provider.id)}
                   >
@@ -692,13 +692,13 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
                         <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                           {provider.name}
                         </span>
-                        <span className="jarvis-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginLeft: '8px' }}>
+                        <span className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginLeft: '8px' }}>
                           {formatCompact(provider.tokens)} tokens
                         </span>
                       </div>
                     </div>
 
-                    <div className="meta-inline jarvis-tabular" style={{ flexShrink: 0 }}>
+                    <div className="meta-inline calmon-tabular" style={{ flexShrink: 0 }}>
                       <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
                         {formatUsd(provider.cost)}
                       </span>
@@ -724,27 +724,27 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
                         {provider.models.join(', ') || '—'}
                       </p>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
-                        <div className="jarvis-settings-subcard">
+                        <div className="calmon-settings-subcard">
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Inferências</div>
-                          <div className="jarvis-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
+                          <div className="calmon-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
                             {formatInteger(provider.inferences)}
                           </div>
                         </div>
-                        <div className="jarvis-settings-subcard">
+                        <div className="calmon-settings-subcard">
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Taxa de sucesso</div>
-                          <div className="jarvis-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
+                          <div className="calmon-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
                             {provider.inferences ? `${Math.round((provider.successful / provider.inferences) * 1000) / 10}%` : '—'}
                           </div>
                         </div>
-                        <div className="jarvis-settings-subcard">
+                        <div className="calmon-settings-subcard">
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Latência média</div>
-                          <div className="jarvis-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
+                          <div className="calmon-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
                             {provider.averageLatencyMs > 0 ? `${(provider.averageLatencyMs / 1000).toFixed(2)} s` : '—'}
                           </div>
                         </div>
-                        <div className="jarvis-settings-subcard">
+                        <div className="calmon-settings-subcard">
                           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Custo registado</div>
-                          <div className="jarvis-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
+                          <div className="calmon-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
                             {formatUsd(provider.cost)}
                           </div>
                         </div>
@@ -757,7 +757,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
           </div>
         )}
 
-        <div className="jarvis-tabular" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+        <div className="calmon-tabular" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
           Fonte: <code>/api/v1/system/inference-telemetry</code> (janela das 500 inferências mais recentes da conta).
           {summary ? ` Total histórico: ${formatInteger(summary.total_inferences)} inferências.` : ''}
         </div>

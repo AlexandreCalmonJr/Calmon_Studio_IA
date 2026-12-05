@@ -230,7 +230,7 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
         <section className="brain-poly-card">
           <div className="brain-poly-header">
             <div
-              className="jarvis-segmented"
+              className="calmon-segmented"
               role="tablist"
               aria-label="Arquivos Markdown de Memória"
             >
@@ -241,7 +241,7 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
                   role="tab"
                   aria-selected={selectedFile === name}
                   onClick={() => handleSelectFile(name)}
-                  className={`jarvis-segmented-btn mono ${selectedFile === name ? 'is-active' : ''}`}
+                  className={`calmon-segmented-btn mono ${selectedFile === name ? 'is-active' : ''}`}
                 >
                   {name}
                 </button>
@@ -276,7 +276,7 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
             value={editorText}
             onChange={(e) => setEditorText(e.target.value)}
             rows={14}
-            className="jarvis-textarea brain-poly-editor"
+            className="calmon-textarea brain-poly-editor"
             placeholder="Escreva diretrizes, notas técnicas ou preferências em Markdown..."
           />
         </section>
@@ -303,7 +303,7 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Ex.: SQLite WAL, backup, protocolo..."
-                className="jarvis-input"
+                className="calmon-input"
               />
               <button
                 type="submit"
@@ -315,13 +315,13 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
               </button>
             </div>
 
-            <div className="jarvis-segmented" style={{ width: '100%' }}>
+            <div className="calmon-segmented" style={{ width: '100%' }}>
               {WEIGHT_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
                   onClick={() => setWeightPreset(preset.id)}
-                  className={`jarvis-segmented-btn ${weightPreset === preset.id ? 'is-active' : ''}`}
+                  className={`calmon-segmented-btn ${weightPreset === preset.id ? 'is-active' : ''}`}
                   style={{ flex: 1, justifyContent: 'center', fontSize: '0.73rem' }}
                 >
                   {preset.label}
@@ -380,13 +380,13 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
             </p>
           </div>
 
-          <div className="jarvis-segmented">
+          <div className="calmon-segmented">
             {(['all', 'memory', 'user'] as const).map((sc) => (
               <button
                 key={sc}
                 type="button"
                 onClick={() => setScopeFilter(sc)}
-                className={`jarvis-segmented-btn ${scopeFilter === sc ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${scopeFilter === sc ? 'is-active' : ''}`}
               >
                 {sc === 'all' ? 'Todos' : sc === 'memory' ? 'memory (Agente)' : 'user (Usuário)'}
               </button>
@@ -403,7 +403,7 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
               id="fact-scope-select"
               value={factScope}
               onChange={(e) => setFactScope(e.target.value as MemoryScope)}
-              className="jarvis-select"
+              className="calmon-select"
             >
               <option value="memory">memory (Técnico)</option>
               <option value="user">user (Usuário)</option>
@@ -419,7 +419,7 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
               value={factTitle}
               onChange={(e) => setFactTitle(e.target.value)}
               placeholder="Ex.: Porta oficial do gateway Go"
-              className="jarvis-input"
+              className="calmon-input"
             />
           </div>
           <div className="brain-poly-field">
@@ -432,7 +432,7 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
               value={factContent}
               onChange={(e) => setFactContent(e.target.value)}
               placeholder="Ex.: Gateway Go escuta na porta 8080 com rate limit de 40 req/s."
-              className="jarvis-input"
+              className="calmon-input"
             />
           </div>
           <div className="brain-poly-field">
@@ -445,7 +445,7 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
               value={factTags}
               onChange={(e) => setFactTags(e.target.value)}
               placeholder="go, gateway"
-              className="jarvis-input"
+              className="calmon-input"
             />
           </div>
           <button

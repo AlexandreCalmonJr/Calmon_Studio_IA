@@ -31,7 +31,7 @@ import {
   saveWorkflowRecord,
   deleteWorkflowRecord,
   executeWorkflowNow,
-  subscribeJarvisRealtime,
+  subscribecalmonRealtime,
 } from '../../api';
 import type { AgentInfo } from '../../types';
 import type {
@@ -195,7 +195,7 @@ export const WorkflowCanvasView: React.FC = () => {
         .catch(() => {});
     };
     loadAgents();
-    const unsubAgents = subscribeAppEvent("jarvis:agents-updated", loadAgents);
+    const unsubAgents = subscribeAppEvent("calmon:agents-updated", loadAgents);
     return () => {
       active = false;
       unsubAgents();
@@ -204,7 +204,7 @@ export const WorkflowCanvasView: React.FC = () => {
 
   // Subscribe to real-time execution progress
   useEffect(() => {
-    return subscribeJarvisRealtime((event) => {
+    return subscribecalmonRealtime((event) => {
       const data = event.payload || {};
       if (event.type === 'workflow_run_progress' && data.node_id) {
         setNodes((prev) =>
@@ -474,7 +474,7 @@ export const WorkflowCanvasView: React.FC = () => {
     >
       {/* Top Header: Switcher, Cron Schedule & Primary Run CTA */}
       <header
-        className="jarvis-workflow-header"
+        className="calmon-workflow-header"
         style={{
           margin: '10px 16px 0',
           padding: '8px 16px',
@@ -509,7 +509,7 @@ export const WorkflowCanvasView: React.FC = () => {
 
             {titleDropdownOpen && (
               <div
-                className="jarvis-popover"
+                className="calmon-popover"
                 style={{
                   position: 'absolute',
                   top: '38px',
@@ -520,7 +520,7 @@ export const WorkflowCanvasView: React.FC = () => {
                   overflowY: 'auto',
                 }}
               >
-                <div className="jarvis-popover__label">Fluxos salvos ({workflows.length})</div>
+                <div className="calmon-popover__label">Fluxos salvos ({workflows.length})</div>
                 {workflows.map((wf) => (
                   <button
                     key={wf.id}
@@ -533,7 +533,7 @@ export const WorkflowCanvasView: React.FC = () => {
                     style={{ justifyContent: 'space-between' }}
                   >
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{wf.title}</span>
-                    <span className="jarvis-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                    <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                       {wf.nodes.length} nós
                     </span>
                   </button>
@@ -556,7 +556,7 @@ export const WorkflowCanvasView: React.FC = () => {
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
                       aria-label="Novo nome do fluxo"
-                      className="jarvis-input"
+                      className="calmon-input"
                       style={{ fontSize: '0.8rem', padding: '6px 9px' }}
                     />
                     <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
@@ -727,7 +727,7 @@ export const WorkflowCanvasView: React.FC = () => {
           value={architectPrompt}
           onChange={(e) => setArchitectPrompt(e.target.value)}
           placeholder="Descreva a rotina em português: ex. Todo dia às 9h chama o Atlas para pesquisar tendências e o Dante para montar slides PowerPoint"
-          className="jarvis-input"
+          className="calmon-input"
           style={{ flex: '1 1 320px', fontSize: '0.82rem', padding: '8px 12px' }}
         />
         <button
@@ -760,7 +760,7 @@ export const WorkflowCanvasView: React.FC = () => {
               type="button"
               onClick={() => void handleGenerateFromPrompt(tpl.prompt_seed)}
               disabled={generatingFlow}
-              className="jarvis-choice-card"
+              className="calmon-choice-card"
               style={{ textAlign: 'left', padding: '10px 12px' }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '8px' }}>
@@ -968,7 +968,7 @@ export const WorkflowCanvasView: React.FC = () => {
           <div
             style={{
               position: 'absolute',
-              bottom: 'calc(18px + var(--jarvis-dock-clearance, 0px))',
+              bottom: 'calc(18px + var(--calmon-dock-clearance, 0px))',
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 40,
@@ -985,7 +985,7 @@ export const WorkflowCanvasView: React.FC = () => {
             <button type="button" onClick={handleZoomOut} className="btn btn-ghost btn-icon-sm" aria-label="Reduzir zoom">
               <ZoomOut size={15} />
             </button>
-            <button type="button" onClick={handleResetZoom} className="btn btn-ghost btn-xs jarvis-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
+            <button type="button" onClick={handleResetZoom} className="btn btn-ghost btn-xs calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
               {zoom}%
             </button>
             <button type="button" onClick={handleZoomIn} className="btn btn-ghost btn-icon-sm" aria-label="Aumentar zoom">
@@ -1025,10 +1025,10 @@ export const WorkflowCanvasView: React.FC = () => {
 
               {addNodeMenuOpen && (
                 <div
-                  className="jarvis-popover"
+                  className="calmon-popover"
                   style={{ position: 'absolute', bottom: '44px', right: 0, width: '260px', maxHeight: '320px', overflowY: 'auto', zIndex: 60 }}
                 >
-                  <div className="jarvis-popover__label">Adicionar ao fluxo</div>
+                  <div className="calmon-popover__label">Adicionar ao fluxo</div>
                   <button
                     type="button"
                     onClick={() => handleAddNode('trigger', 'Agendamento Automático', `Executa conforme agenda (${scheduleCron})`, 'clock')}
@@ -1045,7 +1045,7 @@ export const WorkflowCanvasView: React.FC = () => {
                     <Sparkles size={14} color="#fbbf24" />
                     <span>Ação: Entregável + Notificação</span>
                   </button>
-                  <div className="jarvis-popover__label" style={{ marginTop: '6px' }}>
+                  <div className="calmon-popover__label" style={{ marginTop: '6px' }}>
                     Agentes instalados ({installedAgents.length})
                   </div>
                   {(installedAgents.length > 0 ? installedAgents.slice(0, 10) : []).map((ag) => (
@@ -1111,7 +1111,7 @@ export const WorkflowCanvasView: React.FC = () => {
               </button>
             </div>
 
-            <div style={{ padding: '14px 14px calc(14px + var(--jarvis-dock-clearance, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ padding: '14px 14px calc(14px + var(--calmon-dock-clearance, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
                 <label
                   htmlFor="wf-node-type"
@@ -1121,7 +1121,7 @@ export const WorkflowCanvasView: React.FC = () => {
                 </label>
                 <select
                   id="wf-node-type"
-                  className="jarvis-select"
+                  className="calmon-select"
                   value={selectedNode.type}
                   onChange={(e) => {
                     const nextType = e.target.value as WorkflowNode['type'];
@@ -1153,7 +1153,7 @@ export const WorkflowCanvasView: React.FC = () => {
                   </label>
                   <select
                     id="wf-node-agent"
-                    className="jarvis-select"
+                    className="calmon-select"
                     value={selectedNode.agentRole || ''}
                     onChange={(e) => {
                       const role = e.target.value;
@@ -1184,7 +1184,7 @@ export const WorkflowCanvasView: React.FC = () => {
                 <input
                   id="wf-node-title"
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   value={selectedNode.title}
                   onChange={(e) => handleUpdateSelectedNode({ title: e.target.value })}
                 />
@@ -1200,7 +1200,7 @@ export const WorkflowCanvasView: React.FC = () => {
                 <textarea
                   id="wf-node-subtitle"
                   rows={4}
-                  className="jarvis-textarea"
+                  className="calmon-textarea"
                   value={selectedNode.subtitle}
                   onChange={(e) => handleUpdateSelectedNode({ subtitle: e.target.value })}
                   placeholder="Descreva a ação ou instrução desejada..."
@@ -1267,7 +1267,7 @@ export const WorkflowCanvasView: React.FC = () => {
               </button>
             </div>
 
-            <div style={{ padding: '14px 14px calc(14px + var(--jarvis-dock-clearance, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ padding: '14px 14px calc(14px + var(--calmon-dock-clearance, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {runningFlow && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--accent-light)' }}>
                   <Loader2 size={15} className="animate-spin" />
@@ -1329,7 +1329,7 @@ export const WorkflowCanvasView: React.FC = () => {
                           <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                             {idx + 1}. {step.title}
                           </span>
-                          <span className="jarvis-tabular" style={{ fontSize: '0.7rem', color: '#4ade80', fontFamily: 'var(--font-mono)' }}>
+                          <span className="calmon-tabular" style={{ fontSize: '0.7rem', color: '#4ade80', fontFamily: 'var(--font-mono)' }}>
                             {step.duration_ms} ms
                           </span>
                         </div>
@@ -1358,7 +1358,7 @@ export const WorkflowCanvasView: React.FC = () => {
                       style={{ justifyContent: 'space-between', border: '1px solid var(--border-subtle)', padding: '6px 8px' }}
                     >
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.workflow_title}</span>
-                      <span className="jarvis-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                      <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
                         {r.steps.length} etapas
                       </span>
                     </button>

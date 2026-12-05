@@ -1,4 +1,4 @@
-# JARVIS AI Hub — Worker Python 3.11 (FastAPI + LangGraph + RAG OpenClaw)
+# calmon AI Hub — Worker Python 3.11 (FastAPI + LangGraph + RAG OpenClaw)
 # Perfil completo (RAG/TTS). Para subir rápido, use requirements-core.txt.
 # Instale com: npm run sidecar:install:full
 #
@@ -36,5 +36,5 @@ soundfile>=0.12.1
 
 # STT local offline (/voice/transcribe) — parciais e transcrição final sem nuvem.
 # O worker NÃO baixa modelos em runtime: baixe o modelo uma vez (ou aponte
-# JARVIS_MODEL_DIR) e mantenha JARVIS_STT_OFFLINE=1.
+# calmon_MODEL_DIR) e mantenha calmon_STT_OFFLINE=1.
 faster-whisper>=1.0.0

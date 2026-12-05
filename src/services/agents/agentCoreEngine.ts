@@ -122,7 +122,7 @@ export const KNOWN_MCP_SERVERS: ReadonlyArray<{ id: string; label: string; scope
 ] as const;
 
 export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
-  jarvis_master: {
+  calmon_master: {
     orchestration_mode: 'plan_execute_verify',
     max_steps: 10,
     max_delegation_depth: 3,

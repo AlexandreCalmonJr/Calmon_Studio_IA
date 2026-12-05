@@ -142,7 +142,7 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `jarvis-server-diagnostics-${Date.now()}.json`;
+      a.download = `calmon-server-diagnostics-${Date.now()}.json`;
       a.click();
       URL.revokeObjectURL(url);
       notify('Diagnóstico real do servidor exportado com sucesso.', 'success');
@@ -168,21 +168,21 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
           subtitle="Calmon Studio v3.0.1 · O estado de atualização não é verificado automaticamente nesta instalação."
         />
 
-        <section className="jarvis-settings-card">
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
+        <section className="calmon-settings-card">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <CheckCircle2 size={15} color="#4ade80" />
-                <strong className="jarvis-tabular" style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+                <strong className="calmon-tabular" style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>
                   Versão Instalada: v3.0.1
                 </strong>
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>· Não verificado</span>
               </div>
-              <div className="jarvis-setting-row__desc">
+              <div className="calmon-setting-row__desc">
                 A verificação de releases ainda não está ligada ao backend. Consulte o repositório para confirmar atualizações.
               </div>
             </div>
-            <div className="jarvis-setting-row__control">
+            <div className="calmon-setting-row__control">
               <button
                 type="button"
                 onClick={handleCheckUpdates}
@@ -196,22 +196,22 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
           </div>
         </section>
 
-        <section className="jarvis-settings-section">
-          <h3 className="jarvis-settings-section__title">Canal de Distribuição</h3>
-          <div className="jarvis-settings-card">
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Canal de Atualização</div>
-                <div className="jarvis-setting-row__desc">
+        <section className="calmon-settings-section">
+          <h3 className="calmon-settings-section__title">Canal de Distribuição</h3>
+          <div className="calmon-settings-card">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Canal de Atualização</div>
+                <div className="calmon-setting-row__desc">
                   Escolha a frequência de recebimento de novos recursos.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 <select
                   aria-label="Canal de Atualização"
                   value={updateChannel}
                   onChange={(e) => setUpdateChannel(e.target.value as 'stable' | 'beta' | 'dev')}
-                  className="jarvis-select"
+                  className="calmon-select"
                   style={{ width: 'auto', minWidth: '190px' }}
                 >
                   <option value="stable">Estável (Recomendado)</option>
@@ -221,14 +221,14 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
               </div>
             </div>
 
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Verificar Automaticamente ao Iniciar</div>
-                <div className="jarvis-setting-row__desc">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Verificar Automaticamente ao Iniciar</div>
+                <div className="calmon-setting-row__desc">
                   Busca releases no repositório em segundo plano e notifica sobre novas versões.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 {renderSettingToggle(
                   autoCheckUpdates,
                   () => setAutoCheckUpdates(!autoCheckUpdates),
@@ -251,9 +251,9 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
         meta={[
           <span
             key="fastapi-status"
-            className={`jarvis-status-pill ${apiHealthy === false ? 'is-error' : 'is-ok'}`}
+            className={`calmon-status-pill ${apiHealthy === false ? 'is-error' : 'is-ok'}`}
           >
-            <span className="jarvis-status-pill__dot" />
+            <span className="calmon-status-pill__dot" />
             {apiHealthy === null
               ? 'Backend: verificando…'
               : apiHealthy
@@ -274,13 +274,13 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
         }
       />
 
-      <div className="jarvis-settings-tabs" role="tablist" aria-label="Modo de servidor e cérebro">
+      <div className="calmon-settings-tabs" role="tablist" aria-label="Modo de servidor e cérebro">
         <button
           type="button"
           role="tab"
           aria-selected={serverSubMode === 'diagnostics'}
           onClick={() => setServerSubMode('diagnostics')}
-          className={`jarvis-settings-tab-btn ${serverSubMode === 'diagnostics' ? 'is-active' : ''}`}
+          className={`calmon-settings-tab-btn ${serverSubMode === 'diagnostics' ? 'is-active' : ''}`}
         >
           <Server size={14} />
           <span>Diagnóstico do Servidor</span>
@@ -290,7 +290,7 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
           role="tab"
           aria-selected={serverSubMode === 'brain_server'}
           onClick={() => setServerSubMode('brain_server')}
-          className={`jarvis-settings-tab-btn ${serverSubMode === 'brain_server' ? 'is-active' : ''}`}
+          className={`calmon-settings-tab-btn ${serverSubMode === 'brain_server' ? 'is-active' : ''}`}
         >
           <Database size={14} />
           <span>Cérebro &amp; Dados</span>
@@ -298,10 +298,10 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
       </div>
 
       {serverSubMode === 'brain_server' ? (
-        <div className="jarvis-settings-embedded">
+        <div className="calmon-settings-embedded">
           <Suspense
             fallback={
-              <div className="jarvis-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              <div className="calmon-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
                 A carregar Cérebro &amp; Dados...
               </div>
             }
@@ -311,28 +311,28 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
         </div>
       ) : (
         <>
-          <div className="jarvis-callout jarvis-callout--warning" role="note">
+          <div className="calmon-callout calmon-callout--warning" role="note">
             Configuração somente leitura: bind, porta, expiração de sessão, runtime e nível de logs são definidos no arranque do backend por variáveis de ambiente ou arquivo de configuração. Reinicie o servidor para alterar esses parâmetros.
           </div>
 
-          <section className="jarvis-settings-section">
-            <h3 className="jarvis-settings-section__title">
+          <section className="calmon-settings-section">
+            <h3 className="calmon-settings-section__title">
               <Lock size={14} color="var(--accent-light)" />
               <span>Gestão de Acessos & Credenciais</span>
             </h3>
 
-            <div className="jarvis-settings-card">
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
-                  <div className="jarvis-setting-row__title">Gestão de Acessos & Usuários</div>
-                  <div className="jarvis-setting-row__desc">
+            <div className="calmon-settings-card">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
+                  <div className="calmon-setting-row__title">Gestão de Acessos & Usuários</div>
+                  <div className="calmon-setting-row__desc">
                     Crie novas contas, redefina senhas de administrador e controle os tokens de acesso da instância.
                   </div>
                 </div>
-                <div className="jarvis-setting-row__control">
+                <div className="calmon-setting-row__control">
                   <button
                     type="button"
-                    onClick={() => emitAppEvent('jarvis:open-access-management')}
+                    onClick={() => emitAppEvent('calmon:open-access-management')}
                     className="btn btn-secondary btn-sm"
                   >
                     Gerir Acessos
@@ -340,21 +340,21 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                 </div>
               </div>
 
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
-                  <div className="jarvis-setting-row__title">Expiração de Sessão & Tokens JWT</div>
-                  <div className="jarvis-setting-row__desc">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
+                  <div className="calmon-setting-row__title">Expiração de Sessão & Tokens JWT</div>
+                  <div className="calmon-setting-row__desc">
                     Tempo de validade do cookie de autenticação segura antes de solicitar novo login.
                   </div>
                 </div>
-                <div className="jarvis-setting-row__control">
+                <div className="calmon-setting-row__control">
                   <select
                     aria-label="Expiração de Sessão e Tokens JWT"
                     value={jwtExpirationHours}
                     onChange={(e) => setJwtExpirationHours(parseInt(e.target.value, 10))}
                     disabled
                     title="Definido no arranque do backend; não editável no dashboard."
-                    className="jarvis-select"
+                    className="calmon-select"
                     style={{ width: 'auto', minWidth: '170px' }}
                   >
                     <option value={8}>8 horas</option>
@@ -367,28 +367,28 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
             </div>
           </section>
 
-          <section className="jarvis-settings-section">
-            <h3 className="jarvis-settings-section__title">
+          <section className="calmon-settings-section">
+            <h3 className="calmon-settings-section__title">
               <Network size={14} color="var(--accent-light)" />
               <span>Conectividade, Portas & Rede</span>
             </h3>
 
-            <div className="jarvis-settings-card">
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
-                  <div className="jarvis-setting-row__title">Endereço de Bind da Instância</div>
-                  <div className="jarvis-setting-row__desc">
+            <div className="calmon-settings-card">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
+                  <div className="calmon-setting-row__title">Endereço de Bind da Instância</div>
+                  <div className="calmon-setting-row__desc">
                     <code>127.0.0.1</code> aceita apenas conexões locais. <code>0.0.0.0</code> permite acesso de dispositivos na mesma rede Wi-Fi.
                   </div>
                 </div>
-                <div className="jarvis-setting-row__control">
+                <div className="calmon-setting-row__control">
                   <select
                     aria-label="Endereço de Bind da Instância"
                     value={serverHost}
                     onChange={(e) => setServerHost(e.target.value as '127.0.0.1' | '0.0.0.0')}
                     disabled
                     title="Definido no arranque do backend; não editável no dashboard."
-                    className="jarvis-select"
+                    className="calmon-select"
                     style={{ width: 'auto', minWidth: '205px' }}
                   >
                     <option value="127.0.0.1">127.0.0.1 (Somente Local)</option>
@@ -398,10 +398,10 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
               </div>
 
               <div
-                className="jarvis-tabular"
+                className="calmon-tabular"
                 style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}
               >
-                <div className="jarvis-settings-subcard">
+                <div className="calmon-settings-subcard">
                   <label htmlFor="server-api-port" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
                     Porta da API FastAPI
                   </label>
@@ -412,11 +412,11 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                     onChange={(e) => setServerPort(parseInt(e.target.value, 10) || 8000)}
                     readOnly
                     title="Definido no arranque do backend; não editável no dashboard."
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, minHeight: '32px', padding: '5px 8px' }}
                   />
                 </div>
-                <div className="jarvis-settings-subcard">
+                <div className="calmon-settings-subcard">
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px' }}>
                     Porta do Dashboard Web
                   </span>
@@ -424,7 +424,7 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                     5173
                   </div>
                 </div>
-                <div className="jarvis-settings-subcard">
+                <div className="calmon-settings-subcard">
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px' }}>
                     WebSocket de Eventos
                   </span>
@@ -436,28 +436,28 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
             </div>
           </section>
 
-          <section className="jarvis-settings-section">
-            <h3 className="jarvis-settings-section__title">
+          <section className="calmon-settings-section">
+            <h3 className="calmon-settings-section__title">
               <Database size={14} color="#4ade80" />
               <span>Banco de Dados SQLite & Armazenamento</span>
             </h3>
 
-            <div className="jarvis-settings-card">
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
+            <div className="calmon-settings-card">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                     <code style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      data/jarvis.db
+                      data/calmon.db
                     </code>
                     <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#4ade80' }}>
                       WAL Mode Ativo
                     </span>
                   </div>
-                  <div className="jarvis-setting-row__desc">
+                  <div className="calmon-setting-row__desc">
                     Banco relacional com transações isoladas por conta, suporte a concorrência assíncrona e migrações automáticas.
                   </div>
                 </div>
-                <div className="jarvis-setting-row__control">
+                <div className="calmon-setting-row__control">
                   <button
                     type="button"
                     onClick={handleBackupDb}
@@ -472,21 +472,21 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
             </div>
           </section>
 
-          <section className="jarvis-settings-section">
-            <h3 className="jarvis-settings-section__title">
+          <section className="calmon-settings-section">
+            <h3 className="calmon-settings-section__title">
               <Cpu size={14} color="var(--accent-light)" />
               <span>Runtime de Inferência Local (Ollama)</span>
             </h3>
 
-            <div className="jarvis-settings-card">
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
-                  <div className="jarvis-setting-row__title">Endpoint do Servidor Ollama</div>
-                  <div className="jarvis-setting-row__desc">
+            <div className="calmon-settings-card">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
+                  <div className="calmon-setting-row__title">Endpoint do Servidor Ollama</div>
+                  <div className="calmon-setting-row__desc">
                     URL do daemon Ollama local onde os modelos GGUF estão carregados.
                   </div>
                 </div>
-                <div className="jarvis-setting-row__control" style={{ flexWrap: 'wrap' }}>
+                <div className="calmon-setting-row__control" style={{ flexWrap: 'wrap' }}>
                   <input
                     aria-label="Endpoint do Servidor Ollama"
                     type="text"
@@ -494,7 +494,7 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                     onChange={(e) => setOllamaEndpoint(e.target.value)}
                     readOnly
                     title="Configurado pelo backend; use Testar Ollama para verificar o runtime ativo."
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem', width: '210px' }}
                   />
                   <button
@@ -508,21 +508,21 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                 </div>
               </div>
 
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
-                  <div className="jarvis-setting-row__title">Janela de Contexto Padrão (Tokens)</div>
-                  <div className="jarvis-setting-row__desc">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
+                  <div className="calmon-setting-row__title">Janela de Contexto Padrão (Tokens)</div>
+                  <div className="calmon-setting-row__desc">
                     Capacidade de memória e histórico que cada especialista mantém na sessão de raciocínio.
                   </div>
                 </div>
-                <div className="jarvis-setting-row__control">
+                <div className="calmon-setting-row__control">
                   <select
                     aria-label="Janela de Contexto Padrão"
                     value={contextWindow}
                     onChange={(e) => setContextWindow(e.target.value)}
                     disabled
                     title="Configurado pelo backend; não editável no dashboard."
-                    className="jarvis-select"
+                    className="calmon-select"
                     style={{ width: 'auto', minWidth: '185px' }}
                   >
                     <option value="8192">8.192 tokens (Padrão)</option>
@@ -536,28 +536,28 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
 
           <RuntimeMetricsPanel />
 
-          <section className="jarvis-settings-section">
-            <h3 className="jarvis-settings-section__title">
+          <section className="calmon-settings-section">
+            <h3 className="calmon-settings-section__title">
               <Terminal size={14} color="#fbbf24" />
               <span>Logs do Servidor & Diagnóstico</span>
             </h3>
 
-            <div className="jarvis-settings-card">
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
-                  <div className="jarvis-setting-row__title">Nível de Detalhe dos Logs (Verbosity)</div>
-                  <div className="jarvis-setting-row__desc">
+            <div className="calmon-settings-card">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
+                  <div className="calmon-setting-row__title">Nível de Detalhe dos Logs (Verbosity)</div>
+                  <div className="calmon-setting-row__desc">
                     Controle o nível de detalhe dos registros da API FastAPI no console e em disco.
                   </div>
                 </div>
-                <div className="jarvis-setting-row__control" style={{ flexWrap: 'wrap' }}>
+                <div className="calmon-setting-row__control" style={{ flexWrap: 'wrap' }}>
                   <select
                     aria-label="Nível de Detalhe dos Logs"
                     value={logLevel}
                     onChange={(e) => setLogLevel(e.target.value as 'INFO' | 'DEBUG' | 'WARNING' | 'ERROR')}
                     disabled
                     title="Definido no arranque do backend; não editável no dashboard."
-                    className="jarvis-select"
+                    className="calmon-select"
                     style={{ width: 'auto', minWidth: '115px' }}
                   >
                     <option value="DEBUG">DEBUG</option>

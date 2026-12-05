@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-JARVIS AI Hub — Worker Python 3.11 Local (STDIO NDJSON JSON-RPC).
+calmon AI Hub — Worker Python 3.11 Local (STDIO NDJSON JSON-RPC).
 
 Roda ao vivo junto ao Control Plane Node.js sem exigir bibliotecas externas:
   - ping: diagnóstico real do runtime Python + SQLite FTS5

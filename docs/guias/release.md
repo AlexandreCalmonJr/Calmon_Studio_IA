@@ -5,7 +5,7 @@ O auto-update usa `electron-updater` com feed GitHub Releases (`package.json > b
 
 ## Pré-requisitos
 
-- `GH_TOKEN` (ou `GITHUB_TOKEN`) com permissão de escrita em `AlexandreCalmonJr/Frontend_JarvisHub`.
+- `GH_TOKEN` (ou `GITHUB_TOKEN`) com permissão de escrita em `AlexandreCalmonJr/Frontend_calmonHub`.
 - Versão atualizada em `package.json` (`version`).
 - Build limpo: `npm ci` e `npm run typecheck`.
 

@@ -84,7 +84,7 @@ export async function downloadAndroidAppZipApi(config: Partial<AndroidMobileConf
   }
   const cd = res.headers.get('Content-Disposition') || '';
   const match = cd.match(/filename="([^"]+)"/);
-  const filename = match?.[1] || 'jarvis-mobile-android.zip';
+  const filename = match?.[1] || 'calmon-mobile-android.zip';
   const blob = await res.blob();
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');

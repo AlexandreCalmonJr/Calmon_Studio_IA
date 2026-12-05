@@ -106,7 +106,7 @@ export const PackStudioUpdatesPanel: React.FC<PackStudioUpdatesPanelProps> = ({
 
   return (
     <section
-      className="jarvis-arch-panel"
+      className="calmon-arch-panel"
       data-testid="pack-studio-updates-panel"
       style={{
         borderLeft: totalUpdates > 0 ? '4px solid #d97706' : '4px solid #16a34a',
@@ -124,7 +124,7 @@ export const PackStudioUpdatesPanel: React.FC<PackStudioUpdatesPanelProps> = ({
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-            <h2 className="jarvis-arch-panel-title" style={{ margin: 0 }}>
+            <h2 className="calmon-arch-panel-title" style={{ margin: 0 }}>
               <ArrowUpCircle size={16} />
               <span>Central de Atualizações Admin (Pacotes &amp; Agentes)</span>
             </h2>
@@ -183,7 +183,7 @@ export const PackStudioUpdatesPanel: React.FC<PackStudioUpdatesPanelProps> = ({
       </div>
 
       {loading && !report ? (
-        <div className="jarvis-pack-loading" style={{ paddingTop: '8px' }}>
+        <div className="calmon-pack-loading" style={{ paddingTop: '8px' }}>
           <Loader2 size={15} className="spin" />
           <span>Consultando manifesto de versões e status do cache local...</span>
         </div>

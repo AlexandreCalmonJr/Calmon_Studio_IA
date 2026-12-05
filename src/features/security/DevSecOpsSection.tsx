@@ -84,7 +84,7 @@ export const DevSecOpsSection: React.FC = () => {
         }
       });
     try {
-      const raw = localStorage.getItem(getAccountStorageKey('jarvis_security_policy_pending_v1'));
+      const raw = localStorage.getItem(getAccountStorageKey('calmon_security_policy_pending_v1'));
       const parsed = raw ? JSON.parse(raw) : [];
       if (Array.isArray(parsed)) {
         setPendingPolicies(parsed.filter((item) =>
@@ -106,7 +106,7 @@ export const DevSecOpsSection: React.FC = () => {
   const persistPendingPolicies = (items: Array<{ projectId: string; templateId: string; approvalId: string }>) => {
     setPendingPolicies(items);
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_security_policy_pending_v1'), JSON.stringify(items));
+      localStorage.setItem(getAccountStorageKey('calmon_security_policy_pending_v1'), JSON.stringify(items));
     } catch {
       // A operação no servidor não depende da persistência local.
     }
@@ -177,19 +177,19 @@ export const DevSecOpsSection: React.FC = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {!roleLoaded && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           A verificar permissões de segurança…
         </div>
       )}
 
       {loadError && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {loadError}
         </div>
       )}
 
       {/* Seletor de Projeto Ativo para Auditoria */}
-      <section className="jarvis-settings-card" style={{ padding: '16px 20px' }}>
+      <section className="calmon-settings-card" style={{ padding: '16px 20px' }}>
         <div
           style={{
             display: 'flex',
@@ -205,7 +205,7 @@ export const DevSecOpsSection: React.FC = () => {
             </label>
             <select
               id="devsecops-project-select"
-              className="jarvis-select"
+              className="calmon-select"
               value={selectedProjectId}
               onChange={(e) => setSelectedProjectId(e.target.value)}
               disabled={projects.length === 0}
@@ -255,7 +255,7 @@ export const DevSecOpsSection: React.FC = () => {
 
       {/* Resultado do Scanner Offline de CVEs */}
       {cveReport && (
-        <section className="jarvis-settings-card">
+        <section className="calmon-settings-card">
           <div
             style={{
               display: 'flex',
@@ -289,7 +289,7 @@ export const DevSecOpsSection: React.FC = () => {
                 </h3>
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '3px 0 0' }}>
                   Dependências analisadas:{' '}
-                  <span className="jarvis-tabular" style={{ color: 'var(--text-primary)' }}>
+                  <span className="calmon-tabular" style={{ color: 'var(--text-primary)' }}>
                     {cveReport.total_dependencies_found}
                   </span>{' '}
                   · Ficheiros:{' '}
@@ -302,7 +302,7 @@ export const DevSecOpsSection: React.FC = () => {
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <span
-                className={`badge jarvis-tabular ${
+                className={`badge calmon-tabular ${
                   cveReport.security_score >= 80 ? 'badge-success' : 'badge-danger'
                 }`}
                 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}
@@ -324,7 +324,7 @@ export const DevSecOpsSection: React.FC = () => {
           {cveReport.findings && cveReport.findings.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {cveReport.findings.map((f: any, idx: number) => (
-                <div key={idx} className="jarvis-settings-subcard" style={{ gap: '6px' }}>
+                <div key={idx} className="calmon-settings-subcard" style={{ gap: '6px' }}>
                   <div
                     style={{
                       display: 'flex',
@@ -375,7 +375,7 @@ export const DevSecOpsSection: React.FC = () => {
 
       {/* Resultado do Red Team Sandbox */}
       {redTeamReport && (
-        <section className="jarvis-settings-card">
+        <section className="calmon-settings-card">
           <div
             style={{
               display: 'flex',
@@ -407,11 +407,11 @@ export const DevSecOpsSection: React.FC = () => {
                 </h3>
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '3px 0 0' }}>
                   Ficheiros auditados:{' '}
-                  <span className="jarvis-tabular" style={{ color: 'var(--text-primary)' }}>
+                  <span className="calmon-tabular" style={{ color: 'var(--text-primary)' }}>
                     {redTeamReport.total_files_audited}
                   </span>{' '}
                   · Vulnerabilidades de código:{' '}
-                  <span className="jarvis-tabular" style={{ color: 'var(--text-primary)' }}>
+                  <span className="calmon-tabular" style={{ color: 'var(--text-primary)' }}>
                     {redTeamReport.total_vulnerabilities}
                   </span>
                 </p>
@@ -420,7 +420,7 @@ export const DevSecOpsSection: React.FC = () => {
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <span
-                className={`badge jarvis-tabular ${
+                className={`badge calmon-tabular ${
                   redTeamReport.score >= 80 ? 'badge-success' : 'badge-danger'
                 }`}
                 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}
@@ -442,7 +442,7 @@ export const DevSecOpsSection: React.FC = () => {
           {redTeamReport.findings && redTeamReport.findings.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {redTeamReport.findings.map((f: any, idx: number) => (
-                <div key={idx} className="jarvis-settings-subcard" style={{ gap: '6px' }}>
+                <div key={idx} className="calmon-settings-subcard" style={{ gap: '6px' }}>
                   <div
                     style={{
                       display: 'flex',
@@ -503,13 +503,13 @@ export const DevSecOpsSection: React.FC = () => {
       )}
 
       {/* Gerador de Políticas de Hardening */}
-      <section className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <section className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div>
-            <h3 className="jarvis-settings-card-title">
+            <h3 className="calmon-settings-card-title">
               Políticas de Segurança e Hardening
             </h3>
-            <p className="jarvis-settings-card-desc">
+            <p className="calmon-settings-card-desc">
               Solicite a aplicação de headers CSP, CORS estrito e proteção contra Clickjacking/XSS. A alteração só é executada depois de aprovação humana.
             </p>
           </div>
@@ -518,12 +518,12 @@ export const DevSecOpsSection: React.FC = () => {
         {policyMessage && (
           <div
             role={policyMessage.type === 'error' ? 'alert' : 'status'}
-            className={`jarvis-callout ${
+            className={`calmon-callout ${
               policyMessage.type === 'success'
-                ? 'jarvis-callout--success'
+                ? 'calmon-callout--success'
                 : policyMessage.type === 'pending'
-                ? 'jarvis-callout--info'
-                : 'jarvis-callout--danger'
+                ? 'calmon-callout--info'
+                : 'calmon-callout--danger'
             }`}
           >
             {policyMessage.text}
@@ -531,10 +531,10 @@ export const DevSecOpsSection: React.FC = () => {
         )}
 
         {policyTemplates.length === 0 ? (
-          <div className="jarvis-empty-state">
+          <div className="calmon-empty-state">
             <ShieldCheck size={28} />
-            <div className="jarvis-empty-state-title">Nenhum modelo de política disponível</div>
-            <div className="jarvis-empty-state-desc">
+            <div className="calmon-empty-state-title">Nenhum modelo de política disponível</div>
+            <div className="calmon-empty-state-desc">
               Os templates de hardening aparecerão aqui assim que forem carregados do servidor.
             </div>
           </div>
@@ -554,7 +554,7 @@ export const DevSecOpsSection: React.FC = () => {
               return (
                 <div
                   key={tmpl.id}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{ gap: '12px', justifyContent: 'space-between' }}
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

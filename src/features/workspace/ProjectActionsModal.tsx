@@ -124,7 +124,7 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
               type="button"
               onClick={onOpenCode}
               disabled={openingCode}
-              className="jarvis-choice-card"
+              className="calmon-choice-card"
             >
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
                 <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(168, 85, 247, 0.15)', color: '#c084fc', flexShrink: 0 }}>
@@ -145,7 +145,7 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
               type="button"
               onClick={onOpenFolder}
               disabled={openingFolder}
-              className="jarvis-choice-card"
+              className="calmon-choice-card"
             >
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
                 <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', flexShrink: 0 }}>
@@ -175,7 +175,7 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
                 href={getProjectPreviewUrl(project.id)}
                 target="_blank"
                 rel="noreferrer"
-                className="jarvis-choice-card"
+                className="calmon-choice-card"
                 style={{ textDecoration: 'none' }}
               >
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
@@ -198,7 +198,7 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
               type="button"
               onClick={onDockerize}
               disabled={dockerizing}
-              className="jarvis-choice-card"
+              className="calmon-choice-card"
             >
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
                 <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(6, 182, 212, 0.15)', color: '#06b6d4', flexShrink: 0 }}>
@@ -218,7 +218,7 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
             <a
               href={getProjectExportZipUrl(project.id)}
               download
-              className="jarvis-choice-card"
+              className="calmon-choice-card"
               style={{ textDecoration: 'none' }}
             >
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
@@ -251,7 +251,7 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
                   onSelectForChat(project.id);
                   onClose();
                 }}
-                className="jarvis-choice-card is-active"
+                className="calmon-choice-card is-active"
               >
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
                   <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'var(--accent-soft-hover)', color: 'var(--accent-color)', flexShrink: 0 }}>
@@ -273,7 +273,7 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
               type="button"
               onClick={onRollback}
               disabled={rollingBack}
-              className="jarvis-choice-card"
+              className="calmon-choice-card"
             >
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
                 <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', flexShrink: 0 }}>

@@ -34,7 +34,7 @@ export const PageShell: React.FC<PageShellProps> = ({
   headerClassName = '',
   children,
 }) => {
-  const shellClass = fluid ? 'jarvis-page-shell--fluid' : 'jarvis-page-shell';
+  const shellClass = fluid ? 'calmon-page-shell--fluid' : 'calmon-page-shell';
   const style = !fluid ? { maxWidth: MAX_WIDTH_MAP[maxWidth] } : undefined;
 
   return (

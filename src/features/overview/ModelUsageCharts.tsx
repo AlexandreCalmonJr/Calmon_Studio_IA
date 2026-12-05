@@ -400,18 +400,18 @@ export const ModelUsageCharts: React.FC = () => {
                   Comparativo entre modelos utilizados na conta
                 </p>
               </div>
-              <div className="jarvis-segmented">
+              <div className="calmon-segmented">
                 <button
                   type="button"
                   onClick={() => setModelChartMetric('executions')}
-                  className={`jarvis-segmented-btn ${modelChartMetric === 'executions' ? 'is-active' : ''}`}
+                  className={`calmon-segmented-btn ${modelChartMetric === 'executions' ? 'is-active' : ''}`}
                 >
                   Execuções
                 </button>
                 <button
                   type="button"
                   onClick={() => setModelChartMetric('tokens')}
-                  className={`jarvis-segmented-btn ${modelChartMetric === 'tokens' ? 'is-active' : ''}`}
+                  className={`calmon-segmented-btn ${modelChartMetric === 'tokens' ? 'is-active' : ''}`}
                 >
                   Tokens
                 </button>

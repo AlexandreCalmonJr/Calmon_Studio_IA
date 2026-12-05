@@ -8,7 +8,7 @@ import { getClientIp } from '../security/rateLimiter.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type { SessionRecord, UserAccount } from './types.ts';
 
-export const SESSION_COOKIE = 'jarvis_session';
+export const SESSION_COOKIE = 'calmon_session';
 
 function parseTokenList(raw: string | undefined | null): Set<string> {
   return new Set(
@@ -20,16 +20,16 @@ function parseTokenList(raw: string | undefined | null): Set<string> {
 }
 
 /**
- * Tokens de administrador aceitos: apenas valores explícitos de JARVIS_ADMIN_TOKEN
+ * Tokens de administrador aceitos: apenas valores explícitos de calmon_ADMIN_TOKEN
  * (lista separada por vírgula). Nunca há token default hardcoded.
  */
-export const VALID_ADMIN_TOKENS = parseTokenList(process.env.JARVIS_ADMIN_TOKEN);
+export const VALID_ADMIN_TOKENS = parseTokenList(process.env.calmon_ADMIN_TOKEN);
 
 /**
- * Tokens de bootstrap vindos explicitamente de JARVIS_BOOTSTRAP_TOKEN
+ * Tokens de bootstrap vindos explicitamente de calmon_BOOTSTRAP_TOKEN
  * (lista separada por vírgula). Se vazio, um token aleatório de uso único é gerado.
  */
-export const VALID_BOOTSTRAP_TOKENS = parseTokenList(process.env.JARVIS_BOOTSTRAP_TOKEN);
+export const VALID_BOOTSTRAP_TOKENS = parseTokenList(process.env.calmon_BOOTSTRAP_TOKEN);
 
 const BOOTSTRAP_TOKEN_TTL_MS = 15 * 60 * 1000;
 
@@ -279,7 +279,7 @@ export function getActiveAuthStore(): LocalSqliteBrainStore | null {
 
 export function getSessionFromReq(req: Request): SessionRecord | null {
   const cookies = parseCookies(req.headers.cookie);
-  const headerToken = String(req.headers['x-jarvis-session'] || '').trim();
+  const headerToken = String(req.headers['x-calmon-session'] || '').trim();
   const authHeader = String(req.headers.authorization || '').trim();
   const bearerToken = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
 
@@ -322,7 +322,7 @@ export function getSessionFromReq(req: Request): SessionRecord | null {
 }
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const CSRF_COOKIE = 'jarvis_csrf';
+const CSRF_COOKIE = 'calmon_csrf';
 
 function getAllowedCsrfOrigins(req: Request): Set<string> {
   const allowed = new Set<string>();
@@ -331,7 +331,7 @@ function getAllowedCsrfOrigins(req: Request): Set<string> {
     allowed.add(`http://${host}`);
     allowed.add(`https://${host}`);
   }
-  const extra = String(process.env.JARVIS_ALLOWED_ORIGINS || '').trim();
+  const extra = String(process.env.calmon_ALLOWED_ORIGINS || '').trim();
   if (extra) {
     for (const item of extra.split(',')) {
       const normalized = item.trim().toLowerCase().replace(/\/+$/, '');
@@ -345,7 +345,7 @@ function isCookieOnlyAuthenticatedRequest(req: Request): boolean {
   const cookies = parseCookies(req.headers.cookie);
   const hasCookie = Boolean(cookies[SESSION_COOKIE]);
   const hasExplicitToken = Boolean(
-    String(req.headers['x-jarvis-session'] || '').trim() ||
+    String(req.headers['x-calmon-session'] || '').trim() ||
       String(req.headers.authorization || '').trim()
   );
   return hasCookie && !hasExplicitToken;
@@ -483,13 +483,13 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
     });
     return;
   }
-  (req as Request & { jarvisSession?: SessionRecord; jarvisUser?: UserAccount }).jarvisSession = session;
-  (req as Request & { jarvisUser?: UserAccount }).jarvisUser = user;
+  (req as Request & { calmonSession?: SessionRecord; calmonUser?: UserAccount }).calmonSession = session;
+  (req as Request & { calmonUser?: UserAccount }).calmonUser = user;
   next();
 }
 
 export function requirePackStudioRole(req: Request, res: Response, next: NextFunction) {
-  const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+  const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
   if (!user || (user.role !== 'admin' && user.role !== 'developer')) {
     res.status(403).json({
       detail: 'Acesso restrito a administradores e desenvolvedores do Estúdio de Pacotes.',

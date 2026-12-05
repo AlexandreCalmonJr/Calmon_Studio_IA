@@ -14,7 +14,7 @@ export interface UnifiedDockAgent {
 }
 
 const CORE_DOCK_PRIORITY = [
-  'jarvis_master',
+  'calmon_master',
   'sentinel_security',
   'english_tutor',
   'research_analyst',

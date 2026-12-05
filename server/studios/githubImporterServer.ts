@@ -14,7 +14,7 @@ const MAX_README_BYTES = 24_000;
 function githubHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'jarvis-ai-hub-readonly-inspector',
+    'User-Agent': 'calmon-ai-hub-readonly-inspector',
     'X-GitHub-Api-Version': '2022-11-28',
   };
   const token = (process.env.GITHUB_TOKEN || '').trim();
@@ -86,7 +86,7 @@ async function enrichWithGemini(
         type: Type.OBJECT,
         properties: {
           summaryPtBr: { type: Type.STRING },
-          howItBoostsJarvis: { type: Type.STRING },
+          howItBoostscalmon: { type: Type.STRING },
           suggestedSkillName: { type: Type.STRING },
           suggestedAgentName: { type: Type.STRING },
           suggestedMission: { type: Type.STRING },
@@ -102,14 +102,14 @@ async function enrichWithGemini(
             },
           },
         },
-        required: ['summaryPtBr', 'howItBoostsJarvis', 'suggestedSkillName', 'suggestedMission'],
+        required: ['summaryPtBr', 'howItBoostscalmon', 'suggestedSkillName', 'suggestedMission'],
       },
     },
   });
 
   const parsed = JSON.parse(response.text || '{}') as {
     summaryPtBr?: string;
-    howItBoostsJarvis?: string;
+    howItBoostscalmon?: string;
     suggestedSkillName?: string;
     suggestedAgentName?: string;
     suggestedMission?: string;
@@ -119,7 +119,7 @@ async function enrichWithGemini(
   return {
     ...base,
     summaryPtBr: parsed.summaryPtBr?.trim() || base.summaryPtBr,
-    howItBoostsJarvis: parsed.howItBoostsJarvis?.trim() || base.howItBoostsJarvis,
+    howItBoostscalmon: parsed.howItBoostscalmon?.trim() || base.howItBoostscalmon,
     suggestedSkillName: parsed.suggestedSkillName?.trim() || base.suggestedSkillName,
     suggestedAgentName: parsed.suggestedAgentName?.trim() || base.suggestedAgentName,
     suggestedMission: parsed.suggestedMission?.trim() || base.suggestedMission,

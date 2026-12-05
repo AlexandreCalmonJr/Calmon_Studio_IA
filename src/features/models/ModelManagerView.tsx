@@ -39,7 +39,7 @@ const SIMPLE_TABS: ReadonlySet<ModelsTabId> = new Set(['advisor', 'local', 'hub'
 
 function loadModelsUiMode(): ModelsUiMode {
   try {
-    return localStorage.getItem('jarvis_models_ui_mode') === 'advanced' ? 'advanced' : 'simple';
+    return localStorage.getItem('calmon_models_ui_mode') === 'advanced' ? 'advanced' : 'simple';
   } catch {
     return 'simple';
   }
@@ -62,7 +62,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
   const handleChangeUiMode = (nextMode: ModelsUiMode) => {
     setUiMode(nextMode);
     try {
-      localStorage.setItem('jarvis_models_ui_mode', nextMode);
+      localStorage.setItem('calmon_models_ui_mode', nextMode);
     } catch {
       // ignora erro de storage
     }
@@ -358,7 +358,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
         <div
-          className="jarvis-settings-card"
+          className="calmon-settings-card"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -379,18 +379,18 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <div className="jarvis-segmented" role="group" aria-label="Modo de exibição">
+            <div className="calmon-segmented" role="group" aria-label="Modo de exibição">
               <button
                 type="button"
                 onClick={() => handleChangeUiMode('simple')}
-                className={`jarvis-segmented-btn ${uiMode === 'simple' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${uiMode === 'simple' ? 'is-active' : ''}`}
               >
                 Simples
               </button>
               <button
                 type="button"
                 onClick={() => handleChangeUiMode('advanced')}
-                className={`jarvis-segmented-btn ${uiMode === 'advanced' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${uiMode === 'advanced' ? 'is-active' : ''}`}
               >
                 Avançado
               </button>
@@ -407,29 +407,29 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
           </div>
         </div>
 
-        <div className="jarvis-filter-bar">
-          <div role="tablist" aria-label="Seções da central de modelos" className="jarvis-segmented" style={{ flexWrap: 'wrap' }}>
-            <button type="button" role="tab" aria-selected={activeTab === 'advisor'} onClick={() => setActiveTab('advisor')} className={`jarvis-segmented-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}>
+        <div className="calmon-filter-bar">
+          <div role="tablist" aria-label="Seções da central de modelos" className="calmon-segmented" style={{ flexWrap: 'wrap' }}>
+            <button type="button" role="tab" aria-selected={activeTab === 'advisor'} onClick={() => setActiveTab('advisor')} className={`calmon-segmented-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}>
               {uiMode === 'simple' ? 'Recomendados' : 'Consultor & Provedores'}
             </button>
-            <button type="button" role="tab" aria-selected={activeTab === 'local'} onClick={() => setActiveTab('local')} className={`jarvis-segmented-btn ${activeTab === 'local' ? 'is-active' : ''}`}>
+            <button type="button" role="tab" aria-selected={activeTab === 'local'} onClick={() => setActiveTab('local')} className={`calmon-segmented-btn ${activeTab === 'local' ? 'is-active' : ''}`}>
               Modelos Locais ({localModelsCount})
             </button>
-            <button type="button" role="tab" aria-selected={activeTab === 'hub'} onClick={() => setActiveTab('hub')} className={`jarvis-segmented-btn ${activeTab === 'hub' ? 'is-active' : ''}`}>
+            <button type="button" role="tab" aria-selected={activeTab === 'hub'} onClick={() => setActiveTab('hub')} className={`calmon-segmented-btn ${activeTab === 'hub' ? 'is-active' : ''}`}>
               {uiMode === 'simple' ? 'Baixar Modelos' : 'Hugging Face Hub'}
             </button>
             {uiMode === 'advanced' && (
               <>
-                <button type="button" role="tab" aria-selected={activeTab === 'hardware'} onClick={() => setActiveTab('hardware')} className={`jarvis-segmented-btn ${activeTab === 'hardware' ? 'is-active' : ''}`}>
+                <button type="button" role="tab" aria-selected={activeTab === 'hardware'} onClick={() => setActiveTab('hardware')} className={`calmon-segmented-btn ${activeTab === 'hardware' ? 'is-active' : ''}`}>
                   Diagnóstico de Hardware
                 </button>
-                <button type="button" role="tab" aria-selected={activeTab === 'arena'} onClick={() => setActiveTab('arena')} className={`jarvis-segmented-btn ${activeTab === 'arena' ? 'is-active' : ''}`}>
+                <button type="button" role="tab" aria-selected={activeTab === 'arena'} onClick={() => setActiveTab('arena')} className={`calmon-segmented-btn ${activeTab === 'arena' ? 'is-active' : ''}`}>
                   Modo Arena (A/B)
                 </button>
-                <button type="button" role="tab" aria-selected={activeTab === 'quality'} onClick={() => setActiveTab('quality')} className={`jarvis-segmented-btn ${activeTab === 'quality' ? 'is-active' : ''}`}>
+                <button type="button" role="tab" aria-selected={activeTab === 'quality'} onClick={() => setActiveTab('quality')} className={`calmon-segmented-btn ${activeTab === 'quality' ? 'is-active' : ''}`}>
                   Qualidade & Aprendizagem
                 </button>
-                <button type="button" role="tab" aria-selected={activeTab === 'recommendations'} onClick={() => setActiveTab('recommendations')} className={`jarvis-segmented-btn ${activeTab === 'recommendations' ? 'is-active' : ''}`}>
+                <button type="button" role="tab" aria-selected={activeTab === 'recommendations'} onClick={() => setActiveTab('recommendations')} className={`calmon-segmented-btn ${activeTab === 'recommendations' ? 'is-active' : ''}`}>
                   Melhor Modelo por Agente
                 </button>
               </>
@@ -438,11 +438,11 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
         </div>
 
         {!roleLoaded ? (
-          <div role="status" className="jarvis-callout jarvis-callout--info">A carregar Central de Modelos…</div>
+          <div role="status" className="calmon-callout calmon-callout--info">A carregar Central de Modelos…</div>
         ) : (
           <>
             {loadError && (
-              <div role="alert" className="jarvis-error-banner">Algumas informações não puderam ser carregadas: {loadError}</div>
+              <div role="alert" className="calmon-error-banner">Algumas informações não puderam ser carregadas: {loadError}</div>
             )}
             {renderTabContent()}
           </>
@@ -452,15 +452,15 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
   }
 
   return (
-    <div className="jarvis-settings-layout jarvis-store-layout">
-      <aside className="jarvis-settings-nav" aria-label="Submenus de Modelos e Hardware">
-        <div className="jarvis-settings-nav__header">
+    <div className="calmon-settings-layout calmon-store-layout">
+      <aside className="calmon-settings-nav" aria-label="Submenus de Modelos e Hardware">
+        <div className="calmon-settings-nav__header">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <h2 className="jarvis-settings-nav__title">Modelos &amp; Hardware</h2>
+            <h2 className="calmon-settings-nav__title">Modelos &amp; Hardware</h2>
           </div>
 
           <div
-            className="jarvis-segmented"
+            className="calmon-segmented"
             role="group"
             aria-label="Modo da página Modelos e Hardware"
             style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}
@@ -468,7 +468,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
             <button
               type="button"
               onClick={() => handleChangeUiMode('simple')}
-              className={`jarvis-segmented-btn ${uiMode === 'simple' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${uiMode === 'simple' ? 'is-active' : ''}`}
               style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '5px 8px' }}
             >
               <Sparkles size={13} />
@@ -477,7 +477,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
             <button
               type="button"
               onClick={() => handleChangeUiMode('advanced')}
-              className={`jarvis-segmented-btn ${uiMode === 'advanced' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${uiMode === 'advanced' ? 'is-active' : ''}`}
               style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '5px 8px' }}
             >
               <Sliders size={13} />
@@ -486,16 +486,16 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
           </div>
         </div>
 
-        <div className="jarvis-settings-nav__list" role="tablist" aria-label="Seções de Modelos e Hardware">
+        <div className="calmon-settings-nav__list" role="tablist" aria-label="Seções de Modelos e Hardware">
           {uiMode === 'simple' ? (
-            <div className="jarvis-settings-nav__group">
-              <div className="jarvis-settings-nav__group-title">Início Guiado</div>
+            <div className="calmon-settings-nav__group">
+              <div className="calmon-settings-nav__group-title">Início Guiado</div>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'advisor'}
                 onClick={() => setActiveTab('advisor')}
-                className={`jarvis-subnav-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}
+                className={`calmon-subnav-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}
               >
                 <Sparkles size={15} />
                 <span>Recomendados</span>
@@ -505,18 +505,18 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                 role="tab"
                 aria-selected={activeTab === 'local'}
                 onClick={() => setActiveTab('local')}
-                className={`jarvis-subnav-btn ${activeTab === 'local' ? 'is-active' : ''}`}
+                className={`calmon-subnav-btn ${activeTab === 'local' ? 'is-active' : ''}`}
               >
                 <Cpu size={15} />
                 <span style={{ flex: 1, textAlign: 'left' }}>Instalados</span>
-                <span className="jarvis-store-nav-count">{localModelsCount}</span>
+                <span className="calmon-store-nav-count">{localModelsCount}</span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'hub'}
                 onClick={() => setActiveTab('hub')}
-                className={`jarvis-subnav-btn ${activeTab === 'hub' ? 'is-active' : ''}`}
+                className={`calmon-subnav-btn ${activeTab === 'hub' ? 'is-active' : ''}`}
               >
                 <DownloadCloud size={15} />
                 <span>Baixar Modelos</span>
@@ -524,14 +524,14 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
             </div>
           ) : (
             <>
-              <div className="jarvis-settings-nav__group">
-                <div className="jarvis-settings-nav__group-title">Infraestrutura &amp; Motor</div>
+              <div className="calmon-settings-nav__group">
+                <div className="calmon-settings-nav__group-title">Infraestrutura &amp; Motor</div>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'advisor'}
                   onClick={() => setActiveTab('advisor')}
-                  className={`jarvis-subnav-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}
+                  className={`calmon-subnav-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}
                 >
                   <Sliders size={15} />
                   <span>Consultor &amp; Provedores</span>
@@ -541,7 +541,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                   role="tab"
                   aria-selected={activeTab === 'hardware'}
                   onClick={() => setActiveTab('hardware')}
-                  className={`jarvis-subnav-btn ${activeTab === 'hardware' ? 'is-active' : ''}`}
+                  className={`calmon-subnav-btn ${activeTab === 'hardware' ? 'is-active' : ''}`}
                 >
                   <HardDrive size={15} />
                   <span>Diagnóstico de Hardware</span>
@@ -551,22 +551,22 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                   role="tab"
                   aria-selected={activeTab === 'local'}
                   onClick={() => setActiveTab('local')}
-                  className={`jarvis-subnav-btn ${activeTab === 'local' ? 'is-active' : ''}`}
+                  className={`calmon-subnav-btn ${activeTab === 'local' ? 'is-active' : ''}`}
                 >
                   <Cpu size={15} />
                   <span style={{ flex: 1, textAlign: 'left' }}>Modelos Locais</span>
-                  <span className="jarvis-store-nav-count">{localModelsCount}</span>
+                  <span className="calmon-store-nav-count">{localModelsCount}</span>
                 </button>
               </div>
 
-              <div className="jarvis-settings-nav__group">
-                <div className="jarvis-settings-nav__group-title">Hub, Arena &amp; Qualidade</div>
+              <div className="calmon-settings-nav__group">
+                <div className="calmon-settings-nav__group-title">Hub, Arena &amp; Qualidade</div>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeTab === 'hub'}
                   onClick={() => setActiveTab('hub')}
-                  className={`jarvis-subnav-btn ${activeTab === 'hub' ? 'is-active' : ''}`}
+                  className={`calmon-subnav-btn ${activeTab === 'hub' ? 'is-active' : ''}`}
                 >
                   <DownloadCloud size={15} />
                   <span>Hugging Face Hub</span>
@@ -576,7 +576,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                   role="tab"
                   aria-selected={activeTab === 'arena'}
                   onClick={() => setActiveTab('arena')}
-                  className={`jarvis-subnav-btn ${activeTab === 'arena' ? 'is-active' : ''}`}
+                  className={`calmon-subnav-btn ${activeTab === 'arena' ? 'is-active' : ''}`}
                 >
                   <Swords size={15} />
                   <span>Modo Arena (A/B)</span>
@@ -586,7 +586,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                   role="tab"
                   aria-selected={activeTab === 'quality'}
                   onClick={() => setActiveTab('quality')}
-                  className={`jarvis-subnav-btn ${activeTab === 'quality' ? 'is-active' : ''}`}
+                  className={`calmon-subnav-btn ${activeTab === 'quality' ? 'is-active' : ''}`}
                 >
                   <Award size={15} />
                   <span>Qualidade &amp; Aprendizagem</span>
@@ -596,7 +596,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                   role="tab"
                   aria-selected={activeTab === 'recommendations'}
                   onClick={() => setActiveTab('recommendations')}
-                  className={`jarvis-subnav-btn ${activeTab === 'recommendations' ? 'is-active' : ''}`}
+                  className={`calmon-subnav-btn ${activeTab === 'recommendations' ? 'is-active' : ''}`}
                 >
                   <Sparkles size={15} />
                   <span>Melhor Modelo por Agente</span>
@@ -606,7 +606,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
           )}
         </div>
 
-        <div className="jarvis-settings-nav__footer">
+        <div className="calmon-settings-nav__footer">
           <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', lineHeight: 1.45, padding: '2px 4px' }}>
             {uiMode === 'simple'
               ? 'Modo guiado: configura automaticamente conforme sua RAM/GPU.'
@@ -615,8 +615,8 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
         </div>
       </aside>
 
-      <div className="jarvis-settings-content">
-        <div className="jarvis-settings-container is-wide">
+      <div className="calmon-settings-content">
+        <div className="calmon-settings-container is-wide">
           <PageHeader
             variant="flat"
             title={uiMode === 'simple' ? 'Modelos para o seu Computador' : 'Modelos & Hardware'}
@@ -626,7 +626,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                 : 'Hardware real deste computador, Ollama local, Hugging Face, Arena A/B e provedores na nuvem.'
             }
             meta={[
-              <span key="hw-vram" className="jarvis-tabular">
+              <span key="hw-vram" className="calmon-tabular">
                 {activeProfile
                   ? `${activeProfile.ram_gb} GB RAM · ${activeProfile.gpu_name}${activeProfile.vram_gb > 0 ? ` (${activeProfile.vram_gb} GB VRAM)` : ''}`
                   : `${localModelsCount} modelos locais`}
@@ -659,7 +659,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
           />
 
           {uiMode === 'simple' && (
-            <div className="jarvis-callout jarvis-callout--info" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div className="calmon-callout calmon-callout--info" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <Activity size={16} style={{ flexShrink: 0 }} />
               <span>
                 <strong>Guia rápido:</strong> 1) Veja o que cabe no seu PC em <strong>Recomendados</strong> · 2) Baixe em{' '}
@@ -669,13 +669,13 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
           )}
 
           {!roleLoaded ? (
-            <div role="status" className="jarvis-callout jarvis-callout--info">
+            <div role="status" className="calmon-callout calmon-callout--info">
               A carregar Central de Modelos…
             </div>
           ) : (
             <>
               {loadError && (
-                <div role="alert" className="jarvis-error-banner">
+                <div role="alert" className="calmon-error-banner">
                   Algumas informações não puderam ser carregadas: {loadError}
                 </div>
               )}

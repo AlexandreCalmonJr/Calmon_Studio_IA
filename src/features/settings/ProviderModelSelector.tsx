@@ -111,7 +111,7 @@ export const ProviderModelSelector: React.FC<ProviderModelSelectorProps> = ({
         />
         <input
           type="text"
-          className="jarvis-input"
+          className="calmon-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Filtrar modelos (ex: gpt-4o, claude, llama, qwen)..."

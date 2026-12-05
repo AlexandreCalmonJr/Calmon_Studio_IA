@@ -1,7 +1,7 @@
 import { getAccountStorageKey } from '../security/accountScope';
 import { detectWakeWord } from './voiceCompanion';
 
-export const VOICE_CALIBRATION_STORAGE_KEY = 'jarvis_voice_calibration_profile';
+export const VOICE_CALIBRATION_STORAGE_KEY = 'calmon_voice_calibration_profile';
 
 export interface VoiceCalibrationData {
   calibrated: boolean;
@@ -98,7 +98,7 @@ export function saveVoiceCalibration(data: Partial<VoiceCalibrationData>): Voice
       getAccountStorageKey(VOICE_CALIBRATION_STORAGE_KEY),
       JSON.stringify(updated)
     );
-    window.dispatchEvent(new CustomEvent('jarvis:voice-calibration-updated', { detail: updated }));
+    window.dispatchEvent(new CustomEvent('calmon:voice-calibration-updated', { detail: updated }));
   } catch {}
 
   return updated;
@@ -107,7 +107,7 @@ export function saveVoiceCalibration(data: Partial<VoiceCalibrationData>): Voice
 export function clearVoiceCalibration(): void {
   try {
     localStorage.removeItem(getAccountStorageKey(VOICE_CALIBRATION_STORAGE_KEY));
-    window.dispatchEvent(new CustomEvent('jarvis:voice-calibration-updated', { detail: null }));
+    window.dispatchEvent(new CustomEvent('calmon:voice-calibration-updated', { detail: null }));
   } catch {}
 }
 

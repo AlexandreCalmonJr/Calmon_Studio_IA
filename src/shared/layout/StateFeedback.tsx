@@ -7,7 +7,7 @@ export const LoadingSkeleton: React.FC<{ rows?: number; height?: number }> = ({
 }) => (
   <div role="status" aria-label="Carregando conteúdo" style={{ display: 'grid', gap: '12px' }}>
     {Array.from({ length: rows }).map((_, i) => (
-      <div key={i} className="jarvis-skeleton" style={{ height: `${height}px`, width: '100%' }} />
+      <div key={i} className="calmon-skeleton" style={{ height: `${height}px`, width: '100%' }} />
     ))}
   </div>
 );

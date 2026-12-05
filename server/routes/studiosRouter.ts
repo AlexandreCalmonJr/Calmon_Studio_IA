@@ -50,7 +50,7 @@ const sqlSampleTables: Record<string, { columns: string[]; rows: Record<string, 
     columns: ['id', 'action', 'actor', 'severity'],
     rows: [
       { id: 101, action: 'auth.login', actor: 'admin', severity: 'info' },
-      { id: 102, action: 'policy.verify', actor: 'jarvis_maestro', severity: 'low' },
+      { id: 102, action: 'policy.verify', actor: 'calmon_maestro', severity: 'low' },
     ],
   },
 };
@@ -283,9 +283,9 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
     const pid = String(req.params.projectId || 'workspace');
     res.json([
       {
-        name: 'jarvis_hub.db',
+        name: 'calmon_hub.db',
         relative_path: `data/${pid}_hub.db`,
-        absolute_path: `/workspace/${pid}/data/jarvis_hub.db`,
+        absolute_path: `/workspace/${pid}/data/calmon_hub.db`,
         size_kb: 412,
       },
       {
@@ -299,7 +299,7 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
 
   router.post('/backend-studio/sql/inspect', requireAuth, (req: Request, res: Response) => {
     res.json({
-      db_path: String(req.body?.db_path || 'data/jarvis_hub.db'),
+      db_path: String(req.body?.db_path || 'data/calmon_hub.db'),
       journal_mode: 'WAL',
       tables_count: 3,
       tables: ['users', 'tasks', 'audit_logs'],
@@ -388,7 +388,7 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
       duration_seconds: 1.34,
       summary: { total: 12, passed: 12, failed: 0, skipped: 0 },
       raw_output: [
-        `> jarvis-qa-runner --project=${projectId}`,
+        `> calmon-qa-runner --project=${projectId}`,
         '✔ src/router.test.ts (3 tests) 18ms',
         '✔ src/features/tasks/taskFiltering.test.ts (5 tests) 24ms',
         '✔ src/services/sessionTransport.test.ts (4 tests) 19ms',
@@ -457,10 +457,10 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
         ? rawHex
         : `#${rawHex}`
       : '#3b82f6';
-    const tokenPrefix = String(req.body?.name || 'jarvis')
+    const tokenPrefix = String(req.body?.name || 'calmon')
       .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, '') || 'jarvis';
+      .replace(/[^a-z0-9_-]/g, '') || 'calmon';
 
     const shades: Record<string, string> = {
       '50': mixHexColor(baseHex, '#ffffff', 0.9),
@@ -563,7 +563,7 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
     const templates: Record<string, string> = {
       navbar: `export function TopNavbar() {
   return (
-    <header className="jarvis-settings-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+    <header className="calmon-settings-card" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontWeight: 600 }}>
         <span>Obsidian Studio</span>
       </div>
@@ -577,7 +577,7 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
 }`,
       feature_card: `export function FeatureCard({ title, description }: { title: string; description: string }) {
   return (
-    <article className="jarvis-settings-card" style={{ gap: '10px' }}>
+    <article className="calmon-settings-card" style={{ gap: '10px' }}>
       <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, color: 'var(--text-primary)' }}>
         {title}
       </h3>
@@ -594,9 +594,9 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
       style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}
     >
       {items.map((item) => (
-        <div key={item.label} className="jarvis-settings-subcard">
+        <div key={item.label} className="calmon-settings-subcard">
           <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{item.label}</div>
-          <div className="jarvis-tabular" style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+          <div className="calmon-tabular" style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--text-primary)' }}>
             {item.value}
           </div>
         </div>

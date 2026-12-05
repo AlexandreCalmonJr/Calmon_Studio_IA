@@ -34,7 +34,7 @@ export interface AgentCoreEnvelope {
   readiness: AgentCoreReadiness;
 }
 
-export const PACKS_UPDATED_EVENT = 'jarvis:packs-updated';
+export const PACKS_UPDATED_EVENT = 'calmon:packs-updated';
 
 function broadcastPacksUpdated(payload: ModulePacksPayload): void {
   if (typeof window === 'undefined') return;
@@ -159,7 +159,7 @@ export interface ApplyPackageUpdateResponse extends ModulePacksPayload {
   report: VersionCheckReport;
 }
 
-export const PACK_UPDATES_CHANGED_EVENT = 'jarvis:pack-updates-changed';
+export const PACK_UPDATES_CHANGED_EVENT = 'calmon:pack-updates-changed';
 
 export async function fetchPackageUpdatesStatus(): Promise<VersionCheckReport> {
   const res = await apiFetch(`${API_BASE}/packs/updates`);

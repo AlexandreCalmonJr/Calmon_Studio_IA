@@ -34,7 +34,7 @@ import {
   setVoiceAutoSpeakPref,
 } from '../../hooks/useWakeWordListener';
 import {
-  playJarvisChime,
+  playcalmonChime,
   readVoiceSettings,
   speakText,
   stopSpeaking,
@@ -131,8 +131,8 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
 
   useEffect(() => {
     const syncVoicePref = () => setSpeechOutEnabled(getVoiceAutoSpeakPref());
-    window.addEventListener('jarvis_voice_prefs_changed', syncVoicePref);
-    return () => window.removeEventListener('jarvis_voice_prefs_changed', syncVoicePref);
+    window.addEventListener('calmon_voice_prefs_changed', syncVoicePref);
+    return () => window.removeEventListener('calmon_voice_prefs_changed', syncVoicePref);
   }, []);
 
   useEffect(() => {
@@ -237,7 +237,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
           `Live WS falhou (${liveErr.code}); repetindo por HTTP /voice/converse: ${liveErr.message}`
         );
         const fallback = await sendVoiceTurn({ transcript: text, practice_mode: 'general' });
-        if (fallback.detected_wake_word) playJarvisChime();
+        if (fallback.detected_wake_word) playcalmonChime();
         replyText = fallback.reply || 'Comando processado.';
         if (fallback.action?.type === 'navigate' && fallback.action.tab) {
           navigateTab = fallback.action.tab;
@@ -628,7 +628,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
       stopMicrophone();
       return;
     }
-    playJarvisChime();
+    playcalmonChime();
     startMicrophone(false, true);
   };
 
@@ -654,7 +654,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
       void live.stop();
       return;
     }
-    playJarvisChime();
+    playcalmonChime();
     setMicHint(null);
 
     void live
@@ -726,7 +726,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
       role="dialog"
       aria-modal="false"
       aria-label={`Assistente de voz ${assistantName}`}
-      className="jarvis-siri-pill"
+      className="calmon-siri-pill"
       style={s.siriPill}
     >
       <div style={s.siriTopRow}>
@@ -837,7 +837,7 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
           )}
           <button
             type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent('jarvis:open-voice-calibration'))}
+            onClick={() => window.dispatchEvent(new CustomEvent('calmon:open-voice-calibration'))}
             className="btn btn-ghost btn-xs"
             title="Calibrar sua voz gravando 3 vezes (Setup de Wake Word)"
             aria-label="Calibrar reconhecimento de voz"

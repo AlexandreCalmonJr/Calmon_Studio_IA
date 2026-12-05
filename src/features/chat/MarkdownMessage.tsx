@@ -19,7 +19,7 @@ export function safeHref(raw: string): string | null {
   if (!value) return null;
   try {
     // Base fictícia: links relativos ficam resolvidos como https e são rejeitados.
-    const url = new URL(value, 'https://jarvis.invalid');
+    const url = new URL(value, 'https://calmon.invalid');
     if (!ALLOWED_LINK_PROTOCOLS.has(url.protocol)) return null;
     return value;
   } catch {

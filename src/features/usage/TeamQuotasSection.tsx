@@ -104,11 +104,11 @@ export const TeamQuotasSection: React.FC = () => {
 
   return (
     <section
-      className="jarvis-settings-section"
+      className="calmon-settings-section"
       aria-label="Cotas por Usuário e Escala PostgreSQL pgvector"
       data-testid="team-quotas-section"
     >
-      <h2 className="jarvis-settings-section__title">
+      <h2 className="calmon-settings-section__title">
         Cotas por Usuário &amp; Escala (PostgreSQL / pgvector)
       </h2>
 
@@ -120,7 +120,7 @@ export const TeamQuotasSection: React.FC = () => {
         }}
       >
         {/* Cartão de Cotas da Conta */}
-        <div className="jarvis-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <ShieldCheck size={16} color="var(--accent-light)" />
@@ -130,7 +130,7 @@ export const TeamQuotasSection: React.FC = () => {
             </div>
             {snapshot && (
               <span
-                className="jarvis-tabular"
+                className="calmon-tabular"
                 style={{
                   fontSize: '0.73rem',
                   fontWeight: 600,
@@ -158,7 +158,7 @@ export const TeamQuotasSection: React.FC = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div>
                   <div
-                    className="jarvis-tabular"
+                    className="calmon-tabular"
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -194,7 +194,7 @@ export const TeamQuotasSection: React.FC = () => {
 
                 <div>
                   <div
-                    className="jarvis-tabular"
+                    className="calmon-tabular"
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -270,7 +270,7 @@ export const TeamQuotasSection: React.FC = () => {
                     step={1}
                     value={dailyLimit}
                     onChange={(e) => setDailyLimit(e.target.value)}
-                    className="jarvis-input jarvis-tabular"
+                    className="calmon-input calmon-tabular"
                     style={{ padding: '7px 9px', fontSize: '0.82rem' }}
                   />
                 </label>
@@ -284,7 +284,7 @@ export const TeamQuotasSection: React.FC = () => {
                     step="0.01"
                     value={monthlyBudget}
                     onChange={(e) => setMonthlyBudget(e.target.value)}
-                    className="jarvis-input jarvis-tabular"
+                    className="calmon-input calmon-tabular"
                     style={{ padding: '7px 9px', fontSize: '0.82rem' }}
                   />
                 </label>
@@ -294,7 +294,7 @@ export const TeamQuotasSection: React.FC = () => {
                   <select
                     value={enforcementMode}
                     onChange={(e) => setEnforcementMode(e.target.value === 'warn_only' ? 'warn_only' : 'enforce')}
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ padding: '7px 9px', fontSize: '0.8rem' }}
                   >
                     <option value="enforce">Bloquear ao exceder (429)</option>
@@ -319,7 +319,7 @@ export const TeamQuotasSection: React.FC = () => {
         </div>
 
         {/* Cartão de Prontidão PostgreSQL + pgvector */}
-        <div className="jarvis-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px', justifyContent: 'space-between' }}>
+        <div className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -346,20 +346,20 @@ export const TeamQuotasSection: React.FC = () => {
             </p>
 
             <div
-              className="jarvis-tabular"
+              className="calmon-tabular"
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
                 gap: '8px',
               }}
             >
-              <div className="jarvis-settings-subcard">
+              <div className="calmon-settings-subcard">
                 <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Versão do schema</div>
                 <div style={{ fontSize: '0.82rem', fontWeight: 600, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', marginTop: '2px' }}>
                   {snapshot?.postgres.schema_version || '2.3.0-pgvector'}
                 </div>
               </div>
-              <div className="jarvis-settings-subcard">
+              <div className="calmon-settings-subcard">
                 <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Estrutura vetorial</div>
                 <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '2px' }}>
                   {snapshot?.postgres.tables_defined ?? 9} tabelas · HNSW
@@ -392,7 +392,7 @@ export const TeamQuotasSection: React.FC = () => {
 
       {/* Visão de Equipe (Admin) */}
       {snapshot?.team_quotas && snapshot.team_quotas.length > 0 && (
-        <div className="jarvis-settings-card" style={{ marginTop: '4px' }}>
+        <div className="calmon-settings-card" style={{ marginTop: '4px' }}>
           <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
             Cotas registradas da equipe ({snapshot.team_quotas.length})
           </div>
@@ -412,10 +412,10 @@ export const TeamQuotasSection: React.FC = () => {
                     <td style={{ padding: '7px 8px 7px 0', fontWeight: 600, color: 'var(--text-primary)' }}>
                       {row.owner_user_id}
                     </td>
-                    <td className="jarvis-tabular" style={{ padding: '7px 8px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+                    <td className="calmon-tabular" style={{ padding: '7px 8px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
                       {row.usage.requests_today} / {row.daily_request_limit}
                     </td>
-                    <td className="jarvis-tabular" style={{ padding: '7px 8px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+                    <td className="calmon-tabular" style={{ padding: '7px 8px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
                       US$ {row.usage.cost_month_usd.toFixed(2)} / US$ {row.monthly_cost_limit_usd.toFixed(2)}
                     </td>
                     <td style={{ padding: '7px 0 7px 8px', color: 'var(--text-secondary)' }}>

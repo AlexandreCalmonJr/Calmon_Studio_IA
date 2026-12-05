@@ -61,7 +61,7 @@ export interface GitHubRepoInspection {
   topics: string[];
   updatedAt: string;
   summaryPtBr: string;
-  howItBoostsJarvis: string;
+  howItBoostscalmon: string;
   suggestedCategory: 'dev' | 'business' | 'creative' | 'security' | 'studies';
   suggestedSkillName: string;
   suggestedAgentName: string;
@@ -322,7 +322,7 @@ export function buildStaticRepoInspection(snapshot: GitHubRawSnapshot): GitHubRe
     `Descrição original: "${rawDesc}". ` +
     `Foram inspecionados ${snapshot.files.length} itens na raiz${scripts.length ? ` e ${scripts.length} comandos/scripts` : ''} em modo somente leitura.`;
 
-  const howItBoostsJarvis =
+  const howItBoostscalmon =
     `Ao incorporar este repositório, seus agentes passam a dominar os padrões, comandos e documentação de ${friendlyName} — ` +
     `como uma Habilidade vinculável a qualquer agente, um novo Especialista dedicado no Dock ou referência pesquisável na Base de Conhecimento.`;
 
@@ -346,7 +346,7 @@ export function buildStaticRepoInspection(snapshot: GitHubRawSnapshot): GitHubRe
     topics: (snapshot.topics || []).slice(0, 10),
     updatedAt: snapshot.updatedAt || new Date().toISOString(),
     summaryPtBr,
-    howItBoostsJarvis,
+    howItBoostscalmon,
     suggestedCategory: category,
     suggestedSkillName: `GitHub · ${friendlyName}`,
     suggestedAgentName: `Especialista ${friendlyName}`,
@@ -375,8 +375,8 @@ export function buildGitHubKnowledgeMarkdown(inspection: GitHubRepoInspection): 
     '## Resumo',
     inspection.summaryPtBr,
     '',
-    '## Como fortalece o JARVIS',
-    inspection.howItBoostsJarvis,
+    '## Como fortalece o calmon',
+    inspection.howItBoostscalmon,
     '',
     '## Capacidades e Funções Detectadas',
     ...inspection.detectedCapabilities.map((c) => `- **${c.title}**: ${c.description}`),

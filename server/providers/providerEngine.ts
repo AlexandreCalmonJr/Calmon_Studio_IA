@@ -166,7 +166,7 @@ export const EXTERNAL_PROVIDER_IDS: ExternalProviderId[] = [
   'custom',
 ];
 
-export const VAULT_COOKIE_NAME = 'jarvis_provider_vault';
+export const VAULT_COOKIE_NAME = 'calmon_provider_vault';
 
 export function isExternalProviderId(value: string): value is ExternalProviderId {
   return Object.prototype.hasOwnProperty.call(EXTERNAL_PROVIDERS, String(value || '').toLowerCase());
@@ -186,7 +186,7 @@ const EPHEMERAL_FALLBACK_SEED = crypto.randomBytes(32);
 function deriveVaultKey(secretOverride?: string): Buffer {
   const raw = (secretOverride || process.env.KEYVAULT_MASTER_KEY || process.env.JWT_SECRET || '').trim();
   if (raw.length >= 16) {
-    return crypto.createHash('sha256').update(`jarvis-provider-vault-v1:${raw}`).digest();
+    return crypto.createHash('sha256').update(`calmon-provider-vault-v1:${raw}`).digest();
   }
   return crypto.createHash('sha256').update(EPHEMERAL_FALLBACK_SEED).digest();
 }
@@ -527,7 +527,7 @@ export async function testExternalProviderConnection(input: {
 
     const headers: Record<string, string> = {
       Accept: 'application/json',
-      'User-Agent': 'jarvis-ai-hub',
+      'User-Agent': 'calmon-ai-hub',
     };
 
     if (meta.protocol === 'anthropic') {
@@ -642,7 +642,7 @@ export async function testGeminiServerConnection(timeoutMs = 8000): Promise<Gemi
         headers: {
           Accept: 'application/json',
           'x-goog-api-key': apiKey,
-          'User-Agent': 'jarvis-ai-hub',
+          'User-Agent': 'calmon-ai-hub',
         },
       },
       timeoutMs
@@ -922,7 +922,7 @@ export async function runExternalProviderChat(input: {
           'Content-Type': 'application/json',
           'x-api-key': credential.apiKey,
           'anthropic-version': '2023-06-01',
-          'User-Agent': 'jarvis-ai-hub',
+          'User-Agent': 'calmon-ai-hub',
         },
         body: JSON.stringify(anthropicBody),
       },
@@ -973,7 +973,7 @@ export async function runExternalProviderChat(input: {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${credential.apiKey}`,
-    'User-Agent': 'jarvis-ai-hub',
+    'User-Agent': 'calmon-ai-hub',
   };
   if (credential.provider === 'openrouter') {
     headers['X-Title'] = 'Calmon Studio';

@@ -118,7 +118,7 @@ export const AndroidMobileHubView: React.FC = () => {
 
   // Config do app Android
   const [appName, setAppName] = useState(`${assistantName} Mobile`);
-  const [packageId, setPackageId] = useState('br.jarvis.mobile');
+  const [packageId, setPackageId] = useState('br.calmon.mobile');
   const [serverUrl, setServerUrl] = useState(() =>
     typeof window !== 'undefined' && window.location.origin.startsWith('https://')
       ? window.location.origin
@@ -308,7 +308,7 @@ export const AndroidMobileHubView: React.FC = () => {
   };
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         icon={<Smartphone size={18} />}
         title={`${appName} — App Mobile Android`}
@@ -390,7 +390,7 @@ export const AndroidMobileHubView: React.FC = () => {
           }}
         >
           {/* Cartão do QR Code */}
-          <section className="jarvis-settings-card" style={{ padding: '22px', gap: '16px' }}>
+          <section className="calmon-settings-card" style={{ padding: '22px', gap: '16px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -493,7 +493,7 @@ export const AndroidMobileHubView: React.FC = () => {
             {/* Confirmar / Simular pareamento de aparelho */}
             <form
               onSubmit={handleConfirmTestPairing}
-              className="jarvis-settings-subcard"
+              className="calmon-settings-subcard"
               style={{ padding: '14px', gap: '10px' }}
             >
               <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -502,7 +502,7 @@ export const AndroidMobileHubView: React.FC = () => {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                 <input
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   aria-label="Nome do celular"
                   value={testDeviceName}
                   onChange={(e) => setTestDeviceName(e.target.value)}
@@ -510,7 +510,7 @@ export const AndroidMobileHubView: React.FC = () => {
                 />
                 <input
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   aria-label="Modelo do celular"
                   value={testDeviceModel}
                   onChange={(e) => setTestDeviceModel(e.target.value)}
@@ -530,7 +530,7 @@ export const AndroidMobileHubView: React.FC = () => {
           </section>
 
           {/* Lista de Dispositivos Pareados */}
-          <section className="jarvis-settings-card" style={{ padding: '22px', gap: '14px' }}>
+          <section className="calmon-settings-card" style={{ padding: '22px', gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -544,7 +544,7 @@ export const AndroidMobileHubView: React.FC = () => {
 
             {devices.length === 0 ? (
               <div
-                className="jarvis-settings-subcard"
+                className="calmon-settings-subcard"
                 style={{ padding: '24px', alignItems: 'center', textAlign: 'center', gap: '8px' }}
               >
                 <Smartphone size={24} color="var(--text-muted)" />
@@ -560,7 +560,7 @@ export const AndroidMobileHubView: React.FC = () => {
                 {devices.map((dev) => (
                   <div
                     key={dev.id}
-                    className="jarvis-settings-subcard"
+                    className="calmon-settings-subcard"
                     style={{
                       padding: '14px',
                       display: 'flex',
@@ -641,7 +641,7 @@ export const AndroidMobileHubView: React.FC = () => {
             alignItems: 'start',
           }}
         >
-          <section className="jarvis-settings-card" style={{ padding: '22px', gap: '18px' }}>
+          <section className="calmon-settings-card" style={{ padding: '22px', gap: '18px' }}>
             <div>
               <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                 Identidade &amp; Permissões Nativas do APK/AAB
@@ -665,7 +665,7 @@ export const AndroidMobileHubView: React.FC = () => {
                 <input
                   id="android-app-name"
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   value={appName}
                   onChange={(e) => setAppName(e.target.value)}
                 />
@@ -678,7 +678,7 @@ export const AndroidMobileHubView: React.FC = () => {
                 <input
                   id="android-pkg-id"
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   style={{ fontFamily: 'var(--font-mono)' }}
                   value={packageId}
                   onChange={(e) => setPackageId(e.target.value)}
@@ -692,11 +692,11 @@ export const AndroidMobileHubView: React.FC = () => {
                 <input
                   id="android-server-url"
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   style={{ fontFamily: 'var(--font-mono)' }}
                   value={serverUrl}
                   onChange={(e) => setServerUrl(e.target.value)}
-                  placeholder="https://meu-jarvis.ts.net ou http://192.168.1.50:3000"
+                  placeholder="https://meu-calmon.ts.net ou http://192.168.1.50:3000"
                 />
               </div>
 
@@ -707,7 +707,7 @@ export const AndroidMobileHubView: React.FC = () => {
                 <input
                   id="android-brain-name"
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   value={brainName}
                   onChange={(e) => setBrainName(e.target.value)}
                 />
@@ -724,7 +724,7 @@ export const AndroidMobileHubView: React.FC = () => {
                     type="button"
                     onClick={() => toggleCapability(item.key)}
                     aria-pressed={enabled}
-                    className="jarvis-settings-subcard"
+                    className="calmon-settings-subcard"
                     style={{
                       padding: '12px 14px',
                       textAlign: 'left',
@@ -837,7 +837,7 @@ export const AndroidMobileHubView: React.FC = () => {
       {/* ABA 3: EXPLORADOR DOS ARQUIVOS NATIVOS ANDROID */}
       {activeTab === 'files' && (
         <section
-          className="jarvis-settings-card"
+          className="calmon-settings-card"
           style={{
             padding: '20px',
             display: 'grid',
@@ -846,7 +846,7 @@ export const AndroidMobileHubView: React.FC = () => {
             alignItems: 'start',
           }}
         >
-          <div className="jarvis-settings-subcard" style={{ padding: '10px', gap: '4px' }}>
+          <div className="calmon-settings-subcard" style={{ padding: '10px', gap: '4px' }}>
             <div
               style={{
                 fontSize: '0.72rem',
@@ -908,7 +908,7 @@ export const AndroidMobileHubView: React.FC = () => {
           </div>
 
           {activeFile && (
-            <div className="jarvis-settings-subcard" style={{ padding: 0, overflow: 'hidden', minWidth: 0 }}>
+            <div className="calmon-settings-subcard" style={{ padding: 0, overflow: 'hidden', minWidth: 0 }}>
               <div
                 style={{
                   padding: '12px 16px',
@@ -995,14 +995,14 @@ export const AndroidMobileHubView: React.FC = () => {
               title: 'Crie a chave de assinatura e gere o AAB',
               desc: 'Gere seu cofre upload-keystore.jks fora do repositório Git e compile o Android App Bundle oficial.',
               cmds: [
-                'keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias jarvis-release',
+                'keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias calmon-release',
                 'npm run android:aab',
               ],
             },
           ].map((step) => (
             <div
               key={step.id}
-              className="jarvis-settings-card"
+              className="calmon-settings-card"
               style={{ padding: '18px', justifyContent: 'space-between', gap: '12px' }}
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>

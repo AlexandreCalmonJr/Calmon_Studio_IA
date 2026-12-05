@@ -69,7 +69,7 @@ def test_transcribe_respeita_contrato_com_motor_simulado(monkeypatch) -> None:
 
 def test_stt_offline_fica_ligado_por_padrao(monkeypatch) -> None:
     # Worker não deve baixar modelos em runtime: offline é o padrão.
-    monkeypatch.delenv("JARVIS_STT_OFFLINE", raising=False)
-    assert _env_flag("JARVIS_STT_OFFLINE", True) is True
-    monkeypatch.setenv("JARVIS_STT_OFFLINE", "0")
-    assert _env_flag("JARVIS_STT_OFFLINE", True) is False
+    monkeypatch.delenv("calmon_STT_OFFLINE", raising=False)
+    assert _env_flag("calmon_STT_OFFLINE", True) is True
+    monkeypatch.setenv("calmon_STT_OFFLINE", "0")
+    assert _env_flag("calmon_STT_OFFLINE", True) is False

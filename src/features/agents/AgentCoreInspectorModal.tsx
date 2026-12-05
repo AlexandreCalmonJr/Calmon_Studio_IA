@@ -135,21 +135,21 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
 
   const modalNode = (
     <div
-      className="jarvis-modal-backdrop"
+      className="calmon-modal-backdrop"
       role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="jarvis-modal-sheet jarvis-core-modal"
+        className="calmon-modal-sheet calmon-core-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="agent-core-modal-title"
       >
-        <header className="jarvis-core-modal-header">
+        <header className="calmon-core-modal-header">
           <div>
-            <p className="jarvis-kicker-text">
+            <p className="calmon-kicker-text">
               <span>Núcleo Individual</span>
               <span aria-hidden="true"> · </span>
               <span className="mono">{core?.workspace_slug || `agent_${agentRole}`}</span>
@@ -160,10 +160,10 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                 </>
               )}
             </p>
-            <h2 id="agent-core-modal-title" className="jarvis-core-modal-title">
+            <h2 id="agent-core-modal-title" className="calmon-core-modal-title">
               {agentName}
               {agentHandle ? (
-                <span className="mono jarvis-core-handle"> {agentHandle}</span>
+                <span className="mono calmon-core-handle"> {agentHandle}</span>
               ) : null}
             </h2>
           </div>
@@ -178,12 +178,12 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
           </button>
         </header>
 
-        <div className="jarvis-core-tabs" role="tablist" aria-label="Seções do núcleo do agente">
+        <div className="calmon-core-tabs" role="tablist" aria-label="Seções do núcleo do agente">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'orchestration'}
-            className={`jarvis-core-tab ${activeTab === 'orchestration' ? 'is-active' : ''}`}
+            className={`calmon-core-tab ${activeTab === 'orchestration' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('orchestration')}
           >
             <Cpu size={14} />
@@ -193,7 +193,7 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
             type="button"
             role="tab"
             aria-selected={activeTab === 'memory'}
-            className={`jarvis-core-tab ${activeTab === 'memory' ? 'is-active' : ''}`}
+            className={`calmon-core-tab ${activeTab === 'memory' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('memory')}
           >
             <FileText size={14} />
@@ -203,7 +203,7 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
             type="button"
             role="tab"
             aria-selected={activeTab === 'guardrails'}
-            className={`jarvis-core-tab ${activeTab === 'guardrails' ? 'is-active' : ''}`}
+            className={`calmon-core-tab ${activeTab === 'guardrails' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('guardrails')}
           >
             <ShieldCheck size={14} />
@@ -211,40 +211,40 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="jarvis-core-modal-body">
+        <form onSubmit={handleSave} className="calmon-core-modal-body">
           {loading ? (
-            <div className="jarvis-core-loading">
+            <div className="calmon-core-loading">
               <Loader2 size={18} className="spin" />
               <span>Carregando núcleo isolado do agente...</span>
             </div>
           ) : error && !core ? (
-            <div className="jarvis-inline-alert is-error" role="alert">
+            <div className="calmon-inline-alert is-error" role="alert">
               <AlertCircle size={15} />
               <span>{error}</span>
             </div>
           ) : core ? (
             <>
               {error && (
-                <div className="jarvis-inline-alert is-error" role="alert">
+                <div className="calmon-inline-alert is-error" role="alert">
                   <AlertCircle size={15} />
                   <span>{error}</span>
                 </div>
               )}
 
               {savedNotice && (
-                <div className="jarvis-inline-alert is-success" role="status">
+                <div className="calmon-inline-alert is-success" role="status">
                   <CheckCircle2 size={15} />
                   <span>{savedNotice}</span>
                 </div>
               )}
 
               {activeTab === 'orchestration' && (
-                <div className="jarvis-core-section">
-                  <div className="jarvis-core-grid-2">
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Loop de Orquestração</span>
+                <div className="calmon-core-section">
+                  <div className="calmon-core-grid-2">
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Loop de Orquestração</span>
                       <select
-                        className="jarvis-input"
+                        className="calmon-input"
                         value={core.orchestration_mode}
                         onChange={(e) => {
                           setCore({
@@ -262,10 +262,10 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                       </select>
                     </label>
 
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Estado do Núcleo</span>
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Estado do Núcleo</span>
                       <select
-                        className="jarvis-input"
+                        className="calmon-input"
                         value={core.status}
                         onChange={(e) => {
                           setCore({
@@ -281,13 +281,13 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                     </label>
                   </div>
 
-                  <div className="jarvis-core-divider" />
+                  <div className="calmon-core-divider" />
 
-                  <div className="jarvis-core-grid-2">
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Provedor Primário</span>
+                  <div className="calmon-core-grid-2">
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Provedor Primário</span>
                       <select
-                        className="jarvis-input"
+                        className="calmon-input"
                         value={core.primary_provider}
                         onChange={(e) => {
                           setCore({ ...core, primary_provider: e.target.value });
@@ -302,11 +302,11 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                       </select>
                     </label>
 
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Modelo Primário</span>
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Modelo Primário</span>
                       <input
                         type="text"
-                        className="jarvis-input mono"
+                        className="calmon-input mono"
                         value={core.primary_model}
                         onChange={(e) => {
                           setCore({ ...core, primary_model: e.target.value });
@@ -317,11 +317,11 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                     </label>
                   </div>
 
-                  <div className="jarvis-core-grid-2">
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Provedor de Fallback</span>
+                  <div className="calmon-core-grid-2">
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Provedor de Fallback</span>
                       <select
-                        className="jarvis-input"
+                        className="calmon-input"
                         value={core.fallback_provider}
                         onChange={(e) => {
                           setCore({ ...core, fallback_provider: e.target.value });
@@ -336,11 +336,11 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                       </select>
                     </label>
 
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Modelo de Fallback</span>
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Modelo de Fallback</span>
                       <input
                         type="text"
-                        className="jarvis-input mono"
+                        className="calmon-input mono"
                         value={core.fallback_model}
                         onChange={(e) => {
                           setCore({ ...core, fallback_model: e.target.value });
@@ -351,20 +351,20 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                     </label>
                   </div>
 
-                  <p className="jarvis-field-hint">
+                  <p className="calmon-field-hint">
                     O provedor de fallback é acionado automaticamente se o modelo primário falhar ou ficar indisponível.
                   </p>
                 </div>
               )}
 
               {activeTab === 'memory' && (
-                <div className="jarvis-core-section">
-                  <label className="jarvis-field">
-                    <span className="jarvis-field-label">
+                <div className="calmon-core-section">
+                  <label className="calmon-field">
+                    <span className="calmon-field-label">
                       SOUL.md — Constituição e Protocolo de Raciocínio
                     </span>
                     <textarea
-                      className="jarvis-textarea mono"
+                      className="calmon-textarea mono"
                       rows={8}
                       value={core.soul_markdown}
                       onChange={(e) => {
@@ -374,12 +374,12 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                     />
                   </label>
 
-                  <label className="jarvis-field">
-                    <span className="jarvis-field-label">
+                  <label className="calmon-field">
+                    <span className="calmon-field-label">
                       MEMORY.md — Memória Persistente Isolada do Agente
                     </span>
                     <textarea
-                      className="jarvis-textarea mono"
+                      className="calmon-textarea mono"
                       rows={6}
                       value={core.memory_markdown}
                       onChange={(e) => {
@@ -389,7 +389,7 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                     />
                   </label>
 
-                  <p className="jarvis-field-hint">
+                  <p className="calmon-field-hint">
                     Sincronizado em disco no workspace isolado <code className="mono">{core.workspace_slug}/SOUL.md</code> e{' '}
                     <code className="mono">{core.workspace_slug}/MEMORY.md</code>.
                   </p>
@@ -397,15 +397,15 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
               )}
 
               {activeTab === 'guardrails' && (
-                <div className="jarvis-core-section">
-                  <div className="jarvis-core-grid-3">
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Máximo de Passos</span>
+                <div className="calmon-core-section">
+                  <div className="calmon-core-grid-3">
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Máximo de Passos</span>
                       <input
                         type="number"
                         min={1}
                         max={30}
-                        className="jarvis-input tabular-nums mono"
+                        className="calmon-input tabular-nums mono"
                         value={core.max_steps}
                         onChange={(e) => {
                           setCore({ ...core, max_steps: Number(e.target.value) || 1 });
@@ -414,13 +414,13 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                       />
                     </label>
 
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Profundidade Delegação</span>
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Profundidade Delegação</span>
                       <input
                         type="number"
                         min={0}
                         max={5}
-                        className="jarvis-input tabular-nums mono"
+                        className="calmon-input tabular-nums mono"
                         value={core.max_delegation_depth}
                         onChange={(e) => {
                           setCore({ ...core, max_delegation_depth: Number(e.target.value) || 0 });
@@ -429,14 +429,14 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                       />
                     </label>
 
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Teto Diário (USD)</span>
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Teto Diário (USD)</span>
                       <input
                         type="number"
                         min={0}
                         max={500}
                         step="0.5"
-                        className="jarvis-input tabular-nums mono"
+                        className="calmon-input tabular-nums mono"
                         value={core.daily_budget_usd}
                         onChange={(e) => {
                           setCore({ ...core, daily_budget_usd: Number(e.target.value) || 0 });
@@ -446,11 +446,11 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                     </label>
                   </div>
 
-                  <div className="jarvis-core-grid-2">
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Política de Autonomia</span>
+                  <div className="calmon-core-grid-2">
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Política de Autonomia</span>
                       <select
-                        className="jarvis-input"
+                        className="calmon-input"
                         value={core.autonomy_policy}
                         onChange={(e) => {
                           setCore({
@@ -468,11 +468,11 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                       </select>
                     </label>
 
-                    <label className="jarvis-field">
-                      <span className="jarvis-field-label">Agendamento Cron (opcional)</span>
+                    <label className="calmon-field">
+                      <span className="calmon-field-label">Agendamento Cron (opcional)</span>
                       <input
                         type="text"
-                        className="jarvis-input mono"
+                        className="calmon-input mono"
                         value={core.cron_schedule || ''}
                         onChange={(e) => {
                           setCore({ ...core, cron_schedule: e.target.value || null });
@@ -483,25 +483,25 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                     </label>
                   </div>
 
-                  <div className="jarvis-core-divider" />
+                  <div className="calmon-core-divider" />
 
-                  <fieldset className="jarvis-mcp-fieldset">
-                    <legend className="jarvis-field-label">
+                  <fieldset className="calmon-mcp-fieldset">
+                    <legend className="calmon-field-label">
                       Servidores MCP Permitidos para este Núcleo
                     </legend>
-                    <div className="jarvis-mcp-list">
+                    <div className="calmon-mcp-list">
                       {KNOWN_MCP_SERVERS.map((server) => {
                         const checked = core.allowed_mcp_servers.includes(server.id);
                         return (
-                          <label key={server.id} className="jarvis-mcp-option">
+                          <label key={server.id} className="calmon-mcp-option">
                             <input
                               type="checkbox"
                               checked={checked}
                               onChange={() => toggleMcpServer(server.id)}
                             />
-                            <span className="jarvis-mcp-option-text">
+                            <span className="calmon-mcp-option-text">
                               <strong>{server.label}</strong>
-                              <span className="jarvis-mcp-scope">
+                              <span className="calmon-mcp-scope">
                                 {server.id} · {server.scope}
                               </span>
                             </span>
@@ -513,14 +513,14 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                 </div>
               )}
 
-              <footer className="jarvis-core-modal-footer">
-                <span className="jarvis-footer-meta">
+              <footer className="calmon-core-modal-footer">
+                <span className="calmon-footer-meta">
                   Atualizado em{' '}
                   <span className="mono tabular-nums">
                     {new Date(core.updated_at).toLocaleString('pt-BR')}
                   </span>
                 </span>
-                <div className="jarvis-core-footer-actions">
+                <div className="calmon-core-footer-actions">
                   <button type="button" className="btn btn-secondary" onClick={onClose}>
                     Fechar
                   </button>

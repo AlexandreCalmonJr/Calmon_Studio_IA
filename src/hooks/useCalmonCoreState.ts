@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { subscribeJarvisRealtime } from '../services/api/brain';
+import { subscribecalmonRealtime } from '../services/api/brain';
 import {
   CALMON_IDLE_SLEEP_MS,
   CALMON_SUCCESS_HOLD_MS,
@@ -82,7 +82,7 @@ export function useCalmonCoreState(options: UseCalmonCoreStateOptions = {}): {
 
   // Escuta eventos reais do backend via WebSocket
   useEffect(() => {
-    const unsubscribe = subscribeJarvisRealtime((event) => {
+    const unsubscribe = subscribecalmonRealtime((event) => {
       const payload = (event.payload && typeof event.payload === 'object'
         ? event.payload
         : {}) as Record<string, unknown>;

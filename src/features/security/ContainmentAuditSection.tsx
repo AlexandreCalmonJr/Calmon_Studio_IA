@@ -114,8 +114,8 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
       {message && (
         <div
           role={message.type === 'error' ? 'alert' : 'status'}
-          className={`jarvis-callout ${
-            message.type === 'success' ? 'jarvis-callout--success' : 'jarvis-callout--danger'
+          className={`calmon-callout ${
+            message.type === 'success' ? 'calmon-callout--success' : 'calmon-callout--danger'
           }`}
         >
           {message.text}
@@ -125,7 +125,7 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
       {/* Kill Switch */}
       {canKill ? (
         <section
-          className="jarvis-settings-card"
+          className="calmon-settings-card"
           style={{ borderColor: 'rgba(239, 68, 68, 0.3)', gap: '16px' }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -172,7 +172,7 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
                 placeholder="ID da Tarefa (ex: task_12345)"
                 value={taskIdInput}
                 onChange={(e) => setTaskIdInput(e.target.value)}
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
               />
               <button
@@ -188,14 +188,14 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
           </div>
         </section>
       ) : (
-        <div className="jarvis-callout">
+        <div className="calmon-callout">
           Os comandos de contenção global estão reservados ao administrador. A trilha de auditoria permanece disponível
           conforme as permissões da conta.
         </div>
       )}
 
       {/* Trilha de Auditoria */}
-      <section className="jarvis-settings-card" style={{ gap: '14px' }}>
+      <section className="calmon-settings-card" style={{ gap: '14px' }}>
         <div
           style={{
             display: 'flex',
@@ -216,7 +216,7 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
               aria-label="Filtrar por severidade"
               value={severityFilter}
               onChange={(e) => setSeverityFilter(e.target.value)}
-              className="jarvis-select"
+              className="calmon-select"
               style={{ width: 'auto', minWidth: '170px', minHeight: '32px', padding: '5px 10px', fontSize: '0.8rem' }}
             >
               <option value="">Todas as severidades</option>
@@ -247,11 +247,11 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
           }}
         >
           {logsError ? (
-            <div role="alert" className="jarvis-error-banner">
+            <div role="alert" className="calmon-error-banner">
               {logsError}
             </div>
           ) : auditLogs.length === 0 ? (
-            <div className="jarvis-empty-state" style={{ padding: '24px' }}>
+            <div className="calmon-empty-state" style={{ padding: '24px' }}>
               <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                 Nenhum evento registrado com o filtro selecionado.
               </span>
@@ -263,7 +263,7 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
               return (
                 <div
                   key={log.id || idx}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -290,7 +290,7 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
                       </div>
                     </div>
                   </div>
-                  <div className="meta-inline jarvis-tabular" style={{ flexShrink: 0, fontSize: '0.74rem' }}>
+                  <div className="meta-inline calmon-tabular" style={{ flexShrink: 0, fontSize: '0.74rem' }}>
                     <span
                       style={{
                         fontWeight: 600,
@@ -321,7 +321,7 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
               gap: '8px',
             }}
           >
-            <span className="jarvis-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+            <span className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
               Exibindo {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, totalEvents)} de {totalEvents} eventos
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -337,7 +337,7 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
               >
                 Anterior
               </button>
-              <span className="jarvis-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              <span className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 {page} / {Math.max(1, Math.ceil(totalEvents / PAGE_SIZE))}
               </span>
               <button
@@ -358,9 +358,9 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
       </section>
 
       {/* Políticas de Segurança do Backend */}
-      <section className="jarvis-settings-section">
-        <h3 className="jarvis-settings-section__title">Políticas de Segurança do Backend</h3>
-        <div className="jarvis-settings-card">
+      <section className="calmon-settings-section">
+        <h3 className="calmon-settings-section__title">Políticas de Segurança do Backend</h3>
+        <div className="calmon-settings-card">
           {[
             {
               title: 'Redaction Automático',
@@ -379,12 +379,12 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
               desc: 'Subprocessos de teste e execução são encerrados automaticamente ao atingir o limite.',
             },
           ].map((policy) => (
-            <div key={policy.title} className="jarvis-setting-row">
+            <div key={policy.title} className="calmon-setting-row">
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1 }}>
                 <CheckCircle size={15} color="#4ade80" style={{ marginTop: '2px', flexShrink: 0 }} />
                 <div>
-                  <div className="jarvis-setting-row__title">{policy.title}</div>
-                  <div className="jarvis-setting-row__desc">{policy.desc}</div>
+                  <div className="calmon-setting-row__title">{policy.title}</div>
+                  <div className="calmon-setting-row__desc">{policy.desc}</div>
                 </div>
               </div>
               <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#4ade80' }}>Ativa</span>

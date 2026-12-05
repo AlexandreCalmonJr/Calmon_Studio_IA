@@ -255,7 +255,7 @@ export const RemoteControlView: React.FC = () => {
       const hosts = await discoverLanHostsNative();
       setDiscoveredHosts(hosts);
       if (hosts.length === 0) {
-        notify('Nenhum PC encontrado via UDP na rede local (use JARVIS_ALLOW_LAN=1 no PC).', 'info');
+        notify('Nenhum PC encontrado via UDP na rede local (use calmon_ALLOW_LAN=1 no PC).', 'info');
       } else {
         notify(`${hosts.length} PC(s) encontrado(s) no Wi-Fi!`, 'success');
       }
@@ -290,7 +290,7 @@ export const RemoteControlView: React.FC = () => {
   };
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         title="Controle Remoto & KDE Connect"
         subtitle="Trackpad WS, scroll 2 dedos, mídia, clipboard, ações administrativas biométricas e IA local no celular"

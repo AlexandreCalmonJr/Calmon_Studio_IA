@@ -45,7 +45,7 @@ export async function buildDualModeBundleZip(options: BrainDeploymentOptions): P
 }> {
   const files = buildDualModeServerArtifacts(options);
   const zip = new JSZip();
-  const rootName = 'jarvis-brain-server';
+  const rootName = 'calmon-brain-server';
   const root = zip.folder(rootName);
 
   if (!root) {
@@ -66,7 +66,7 @@ export async function buildDualModeBundleZip(options: BrainDeploymentOptions): P
   return {
     files,
     zipBuffer,
-    filename: `jarvis-brain-server-${slug}.zip`,
+    filename: `calmon-brain-server-${slug}.zip`,
   };
 }
 

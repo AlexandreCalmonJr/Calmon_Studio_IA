@@ -3,7 +3,7 @@
  * útil para depurar layout. Requer o app rodando em BASE_URL.
  *
  * Uso: BASE_URL=http://127.0.0.1:3000 node scripts/dev/screenshot-responsive.mjs
- * Saída: SHOT_DIR (padrão: <tmp>/jarvis-screenshots).
+ * Saída: SHOT_DIR (padrão: <tmp>/calmon-screenshots).
  */
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { chromium, request as pwRequest } from 'playwright';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:3000';
-const outDir = process.env.SHOT_DIR || path.join(os.tmpdir(), 'jarvis-screenshots');
+const outDir = process.env.SHOT_DIR || path.join(os.tmpdir(), 'calmon-screenshots');
 fs.mkdirSync(outDir, { recursive: true });
 const uname = `shot_${Date.now().toString(36)}`;
 const req = await pwRequest.newContext({ baseURL: base });

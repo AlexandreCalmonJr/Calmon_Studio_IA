@@ -102,7 +102,7 @@ async function generateExternalProviderImage(input: {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${credential.apiKey}`,
-    'User-Agent': 'jarvis-ai-hub',
+    'User-Agent': 'calmon-ai-hub',
   };
   if (credential.provider === 'openrouter') {
     headers['X-Title'] = 'Calmon Studio';
@@ -355,7 +355,7 @@ export function startStudioVideoJob(
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${cred.apiKey}`,
-          'User-Agent': 'jarvis-ai-hub',
+          'User-Agent': 'calmon-ai-hub',
         };
         if (cred.provider === 'openrouter') headers['X-Title'] = 'Calmon Studio';
 

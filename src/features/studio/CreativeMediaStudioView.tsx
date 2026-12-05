@@ -360,7 +360,7 @@ export const CreativeMediaStudioView: React.FC = () => {
   const currentSheet = activeSheetDoc?.sheets[activeSheetIdx] || activeSheetDoc?.sheets[0] || null;
 
   return (
-    <section className="jarvis-settings-container is-wide" style={{ paddingBottom: '28px' }}>
+    <section className="calmon-settings-container is-wide" style={{ paddingBottom: '28px' }}>
       <PageHeader
         icon={<Wand2 size={18} />}
         title="Estúdio Criativo — Planilhas, Imagens & Vídeos"
@@ -371,14 +371,14 @@ export const CreativeMediaStudioView: React.FC = () => {
       <div
         role="tablist"
         aria-label="Módulos do Estúdio Criativo"
-        className="jarvis-settings-tabs"
+        className="calmon-settings-tabs"
       >
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'spreadsheets'}
           onClick={() => setActiveTab('spreadsheets')}
-          className={`jarvis-settings-tab-btn ${activeTab === 'spreadsheets' ? 'is-active' : ''}`}
+          className={`calmon-settings-tab-btn ${activeTab === 'spreadsheets' ? 'is-active' : ''}`}
         >
           <FileSpreadsheet size={14} />
           <span>Planilhas ({spreadsheets.length})</span>
@@ -388,7 +388,7 @@ export const CreativeMediaStudioView: React.FC = () => {
           role="tab"
           aria-selected={activeTab === 'images'}
           onClick={() => setActiveTab('images')}
-          className={`jarvis-settings-tab-btn ${activeTab === 'images' ? 'is-active' : ''}`}
+          className={`calmon-settings-tab-btn ${activeTab === 'images' ? 'is-active' : ''}`}
         >
           <ImageIcon size={14} />
           <span>Imagens ({images.length})</span>
@@ -398,7 +398,7 @@ export const CreativeMediaStudioView: React.FC = () => {
           role="tab"
           aria-selected={activeTab === 'videos'}
           onClick={() => setActiveTab('videos')}
-          className={`jarvis-settings-tab-btn ${activeTab === 'videos' ? 'is-active' : ''}`}
+          className={`calmon-settings-tab-btn ${activeTab === 'videos' ? 'is-active' : ''}`}
         >
           <Film size={14} />
           <span>Vídeos ({videos.length})</span>
@@ -409,7 +409,7 @@ export const CreativeMediaStudioView: React.FC = () => {
       {activeTab === 'spreadsheets' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
           {/* Modelos Prontos em 1 Clique */}
-          <div className="jarvis-settings-card" style={{ gap: '14px' }}>
+          <div className="calmon-settings-card" style={{ gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -434,7 +434,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                   type="button"
                   disabled={generatingSheet}
                   onClick={() => void handleGeneratePresetSheet(preset)}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{
                     textAlign: 'left',
                     cursor: generatingSheet ? 'wait' : 'pointer',
@@ -476,7 +476,7 @@ export const CreativeMediaStudioView: React.FC = () => {
           </div>
 
           {/* Criador Sob Medida */}
-          <form onSubmit={handleGenerateCustomSheet} className="jarvis-settings-card" style={{ gap: '12px' }}>
+          <form onSubmit={handleGenerateCustomSheet} className="calmon-settings-card" style={{ gap: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
               <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                 Ou descreva a planilha que você precisa
@@ -505,7 +505,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 Título do arquivo (opcional)
                 <input
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   placeholder="Ex.: Finanças Novembro 2026"
                   value={sheetTitle}
                   onChange={(e) => setSheetTitle(e.target.value)}
@@ -516,7 +516,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 O que deve ter na planilha?
                 <input
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   placeholder="Ex.: Planilha de controle de vendas por vendedor com comissão de 8% e total mensal"
                   value={sheetPrompt}
                   onChange={(e) => setSheetPrompt(e.target.value)}
@@ -552,7 +552,7 @@ export const CreativeMediaStudioView: React.FC = () => {
 
           {/* Prévia Interativa da Planilha Ativa + Histórico */}
           {activeSheetDoc && currentSheet && (
-            <div className="jarvis-settings-card" style={{ gap: '14px' }}>
+            <div className="calmon-settings-card" style={{ gap: '14px' }}>
               <div
                 style={{
                   display: 'flex',
@@ -736,7 +736,7 @@ export const CreativeMediaStudioView: React.FC = () => {
 
           {/* Lista de Planilhas Geradas na Sessão */}
           {spreadsheets.length > 0 && (
-            <div className="jarvis-settings-card" style={{ gap: '10px' }}>
+            <div className="calmon-settings-card" style={{ gap: '10px' }}>
               <h3 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                 Planilhas Recentes ({spreadsheets.length})
               </h3>
@@ -744,7 +744,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 {spreadsheets.map((item) => (
                   <div
                     key={item.id}
-                    className="jarvis-settings-subcard"
+                    className="calmon-settings-subcard"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -805,7 +805,7 @@ export const CreativeMediaStudioView: React.FC = () => {
       {/* ================= ABA 2: ESTÚDIO DE IMAGENS (GEMINI IMAGE) ================= */}
       {activeTab === 'images' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          <form onSubmit={handleGenerateImage} className="jarvis-settings-card" style={{ gap: '14px' }}>
+          <form onSubmit={handleGenerateImage} className="calmon-settings-card" style={{ gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -818,7 +818,7 @@ export const CreativeMediaStudioView: React.FC = () => {
             </div>
 
             <textarea
-              className="jarvis-input"
+              className="calmon-input"
               rows={3}
               aria-label="Descrição da imagem"
               placeholder="Descreva a imagem em detalhes: ex. Fotografia editorial de um escritório minimalista moderno ao entardecer com iluminação quente e vista para a cidade"
@@ -831,7 +831,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   Qualidade / Modelo
                   <select
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={imageModel}
                     onChange={(e) => setImageModel(e.target.value as any)}
                   >
@@ -854,7 +854,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   Proporção
                   <select
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={imageAspect}
                     onChange={(e) => setImageAspect(e.target.value as any)}
                   >
@@ -870,7 +870,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                   <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                     Resolução
                     <select
-                      className="jarvis-input"
+                      className="calmon-input"
                       value={imageSize}
                       onChange={(e) => setImageSize(e.target.value as any)}
                     >
@@ -970,7 +970,7 @@ export const CreativeMediaStudioView: React.FC = () => {
           </form>
 
           {/* Galeria de Imagens */}
-          <div className="jarvis-settings-card" style={{ gap: '12px' }}>
+          <div className="calmon-settings-card" style={{ gap: '12px' }}>
             <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               Galeria de Imagens Geradas ({images.length})
             </h3>
@@ -998,7 +998,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 {images.map((img) => (
                   <article
                     key={img.id}
-                    className="jarvis-settings-subcard"
+                    className="calmon-settings-subcard"
                     style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '10px' }}
                   >
                     <img
@@ -1039,7 +1039,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <a
                           href={img.dataUrl}
-                          download={`jarvis-${img.id}.png`}
+                          download={`calmon-${img.id}.png`}
                           className="btn btn-secondary btn-sm"
                         >
                           <Download size={13} />
@@ -1066,7 +1066,7 @@ export const CreativeMediaStudioView: React.FC = () => {
       {/* ================= ABA 3: DIRETOR DE VÍDEOS (GEMINI OMNI FLASH) ================= */}
       {activeTab === 'videos' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          <form onSubmit={handleGenerateVideo} className="jarvis-settings-card" style={{ gap: '14px' }}>
+          <form onSubmit={handleGenerateVideo} className="calmon-settings-card" style={{ gap: '14px' }}>
             <div>
               <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                 Diretor de Vídeos — Enzo (@enzo · Gemini Omni Flash)
@@ -1077,7 +1077,7 @@ export const CreativeMediaStudioView: React.FC = () => {
             </div>
 
             <textarea
-              className="jarvis-input"
+              className="calmon-input"
               rows={3}
               aria-label="Descrição do vídeo"
               placeholder="Descreva a cena e o movimento de câmera: ex. Drone sobrevoando uma praia brasileira ao amanhecer com ondas suaves e luz dourada cinematográfica"
@@ -1090,7 +1090,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   Modelo de Vídeo
                   <select
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={videoModel}
                     onChange={(e) => setVideoModel(e.target.value)}
                   >
@@ -1112,7 +1112,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   Formato
                   <select
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={videoAspect}
                     onChange={(e) => setVideoAspect(e.target.value as any)}
                   >
@@ -1124,7 +1124,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   Duração
                   <select
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={videoDuration}
                     onChange={(e) => setVideoDuration(e.target.value as any)}
                   >
@@ -1137,7 +1137,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   Resolução
                   <select
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={videoResolution}
                     onChange={(e) => setVideoResolution(e.target.value as any)}
                   >
@@ -1229,7 +1229,7 @@ export const CreativeMediaStudioView: React.FC = () => {
           </form>
 
           {/* Fila e Galeria de Vídeos */}
-          <div className="jarvis-settings-card" style={{ gap: '12px' }}>
+          <div className="calmon-settings-card" style={{ gap: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                 Vídeos & Fila de Renderização ({videos.length})
@@ -1264,7 +1264,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                 {videos.map((job) => (
                   <article
                     key={job.id}
-                    className="jarvis-settings-subcard"
+                    className="calmon-settings-subcard"
                     style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
@@ -1321,7 +1321,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                       <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                         <input
                           type="text"
-                          className="jarvis-input"
+                          className="calmon-input"
                           placeholder="Como a cena deve continuar? (+5s)"
                           value={extensionPrompt}
                           onChange={(e) => setExtensionPrompt(e.target.value)}
@@ -1342,7 +1342,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                         {job.status === 'completed' && job.videoUrl && (
                           <a
                             href={job.videoUrl}
-                            download={`jarvis-${job.id}.mp4`}
+                            download={`calmon-${job.id}.mp4`}
                             className="btn btn-secondary btn-sm"
                           >
                             <Download size={13} />

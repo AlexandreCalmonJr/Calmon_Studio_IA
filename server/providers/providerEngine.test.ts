@@ -103,7 +103,7 @@ test('maskApiKey conceals key body and validateProviderBaseUrl blocks SSRF/HTTP 
 });
 
 test('SQLite provider_vault_keys persists encrypted secrets with per-user isolation', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-vault-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-vault-test-'));
   const store = createLocalSqliteBrainStore({ dataDir: tmpDir });
   try {
     const encrypted = encryptProviderSecret('sk-openai-test-99998888');

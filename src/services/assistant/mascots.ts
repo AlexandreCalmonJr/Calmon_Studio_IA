@@ -94,7 +94,7 @@ export const MASCOT_CATALOG: MascotPreset[] = [
 ];
 
 export const MASCOT_COLOR_PALETTE: Array<{ label: string; value: string }> = [
-  { label: 'Laranja JARVIS', value: '#f97316' },
+  { label: 'Laranja calmon', value: '#f97316' },
   { label: 'Esmeralda', value: '#10b981' },
   { label: 'Azul Celeste', value: '#38bdf8' },
   { label: 'Coral Criativo', value: '#fb7185' },

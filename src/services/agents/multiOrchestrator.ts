@@ -117,7 +117,7 @@ export function detectInvokedAgents(
   };
 
   for (const agent of catalog) {
-    if (agent.role === 'jarvis_master') continue;
+    if (agent.role === 'calmon_master') continue;
     const handle = normalizeToken(agent.handle || '').replace(/^@/, '');
     const proper = normalizeToken(agent.proper_name || '');
 
@@ -183,11 +183,11 @@ export function planMultiAgentExecution(
   }
 
   if (invoked.length === 0) {
-    const master = catalog.find((a) => a.role === 'jarvis_master') || {
-      role: 'jarvis_master',
+    const master = catalog.find((a) => a.role === 'calmon_master') || {
+      role: 'calmon_master',
       name: `${assistantName} Maestro`,
       proper_name: assistantName,
-      handle: `@${normalizeToken(assistantName) || 'jarvis'}`,
+      handle: `@${normalizeToken(assistantName) || 'calmon'}`,
     };
     invoked = [master];
   }
@@ -322,7 +322,7 @@ export function parseWorkflowPromptToGraph(prompt: string): GeneratedWorkflowDra
   }
   if (specialists.length === 0) {
     specialists.push({
-      role: 'jarvis_master',
+      role: 'calmon_master',
       title: 'Calmon IA · Maestro',
       subtitle: 'Processa o pedido e sintetiza entregas',
     });

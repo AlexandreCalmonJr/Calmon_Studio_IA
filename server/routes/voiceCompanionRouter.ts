@@ -62,7 +62,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
 
   // --- VOZ "EI [NOME]" & BRIEFING DIÁRIO ---
   router.get('/voice/briefing', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
     const profile = user ? userProfiles.get(user.username) : undefined;
     const assistantName = String(profile?.assistantName || 'Calmon IA');
     const userName = String(profile?.displayName || user?.display_name || 'Você');
@@ -108,7 +108,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
       return;
     }
 
-    const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
     const profile = user ? userProfiles.get(user.username) : undefined;
     const assistantName = String(profile?.assistantName || 'Calmon IA');
     const userName = String(profile?.displayName || user?.display_name || 'Você');
@@ -444,8 +444,8 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
   });
 
   router.post('/companion/heartbeat', (req: Request, res: Response) => {
-    const code = String(req.body?.pairing_code || req.headers['x-jarvis-pairing-code'] || '').trim().toUpperCase();
-    const deviceToken = String(req.body?.device_token || req.headers['x-jarvis-device-token'] || '').trim();
+    const code = String(req.body?.pairing_code || req.headers['x-calmon-pairing-code'] || '').trim().toUpperCase();
+    const deviceToken = String(req.body?.device_token || req.headers['x-calmon-device-token'] || '').trim();
     const session = getSessionFromReq(req);
     const hasValidPairingCode =
       Boolean(code) &&
@@ -536,7 +536,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
     serverState.remoteCommands.unshift(record);
 
     recordAuditEntry({
-      actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
+      actor: (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin',
       action: 'companion.remote_command',
       resource: device.name,
       status: sensitive ? 'warning' : 'success',
@@ -592,7 +592,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
       deviceName,
     });
     res.json({
-      filename: 'jarvis-companion.mjs',
+      filename: 'calmon-companion.mjs',
       script,
       pairing_code: serverState.currentPairingCode,
     });

@@ -58,7 +58,7 @@ function makeTempDir(prefix: string): string {
 }
 
 test('LocalConfinedStorageAdapter stores/retrieves with SHA-256 and blocks path traversal', async () => {
-  const tempDir = makeTempDir('jarvis-storage-');
+  const tempDir = makeTempDir('calmon-storage-');
   try {
     const adapter = new LocalConfinedStorageAdapter(path.join(tempDir, 'artifacts'));
     const receipt = await adapter.putObject({
@@ -87,7 +87,7 @@ test('LocalConfinedStorageAdapter stores/retrieves with SHA-256 and blocks path 
 });
 
 test('Database adapters report SQLite WAL diagnostics and mask Postgres credentials', async () => {
-  const tempDir = makeTempDir('jarvis-db-adapter-');
+  const tempDir = makeTempDir('calmon-db-adapter-');
   try {
     const store = createLocalSqliteBrainStore({ dataDir: tempDir });
     const sqliteAdapter = new SqliteHubRepositoryAdapter(store);
@@ -97,31 +97,31 @@ test('Database adapters report SQLite WAL diagnostics and mask Postgres credenti
     assert.ok(sqliteAdapter.getPgVectorSchemaDdl().includes('USING hnsw'));
     assert.ok(POSTGRES_PGVECTOR_DDL.includes('CREATE EXTENSION IF NOT EXISTS vector'));
 
-    const masked = parseMaskedPostgresUrl('postgres://secretuser:superpass@db.internal.local:5432/jarvis_prod');
+    const masked = parseMaskedPostgresUrl('postgres://secretuser:superpass@db.internal.local:5432/calmon_prod');
     assert.ok(masked);
-    assert.equal(masked.masked, 'postgresql://***@db.internal.local:5432/jarvis_prod');
+    assert.equal(masked.masked, 'postgresql://***@db.internal.local:5432/calmon_prod');
     assert.ok(!masked.masked.includes('superpass'));
 
-    const parsedLocalPg = parseMaskedPostgresUrl('postgres://secretuser:superpass@127.0.0.1:5432/jarvis_prod');
+    const parsedLocalPg = parseMaskedPostgresUrl('postgres://secretuser:superpass@127.0.0.1:5432/calmon_prod');
     assert.ok(parsedLocalPg);
     const pgAdapter = new PostgresHubRepositoryAdapter(store, parsedLocalPg);
     const pgDiag = await pgAdapter.getDiagnostics(false);
     assert.equal(pgDiag.active_engine, 'postgres_pgvector');
     assert.equal(pgDiag.postgres_configured, true);
-    assert.equal(pgDiag.postgres_host_masked, 'postgresql://***@127.0.0.1:5432/jarvis_prod');
+    assert.equal(pgDiag.postgres_host_masked, 'postgresql://***@127.0.0.1:5432/calmon_prod');
 
     const s3DiagStandby = new S3CompatibleStorageAdapter({
       provider: 's3',
-      bucket: 'jarvis-artifacts-prod',
+      bucket: 'calmon-artifacts-prod',
       endpoint: 'https://s3.us-east-1.amazonaws.com',
       localCacheDir: path.join(tempDir, 's3_fallback'),
     }).getDiagnostics();
     assert.equal(s3DiagStandby.multi_replica_ready, false);
-    assert.equal(s3DiagStandby.bucket, 'jarvis-artifacts-prod');
+    assert.equal(s3DiagStandby.bucket, 'calmon-artifacts-prod');
 
     const s3DiagReady = new S3CompatibleStorageAdapter({
       provider: 's3',
-      bucket: 'jarvis-artifacts-prod',
+      bucket: 'calmon-artifacts-prod',
       endpoint: 'https://s3.us-east-1.amazonaws.com',
       localCacheDir: path.join(tempDir, 's3_fallback'),
       accessKeyId: 'test-access-key',
@@ -136,7 +136,7 @@ test('Database adapters report SQLite WAL diagnostics and mask Postgres credenti
 });
 
 test('PluggableSandboxRunner executes allowlisted binaries and blocks dangerous commands with audit log', async () => {
-  const tempDir = makeTempDir('jarvis-sandbox-');
+  const tempDir = makeTempDir('calmon-sandbox-');
   try {
     const store = createLocalSqliteBrainStore({ dataDir: tempDir });
     const runner = new PluggableSandboxRunner(store, path.join(tempDir, 'sandbox_workspaces'));
@@ -197,7 +197,7 @@ test('validateMcpHttpEndpoint & validateMcpStdioCommand block SSRF, private IPs,
 });
 
 test('McpRuntimeSupervisor performs real JSON-RPC 2.0 discoverTools and invokeTool over HTTP and stdio', async () => {
-  const tempDir = makeTempDir('jarvis-mcp-rpc-');
+  const tempDir = makeTempDir('calmon-mcp-rpc-');
   const httpServer = http.createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => {
@@ -325,7 +325,7 @@ test('McpRuntimeSupervisor performs real JSON-RPC 2.0 discoverTools and invokeTo
 });
 
 test('PersistentSchedulerService 24/7 daemon, ChannelGatewayService outbound replies, and DurableRunEngine real checkpoint continuation', async () => {
-  const tempDir = makeTempDir('jarvis-eco-');
+  const tempDir = makeTempDir('calmon-eco-');
   try {
     const store = createLocalSqliteBrainStore({ dataDir: tempDir });
     const storage = new LocalConfinedStorageAdapter(path.join(tempDir, 'artifacts'));
@@ -482,7 +482,7 @@ test('PersistentSchedulerService 24/7 daemon, ChannelGatewayService outbound rep
 });
 
 test('Priority 2 — Docker Ephemeral Sandbox builds hardened args, validates image, probes daemon, and executes isolated container', async () => {
-  const tempDir = makeTempDir('jarvis-docker-sandbox-');
+  const tempDir = makeTempDir('calmon-docker-sandbox-');
   try {
     assert.equal(resolveSafeDockerImage('python:3.12-slim'), 'python:3.12-slim');
     assert.equal(resolveSafeDockerImage('ghcr.io/org/sandbox-box:2.1.0'), 'ghcr.io/org/sandbox-box:2.1.0');
@@ -560,7 +560,7 @@ test('Priority 2 — Docker Ephemeral Sandbox builds hardened args, validates im
 });
 
 test('Priority 2 — Redis RESP2 wire protocol executes PING, AUTH, SELECT, distributed NX lock, LPUSH/LTRIM, and DEL against real TCP server', async () => {
-  const tempDir = makeTempDir('jarvis-redis-resp2-');
+  const tempDir = makeTempDir('calmon-redis-resp2-');
   const receivedCommands: string[][] = [];
 
   // Mock RESP2 TCP server
@@ -632,9 +632,9 @@ test('Priority 2 — Redis RESP2 wire protocol executes PING, AUTH, SELECT, dist
 
     assert.ok(receivedCommands.some((c) => c[0] === 'AUTH' && c[1] === 'testpass123'));
     assert.ok(receivedCommands.some((c) => c[0] === 'SELECT' && c[1] === '2'));
-    assert.ok(receivedCommands.some((c) => c[0] === 'SET' && c[1] === 'jarvis:lock:lane:sess_redis_01' && c[3] === 'NX'));
-    assert.ok(receivedCommands.some((c) => c[0] === 'LPUSH' && c[1] === 'jarvis:lane:history'));
-    assert.ok(receivedCommands.some((c) => c[0] === 'DEL' && c[1] === 'jarvis:lock:lane:sess_redis_01'));
+    assert.ok(receivedCommands.some((c) => c[0] === 'SET' && c[1] === 'calmon:lock:lane:sess_redis_01' && c[3] === 'NX'));
+    assert.ok(receivedCommands.some((c) => c[0] === 'LPUSH' && c[1] === 'calmon:lane:history'));
+    assert.ok(receivedCommands.some((c) => c[0] === 'DEL' && c[1] === 'calmon:lock:lane:sess_redis_01'));
 
     store.close();
   } finally {
@@ -644,7 +644,7 @@ test('Priority 2 — Redis RESP2 wire protocol executes PING, AUTH, SELECT, dist
 });
 
 test('Priority 2 — S3/MinIO AWS Signature V4 performs real signed HEAD/PUT/GET/DELETE and blocks cloud metadata endpoints', async () => {
-  const tempDir = makeTempDir('jarvis-s3-sigv4-');
+  const tempDir = makeTempDir('calmon-s3-sigv4-');
   const objects = new Map<string, Buffer>();
   const signedAuthHeaders: string[] = [];
 
@@ -705,7 +705,7 @@ test('Priority 2 — S3/MinIO AWS Signature V4 performs real signed HEAD/PUT/GET
     // Deterministic AWS SigV4 header shape
     const sigHeaders = signAwsV4Request({
       method: 'PUT',
-      url: new URL('https://minio.local:9000/jarvis-bucket/u1/r1/report.md'),
+      url: new URL('https://minio.local:9000/calmon-bucket/u1/r1/report.md'),
       region: 'sa-east-1',
       accessKeyId: 'AKIAEXAMPLE',
       secretAccessKey: 'SECRETEXAMPLE',
@@ -724,7 +724,7 @@ test('Priority 2 — S3/MinIO AWS Signature V4 performs real signed HEAD/PUT/GET
     const localCacheDir = path.join(tempDir, 's3_cache');
     const adapter = new S3CompatibleStorageAdapter({
       provider: 'minio',
-      bucket: 'jarvis-prod',
+      bucket: 'calmon-prod',
       endpoint: `http://127.0.0.1:${addr.port}`,
       region: 'us-east-1',
       localCacheDir,
@@ -769,7 +769,7 @@ test('Priority 2 — S3/MinIO AWS Signature V4 performs real signed HEAD/PUT/GET
 });
 
 test('Priority 2 — PostgresHubRepositoryAdapter executes parameterized SQL, schema DDL, and pgvector cosine search', async () => {
-  const tempDir = makeTempDir('jarvis-pg-adapter-');
+  const tempDir = makeTempDir('calmon-pg-adapter-');
   try {
     assert.equal(formatPgVectorLiteral([0.1, Number.NaN, -0.5, Number.POSITIVE_INFINITY]), '[0.100000,0,-0.500000,0]');
 
@@ -896,7 +896,7 @@ test('Priority 2 — PostgresHubRepositoryAdapter executes parameterized SQL, sc
     };
 
     const store = createLocalSqliteBrainStore({ dataDir: tempDir });
-    const parsed = parseMaskedPostgresUrl('postgresql://jarvis:supersecret@pg.internal:5432/jarvis_hub');
+    const parsed = parseMaskedPostgresUrl('postgresql://calmon:supersecret@pg.internal:5432/calmon_hub');
     assert.ok(parsed);
 
     const adapter = new PostgresHubRepositoryAdapter(store, parsed, { poolFactory: () => mockPool });

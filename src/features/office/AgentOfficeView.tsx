@@ -22,7 +22,7 @@ import {
   fetchOfficeLiveState,
   startOfficeRoundtable,
   LiveOfficeAgentStatus,
-  subscribeJarvisRealtime,
+  subscribecalmonRealtime,
 } from '../../api';
 import type { RoundtableSession } from '../../../server/studios/artifactEngine';
 import { getAgentLabel, getModelLabel, humanizeLabel } from '../../types';
@@ -191,7 +191,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
 
   // Subscribe to real-time WebSocket movements and roundtable broadcasts
   useEffect(() => {
-    const unsubscribe = subscribeJarvisRealtime((event) => {
+    const unsubscribe = subscribecalmonRealtime((event) => {
       const data = event.payload || {};
       if (event.type === 'office_agent_event' && data.agent_role) {
         setLiveStatuses((prev) => {
@@ -234,7 +234,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
     }
     if (picked.length < 6) {
       for (const ag of agents) {
-        if (ag.id !== 'jarvis_master' && !picked.some((p) => p.id === ag.id)) {
+        if (ag.id !== 'calmon_master' && !picked.some((p) => p.id === ag.id)) {
           picked.push(ag);
         }
         if (picked.length >= 8) break;
@@ -286,10 +286,10 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
 
   const roundtableActiveRoles = useMemo(() => {
     if (runningRoundtable) {
-      return ['jarvis_master', ...selectedParticipantRoles];
+      return ['calmon_master', ...selectedParticipantRoles];
     }
     if (activeRoundtable) {
-      return ['jarvis_master', ...activeRoundtable.participants.map((p) => p.role)];
+      return ['calmon_master', ...activeRoundtable.participants.map((p) => p.role)];
     }
     return [];
   }, [runningRoundtable, activeRoundtable, selectedParticipantRoles]);
@@ -324,32 +324,32 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
   const statusMap = useMemo(() => new Map(liveStatuses.map((s) => [s.agent_role, s])), [liveStatuses]);
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         variant="flat"
         title="Escritório Isométrico Vivo"
         subtitle={`Acompanhe os especialistas se movendo em tempo real e convoque a Mesa Redonda com ${assistantName}.`}
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <div className="jarvis-segmented">
+            <div className="calmon-segmented">
               <button
                 type="button"
                 onClick={() => setOfficeMode('canvas')}
-                className={`jarvis-segmented-btn ${officeMode === 'canvas' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${officeMode === 'canvas' ? 'is-active' : ''}`}
               >
                 Isométrico
               </button>
               <button
                 type="button"
                 onClick={() => setOfficeMode('both')}
-                className={`jarvis-segmented-btn ${officeMode === 'both' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${officeMode === 'both' ? 'is-active' : ''}`}
               >
                 Completo
               </button>
               <button
                 type="button"
                 onClick={() => setOfficeMode('desks')}
-                className={`jarvis-segmented-btn ${officeMode === 'desks' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${officeMode === 'desks' ? 'is-active' : ''}`}
               >
                 Estações
               </button>
@@ -378,7 +378,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
       {agents.length > 0 && (
         <>
           {/* Resumo Rápido do Escritório */}
-          <div className="jarvis-quick-launch-grid" aria-label="Resumo do escritório">
+          <div className="calmon-quick-launch-grid" aria-label="Resumo do escritório">
             <div className="glass-card" style={{ padding: '14px 16px' }}>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Especialistas no escritório</div>
               <div className="tabular-nums" style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '4px' }}>
@@ -407,7 +407,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
 
           {/* Grade principal: Canvas Isométrico + Painel Mesa Redonda ao Vivo */}
           {(officeMode === 'canvas' || officeMode === 'both') && (
-            <div className="jarvis-office-grid">
+            <div className="calmon-office-grid">
               <AgentOfficeCanvas
                 agents={agents}
                 onSelectAgent={handleOpenDrawer}
@@ -457,7 +457,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                     value={roundtableTopic}
                     onChange={(e) => setRoundtableTopic(e.target.value)}
                     placeholder="Ex.: Definir arquitetura segura para o aplicativo com IA híbrida e slides executivos"
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ width: '100%', resize: 'vertical', fontSize: '0.82rem', padding: '9px 11px' }}
                   />
 
@@ -629,7 +629,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                         style={{ justifyContent: 'space-between', border: '1px solid var(--border-subtle)', padding: '6px 8px' }}
                       >
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rt.topic}</span>
-                        <span className="jarvis-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                        <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
                           {rt.turns.length} votos
                         </span>
                       </button>
@@ -701,7 +701,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                         }}
                       >
                         <span style={{ fontSize: '0.84rem', fontWeight: 700, color: dept.color }}>{dept.name}</span>
-                        <span className="jarvis-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                        <span className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                           {deptAgents.length} agentes
                         </span>
                       </div>
@@ -715,7 +715,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                               type="button"
                               key={agent.id}
                               onClick={() => handleOpenDrawer(agent)}
-                              className="jarvis-choice-card"
+                              className="calmon-choice-card"
                               style={{ alignItems: 'center', textAlign: 'center', position: 'relative', padding: '10px 8px' }}
                             >
                               <div
@@ -852,7 +852,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
               <span>{selectedAgent.isReadOnly ? 'Somente leitura' : 'Leitura e escrita'}</span>
               <span>·</span>
-              <span className="jarvis-tabular">{selectedAgent.tools.length} ferramentas</span>
+              <span className="calmon-tabular">{selectedAgent.tools.length} ferramentas</span>
             </div>
 
             {canManageAgents && (
@@ -863,7 +863,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                 {keyVaultError && <div role="alert" style={{ color: 'var(--danger-color)', fontSize: '0.76rem' }}>{keyVaultError}</div>}
                 <select
                   id="office-key-select"
-                  className="jarvis-input"
+                  className="calmon-input"
                   value={activeKeySelection}
                   onChange={(e) => setActiveKeySelection(e.target.value)}
                   style={{ fontSize: '0.82rem', padding: '8px 10px' }}

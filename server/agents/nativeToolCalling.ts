@@ -27,7 +27,7 @@ export interface NativeToolExecutionResult {
   data: Record<string, unknown>;
 }
 
-const BLOCKED_PATH_SEGMENTS = new Set(['.git', 'node_modules', '.jarvis-brain', '.env']);
+const BLOCKED_PATH_SEGMENTS = new Set(['.git', 'node_modules', '.calmon-brain', '.env']);
 
 /**
  * Resolve caminho estritamente confinado ao workspaceRoot, bloqueando path traversal e segredos.

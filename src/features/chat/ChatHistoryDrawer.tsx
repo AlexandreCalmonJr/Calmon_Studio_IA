@@ -22,7 +22,7 @@ export interface LocalSessionMeta {
   messageCount: number;
 }
 
-export const STORAGE_CATALOG_KEY = 'jarvis_sessions_catalog_v1';
+export const STORAGE_CATALOG_KEY = 'calmon_sessions_catalog_v1';
 export const MAX_PERSISTED_MESSAGES_PER_SESSION = 100;
 export const MAX_PERSISTED_CATALOG_ITEMS = 60;
 
@@ -97,7 +97,7 @@ export function pruneOldestLocalSessions(
       for (const session of sorted) {
         if (session.id !== keepSessionId && pruned < countToPrune) {
           try {
-            localStorage.removeItem(getAccountStorageKey(`jarvis_session_messages_${session.id}`));
+            localStorage.removeItem(getAccountStorageKey(`calmon_session_messages_${session.id}`));
           } catch {
             // ignore
           }
@@ -123,8 +123,8 @@ export function pruneOldestLocalSessions(
     if (pruned < countToPrune && typeof localStorage !== 'undefined') {
       try {
         const accountSuffix = getAccountStorageKey('__probe__').slice('__probe__'.length);
-        const prefix = 'jarvis_session_messages_';
-        const activeKey = keepSessionId ? getAccountStorageKey(`jarvis_session_messages_${keepSessionId}`) : null;
+        const prefix = 'calmon_session_messages_';
+        const activeKey = keepSessionId ? getAccountStorageKey(`calmon_session_messages_${keepSessionId}`) : null;
         const keysToRemove: string[] = [];
 
         for (let i = 0; i < localStorage.length; i++) {
@@ -166,7 +166,7 @@ export function saveLocalSessionsCatalog(catalog: LocalSessionMeta[]): void {
       for (const d of dropped) {
         if (d && d.id) {
           try {
-            localStorage.removeItem(getAccountStorageKey(`jarvis_session_messages_${d.id}`));
+            localStorage.removeItem(getAccountStorageKey(`calmon_session_messages_${d.id}`));
           } catch {
             // ignore
           }
@@ -192,7 +192,7 @@ export function saveLocalSessionsCatalog(catalog: LocalSessionMeta[]): void {
 
 export function saveSessionMessagesLocally(sessionId: string, messages: ChatMessage[]): boolean {
   if (!sessionId) return false;
-  const storageKey = getAccountStorageKey(`jarvis_session_messages_${sessionId}`);
+  const storageKey = getAccountStorageKey(`calmon_session_messages_${sessionId}`);
   let messagesToSave = clampMessagesForPersistence(messages, MAX_PERSISTED_MESSAGES_PER_SESSION);
 
   // Tentativa primária: salvar respeitando o teto de 100 mensagens
@@ -262,7 +262,7 @@ export function saveSessionMessagesLocally(sessionId: string, messages: ChatMess
 
 export function getSessionMessagesLocally(sessionId: string): ChatMessage[] | null {
   try {
-    const raw = localStorage.getItem(getAccountStorageKey(`jarvis_session_messages_${sessionId}`));
+    const raw = localStorage.getItem(getAccountStorageKey(`calmon_session_messages_${sessionId}`));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -275,7 +275,7 @@ export function getSessionMessagesLocally(sessionId: string): ChatMessage[] | nu
 
 export function removeSessionLocally(sessionId: string): void {
   try {
-    localStorage.removeItem(getAccountStorageKey(`jarvis_session_messages_${sessionId}`));
+    localStorage.removeItem(getAccountStorageKey(`calmon_session_messages_${sessionId}`));
     const cat = getLocalSessionsCatalog().filter((s) => s.id !== sessionId);
     saveLocalSessionsCatalog(cat);
   } catch (e) {
@@ -473,7 +473,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               timestamp: time,
             });
             reconstructed.push({
-              sender: 'jarvis',
+              sender: 'calmon',
               text: t.state?.final_summary || 'Tarefa concluída.',
               taskData: t.state,
               timestamp: time,

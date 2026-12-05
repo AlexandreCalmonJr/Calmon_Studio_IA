@@ -224,8 +224,8 @@ export function buildApiRouter(options?: {
               proper_name: a.name,
               handle: a.handle || `@${a.role}`,
               category: 'specialist',
-              mission: a.description || 'Agente migrado via .jarvis-pack.',
-              description: a.description || 'Agente migrado via .jarvis-pack.',
+              mission: a.description || 'Agente migrado via .calmon-pack.',
+              description: a.description || 'Agente migrado via .calmon-pack.',
               system_prompt: a.system_prompt || 'Responda sempre em português do Brasil com clareza.',
               preferred_model: 'gemini-2.5-flash',
               routing_policy: 'auto_hybrid',
@@ -252,8 +252,8 @@ export function buildApiRouter(options?: {
               name: s.name,
               version: '1.0.0',
               origin: 'custom',
-              license: 'JARVIS Pack',
-              description: s.description || 'Habilidade migrada via .jarvis-pack.',
+              license: 'calmon Pack',
+              description: s.description || 'Habilidade migrada via .calmon-pack.',
               domain: s.domain || 'geral',
               allowed_tools: ['read_file', 'web_search'],
               required_permissions: ['skills:read'],
@@ -272,7 +272,7 @@ export function buildApiRouter(options?: {
             serverState.savedWorkflows.unshift({
               id: w.id || `wf_pack_${Date.now().toString(36)}`,
               title: w.title,
-              description: w.description || 'Fluxo migrado via .jarvis-pack.',
+              description: w.description || 'Fluxo migrado via .calmon-pack.',
               schedule_cron: w.schedule_cron || '0 8 * * *',
               schedule_enabled: Boolean(w.schedule_enabled),
               nodes: Array.isArray(w.nodes) ? w.nodes : [],
@@ -328,7 +328,7 @@ let isShuttingDown = false;
 export async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  const trustProxyEnv = String(process.env.JARVIS_TRUST_PROXY || 'loopback').trim();
+  const trustProxyEnv = String(process.env.calmon_TRUST_PROXY || 'loopback').trim();
   app.set('trust proxy', trustProxyEnv === 'false' ? false : trustProxyEnv);
 
   // Hardening HTTP: headers em todas as respostas e gzip só para JSON grande.
@@ -450,7 +450,7 @@ export async function startServer() {
         const msg = JSON.parse(raw.toString('utf8')) as { type?: string; payload?: any };
         // Modo Live em tempo real: sessão, texto, barge-in, mute e modo.
         if (typeof msg?.type === 'string' && msg.type.startsWith('live.')) {
-          const sess = (ws as WebSocket & { jarvisSession?: SessionRecord }).jarvisSession;
+          const sess = (ws as WebSocket & { calmonSession?: SessionRecord }).calmonSession;
           void handleLiveMessage(ws, msg, {
             userId: String((sess as unknown as { userId?: string })?.userId || sess?.username || 'anonymous'),
             ownerUserId: String(sess?.username || (sess as unknown as { userId?: string })?.userId || 'anonymous'),
@@ -466,7 +466,7 @@ export async function startServer() {
                   'Content-Type': 'application/json',
                   ...(cookie ? { cookie } : {}),
                   // Token explícito evita o guard de CSRF em chamadas internas.
-                  ...(sess?.session_id ? { 'x-jarvis-session': sess.session_id } : {}),
+                  ...(sess?.session_id ? { 'x-calmon-session': sess.session_id } : {}),
                 },
                 body: JSON.stringify({ prompt, sessionId }),
                 signal,
@@ -478,13 +478,13 @@ export async function startServer() {
           return;
         }
         if (msg?.type === 'remote_input' && msg.payload) {
-          const sess = (ws as WebSocket & { jarvisSession?: SessionRecord }).jarvisSession;
+          const sess = (ws as WebSocket & { calmonSession?: SessionRecord }).calmonSession;
           if (!sess) return;
           void executeRemoteInput(msg.payload);
           return;
         }
         if (msg?.type === 'terminal_exec' && msg.payload) {
-          const sess = (ws as WebSocket & { jarvisSession?: SessionRecord }).jarvisSession;
+          const sess = (ws as WebSocket & { calmonSession?: SessionRecord }).calmonSession;
           if (!sess || sess.role !== 'admin') {
             ws.send(JSON.stringify({ type: 'terminal_error', error: 'Permissão administrativa necessária.' }));
             return;
@@ -548,7 +548,7 @@ export async function startServer() {
 
         wss.handleUpgrade(request, socket, head, (ws) => {
           if (upgradeCheck.session) {
-            (ws as WebSocket & { jarvisSession?: SessionRecord }).jarvisSession = upgradeCheck.session;
+            (ws as WebSocket & { calmonSession?: SessionRecord }).calmonSession = upgradeCheck.session;
           }
           wss.emit('connection', ws, request);
         });
@@ -559,7 +559,7 @@ export async function startServer() {
         socket.destroy();
       }
     } catch (err) {
-      console.error('[JARVIS WebSocket Upgrade Error]:', err);
+      console.error('[calmon WebSocket Upgrade Error]:', err);
       try {
         if (socket.writable) {
           socket.write('HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n');
@@ -591,7 +591,7 @@ export async function startServer() {
 
   const cliHost = parseCliOption('--host');
   const listenHost =
-    cliHost || process.env.HOST || (process.env.JARVIS_ALLOW_LAN === '1' ? '0.0.0.0' : '127.0.0.1');
+    cliHost || process.env.HOST || (process.env.calmon_ALLOW_LAN === '1' ? '0.0.0.0' : '127.0.0.1');
   const actualPort = await new Promise<number>((resolve) => {
     server.listen(listenPort, listenHost, () => {
       const addr = server.address();
@@ -704,7 +704,7 @@ if (isDirectRun()) {
       process.once('SIGTERM', shutdown);
     })
     .catch((err) => {
-      console.error('Failed to start JARVIS AI Hub server:', err);
+      console.error('Failed to start calmon AI Hub server:', err);
       process.exit(1);
     });
 }

@@ -291,7 +291,7 @@ test('markdownParser handles GFM tables, blockquotes, closed fences, and open st
 });
 
 test('agentsRouter persists agent config, skills, and routes to SQLite and rehydrates cleanly', async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-agent-runtime-'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-agent-runtime-'));
   const dbPath = path.join(tempDir, 'test.db');
   const store = createLocalSqliteBrainStore(dbPath);
 

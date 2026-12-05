@@ -66,7 +66,7 @@ export function normalizeAndroidAppId(raw: string): string {
     .filter(Boolean)
     .map((part) => (/^[a-z]/.test(part) ? part : `app${part}`));
   if (parts.length < 2) {
-    return 'br.jarvis.mobile';
+    return 'br.calmon.mobile';
   }
   return parts.slice(0, 4).join('.');
 }
@@ -80,7 +80,7 @@ export function validateBrainServerUrl(rawUrl: string): string {
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new Error('Endereço do servidor inválido. Use https://seu-jarvis.ts.net ou http://192.168.x.x:3000.');
+    throw new Error('Endereço do servidor inválido. Use https://seu-calmon.ts.net ou http://192.168.x.x:3000.');
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error('Somente conexões HTTP (rede local) ou HTTPS são permitidas.');
@@ -114,7 +114,7 @@ export function buildPairingQrPayload(input: {
   assistantName: string;
 }): string {
   return JSON.stringify({
-    protocol: 'jarvis-mobile-pair/v1',
+    protocol: 'calmon-mobile-pair/v1',
     brain: input.brainName,
     assistant: input.assistantName,
     server: input.serverUrl,
@@ -305,7 +305,7 @@ export function buildAndroidMobilePreviewHtml(config: AndroidMobileConfig): stri
   <script>
     const brains = [
       { label: ${JSON.stringify(config.brainName || 'Cérebro Casa · Local')}, url: ${JSON.stringify(config.serverUrl || 'http://192.168.1.50:3000')} },
-      { label: 'Cérebro Docker · Servidor', url: 'https://jarvis-casa.ts.net' },
+      { label: 'Cérebro Docker · Servidor', url: 'https://calmon-casa.ts.net' },
       { label: 'Modo Offline (Fila Local)', url: 'sqlite://local-cache' }
     ];
     let brainIdx = 0;
@@ -483,14 +483,14 @@ export default config;
     ? `
         <!-- Widget na tela inicial do Android: 1 toque para falar com ${escapeXml(assistantName)} -->
         <receiver
-            android:name=".JarvisVoiceWidgetProvider"
+            android:name=".calmonVoiceWidgetProvider"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/jarvis_voice_widget_info" />
+                android:resource="@xml/calmon_voice_widget_info" />
         </receiver>`
     : '';
 
@@ -563,7 +563,7 @@ import android.widget.RemoteViews
 /**
  * Widget oficial de tela inicial: abre o ${assistantName} Mobile já ouvindo voz imediatamente.
  */
-class JarvisVoiceWidgetProvider : AppWidgetProvider() {
+class calmonVoiceWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -572,7 +572,7 @@ class JarvisVoiceWidgetProvider : AppWidgetProvider() {
         for (appWidgetId in appWidgetIds) {
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
-                data = Uri.parse("jarvis://voice/listen")
+                data = Uri.parse("calmon://voice/listen")
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val pendingIntent = PendingIntent.getActivity(
@@ -581,8 +581,8 @@ class JarvisVoiceWidgetProvider : AppWidgetProvider() {
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val views = RemoteViews(context.packageName, R.layout.jarvis_voice_widget).apply {
-                setOnClickPendingIntent(R.id.jarvis_widget_root, pendingIntent)
+            val views = RemoteViews(context.packageName, R.layout.calmon_voice_widget).apply {
+                setOnClickPendingIntent(R.id.calmon_widget_root, pendingIntent)
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
@@ -592,7 +592,7 @@ class JarvisVoiceWidgetProvider : AppWidgetProvider() {
 
   const voiceWidgetLayoutXml = `<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/jarvis_widget_root"
+    android:id="@+id/calmon_widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#121622"
@@ -635,7 +635,7 @@ class JarvisVoiceWidgetProvider : AppWidgetProvider() {
 </LinearLayout>
 `;
 
-  const githubActionsYml = `name: Build JARVIS Mobile Android (APK & AAB)
+  const githubActionsYml = `name: Build calmon Mobile Android (APK & AAB)
 
 on:
   workflow_dispatch:
@@ -680,7 +680,7 @@ jobs:
       - name: Upload APK & AAB artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: jarvis-mobile-android
+          name: calmon-mobile-android
           path: |
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab
@@ -750,7 +750,7 @@ No Android Studio:
 
 ## Criando sua chave de assinatura (fora do Git)
 \`\`\`bash
-keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias jarvis-release
+keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias calmon-release
 \`\`\`
 Nunca salve a senha ou o arquivo \`.jks\` dentro de repositórios públicos — use GitHub Secrets no workflow \`.github/workflows/android-release.yml\`.
 `;
@@ -781,13 +781,13 @@ Nunca salve a senha ou o arquivo \`.jks\` dentro de repositórios públicos — 
       content: networkSecurityXml,
     },
     {
-      path: `android-overlay/app/src/main/java/${packagePath}/JarvisVoiceWidgetProvider.kt`,
+      path: `android-overlay/app/src/main/java/${packagePath}/calmonVoiceWidgetProvider.kt`,
       language: 'kotlin',
       description: 'Widget Kotlin na tela inicial do Android para abrir ouvindo voz em 1 toque',
       content: voiceWidgetKt,
     },
     {
-      path: 'android-overlay/app/src/main/res/layout/jarvis_voice_widget.xml',
+      path: 'android-overlay/app/src/main/res/layout/calmon_voice_widget.xml',
       language: 'xml',
       description: 'Layout visual Obsidian & Laranja do Widget de voz na tela inicial',
       content: voiceWidgetLayoutXml,

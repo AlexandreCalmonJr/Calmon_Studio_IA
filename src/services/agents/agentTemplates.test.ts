@@ -88,8 +88,8 @@ test('buildInstallPayloadFromTemplate embeds selected skills and tools cleanly',
   assert.ok(payload.system_prompt?.includes(lucas.skills[0].name));
 });
 
-test('canUninstallAgent protects only jarvis_master and allows uninstalling any other agent', () => {
-  assert.equal(canUninstallAgent({ role: 'jarvis_master' }), false);
+test('canUninstallAgent protects only calmon_master and allows uninstalling any other agent', () => {
+  assert.equal(canUninstallAgent({ role: 'calmon_master' }), false);
   assert.equal(canUninstallAgent({ role: 'sentinel_security' }), true);
   assert.equal(canUninstallAgent({ role: 'english_tutor' }), true);
   assert.equal(canUninstallAgent({ role: 'chef_nutricao' }), true);
