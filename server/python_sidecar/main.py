@@ -56,7 +56,7 @@ def _expected_token() -> str:
         return from_env
     token_file = (
         Path(__file__).resolve().parents[2]
-        / ".jarvis-brain"
+        / ".calmon-brain"
         / "python-worker"
         / ".worker-token"
     )

@@ -161,7 +161,7 @@ export const AgentModelRecommendationsPanel: React.FC<AgentModelRecommendationsP
             </label>
             <span style={{ fontSize: '0.69rem', color: 'var(--text-muted)' }}>{rec.description}</span>
             <select
-              className="jarvis-input"
+              className="calmon-input"
               disabled={!enabledCats[rec.category]}
               value={selectedModels[rec.category] || rec.recommendedModel}
               onChange={(e) =>

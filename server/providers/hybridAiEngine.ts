@@ -1283,7 +1283,7 @@ export async function searchRealHuggingFace(
     const res = await fetchWithTimeout(
       url,
       {
-        headers: { Accept: 'application/json', 'User-Agent': 'jarvis-ai-hub' },
+        headers: { Accept: 'application/json', 'User-Agent': 'calmon-ai-hub' },
       },
       3500
     );

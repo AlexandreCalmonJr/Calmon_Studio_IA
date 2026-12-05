@@ -58,14 +58,14 @@ test('SessionLaneQueue executes same-session jobs strictly in FIFO order', async
 });
 
 test('resolveConfinedPath blocks directory traversal outside workspace root', () => {
-  const base = path.resolve(os.tmpdir(), 'jarvis-confined-test');
+  const base = path.resolve(os.tmpdir(), 'calmon-confined-test');
   const safe = resolveConfinedPath(base, 'default', 'MEMORY.md');
   assert.ok(safe.startsWith(base + path.sep));
   assert.throws(() => resolveConfinedPath(base, '..', '..', 'etc', 'passwd'));
 });
 
 test('Isolated workspaces, live Python 3.11 hybrid FTS5+Vector RRF search, Hermes facts, and MCP registry', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-polyglot-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-polyglot-'));
   const store = createLocalSqliteBrainStore({ dataDir: tmpDir });
   const py = createPythonWorkerBridge();
 

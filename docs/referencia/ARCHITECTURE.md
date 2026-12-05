@@ -1,4 +1,4 @@
-# JARVIS AI Hub — Documentação de Arquitetura do Sistema (`v3.0.1`)
+# calmon AI Hub — Documentação de Arquitetura do Sistema (`v3.0.1`)
 
 > Plataforma full-stack pessoal de orquestração multi-agente, engenharia de software, memória híbrida (FTS5 + vetores + Markdown editável), modelos locais e nuvem (BYOK criptografado), voz, PWA e microsserviços poliglotas.
 
@@ -11,9 +11,9 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 | Camada | Tecnologias | Responsabilidade |
 | :--- | :--- | :--- |
 | **Frontend (SPA + PWA)** | React 19, TypeScript 5.7, Vite 6, `vite-plugin-pwa`, Lucide Icons, Recharts, QRCode | Interface Obsidian Studio com 20+ módulos de domínio, streaming SSE/fetch, voz e instalação PWA. |
-| **Design System** | CSS puro com Custom Properties (`src/index.css`) — **Obsidian Studio** | Paleta escura cool-obsidian, acento único laranja JARVIS (`#f97316`), bordas hairline `1px` e tipografia tabular. |
+| **Design System** | CSS puro com Custom Properties (`src/index.css`) — **Obsidian Studio** | Paleta escura cool-obsidian, acento único laranja calmon (`#f97316`), bordas hairline `1px` e tipografia tabular. |
 | **Backend Principal ("Cérebro")** | Node.js 22+, Express 5, `tsx`, WebSockets (`ws`), `@google/genai`, `node:sqlite` | ~200 rotas `/api/v1/*`, autenticação de sessão, cofre criptografado AES-256-GCM + Cookie `HttpOnly`, roteamento multi-provedor e geração de artefatos (`exceljs`, `jspdf`, `pptxgenjs`, `jszip`). |
-| **Banco Local (Padrão)** | SQLite WAL + **FTS5** + vetores (`.jarvis-brain/brain.db`) + Markdown (`MEMORY.md`, `SOUL.md`) | 22 tabelas relacionais/virtuais, busca híbrida lexical + semântica, filas seriais por sessão e backups em disco. |
+| **Banco Local (Padrão)** | SQLite WAL + **FTS5** + vetores (`.calmon-brain/brain.db`) + Markdown (`MEMORY.md`, `SOUL.md`) | 22 tabelas relacionais/virtuais, busca híbrida lexical + semântica, filas seriais por sessão e backups em disco. |
 | **Nuvem / Identidade** | Firebase SDK 13 (`firebase-blueprint.json`, `firestore.rules`) | Autenticação Google, identidade do assistente, perfis privados isolados e memórias compartilhadas por família (*households*). |
 | **Worker Python (RAG)** | Python 3.11, FastAPI, Uvicorn, SQLAlchemy, LangChain, LangGraph, Sentence-Transformers, ChromaDB | Serviço dedicado (`services/python-worker`, porta `8001`) + ponte local (`server/brain/python_worker.py`) compatível com OpenClaw. |
 | **Gateway & Crawler Go** | Go 1.23 (`services/go-gateway`, porta `8080`, stdlib `net/http`) | Proxy reverso de alta concorrência, rate limiting, health checks agregados e crawler web assíncrono. |
@@ -111,7 +111,7 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 
 ## 3. Arquitetura de Banco de Dados
 
-### A. SQLite Local (`node:sqlite` em modo WAL — `.jarvis-brain/brain.db`)
+### A. SQLite Local (`node:sqlite` em modo WAL — `.calmon-brain/brain.db`)
 Definido em `server/brain/models.ts` com **22 tabelas**:
 
 1. **Identidade & Perfis**: `brain_identity`, `brain_profiles`, `paired_devices`
@@ -132,7 +132,7 @@ Definido em `server/brain/models.ts` com **22 tabelas**:
 - `/admins/{adminId}`: controle RBAC de administradores.
 
 ### C. Stack Docker de Produção (`docker-compose.yml`)
-- **PostgreSQL 16 + `pgvector`** (`jarvis-brain-db`) + **Redis 7 AOF** (`jarvis-brain-redis`) + **ChromaDB** (no Python Worker) + **Ollama** (perfil `local-ai`).
+- **PostgreSQL 16 + `pgvector`** (`calmon-brain-db`) + **Redis 7 AOF** (`calmon-brain-redis`) + **ChromaDB** (no Python Worker) + **Ollama** (perfil `local-ai`).
 
 ---
 
@@ -140,7 +140,7 @@ Definido em `server/brain/models.ts` com **22 tabelas**:
 
 ### Cofre de Chaves de Terceiros, Ping Pré-Salvamento & Saúde de Conexão
 1. **Armazenamento Seguro**:
-   - `PUT /api/v1/settings/provider-keys/:provider` valida a URL HTTPS (`validateProviderBaseUrl`, anti-SSRF), criptografa a chave com **AES-256-GCM** (`encryptProviderSecret`), persiste em `provider_vault_keys` e sela o envelope em **Cookie HttpOnly** (`jarvis_provider_vault`).
+   - `PUT /api/v1/settings/provider-keys/:provider` valida a URL HTTPS (`validateProviderBaseUrl`, anti-SSRF), criptografa a chave com **AES-256-GCM** (`encryptProviderSecret`), persiste em `provider_vault_keys` e sela o envelope em **Cookie HttpOnly** (`calmon_provider_vault`).
    - No navegador, `scrubLegacyPlaintextApiKeys()` remove qualquer resquício antigo em `localStorage` e `saveEncryptedSessionVaultMeta()` armazena apenas metadados criptografados via **Web Crypto API (AES-GCM 256-bit)**.
    - Google Gemini permanece **100% gerenciado no servidor** via `GEMINI_API_KEY`.
 2. **Validação Pré-Salvamento (Ping)**:
@@ -155,7 +155,7 @@ Definido em `server/brain/models.ts` com **22 tabelas**:
 ## 5. Design System — "Obsidian Studio" (`src/index.css`)
 
 - **Superfícies Cool Obsidian**: `#0b0d12` (`--bg-primary`), `#10131a` (`--bg-secondary`), `#141821` (`--bg-tertiary`), `#181d27` (`--bg-surface`).
-- **Acento Único**: Laranja JARVIS `#f97316` (`--accent-color`), `#d9480f` (`--accent-btn`), `#fb923c` (`--accent-light`).
+- **Acento Único**: Laranja calmon `#f97316` (`--accent-color`), `#d9480f` (`--accent-btn`), `#fb923c` (`--accent-light`).
 - **Estados Semânticos** *(sempre acompanhados de texto/ícone, nunca apenas cor)*: Verde `#22c55e`/`#4ade80`, Âmbar `#f59e0b`/`#fbbf24`, Vermelho `#ef4444`/`#f87171`.
 - **Tipografia**: `Plus Jakarta Sans` (títulos), `DM Sans` (corpo), `JetBrains Mono` + `font-variant-numeric: tabular-nums` (latências, modelos, códigos e tabelas).
 - **Layout**: Rail esquerdo (`244px` / `68px`), Topbar/Dynamic Island (`52px`), Dock direito (`56px`), elevação em nível único com bordas hairline `1px rgba(255,255,255,0.08)` e zero clutter de pills estáticos.

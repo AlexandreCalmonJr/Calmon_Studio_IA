@@ -66,7 +66,7 @@ export const ChatProjectModal: React.FC<ChatProjectModalProps> = ({
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-          Selecione um projeto existente em <code>workspace/</code> ou anexe qualquer pasta do seu computador para que o JARVIS leia, analise e aplique modificações físicas diretamente nos arquivos.
+          Selecione um projeto existente em <code>workspace/</code> ou anexe qualquer pasta do seu computador para que o calmon leia, analise e aplique modificações físicas diretamente nos arquivos.
         </p>
 
         {!showImportSubform ? (

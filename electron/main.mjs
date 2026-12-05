@@ -213,7 +213,7 @@ function setupTray(port) {
       },
     },
     {
-      label: `Modo Rede LAN (${process.env.JARVIS_ALLOW_LAN === '1' ? 'Visível no Wi-Fi' : 'Somente Local'})`,
+      label: `Modo Rede LAN (${process.env.calmon_ALLOW_LAN === '1' ? 'Visível no Wi-Fi' : 'Somente Local'})`,
       enabled: false,
     },
     { type: 'separator' },

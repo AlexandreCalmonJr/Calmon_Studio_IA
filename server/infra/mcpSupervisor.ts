@@ -113,7 +113,7 @@ export function validateMcpStdioCommand(
       '@modelcontextprotocol/server-memory',
       '@modelcontextprotocol/server-filesystem',
       '@modelcontextprotocol/server-github',
-      ...String(process.env.JARVIS_ALLOWED_MCP_PACKAGES || '')
+      ...String(process.env.calmon_ALLOWED_MCP_PACKAGES || '')
         .split(',')
         .map((p) => p.trim())
         .filter(Boolean),
@@ -122,7 +122,7 @@ export function validateMcpStdioCommand(
     if (!pkgArg || !allowedPackages.has(pkgArg)) {
       return {
         ok: false,
-        reason: `Pacote MCP "${pkgArg || ''}" não está na allowlist JARVIS_ALLOWED_MCP_PACKAGES.`,
+        reason: `Pacote MCP "${pkgArg || ''}" não está na allowlist calmon_ALLOWED_MCP_PACKAGES.`,
       };
     }
   }
@@ -312,7 +312,7 @@ async function callStdioMcpJsonRpc(
       params: {
         protocolVersion: '2024-11-05',
         capabilities: {},
-        clientInfo: { name: 'jarvis-hub-mcp-client', version: '1.0.0' },
+        clientInfo: { name: 'calmon-hub-mcp-client', version: '1.0.0' },
       },
     });
     const initializedNotif = JSON.stringify({
@@ -406,7 +406,7 @@ export class McpRuntimeSupervisor {
             {
               protocolVersion: '2024-11-05',
               capabilities: {},
-              clientInfo: { name: 'jarvis-hub-mcp-client', version: '1.0.0' },
+              clientInfo: { name: 'calmon-hub-mcp-client', version: '1.0.0' },
             },
             options?.timeoutMs ?? 5_000
           );

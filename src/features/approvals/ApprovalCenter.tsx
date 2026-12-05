@@ -60,7 +60,7 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
   };
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         title="Centro de Aprovações"
         subtitle="Autorização humana obrigatória. Agentes de IA são estritamente impedidos de autoaprovar ações."
@@ -68,7 +68,7 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
           'Human-in-the-Loop',
           <span
             key="pending-count"
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{
               color: pendingList.length > 0 ? 'var(--warning-color)' : '#4ade80',
               fontWeight: 600,
@@ -91,12 +91,12 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
         }
       />
 
-      <div className="jarvis-callout jarvis-callout--info">
+      <div className="calmon-callout calmon-callout--info">
         A decisão será registada com a identidade da sessão autenticada. A identidade não pode ser escolhida nem alterada pelo navegador.
       </div>
 
       {errorMessage && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {errorMessage}
         </div>
       )}
@@ -104,7 +104,7 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
       {error ? (
         <div
           role="alert"
-          className="jarvis-error-banner"
+          className="calmon-error-banner"
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}
         >
           <span>Não foi possível consultar as aprovações: {error}</span>
@@ -113,21 +113,21 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
           </button>
         </div>
       ) : loading ? (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           A carregar pedidos de aprovação…
         </div>
       ) : pendingList.length === 0 ? (
-        <div className="jarvis-empty-state">
+        <div className="calmon-empty-state">
           <ShieldAlert size={28} />
-          <div className="jarvis-empty-state-title">Nenhum pedido pendente</div>
-          <div className="jarvis-empty-state-desc">
+          <div className="calmon-empty-state-title">Nenhum pedido pendente</div>
+          <div className="calmon-empty-state-desc">
             Todas as operações foram avaliadas ou não há pedidos de escrita aguardando autorização no momento.
           </div>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {pendingList.map((appr) => (
-            <section key={appr.id} className="jarvis-settings-card">
+            <section key={appr.id} className="calmon-settings-card">
               <div
                 style={{
                   display: 'flex',
@@ -141,7 +141,7 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
                     <span className="badge badge-warning">Pendente de Aprovação</span>
                     <span
-                      className="jarvis-tabular"
+                      className="calmon-tabular"
                       style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
                     >
                       #{appr.id.slice(0, 8)}

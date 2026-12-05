@@ -220,13 +220,13 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
         subtitle="Ajuste os modelos de fala (STT/TTS), sensibilidade VAD e controles do Companion de voz."
       />
 
-      <div className="jarvis-settings-tabs" role="tablist" aria-label="Modo de voz e áudio">
+      <div className="calmon-settings-tabs" role="tablist" aria-label="Modo de voz e áudio">
         <button
           type="button"
           role="tab"
           aria-selected={voiceSubMode === 'voice'}
           onClick={() => setVoiceSubMode('voice')}
-          className={`jarvis-settings-tab-btn ${voiceSubMode === 'voice' ? 'is-active' : ''}`}
+          className={`calmon-settings-tab-btn ${voiceSubMode === 'voice' ? 'is-active' : ''}`}
         >
           <Mic size={14} />
           <span>Voz, STT &amp; TTS</span>
@@ -236,7 +236,7 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
           role="tab"
           aria-selected={voiceSubMode === 'companion'}
           onClick={() => setVoiceSubMode('companion')}
-          className={`jarvis-settings-tab-btn ${voiceSubMode === 'companion' ? 'is-active' : ''}`}
+          className={`calmon-settings-tab-btn ${voiceSubMode === 'companion' ? 'is-active' : ''}`}
         >
           <Radio size={14} />
           <span>Companion &amp; Áudio Avançado</span>
@@ -244,10 +244,10 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
       </div>
 
       {voiceSubMode === 'companion' ? (
-        <div className="jarvis-settings-embedded">
+        <div className="calmon-settings-embedded">
           <Suspense
             fallback={
-              <div className="jarvis-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              <div className="calmon-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
                 A carregar Companion &amp; Áudio...
               </div>
             }
@@ -263,7 +263,7 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
           <UnifiedVoiceCatalogPanel />
           <GovernancePrivacyPanel />
 
-          <section className="jarvis-settings-card" style={{ gap: '18px' }}>
+          <section className="calmon-settings-card" style={{ gap: '18px' }}>
             <div>
               <label className="user-profile-field-label" htmlFor="voice-stt-model">
                 Motor de Reconhecimento de Fala (STT)
@@ -272,7 +272,7 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                 id="voice-stt-model"
                 value={settings.sttModel}
                 onChange={(e) => updateGeneralSettings({ sttModel: e.target.value })}
-                className="jarvis-select"
+                className="calmon-select"
               >
                 <option value="webspeech">Reconhecimento do Navegador (Web Speech API · Gratuito)</option>
                 <option value="whisper_groq">Whisper Large v3 Turbo (Backend · requer chave Groq)</option>
@@ -289,13 +289,13 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                   Pausa antes de enviar
                 </label>
                 <span
-                  className="jarvis-tabular"
+                  className="calmon-tabular"
                   style={{ fontSize: '0.82rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-light)', fontWeight: 600 }}
                 >
                   {settings.vadPauseSeconds.toFixed(1)} s
                 </span>
               </div>
-              <p className="jarvis-setting-row__desc" style={{ margin: '0 0 8px 0' }}>
+              <p className="calmon-setting-row__desc" style={{ margin: '0 0 8px 0' }}>
                 Em uma conversa por voz, o assistente envia suas palavras quando você para de falar por esse tempo.
               </p>
               <input
@@ -318,7 +318,7 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                 id="voice-tts-model"
                 value={settings.ttsModel}
                 onChange={(e) => updateGeneralSettings({ ttsModel: e.target.value })}
-                className="jarvis-select"
+                className="calmon-select"
               >
                 <option value="edge_neural">Edge Neural PT-BR (Voz Humana Natural · Gratuito)</option>
                 <option value="openai_tts">OpenAI Neural TTS (tts-1 · requer chave OpenAI)</option>
@@ -327,16 +327,16 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
             </div>
 
             <div
-              className="jarvis-setting-row"
+              className="calmon-setting-row"
               style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '14px' }}
             >
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Ler respostas em voz alta</div>
-                <div className="jarvis-setting-row__desc">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Ler respostas em voz alta</div>
+                <div className="calmon-setting-row__desc">
                   A {identity.assistantName || 'Calmon IA'} reproduzirá a fala automaticamente ao término da resposta gerada.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 {renderSettingToggle(
                   settings.ttsEnabled,
                   () => updateGeneralSettings({ ttsEnabled: !settings.ttsEnabled }),
@@ -345,7 +345,7 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
               </div>
             </div>
 
-            <div className="jarvis-setting-row" style={{ alignItems: 'flex-end' }}>
+            <div className="calmon-setting-row" style={{ alignItems: 'flex-end' }}>
               <div style={{ flex: 1, minWidth: '200px' }}>
                 <label className="user-profile-field-label" htmlFor="voice-selector">
                   Voz do Assistente
@@ -354,7 +354,7 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                   id="voice-selector"
                   value={settings.selectedVoice}
                   onChange={(e) => updateGeneralSettings({ selectedVoice: e.target.value })}
-                  className="jarvis-select"
+                  className="calmon-select"
                 >
                   <option value="female_1">Voz feminina 1 (Suave)</option>
                   <option value="male_1">Voz masculina 1 (Grave)</option>
@@ -388,20 +388,20 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
               </button>
             </div>
 
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Velocidade da Fala</div>
-                <div className="jarvis-setting-row__desc">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Velocidade da Fala</div>
+                <div className="calmon-setting-row__desc">
                   Ajuste o ritmo de reprodução da síntese vocal nas respostas.
                 </div>
               </div>
-              <div className="jarvis-segmented" role="group" aria-label="Velocidade da fala">
+              <div className="calmon-segmented" role="group" aria-label="Velocidade da fala">
                 {[1.0, 1.25, 1.5].map((speed) => (
                   <button
                     key={speed}
                     type="button"
                     onClick={() => updateGeneralSettings({ speechSpeed: speed })}
-                    className={`jarvis-segmented-btn jarvis-tabular ${settings.speechSpeed === speed ? 'is-active' : ''}`}
+                    className={`calmon-segmented-btn calmon-tabular ${settings.speechSpeed === speed ? 'is-active' : ''}`}
                     aria-pressed={settings.speechSpeed === speed}
                   >
                     {speed}x
@@ -411,15 +411,15 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
             </div>
           </section>
 
-          <section className="jarvis-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Calibração de Microfone &amp; Diagnóstico</div>
-                <div className="jarvis-setting-row__desc">
+          <section className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Calibração de Microfone &amp; Diagnóstico</div>
+                <div className="calmon-setting-row__desc">
                   Teste se o navegador capta o áudio do microfone e verifique o motor de reconhecimento de voz.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <div className="calmon-setting-row__control" style={{ gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => void runThreeStepVoiceCalibration()}
@@ -457,7 +457,7 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                 {voiceCalibrationSamples.map((val, idx) => (
                   <span
                     key={idx}
-                    className="jarvis-tabular"
+                    className="calmon-tabular"
                     style={{
                       padding: '3px 8px',
                       borderRadius: '8px',
@@ -475,7 +475,7 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                   <span>Dispositivo: {micDeviceLabel || '—'}</span>
-                  <span className="jarvis-tabular">{micLevel}%</span>
+                  <span className="calmon-tabular">{micLevel}%</span>
                 </div>
                 <div style={{ height: '8px', borderRadius: '999px', backgroundColor: 'var(--bg-tertiary)', overflow: 'hidden' }}>
                   <div

@@ -60,7 +60,7 @@ test('assistantRouter integra 18 playbooks, comandos Maestro, Excel .xlsx real e
   const headers = {
     'Content-Type': 'application/json',
     Origin: baseUrl,
-    Cookie: `${SESSION_COOKIE}=${sid}; jarvis_csrf=${csrfToken}`,
+    Cookie: `${SESSION_COOKIE}=${sid}; calmon_csrf=${csrfToken}`,
     'x-csrf-token': csrfToken,
   };
 

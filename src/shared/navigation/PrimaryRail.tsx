@@ -111,7 +111,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
   const serverMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    return subscribeAppEvent('jarvis:brain-switched', (detail) => {
+    return subscribeAppEvent('calmon:brain-switched', (detail) => {
       if (detail?.name) {
         setActiveBrainLabel(detail.name);
       }
@@ -215,7 +215,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
 
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
     try {
-      const saved = localStorage.getItem('jarvis_sidebar_expanded_groups');
+      const saved = localStorage.getItem('calmon_sidebar_expanded_groups');
       if (saved) {
         return JSON.parse(saved);
       }
@@ -229,7 +229,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
     setExpandedGroups((prev) => {
       const next = { ...prev, [title]: !prev[title] };
       try {
-        localStorage.setItem('jarvis_sidebar_expanded_groups', JSON.stringify(next));
+        localStorage.setItem('calmon_sidebar_expanded_groups', JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -329,14 +329,14 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
   return (
     <nav
       ref={navRef}
-      className={`jarvis-sidebar openbot-primary-rail ${collapsed ? 'is-collapsed' : ''} ${hidden ? 'is-hidden' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}
+      className={`calmon-sidebar openbot-primary-rail ${collapsed ? 'is-collapsed' : ''} ${hidden ? 'is-hidden' : ''} ${mobileOpen ? 'is-mobile-open' : ''}`}
       aria-label="Navegação Principal"
       aria-hidden={hidden && !mobileOpen ? true : undefined}
       inert={hidden && !mobileOpen ? true : undefined}
     >
       {/* Brand Header */}
       <div
-        className="jarvis-sidebar-header"
+        className="calmon-sidebar-header"
         style={{
           height: 'var(--topbar-height)',
           padding: collapsed ? '0 12px' : '0 14px',
@@ -447,7 +447,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
               <button
                 type="button"
                 onClick={onToggleCollapse}
-                className="jarvis-sidebar-item"
+                className="calmon-sidebar-item"
                 title="Expandir barra lateral (Ctrl+B)"
                 aria-label="Expandir barra lateral"
               >
@@ -458,7 +458,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
               <button
                 type="button"
                 onClick={onToggleHidden}
-                className="jarvis-sidebar-item hide-mobile"
+                className="calmon-sidebar-item hide-mobile"
                 title="Ocultar barra lateral (Modo Dock Puro)"
                 aria-label="Ocultar barra lateral"
               >
@@ -474,7 +474,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                   type="button"
                   onClick={() => onNavigate(item.id)}
                   aria-label={item.label}
-                  className={`jarvis-sidebar-item ${isActive ? 'is-active' : ''}`}
+                  className={`calmon-sidebar-item ${isActive ? 'is-active' : ''}`}
                   title={item.label}
                 >
                   <Icon size={18} />
@@ -510,7 +510,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                 type="button"
                 onClick={() => setMoreMenuOpen((prev) => !prev)}
                 aria-label="Mais módulos"
-                className={`jarvis-sidebar-item ${moreMenuOpen ? 'is-active' : ''}`}
+                className={`calmon-sidebar-item ${moreMenuOpen ? 'is-active' : ''}`}
                 title="Todos os módulos"
               >
                 <MoreHorizontal size={18} />
@@ -616,7 +616,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                     type="button"
                     onClick={() => toggleGroup(group.title)}
                     aria-expanded={isExpanded}
-                    className="jarvis-sidebar-group-toggle"
+                    className="calmon-sidebar-group-toggle"
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -664,7 +664,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => onNavigate(item.id)}
-                        className={`jarvis-sidebar-item ${isActive ? 'is-active' : ''}`}
+                        className={`calmon-sidebar-item ${isActive ? 'is-active' : ''}`}
                         aria-current={isActive ? 'page' : undefined}
                       >
                         <Icon size={16} />
@@ -718,7 +718,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
           <button
             type="button"
             onClick={onToggleExperienceMode}
-            className="jarvis-sidebar-item"
+            className="calmon-sidebar-item"
             title={isSimpleMode ? 'Mudar para Modo Completo (Engenharia)' : 'Mudar para Modo Simples (Pessoal)'}
             aria-label={isSimpleMode ? 'Alternar para Modo Completo' : 'Alternar para Modo Simples'}
           >
@@ -734,7 +734,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('store')}
-          className={`jarvis-sidebar-item ${activeTab === 'store' ? 'is-active' : ''}`}
+          className={`calmon-sidebar-item ${activeTab === 'store' ? 'is-active' : ''}`}
           title="Loja Unificada — Pacotes, Núcleos & Habilidades"
           aria-current={activeTab === 'store' ? 'page' : undefined}
         >
@@ -746,7 +746,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('pack_studio')}
-            className={`jarvis-sidebar-item ${activeTab === 'pack_studio' ? 'is-active' : ''}`}
+            className={`calmon-sidebar-item ${activeTab === 'pack_studio' ? 'is-active' : ''}`}
             title="Estúdio de Pacotes (Dev & Admin)"
             aria-current={activeTab === 'pack_studio' ? 'page' : undefined}
           >
@@ -758,7 +758,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
         <button
           type="button"
           onClick={onOpenHelp || (() => onNavigate('learning'))}
-          className={`jarvis-sidebar-item ${activeTab === 'learning' ? 'is-active' : ''}`}
+          className={`calmon-sidebar-item ${activeTab === 'learning' ? 'is-active' : ''}`}
           title="Central de Ajuda & Guias"
         >
           <HelpCircle size={16} />
@@ -768,7 +768,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
         <button
           type="button"
           onClick={onOpenSettings || (() => onNavigate('settings'))}
-          className={`jarvis-sidebar-item ${activeTab === 'settings' ? 'is-active' : ''}`}
+          className={`calmon-sidebar-item ${activeTab === 'settings' ? 'is-active' : ''}`}
           title="Configurações"
         >
           <Settings size={16} />
@@ -780,7 +780,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
           <button
             type="button"
             onClick={() => setServerMenuOpen((prev) => !prev)}
-            className={`jarvis-sidebar-item ${serverMenuOpen ? 'is-active' : ''}`}
+            className={`calmon-sidebar-item ${serverMenuOpen ? 'is-active' : ''}`}
             title={`Instância ${assistantName} e Conta`}
           >
             <div
@@ -882,7 +882,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    emitAppEvent('jarvis:open-android-pairing');
+                    emitAppEvent('calmon:open-android-pairing');
                     setServerMenuOpen(false);
                   }}
                   className="btn btn-ghost btn-sm btn-block btn-start"
@@ -894,7 +894,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    emitAppEvent('jarvis:open-access-management');
+                    emitAppEvent('calmon:open-access-management');
                     setServerMenuOpen(false);
                   }}
                   className="btn btn-ghost btn-sm btn-block btn-start"
@@ -920,7 +920,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    window.dispatchEvent(new CustomEvent('jarvis:logout'));
+                    window.dispatchEvent(new CustomEvent('calmon:logout'));
                     setServerMenuOpen(false);
                   }}
                   className="btn btn-danger-ghost btn-sm btn-block btn-start"

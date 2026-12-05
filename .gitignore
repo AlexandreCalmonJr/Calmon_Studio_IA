@@ -7,18 +7,18 @@ dev-dist
 __pycache__/
 *.pyc
 .venv/
-.jarvis-brain/*.db
-.jarvis-brain/*.db-wal
-.jarvis-brain/*.db-shm
-.jarvis-brain/python-worker/
-.jarvis-brain/backups
-.jarvis-brain/Modelfile.calmon-ia
-.jarvis-brain/workspaces/*/*.db
-.jarvis-brain/workspaces/*/*.db-wal
-.jarvis-brain/workspaces/*/*.db-shm
+.calmon-brain/*.db
+.calmon-brain/*.db-wal
+.calmon-brain/*.db-shm
+.calmon-brain/python-worker/
+.calmon-brain/backups
+.calmon-brain/Modelfile.calmon-ia
+.calmon-brain/workspaces/*/*.db
+.calmon-brain/workspaces/*/*.db-wal
+.calmon-brain/workspaces/*/*.db-shm
 # Segredos locais de segurança (nunca versionar)
-.jarvis-brain/vault-pin.secret
-.jarvis-brain/*.secret
+.calmon-brain/vault-pin.secret
+.calmon-brain/*.secret
 # Diretório literal "~" criado por expansão incorreta de SQLITE_DATA_DIR
 /~
 test-results/

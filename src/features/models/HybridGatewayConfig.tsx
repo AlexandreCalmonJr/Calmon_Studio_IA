@@ -74,11 +74,11 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
   } = props;
 
   return (
-    <form onSubmit={onSaveConfig} className="jarvis-settings-card">
-      <div className="jarvis-settings-card-header">
+    <form onSubmit={onSaveConfig} className="calmon-settings-card">
+      <div className="calmon-settings-card-header">
         <div>
-          <h3 className="jarvis-settings-card-title">Gateway híbrido</h3>
-          <p className="jarvis-settings-card-desc">
+          <h3 className="calmon-settings-card-title">Gateway híbrido</h3>
+          <p className="calmon-settings-card-desc">
             Configure o provedor externo. A chave é armazenada no KeyVault cifrado e nunca é devolvida integralmente.
           </p>
         </div>
@@ -90,7 +90,7 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
             key={item.id}
             type="button"
             onClick={() => onProviderSelect(item)}
-            className={`jarvis-choice-card ${provider === item.id ? 'is-active' : ''}`}
+            className={`calmon-choice-card ${provider === item.id ? 'is-active' : ''}`}
           >
             <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>{item.name}</strong>
             <small
@@ -112,7 +112,7 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
 
       <label
         htmlFor="hybrid-egress-toggle"
-        className="jarvis-setting-row"
+        className="calmon-setting-row"
         style={{
           padding: '12px 14px',
           backgroundColor: 'var(--bg-primary)',
@@ -121,9 +121,9 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
           cursor: 'pointer',
         }}
       >
-        <div className="jarvis-setting-row__meta">
-          <strong className="jarvis-setting-row__title">Ativar egresso externo</strong>
-          <span className="jarvis-setting-row__desc">
+        <div className="calmon-setting-row__meta">
+          <strong className="calmon-setting-row__title">Ativar egresso externo</strong>
+          <span className="calmon-setting-row__desc">
             As políticas de dados, aprovação e orçamento continuam ativas.
           </span>
         </div>
@@ -142,7 +142,7 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input
             id="hybrid-api-key"
-            className="jarvis-input"
+            className="calmon-input"
             style={{ flex: '1 1 260px' }}
             value={apiKey}
             onChange={(e) => onApiKeyChange(e.target.value)}
@@ -164,7 +164,7 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
           </label>
           <input
             id="hybrid-default-model"
-            className="jarvis-input"
+            className="calmon-input"
             value={defaultModel}
             onChange={(e) => onDefaultModelChange(e.target.value)}
           />
@@ -176,7 +176,7 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
           </label>
           <input
             id="hybrid-base-url"
-            className="jarvis-input"
+            className="calmon-input"
             value={baseUrl}
             onChange={(e) => onBaseUrlChange(e.target.value)}
           />
@@ -188,7 +188,7 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
           </label>
           <input
             id="hybrid-max-budget"
-            className="jarvis-input jarvis-tabular"
+            className="calmon-input calmon-tabular"
             type="number"
             min="0"
             step="0.5"
@@ -201,14 +201,14 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
       {testResult && (
         <div
           role={testResult.success ? 'status' : 'alert'}
-          className={`jarvis-callout ${testResult.success ? 'jarvis-callout--success' : 'jarvis-callout--danger'}`}
+          className={`calmon-callout ${testResult.success ? 'calmon-callout--success' : 'calmon-callout--danger'}`}
         >
           {testResult.success ? testResult.message : testResult.error}
         </div>
       )}
 
       {saveMessage && (
-        <div role="status" className="jarvis-callout jarvis-callout--success">
+        <div role="status" className="calmon-callout calmon-callout--success">
           {saveMessage}
         </div>
       )}

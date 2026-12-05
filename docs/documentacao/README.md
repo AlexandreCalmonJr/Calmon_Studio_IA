@@ -1,4 +1,4 @@
-# Calmon Studio (JARVIS AI Hub) — Documentação Modular (`v3.2.0`)
+# Calmon Studio (calmon AI Hub) — Documentação Modular (`v3.2.0`)
 
 Documentação completa do projeto dividida por camada, pasta e arquivo.
 

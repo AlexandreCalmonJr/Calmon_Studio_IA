@@ -26,8 +26,8 @@ export const ModelQualityPanel: React.FC = () => {
   }, [load]);
 
   return (
-    <section className="jarvis-settings-card">
-      <div className="jarvis-settings-card-header">
+    <section className="calmon-settings-card">
+      <div className="calmon-settings-card-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <div
             style={{
@@ -44,8 +44,8 @@ export const ModelQualityPanel: React.FC = () => {
             <TrendingUp size={17} />
           </div>
           <div>
-            <h3 className="jarvis-settings-card-title">Aprendizagem por qualidade</h3>
-            <p className="jarvis-settings-card-desc">
+            <h3 className="calmon-settings-card-title">Aprendizagem por qualidade</h3>
+            <p className="calmon-settings-card-desc">
               Avaliações privadas desta conta por modelo e especialista.
             </p>
           </div>
@@ -57,17 +57,17 @@ export const ModelQualityPanel: React.FC = () => {
       </div>
 
       {error && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {error}
         </div>
       )}
 
       {loading ? (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           Carregando avaliações…
         </div>
       ) : rows.length === 0 ? (
-        <div className="jarvis-callout jarvis-callout--info" style={{ display: 'flex', alignItems: 'flex-start', gap: '9px' }}>
+        <div className="calmon-callout calmon-callout--info" style={{ display: 'flex', alignItems: 'flex-start', gap: '9px' }}>
           <Info size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>
             Ainda não existem avaliações. Avalie as respostas no chat para começar a construir o histórico de qualidade.
@@ -78,7 +78,7 @@ export const ModelQualityPanel: React.FC = () => {
           {rows.map((row) => (
             <div
               key={`${row.model_name}:${row.provider}:${row.agent_role || 'general'}`}
-              className="jarvis-settings-subcard"
+              className="calmon-settings-subcard"
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -96,7 +96,7 @@ export const ModelQualityPanel: React.FC = () => {
                 </span>
               </div>
 
-              <div className="jarvis-tabular" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div className="calmon-tabular" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                 <div
                   style={{
                     display: 'inline-flex',

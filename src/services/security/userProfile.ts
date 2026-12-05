@@ -45,7 +45,7 @@ const DEFAULT_PROFILE: UserProfileData = {
   calmonAvatar: DEFAULT_CALMON_AVATAR_CONFIG,
 };
 
-export const USER_PROFILE_STORAGE_KEY = 'jarvis_user_profile_v1';
+export const USER_PROFILE_STORAGE_KEY = 'calmon_user_profile_v1';
 
 export function getUserProfile(): UserProfileData {
   try {

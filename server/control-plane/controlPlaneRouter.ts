@@ -127,7 +127,7 @@ export interface ControlPlaneRouterDeps {
 }
 
 function requestRole(req: Request): ActorRole {
-  const user = (req as Request & { jarvisUser?: { role?: string } }).jarvisUser;
+  const user = (req as Request & { calmonUser?: { role?: string } }).calmonUser;
   const role = user?.role;
   if (role === 'admin' || role === 'developer' || role === 'auditor') return role;
   // Sem papel explícito na sessão, aplica menor privilégio (somente leitura).
@@ -145,8 +145,8 @@ export function buildToolContext(
     autonomy?: AutonomyLevel;
   } = {}
 ): ToolContext {
-  const user = (req as Request & { jarvisUser?: { username?: string; role?: string } }).jarvisUser;
-  const session = (req as Request & { jarvisSession?: { session_id?: string } }).jarvisSession;
+  const user = (req as Request & { calmonUser?: { username?: string; role?: string } }).calmonUser;
+  const session = (req as Request & { calmonSession?: { session_id?: string } }).calmonSession;
   const role = options.role || requestRole(req);
   const autonomy: AutonomyLevel =
     options.autonomy || (role === 'admin' ? 'autonomous' : role === 'developer' ? 'ask_approval' : 'read_only');

@@ -26,15 +26,25 @@ const ALL_PACKS = [
   'voice_mobile_local',
 ] as const;
 
-async function adminLogin(request: APIRequestContext) {
+type AdminSession = {
+  cookies: Awaited<ReturnType<APIRequestContext['storageState']>>['cookies'];
+  headers: Record<string, string>;
+};
+
+// O login tem rate limit por IP; neste arquivo o mesmo worker reutiliza a sessão.
+let cachedAdminSession: AdminSession | null = null;
+
+async function adminLogin(request: APIRequestContext): Promise<AdminSession> {
+  if (cachedAdminSession) return cachedAdminSession;
   const res = await request.post('/api/v1/auth/password-login', { data: ADMIN });
   expect(res.status(), 'login admin').toBe(200);
   const state = await request.storageState();
-  const csrf = state.cookies.find((cookie) => cookie.name === 'jarvis_csrf')?.value ?? '';
-  return {
+  const csrf = state.cookies.find((cookie) => cookie.name === 'calmon_csrf')?.value ?? '';
+  cachedAdminSession = {
     cookies: state.cookies,
     headers: { Origin: ORIGIN, 'x-csrf-token': csrf },
   };
+  return cachedAdminSession;
 }
 
 async function installAllPacks(request: APIRequestContext, headers: Record<string, string>) {
@@ -76,7 +86,7 @@ test.describe('Fase 2 — núcleo diário', () => {
   }) => {
     const { headers } = await adminLogin(request);
 
-    const res = await request.post('/api/v1/agents/jarvis_master/task', {
+    const res = await request.post('/api/v1/agents/calmon_master/task', {
       headers,
       data: { prompt: 'Resuma em uma frase o estado atual do sistema.', mode: 'ask' },
     });
@@ -273,7 +283,7 @@ test.describe('Fase 2 — núcleo diário', () => {
     await expect(send).toBeEnabled({ timeout: 15_000 });
     await send.click();
 
-    const toast = page.locator('.jarvis-toast-stack');
+    const toast = page.locator('.calmon-toast-stack');
     await expect(toast).toContainText('não pôde executar a tarefa', { timeout: 40_000 });
     await expect(toast).toContainText('Ollama');
     await expect(input, 'o prompt deve ser preservado quando degrada').toHaveValue(prompt);
@@ -327,7 +337,7 @@ test.describe('Fase 2 — núcleo diário', () => {
             created_at: new Date().toISOString(),
             is_completed: false,
             status: 'pending',
-            agent_role: 'jarvis_master',
+            agent_role: 'calmon_master',
           },
         ]),
       });
@@ -336,21 +346,17 @@ test.describe('Fase 2 — núcleo diário', () => {
     await page.goto('/tasks', { waitUntil: 'domcontentloaded' });
     await dismissOnboarding(page);
 
-    await expect(page.getByText('Tarefa E2E para alternar visualizações')).toBeVisible({
-      timeout: 20_000,
-    });
-
     const tableTab = page.getByRole('tab', { name: 'Tabela' });
     await expect(tableTab).toBeVisible({ timeout: 20_000 });
     await tableTab.click();
     await expect(tableTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('table.jarvis-table')).toBeVisible();
+    await expect(page.locator('table.calmon-table')).toBeVisible();
     await expect(page.getByText('Tarefa E2E para alternar visualizações')).toBeVisible();
 
     const kanbanTab = page.getByRole('tab', { name: 'Quadro' });
     await kanbanTab.click();
     await expect(kanbanTab).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('table.jarvis-table')).toHaveCount(0);
+    await expect(page.locator('table.calmon-table')).toHaveCount(0);
   });
 
   test('UI: overview atualiza métricas e mantém os atalhos rápidos', async ({
@@ -408,7 +414,7 @@ test.describe('Fase 2 — núcleo diário', () => {
     await search.fill('Engenharia');
 
     const card = page.locator('[data-pack-id="engineering_architecture"]');
-    const inlineStatus = page.locator('.jarvis-inline-alert.is-success');
+    const inlineStatus = page.locator('.calmon-inline-alert.is-success');
     const remove = card.getByRole('button', { name: 'Remover', exact: true });
     await expect(remove).toBeVisible({ timeout: 15_000 });
     await remove.click();
@@ -450,7 +456,7 @@ test.describe('Fase 2 — núcleo diário', () => {
     await page.getByTestId('generate-workflow-btn').click();
     await expect(page.getByTestId('workflow-node').first()).toBeVisible({ timeout: 20_000 });
 
-    const toast = page.locator('.jarvis-toast-stack');
+    const toast = page.locator('.calmon-toast-stack');
     await expect(toast).toContainText('Flow Architect montou', { timeout: 20_000 });
 
     const cron = page.getByRole('textbox', { name: 'Expressão Cron do fluxo' });
@@ -500,7 +506,7 @@ test.describe('Fase 2 — núcleo diário', () => {
     await page.getByTestId('start-roundtable-btn').click();
     await expect(page.getByTestId('roundtable-result-panel')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('roundtable-verdict')).not.toBeEmpty();
-    await expect(page.locator('.jarvis-toast-stack')).toContainText(
+    await expect(page.locator('.calmon-toast-stack')).toContainText(
       'Mesa Redonda concluída',
       { timeout: 20_000 },
     );

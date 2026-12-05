@@ -48,7 +48,7 @@ export const DIRTY_DOZEN_PAYLOADS: DirtyDozenCase[] = [
     payload: {
       ownerId: 'uid_victim',
       displayName: 'Spoof',
-      assistantName: 'JARVIS',
+      assistantName: 'calmon',
       experienceMode: 'engineering',
       avatarIcon: 'S',
     },

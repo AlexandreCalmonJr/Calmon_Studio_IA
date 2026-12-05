@@ -34,7 +34,7 @@ const ACCESSORY_ICON_MAP: Record<MascotAccessory, React.ComponentType<{ size?: n
 
 export const MascotAvatar: React.FC<MascotAvatarProps> = ({
   mascot,
-  role = 'jarvis_master',
+  role = 'calmon_master',
   name = 'Especialista',
   size = 42,
   showAccessory = true,

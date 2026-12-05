@@ -88,8 +88,8 @@ export class WorkspaceMcpRepository {
         tools: McpToolDescriptor[];
       }> = [
         {
-          id: 'mcp_jarvis_memory',
-          name: 'JARVIS Memory MCP',
+          id: 'mcp_calmon_memory',
+          name: 'calmon Memory MCP',
           transport: 'stdio',
           endpoint: 'builtin://memory-hybrid',
           description: 'Servidor MCP nativo de leitura/busca híbrida FTS5 + vetores e consulta aos arquivos SOUL.md, MEMORY.md e USER.md.',
@@ -109,8 +109,8 @@ export class WorkspaceMcpRepository {
           ],
         },
         {
-          id: 'mcp_jarvis_workspace',
-          name: 'JARVIS Workspace Ops MCP',
+          id: 'mcp_calmon_workspace',
+          name: 'calmon Workspace Ops MCP',
           transport: 'stdio',
           endpoint: 'builtin://workspace-ops',
           description: 'Servidor MCP nativo para diagnóstico do SQLite WAL, perfis isolados e estatísticas de filas seriais.',

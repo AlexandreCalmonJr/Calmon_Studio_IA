@@ -14,7 +14,7 @@ def test_health_responde_200() -> None:
 
 def test_health_identifica_o_servico() -> None:
     payload = client.get("/health").json()
-    assert payload["service"] == "jarvis-python-worker"
+    assert payload["service"] == "calmon-python-worker"
     assert payload["status"] == "online"
     assert payload["kind"] == "full"
 

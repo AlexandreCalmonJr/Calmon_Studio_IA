@@ -254,7 +254,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
       id: `chk_${crypto.randomBytes(4).toString('hex')}`,
       file_path: filePath,
       label: reason,
-      agent_name: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'workspace',
+      agent_name: (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'workspace',
       previous_content: prev,
       new_content: content,
       created_at: nowIso(),
@@ -313,7 +313,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
     const proj = serverState.workspaceProjects.find((p) => p.id === req.params.id);
     const title = proj ? String(proj.name).replace(/[<>&"]/g, '') : String(req.params.id).replace(/[<>&"]/g, '');
     res.type('text/html').send(
-      `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${title}</title></head><body style="font-family:sans-serif;padding:24px;background:#0b0d12;color:#f1f5f9"><h1>${title}</h1><p>Pré-visualização ativa do projeto no Workspace JARVIS.</p></body></html>`
+      `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${title}</title></head><body style="font-family:sans-serif;padding:24px;background:#0b0d12;color:#f1f5f9"><h1>${title}</h1><p>Pré-visualização ativa do projeto no Workspace calmon.</p></body></html>`
     );
   });
 
@@ -332,7 +332,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
     }
     const proj = serverState.workspaceProjects.find((p) => p.id === req.params.id);
     zip.file(
-      'README.jarvis.md',
+      'README.calmon.md',
       `# ${proj?.name || projectId}\n\nExportado em ${nowIso()} pelo Workspace do Calmon Studio.\n`
     );
     const buffer = await zip.generateAsync({ type: 'nodebuffer' });
@@ -364,7 +364,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
   router.post('/workspace/open-root', requireAuth, (_req: Request, res: Response) => {
     res.json({
       status: 'web_mode',
-      path: '.jarvis-brain/workspaces',
+      path: '.calmon-brain/workspaces',
       message: 'Ambiente em navegador/servidor: utilize a IDE integrada ou Exportar ZIP para acessar os arquivos.',
     });
   });
@@ -471,7 +471,7 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
       try {
         const activeHw = getActiveHardwareProfile();
         const aiPromise = runHybridInference({
-          prompt: `Você é Dante, engenheiro sênior da IDE JARVIS.
+          prompt: `Você é Dante, engenheiro sênior da IDE calmon.
 Retorne APENAS o conteúdo completo atualizado do arquivo "${filePath}" em um único bloco de código (sem texto extra fora do bloco).
 Instrução do usuário: ${instruction}
 
@@ -576,7 +576,7 @@ ${original}
 
     recordAuditEntry(
       {
-        actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
+        actor: (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin',
         action: 'ide.apply_diff',
         resource: filePath,
         status: 'success',
@@ -620,7 +620,7 @@ ${original}
 
     recordAuditEntry(
       {
-        actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
+        actor: (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin',
         action: 'ide.restore_checkpoint',
         resource: file.path,
         status: 'success',

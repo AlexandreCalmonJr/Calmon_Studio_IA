@@ -15,7 +15,7 @@ import { recordMetric } from './observability.ts';
 import { controlPlaneState, resetControlPlaneState } from './state.ts';
 
 function tempStore(t: { after: (fn: () => void) => void }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-cp-metrics-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-cp-metrics-'));
   const store = createLocalSqliteBrainStore({ dataDir: dir });
   t.after(() => {
     detachMetricsStore();

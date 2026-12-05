@@ -26,7 +26,7 @@ test('itTechEngine valida IDs winget, bloqueia command injection e path traversa
   assert.equal(resolveAllowedAppLaunch('Calculadora').allowed, true);
   assert.equal(resolveAllowedAppLaunch('powershell_malicioso').allowed, false);
 
-  const root = path.resolve('C:/Users/Administrator/Frontend_JarvisHub');
+  const root = path.resolve('C:/Users/Administrator/Frontend_calmonHub');
   assert.ok(resolveSafeOpenPath(root, 'docs/release.md') !== null);
   assert.equal(resolveSafeOpenPath(root, '../../Windows/System32/cmd.exe'), null);
 

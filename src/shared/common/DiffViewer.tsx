@@ -125,12 +125,12 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           {/* View Mode Toggle */}
-          <div className="jarvis-segmented">
+          <div className="calmon-segmented">
             <button
               type="button"
               onClick={() => setViewMode('unified')}
               title="Modo Unificado"
-              className={`jarvis-segmented-btn ${viewMode === 'unified' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${viewMode === 'unified' ? 'is-active' : ''}`}
             >
               <AlignJustify size={13} /> Unificado
             </button>
@@ -138,7 +138,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
               type="button"
               onClick={() => setViewMode('split')}
               title="Modo Lado a Lado (Split)"
-              className={`jarvis-segmented-btn ${viewMode === 'split' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${viewMode === 'split' ? 'is-active' : ''}`}
             >
               <Columns size={13} /> Split
             </button>

@@ -171,7 +171,7 @@ export async function togglePeerSharedMemory(peerId: string, enabled: boolean): 
   return handleApiResponse<AssistantPeer>(res, 'Falha ao atualizar sincronização de memória.');
 }
 
-export interface JarvisRealtimeEvent {
+export interface calmonRealtimeEvent {
   type:
     | 'assistant_message'
     | 'brain_memory_updated'
@@ -189,7 +189,7 @@ export interface JarvisRealtimeEvent {
   payload?: any;
 }
 
-export function subscribeJarvisRealtime(onEvent: (event: JarvisRealtimeEvent) => void): () => void {
+export function subscribecalmonRealtime(onEvent: (event: calmonRealtimeEvent) => void): () => void {
   if (typeof window === 'undefined' || typeof WebSocket === 'undefined') {
     return () => {};
   }

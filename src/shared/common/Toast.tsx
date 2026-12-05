@@ -40,10 +40,10 @@ export const ToastContainer: React.FC = () => {
 
   return (
     <div
-      className="jarvis-toast-stack"
+      className="calmon-toast-stack"
       style={{
         position: 'fixed',
-        bottom: 'calc(20px + var(--jarvis-dock-clearance, 0px))',
+        bottom: 'calc(20px + var(--calmon-dock-clearance, 0px))',
         right: '24px',
         display: 'flex',
         flexDirection: 'column',

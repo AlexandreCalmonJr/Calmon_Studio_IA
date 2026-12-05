@@ -39,7 +39,7 @@
 | `app/symbol_indexer.py` | `index_workspace_symbols` (AST Python + parser TS/JS). |
 | `app/hardware_scanner.py` | `scan_hardware` (CPU, RAM, GPU). |
 | `app/voice_sidecar.py` | Embeddings ONNX 384d e TTS local opcional (Kokoro/Piper). |
-| `app/voice_transcribe.py` | `LocalSTTAdapter` (Whisper / `faster-whisper`), modo offline por padrão (`JARVIS_STT_OFFLINE=1`, `local_files_only`); o modelo vem de `JARVIS_MODEL_DIR`/`JARVIS_STT_MODEL` e nunca é baixado em runtime. |
+| `app/voice_transcribe.py` | `LocalSTTAdapter` (Whisper / `faster-whisper`), modo offline por padrão (`calmon_STT_OFFLINE=1`, `local_files_only`); o modelo vem de `calmon_MODEL_DIR`/`calmon_STT_MODEL` e nunca é baixado em runtime. |
 
 ---
 
@@ -47,7 +47,7 @@
 
 | Arquivo | Responsabilidade |
 | :--- | :--- |
-| `Dockerfile` / `go.mod` | Build estático Alpine (`module jarvis-go-gateway`). |
+| `Dockerfile` / `go.mod` | Build estático Alpine (`module calmon-go-gateway`). |
 | `main.go` | Inicializa `config.Load()`, cria `proxy.NewRouter()` e sobe `http.Server` com timeouts. |
 | `internal/config/config.go` | Lê porta, URLs upstream (`brain` e `python-worker`) e RPS do rate limit. |
 | `internal/middleware/ratelimit.go` | Token bucket por IP (`NewIPLimiter`, `Allow`, `Wrap`). |

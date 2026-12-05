@@ -18,7 +18,7 @@ import {
 } from './memorySummarizer.ts';
 
 function tempStore(t: { after: (fn: () => void) => void }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-cp-memory-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-cp-memory-'));
   const store = createLocalSqliteBrainStore({ dataDir: dir });
   t.after(() => {
     detachSummaryStore();

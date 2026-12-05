@@ -227,7 +227,7 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
 
   // --- FASE 3: SEGUNDO CÉREBRO VIVO (3 CAMADAS + AUTO-DESTILAÇÃO) ---
   router.get('/brain/memories', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const q = String(req.query.q || '');
     const layer = String(req.query.layer || 'all') as BrainLayer | 'all';
     const agentRole = req.query.agent_role ? String(req.query.agent_role) : undefined;
@@ -256,7 +256,7 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
   });
 
   router.post('/brain/memories', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const title = String(req.body?.title || '').trim();
     const content = String(req.body?.content || '').trim();
     if (!title || !content) {
@@ -295,7 +295,7 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
   });
 
   router.post('/brain/distill', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const prompt = String(req.body?.prompt || '').trim();
     const answer = String(req.body?.answer || '').trim();
     if (!prompt && !answer) {
@@ -325,7 +325,7 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
   });
 
   router.put('/brain/memories/:id', requireAuth, (req: Request, res: Response) => {
-    const actor = (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin';
+    const actor = (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin';
     const mem = serverState.brainMemories.find((m) => m.id === req.params.id && m.owner_user_id === actor);
     if (!mem) {
       res.status(404).json({ detail: 'Memória não encontrada.' });
@@ -348,7 +348,7 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
   });
 
   router.delete('/brain/memories/:id', requireAuth, (req: Request, res: Response) => {
-    const actor = (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin';
+    const actor = (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin';
     const mem = serverState.brainMemories.find((m) => m.id === req.params.id && m.owner_user_id === actor);
     if (!mem) {
       res.status(404).json({ detail: 'Memória não encontrada.' });
@@ -376,7 +376,7 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
 
   // --- FASE 3: COMUNICAÇÃO ASSISTENTE ↔ ASSISTENTE (JOÃO ↔ MARIA / CASA) ---
   router.get('/assistants/federation', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const profile = userProfiles.get(user.username);
     const localName = profile?.assistantName || 'Calmon IA';
     const hydratedPeers = serverState.assistantPeers.map((p) =>
@@ -404,7 +404,7 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
   });
 
   router.post('/assistants/relay', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const profile = userProfiles.get(user.username);
     const content = String(req.body?.content || '').trim();
     if (!content) {
@@ -478,7 +478,7 @@ export function createKnowledgeRouter(deps?: KnowledgeRouterDeps): Router {
   });
 
   router.post('/assistants/share-asset', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const profile = userProfiles.get(user.username);
     const kind = (req.body?.kind || 'agent') as SharedAssetTransfer['kind'];
     const assetName = String(req.body?.asset_name || '').trim();

@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS studio_projects (
   description TEXT NOT NULL DEFAULT '',
   system_instructions TEXT NOT NULL DEFAULT '',
   default_model TEXT NOT NULL DEFAULT '',
-  default_agent_role TEXT NOT NULL DEFAULT 'jarvis_master',
+  default_agent_role TEXT NOT NULL DEFAULT 'calmon_master',
   color TEXT NOT NULL DEFAULT '#3b82f6',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

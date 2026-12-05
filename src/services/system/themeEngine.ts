@@ -28,8 +28,8 @@ export interface AccentOption {
   hex: string;
 }
 
-export const THEME_STORAGE_KEY = 'jarvis_dynamic_theme_v1';
-export const THEME_CHANGED_EVENT = 'jarvis:theme-changed';
+export const THEME_STORAGE_KEY = 'calmon_dynamic_theme_v1';
+export const THEME_CHANGED_EVENT = 'calmon:theme-changed';
 
 export const DEFAULT_THEME_PREFERENCES: ThemePreferences = {
   themeMode: 'friendly_light',
@@ -93,7 +93,7 @@ export const THEME_CATALOG: ThemeOption[] = [
 ];
 
 export const ACCENT_CATALOG: AccentOption[] = [
-  { id: 'orange', name: 'Laranja JARVIS', hex: '#ea580c' },
+  { id: 'orange', name: 'Laranja calmon', hex: '#ea580c' },
   { id: 'indigo', name: 'Índigo Amigável', hex: '#4f46e5' },
   { id: 'blue', name: 'Azul Cobalto', hex: '#2563eb' },
   { id: 'emerald', name: 'Esmeralda', hex: '#059669' },

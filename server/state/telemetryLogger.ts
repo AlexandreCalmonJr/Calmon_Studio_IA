@@ -28,8 +28,8 @@ export function sendRealtimeEventToTarget(
   realtimeClients.forEach((client) => {
     if (client.readyState !== WebSocket.OPEN) return;
     const clientSession = (
-      client as WebSocket & { jarvisSession?: { session_id?: string; username?: string } }
-    ).jarvisSession;
+      client as WebSocket & { calmonSession?: { session_id?: string; username?: string } }
+    ).calmonSession;
     const matchesSession = Boolean(target.sessionId && clientSession?.session_id === target.sessionId);
     const matchesUser = Boolean(!target.sessionId && target.username && clientSession?.username === target.username);
     if (!matchesSession && !matchesUser) return;

@@ -259,7 +259,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 <span style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                   {project.name || humanizeLabel(project.id)}
                 </span>
-                <span className="meta-inline jarvis-tabular" style={{ fontSize: '0.75rem' }}>
+                <span className="meta-inline calmon-tabular" style={{ fontSize: '0.75rem' }}>
                   <span>{techLabel}</span>
                   {project.size_formatted && <span>{project.size_formatted}</span>}
                 </span>
@@ -400,7 +400,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   /* Visualização em Grade */
   return (
     <>
-      <div className="jarvis-settings-card" style={{ gap: '14px' }}>
+      <div className="calmon-settings-card" style={{ gap: '14px' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
           <div
             style={{
@@ -424,7 +424,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               {project.name || humanizeLabel(project.id)}
             </h3>
 
-            <div className="meta-inline jarvis-tabular" style={{ fontSize: '0.75rem' }}>
+            <div className="meta-inline calmon-tabular" style={{ fontSize: '0.75rem' }}>
               <span>{techLabel}</span>
               {project.size_formatted && <span>{project.size_formatted}</span>}
             </div>

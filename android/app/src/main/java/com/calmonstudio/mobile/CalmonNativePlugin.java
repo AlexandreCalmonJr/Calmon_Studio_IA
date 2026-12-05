@@ -223,7 +223,7 @@ public class CalmonNativePlugin extends Plugin {
 
     @PluginMethod
     public void checkAppUpdate(PluginCall call) {
-        String repo = call.getString("repo", "AlexandreCalmonJr/Frontend_JarvisHub");
+        String repo = call.getString("repo", "AlexandreCalmonJr/Frontend_calmonHub");
         new Thread(() -> {
             try {
                 PackageInfo pInfo = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);

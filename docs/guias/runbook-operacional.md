@@ -36,11 +36,11 @@
 3. O supervisor executa probe contínuo a cada `30s` e backoff `1s → 5s → 15s → 60s`. Para forçar subida imediata, chame `POST /api/v1/system/sidecar/start`.
 
 ### 3.2 Erro `401` entre Node e Worker Python
-- Ambos compartilham `INTERNAL_WORKER_TOKEN` (via env ou arquivo `.jarvis-brain/python-worker/internal-worker.token`).
+- Ambos compartilham `INTERNAL_WORKER_TOKEN` (via env ou arquivo `.calmon-brain/python-worker/internal-worker.token`).
 - Se um worker externo foi iniciado manualmente sem o mesmo token, encerre-o e deixe o supervisor subir ou exporte o mesmo `INTERNAL_WORKER_TOKEN` nos dois processos.
 
 ### 3.3 SQLite WAL corrompido ou travado
-- O `LocalSqliteBrainStore` executa `PRAGMA quick_check(1)` na abertura e move automaticamente arquivos corrompidos para `.jarvis-brain/backups/` antes de recriar o banco.
+- O `LocalSqliteBrainStore` executa `PRAGMA quick_check(1)` na abertura e move automaticamente arquivos corrompidos para `.calmon-brain/backups/` antes de recriar o banco.
 - Para backup manual sob demanda: `POST /api/v1/system/backup` (gera snapshot consistente via `VACUUM INTO`).
 
 ---

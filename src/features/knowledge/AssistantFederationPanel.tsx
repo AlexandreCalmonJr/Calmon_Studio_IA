@@ -16,7 +16,7 @@ import {
   shareAssetWithPeer,
   acceptSharedAsset,
   togglePeerSharedMemory,
-  subscribeJarvisRealtime,
+  subscribecalmonRealtime,
 } from '../../services/api/brain';
 import type { AssistantPeer, AssistantRelayMessage, SharedAssetTransfer } from '../../services/brain/secondBrain';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
@@ -91,7 +91,7 @@ export const AssistantFederationPanel: React.FC = () => {
   }, [loadFederation]);
 
   useEffect(() => {
-    const unsubscribe = subscribeJarvisRealtime((event) => {
+    const unsubscribe = subscribecalmonRealtime((event) => {
       if (event.type === 'connected') {
         setRealtimeOnline(true);
       } else if (
@@ -204,9 +204,9 @@ export const AssistantFederationPanel: React.FC = () => {
             Assistentes Conectados da Casa ({assistantName} ↔ Maria)
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            <span className="jarvis-tabular">{peers.length} assistentes pareados</span>
+            <span className="calmon-tabular">{peers.length} assistentes pareados</span>
             <span aria-hidden="true">·</span>
-            <span className="jarvis-tabular">{householdCount} memórias compartilhadas da casa</span>
+            <span className="calmon-tabular">{householdCount} memórias compartilhadas da casa</span>
             <span aria-hidden="true">·</span>
             <span style={{ color: realtimeOnline ? '#4ade80' : 'var(--text-muted)' }}>
               {realtimeOnline ? 'Canal WebSocket em tempo real ativo' : 'Sincronização pronta'}
@@ -226,7 +226,7 @@ export const AssistantFederationPanel: React.FC = () => {
       </div>
 
       {error && (
-        <div role="alert" className="jarvis-callout jarvis-callout--danger">
+        <div role="alert" className="calmon-callout calmon-callout--danger">
           {error}
         </div>
       )}
@@ -336,7 +336,7 @@ export const AssistantFederationPanel: React.FC = () => {
                 Recados entre Assistentes
               </h3>
             </div>
-            <span className="jarvis-tabular" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+            <span className="calmon-tabular" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
               {messages.length} mensagens
             </span>
           </div>
@@ -389,7 +389,7 @@ export const AssistantFederationPanel: React.FC = () => {
                       <span style={{ fontWeight: 600, color: isLocal ? 'var(--accent-light)' : '#38bdf8' }}>
                         {msg.from_assistant} → {msg.to_assistant}
                       </span>
-                      <span className="jarvis-tabular">
+                      <span className="calmon-tabular">
                         {msg.saved_to_household_brain ? 'Salvo na Casa · ' : ''}
                         {time}
                       </span>
@@ -421,7 +421,7 @@ export const AssistantFederationPanel: React.FC = () => {
                 id="relay-target-peer"
                 value={selectedPeer?.id || ''}
                 onChange={(e) => setTargetPeerId(e.target.value)}
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ height: '32px', fontSize: '0.8rem', padding: '0 8px' }}
               >
                 {(remotePeers.length > 0 ? remotePeers : peers).map((p) => (
@@ -438,7 +438,7 @@ export const AssistantFederationPanel: React.FC = () => {
               placeholder={`Ex.: "${selectedPeer?.assistant_name || 'Maria'}, avisa que fechei o orçamento da viagem e já deixei salvo na memória da casa."`}
               aria-label="Mensagem para outro assistente"
               rows={2}
-              className="jarvis-input"
+              className="calmon-input"
               style={{ resize: 'vertical', minHeight: '64px' }}
             />
 

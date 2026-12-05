@@ -123,14 +123,14 @@ export const SqlPlaygroundSection: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      <div className="jarvis-callout jarvis-callout--info">
+      <div className="calmon-callout calmon-callout--info">
         Modo seguro: consultas SQLite somente leitura. O acesso é limitado aos bancos dentro de projetos da sua conta.
       </div>
 
       {(projectsError || databasesError || inspectionError) && (
         <div
           role="alert"
-          className="jarvis-error-banner"
+          className="calmon-error-banner"
           style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
         >
           <AlertCircle size={16} color="var(--danger-color)" style={{ flexShrink: 0 }} />
@@ -147,7 +147,7 @@ export const SqlPlaygroundSection: React.FC = () => {
 
       {/* Barra de Seleção de Banco de Dados */}
       <div
-        className="jarvis-settings-card"
+        className="calmon-settings-card"
         style={{
           flexDirection: 'row',
           alignItems: 'flex-end',
@@ -164,7 +164,7 @@ export const SqlPlaygroundSection: React.FC = () => {
             disabled={projectsLoading || projects.length === 0}
             value={selectedProjectId}
             onChange={(e) => setSelectedProjectId(e.target.value)}
-            className="jarvis-select"
+            className="calmon-select"
           >
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -187,7 +187,7 @@ export const SqlPlaygroundSection: React.FC = () => {
               id="sql-db-control"
               value={selectedDbPath}
               onChange={(e) => setSelectedDbPath(e.target.value)}
-              className="jarvis-select"
+              className="calmon-select"
             >
               {projectDatabases.map((db, idx) => (
                 <option key={idx} value={db.relative_path}>
@@ -202,7 +202,7 @@ export const SqlPlaygroundSection: React.FC = () => {
               placeholder="Ex: app.db ou data/db.sqlite"
               value={selectedDbPath}
               onChange={(e) => setSelectedDbPath(e.target.value)}
-              className="jarvis-input"
+              className="calmon-input"
               style={{ fontFamily: 'var(--font-mono)' }}
             />
           )}
@@ -210,7 +210,7 @@ export const SqlPlaygroundSection: React.FC = () => {
 
         {dbInspection && (
           <div
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{
               fontSize: '0.78rem',
               fontWeight: 600,
@@ -224,7 +224,7 @@ export const SqlPlaygroundSection: React.FC = () => {
       </div>
 
       {/* Editor e Execução de SQL */}
-      <div className="jarvis-settings-card" style={{ gap: '12px' }}>
+      <div className="calmon-settings-card" style={{ gap: '12px' }}>
         <div
           style={{
             display: 'flex',
@@ -268,7 +268,7 @@ export const SqlPlaygroundSection: React.FC = () => {
           value={sqlQuery}
           onChange={(e) => setSqlQuery(e.target.value)}
           placeholder="Digite sua instrução SQL aqui (ex: SELECT * FROM users LIMIT 10;)"
-          className="jarvis-textarea"
+          className="calmon-textarea"
           style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
         />
       </div>
@@ -276,12 +276,12 @@ export const SqlPlaygroundSection: React.FC = () => {
       {/* Resultado da Auditoria de Performance (EXPLAIN QUERY PLAN) */}
       {auditResult && (
         <div
-          className={`jarvis-callout ${
+          className={`calmon-callout ${
             auditResult.status === 'error' || auditResult.is_table_scan
-              ? 'jarvis-callout--danger'
+              ? 'calmon-callout--danger'
               : auditResult.status === 'skipped'
-                ? 'jarvis-callout--info'
-                : 'jarvis-callout--success'
+                ? 'calmon-callout--info'
+                : 'calmon-callout--success'
           }`}
           style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px 18px' }}
         >
@@ -299,7 +299,7 @@ export const SqlPlaygroundSection: React.FC = () => {
                   {auditResult.error || auditResult.message || auditResult.verdict || 'Auditoria concluída.'}
                 </div>
                 {typeof auditResult.score === 'number' && (
-                  <div className="jarvis-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  <div className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                     Score de Otimização: <strong>{auditResult.score}/100</strong>
                   </div>
                 )}
@@ -315,7 +315,7 @@ export const SqlPlaygroundSection: React.FC = () => {
               {auditResult.suggestions.map((s: any, idx: number) => (
                 <div
                   key={idx}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}
                 >
                   <div style={{ color: 'var(--warning-color)', fontSize: '0.82rem' }}>{s.recommendation}</div>
@@ -350,22 +350,22 @@ export const SqlPlaygroundSection: React.FC = () => {
 
       {/* Tabela de Resultados da Query */}
       {queryResult && (
-        <div className="jarvis-settings-card" style={{ gap: '12px' }}>
+        <div className="calmon-settings-card" style={{ gap: '12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
                 {queryResult.success ? 'Resultado da Execução' : 'Erro na Consulta'}
               </span>
-              <span className="jarvis-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+              <span className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                 Tempo: <strong>{queryResult.duration_ms} ms</strong>
               </span>
               {queryResult.is_select && (
-                <span className="jarvis-tabular" style={{ fontSize: '0.76rem', color: 'var(--accent-light)' }}>
+                <span className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--accent-light)' }}>
                   · {queryResult.row_count} registros
                 </span>
               )}
               {!queryResult.is_select && queryResult.success && (
-                <span className="jarvis-tabular" style={{ fontSize: '0.76rem', color: 'var(--success-color)' }}>
+                <span className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--success-color)' }}>
                   · {queryResult.affected_rows} linhas afetadas
                 </span>
               )}
@@ -373,7 +373,7 @@ export const SqlPlaygroundSection: React.FC = () => {
           </div>
 
           {!queryResult.success && (
-            <div role="alert" className="jarvis-error-banner">
+            <div role="alert" className="calmon-error-banner">
               {queryResult.error}
             </div>
           )}
@@ -383,8 +383,8 @@ export const SqlPlaygroundSection: React.FC = () => {
             Array.isArray(queryResult.columns) &&
             Array.isArray(queryResult.rows) &&
             queryResult.rows.length > 0 && (
-            <div className="jarvis-table-wrap" style={{ maxHeight: '360px', overflowY: 'auto' }}>
-              <table className="jarvis-table">
+            <div className="calmon-table-wrap" style={{ maxHeight: '360px', overflowY: 'auto' }}>
+              <table className="calmon-table">
                 <thead>
                   <tr>
                     {queryResult.columns.map((col: string, idx: number) => (
@@ -398,7 +398,7 @@ export const SqlPlaygroundSection: React.FC = () => {
                       {queryResult.columns.map((col: string, cIdx: number) => (
                         <td
                           key={cIdx}
-                          className={typeof row[col] === 'number' ? 'jarvis-tabular' : undefined}
+                          className={typeof row[col] === 'number' ? 'calmon-tabular' : undefined}
                           style={{
                             fontFamily: typeof row[col] === 'number' ? 'var(--font-mono)' : 'inherit',
                           }}

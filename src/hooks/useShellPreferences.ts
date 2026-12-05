@@ -44,7 +44,7 @@ export function useShellPreferences({ activeTab, setMobileNavOpen }: UseShellPre
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemePreferences().themeMode);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     try {
-      return localStorage.getItem('jarvis_sidebar_collapsed') === 'true';
+      return localStorage.getItem('calmon_sidebar_collapsed') === 'true';
     } catch {
       return false;
     }
@@ -55,10 +55,10 @@ export function useShellPreferences({ activeTab, setMobileNavOpen }: UseShellPre
   const [dockFavorites, setDockFavorites] = useState<string[]>(() => loadDockFavorites());
   const [dockTabOverride, setDockTabOverride] = useState<{ tab: string; minimized: boolean } | null>(null);
   const [showDynamicIsland, setShowDynamicIsland] = useState<boolean>(() =>
-    readAccountBoolPref('jarvis_pref_dynamic_island', true)
+    readAccountBoolPref('calmon_pref_dynamic_island', true)
   );
   const [showAgentDock, setShowAgentDock] = useState<boolean>(() =>
-    readAccountBoolPref('jarvis_pref_agent_dock', false)
+    readAccountBoolPref('calmon_pref_agent_dock', false)
   );
 
   useEffect(() => {
@@ -74,8 +74,8 @@ export function useShellPreferences({ activeTab, setMobileNavOpen }: UseShellPre
   useEffect(() => {
     const syncPreferences = () => {
       try {
-        setShowDynamicIsland(readAccountBoolPref('jarvis_pref_dynamic_island', true));
-        setShowAgentDock(readAccountBoolPref('jarvis_pref_agent_dock', false));
+        setShowDynamicIsland(readAccountBoolPref('calmon_pref_dynamic_island', true));
+        setShowAgentDock(readAccountBoolPref('calmon_pref_agent_dock', false));
         setIsSidebarHidden(loadSidebarHidden());
         setIsDockMinimized(loadDockMinimized());
         setDockFavorites(loadDockFavorites());
@@ -88,13 +88,13 @@ export function useShellPreferences({ activeTab, setMobileNavOpen }: UseShellPre
     const syncSidebarHidden = () => setIsSidebarHidden(loadSidebarHidden());
     const syncDockMinimized = () => setIsDockMinimized(loadDockMinimized());
 
-    window.addEventListener('jarvis_ui_preferences_changed', syncPreferences);
+    window.addEventListener('calmon_ui_preferences_changed', syncPreferences);
     window.addEventListener('storage', syncPreferences);
     window.addEventListener(DOCK_FAVORITES_UPDATED_EVENT, syncFavorites);
     window.addEventListener(SIDEBAR_HIDDEN_UPDATED_EVENT, syncSidebarHidden);
     window.addEventListener(DOCK_MINIMIZED_UPDATED_EVENT, syncDockMinimized);
     return () => {
-      window.removeEventListener('jarvis_ui_preferences_changed', syncPreferences);
+      window.removeEventListener('calmon_ui_preferences_changed', syncPreferences);
       window.removeEventListener('storage', syncPreferences);
       window.removeEventListener(DOCK_FAVORITES_UPDATED_EVENT, syncFavorites);
       window.removeEventListener(SIDEBAR_HIDDEN_UPDATED_EVENT, syncSidebarHidden);
@@ -128,7 +128,7 @@ export function useShellPreferences({ activeTab, setMobileNavOpen }: UseShellPre
     setIsSidebarCollapsed((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem('jarvis_sidebar_collapsed', String(next));
+        localStorage.setItem('calmon_sidebar_collapsed', String(next));
       } catch {}
       return next;
     });
@@ -144,8 +144,8 @@ export function useShellPreferences({ activeTab, setMobileNavOpen }: UseShellPre
     setShowAgentDock((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem(getAccountStorageKey('jarvis_pref_agent_dock'), String(next));
-        window.dispatchEvent(new Event('jarvis_ui_preferences_changed'));
+        localStorage.setItem(getAccountStorageKey('calmon_pref_agent_dock'), String(next));
+        window.dispatchEvent(new Event('calmon_ui_preferences_changed'));
       } catch {}
       return next;
     });

@@ -237,7 +237,7 @@ const TAB_LABELS: Record<string, { section: string; title: string }> = {
   android_app: { section: 'Ecossistema', title: 'App Mobile Android' },
   brain_server: { section: 'Ecossistema', title: 'Cérebros & Servidor' },
   studios_hub: { section: 'Estúdios & Extensões', title: 'Hub de Estúdios' },
-  not_found: { section: 'JARVIS', title: 'Página não encontrada' },
+  not_found: { section: 'calmon', title: 'Página não encontrada' },
 };
 
 const ViewFallback: React.FC = () => (
@@ -404,10 +404,10 @@ const DashboardApp: React.FC = () => {
       setShowVoiceCalibration(true);
     };
     window.addEventListener(VOICE_HUD_TOGGLE_EVENT, handleToggle);
-    window.addEventListener('jarvis:open-voice-calibration', handleOpenCalibration);
+    window.addEventListener('calmon:open-voice-calibration', handleOpenCalibration);
     return () => {
       window.removeEventListener(VOICE_HUD_TOGGLE_EVENT, handleToggle);
-      window.removeEventListener('jarvis:open-voice-calibration', handleOpenCalibration);
+      window.removeEventListener('calmon:open-voice-calibration', handleOpenCalibration);
     };
   }, []);
 
@@ -486,13 +486,13 @@ const DashboardApp: React.FC = () => {
         });
     };
     syncAgents();
-    const unsubAgents = subscribeAppEvent('jarvis:agents-updated', syncAgents);
-    window.addEventListener('jarvis:dock-updated', syncAgents);
+    const unsubAgents = subscribeAppEvent('calmon:agents-updated', syncAgents);
+    window.addEventListener('calmon:dock-updated', syncAgents);
     window.addEventListener(PACKS_UPDATED_EVENT, syncAgents);
     return () => {
       active = false;
       unsubAgents();
-      window.removeEventListener('jarvis:dock-updated', syncAgents);
+      window.removeEventListener('calmon:dock-updated', syncAgents);
       window.removeEventListener(PACKS_UPDATED_EVENT, syncAgents);
     };
   }, [authLoaded]);
@@ -613,8 +613,8 @@ const DashboardApp: React.FC = () => {
       navigate('brain_server');
     };
 
-    const unsubAndroidPairing = subscribeAppEvent('jarvis:open-android-pairing', handleOpenAndroidPairing);
-    const unsubAgentChat = subscribeAppEvent('jarvis:open-agent-chat', (detail) => {
+    const unsubAndroidPairing = subscribeAppEvent('calmon:open-android-pairing', handleOpenAndroidPairing);
+    const unsubAgentChat = subscribeAppEvent('calmon:open-agent-chat', (detail) => {
       if (detail?.agentId) {
         setTargetChatSessionId(`agent_${detail.agentId}`);
         navigate('chat');
@@ -623,22 +623,22 @@ const DashboardApp: React.FC = () => {
 
     window.addEventListener('popstate', handlePopState);
     window.addEventListener('keydown', handleGlobalKeyDown);
-    window.addEventListener('jarvis:open-brain-manager', handleOpenBrainManager);
-    window.addEventListener('jarvis:toggle-launchpad', handleToggleLaunchpadEvent);
-    window.addEventListener('jarvis:toggle-sidebar-hidden', handleToggleSidebarHiddenEvent);
+    window.addEventListener('calmon:open-brain-manager', handleOpenBrainManager);
+    window.addEventListener('calmon:toggle-launchpad', handleToggleLaunchpadEvent);
+    window.addEventListener('calmon:toggle-sidebar-hidden', handleToggleSidebarHiddenEvent);
     return () => {
       window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('keydown', handleGlobalKeyDown);
       unsubAndroidPairing();
-      window.removeEventListener('jarvis:open-brain-manager', handleOpenBrainManager);
+      window.removeEventListener('calmon:open-brain-manager', handleOpenBrainManager);
       unsubAgentChat();
-      window.removeEventListener('jarvis:toggle-launchpad', handleToggleLaunchpadEvent);
-      window.removeEventListener('jarvis:toggle-sidebar-hidden', handleToggleSidebarHiddenEvent);
+      window.removeEventListener('calmon:toggle-launchpad', handleToggleLaunchpadEvent);
+      window.removeEventListener('calmon:toggle-sidebar-hidden', handleToggleSidebarHiddenEvent);
     };
   }, []);
 
   const pendingApprovalsCount = approvals.filter((a) => a.status === 'pending').length;
-  const activeMeta = TAB_LABELS[activeTab] || { section: 'JARVIS', title: 'Workspace' };
+  const activeMeta = TAB_LABELS[activeTab] || { section: 'calmon', title: 'Workspace' };
   const isFullscreenTab = FULLSCREEN_TABS.has(activeTab);
   const showEscapePill = isSidebarHidden && !showAgentDock && NO_HEADER_TABS.has(activeTab);
   const dockClearance = computeDockClearancePx({
@@ -674,7 +674,7 @@ const DashboardApp: React.FC = () => {
 
   return (
     <div
-      className="jarvis-app-root"
+      className="calmon-app-root"
       style={
         {
           display: 'flex',
@@ -686,7 +686,7 @@ const DashboardApp: React.FC = () => {
           backgroundImage: 'var(--app-canvas-gradient)',
           fontFamily: 'var(--font-sans)',
           position: 'relative',
-          '--jarvis-dock-clearance': dockClearance,
+          '--calmon-dock-clearance': dockClearance,
         } as React.CSSProperties
       }
     >
@@ -733,7 +733,7 @@ const DashboardApp: React.FC = () => {
 
       {/* Área Central */}
       <div
-        className="jarvis-main-stage"
+        className="calmon-main-stage"
         style={{
           flex: 1,
           minWidth: 0,
@@ -788,8 +788,8 @@ const DashboardApp: React.FC = () => {
             padding: isFullscreenTab
               ? '0'
               : activeTab === 'coding'
-                ? 'clamp(12px, 1.8vw, 20px) clamp(12px, 1.8vw, 20px) calc(14px + var(--jarvis-dock-clearance, 0px))'
-                : 'var(--page-padding-y) var(--page-padding-x) calc(var(--page-padding-y) + var(--jarvis-dock-clearance, 0px))',
+                ? 'clamp(12px, 1.8vw, 20px) clamp(12px, 1.8vw, 20px) calc(14px + var(--calmon-dock-clearance, 0px))'
+                : 'var(--page-padding-y) var(--page-padding-x) calc(var(--page-padding-y) + var(--calmon-dock-clearance, 0px))',
             backgroundColor: 'var(--bg-primary)',
             backgroundImage: 'var(--app-canvas-gradient)',
           }}
@@ -832,8 +832,8 @@ const DashboardApp: React.FC = () => {
             (() => {
               const requiredPack = findPackProvidingTab(activeTab, customPacks);
               return (
-                <section className="jarvis-locked-module-card" aria-label="Módulo modular não instalado">
-                  <p className="jarvis-kicker-text">
+                <section className="calmon-locked-module-card" aria-label="Módulo modular não instalado">
+                  <p className="calmon-kicker-text">
                     <span>Módulo sob demanda</span>
                     {requiredPack && (
                       <>
@@ -842,17 +842,17 @@ const DashboardApp: React.FC = () => {
                       </>
                     )}
                   </p>
-                  <h2 className="jarvis-locked-module-title">
+                  <h2 className="calmon-locked-module-title">
                     {requiredPack
                       ? `Instale o pacote "${requiredPack.name}" para liberar este módulo`
                       : 'Este módulo faz parte de um pacote opcional'}
                   </h2>
-                  <p className="jarvis-locked-module-desc">
+                  <p className="calmon-locked-module-desc">
                     {requiredPack
                       ? requiredPack.description
                       : 'Abra a Loja de Pacotes para ativar este conjunto de módulos, agentes especialistas e trilhas de estudo.'}
                   </p>
-                  <div className="jarvis-locked-module-actions">
+                  <div className="calmon-locked-module-actions">
                     {requiredPack && (
                       <button
                         type="button"
@@ -888,7 +888,7 @@ const DashboardApp: React.FC = () => {
           ) : (
             activeTab !== 'chat' && (
             <div
-              className="jarvis-view-enter"
+              className="calmon-view-enter"
               key={`view-${activeTab}`}
               style={
                 isFullscreenTab
@@ -1021,15 +1021,15 @@ const DashboardApp: React.FC = () => {
                     (canManagePacks ? (
                       <PackStudioAdminView onNavigate={navigate} />
                     ) : (
-                      <section className="jarvis-locked-module-card" aria-label="Acesso restrito">
-                        <h2 className="jarvis-locked-module-title">
+                      <section className="calmon-locked-module-card" aria-label="Acesso restrito">
+                        <h2 className="calmon-locked-module-title">
                           Acesso restrito a administradores e desenvolvedores
                         </h2>
-                        <p className="jarvis-locked-module-desc">
+                        <p className="calmon-locked-module-desc">
                           O Estúdio de Pacotes permite criar e publicar novos pacotes na Loja.
                           Solicite permissão de desenvolvedor ou administrador para acessar.
                         </p>
-                        <div className="jarvis-locked-module-actions">
+                        <div className="calmon-locked-module-actions">
                           <button
                             type="button"
                             className="btn btn-secondary"
@@ -1195,12 +1195,12 @@ const DashboardApp: React.FC = () => {
 
         {/* Válvula de escape centralizada caso barra lateral e Dock estejam ocultos em tela sem cabeçalho */}
         {showEscapePill && (
-          <div className="jarvis-macos-dock-layer hide-mobile" aria-label="Restaurar navegação">
-            <div className="jarvis-macos-dock-mini">
+          <div className="calmon-macos-dock-layer hide-mobile" aria-label="Restaurar navegação">
+            <div className="calmon-macos-dock-mini">
               <button
                 type="button"
                 onClick={handleToggleSidebarHidden}
-                className="jarvis-macos-dock-mini__btn"
+                className="calmon-macos-dock-mini__btn"
                 title="Mostrar barra lateral (Ctrl+B)"
                 aria-label="Mostrar barra lateral"
               >
@@ -1210,7 +1210,7 @@ const DashboardApp: React.FC = () => {
               <button
                 type="button"
                 onClick={handleToggleAgentDock}
-                className="jarvis-macos-dock-mini__btn"
+                className="calmon-macos-dock-mini__btn"
                 title="Mostrar Dock macOS"
                 aria-label="Mostrar Dock macOS"
               >
@@ -1220,7 +1220,7 @@ const DashboardApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLaunchpadOpen(true)}
-                className="jarvis-macos-dock-mini__btn"
+                className="calmon-macos-dock-mini__btn"
                 title="Abrir Launchpad (Ctrl+Shift+L)"
                 aria-label="Abrir Launchpad"
               >

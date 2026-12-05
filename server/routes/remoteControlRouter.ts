@@ -48,7 +48,7 @@ function ensurePersistentPsWorker(): ChildProcessWithoutNullStreams | null {
     });
     child.stdin.write(
       'Add-Type -AssemblyName System.Windows.Forms\n' +
-        'Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public class JarvisWin32 { [DllImport(\\"user32.dll\\")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e); }"\n'
+        'Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public class calmonWin32 { [DllImport(\\"user32.dll\\")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e); }"\n'
     );
     child.on('exit', () => {
       if (persistentPsWorker === child) persistentPsWorker = null;
@@ -135,11 +135,11 @@ export async function executeRemoteInput(payload: {
     const delta = Math.max(-600, Math.min(600, Math.round(Number(payload.dy) || 0)));
     const worker = ensurePersistentPsWorker();
     if (worker) {
-      worker.stdin.write(`[JarvisWin32]::mouse_event(0x0800,0,0,${delta},[UIntPtr]::Zero)\n`);
+      worker.stdin.write(`[calmonWin32]::mouse_event(0x0800,0,0,${delta},[UIntPtr]::Zero)\n`);
       return { ok: true, kind };
     }
     const out = await runWindowsPowershell(
-      `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class JarvisMouseWheel { [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, int dwData, UIntPtr dwExtraInfo); }'; [JarvisMouseWheel]::mouse_event(0x0800, 0, 0, ${delta}, [UIntPtr]::Zero)`
+      `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class calmonMouseWheel { [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, int dwData, UIntPtr dwExtraInfo); }'; [calmonMouseWheel]::mouse_event(0x0800, 0, 0, ${delta}, [UIntPtr]::Zero)`
     );
     return { ok: out.ok, kind };
   }
@@ -152,12 +152,12 @@ export async function executeRemoteInput(payload: {
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
-public class JarvisMouseClick {
+public class calmonMouseClick {
   [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
 }
 "@
-[JarvisMouseClick]::mouse_event(${downFlag}, 0, 0, 0, [UIntPtr]::Zero)
-[JarvisMouseClick]::mouse_event(${upFlag}, 0, 0, 0, [UIntPtr]::Zero)
+[calmonMouseClick]::mouse_event(${downFlag}, 0, 0, 0, [UIntPtr]::Zero)
+[calmonMouseClick]::mouse_event(${upFlag}, 0, 0, 0, [UIntPtr]::Zero)
 `;
     const out = await runWindowsPowershell(ps);
     return { ok: out.ok, kind };
@@ -212,12 +212,12 @@ export function createRemoteControlRouter(deps?: { store?: LocalSqliteBrainStore
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
-public class JarvisMediaKey {
+public class calmonMediaKey {
   [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 }
 "@
-[JarvisMediaKey]::keybd_event(${vk}, 0, 0, [UIntPtr]::Zero)
-[JarvisMediaKey]::keybd_event(${vk}, 0, 2, [UIntPtr]::Zero)
+[calmonMediaKey]::keybd_event(${vk}, 0, 0, [UIntPtr]::Zero)
+[calmonMediaKey]::keybd_event(${vk}, 0, 2, [UIntPtr]::Zero)
 `;
     const out = await runWindowsPowershell(ps);
     res.json({ ok: out.ok, action, detail: out.error || 'Comando de mídia enviado.' });
@@ -252,7 +252,7 @@ public class JarvisMediaKey {
       typeof req.body?.target_session_id === 'string' && req.body.target_session_id.trim()
         ? req.body.target_session_id.trim()
         : undefined;
-    const actor = (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username;
+    const actor = (req as Request & { calmonUser?: UserAccount }).calmonUser?.username;
     latestClipboardText = text;
     latestClipboardUpdatedAt = nowIso();
     const safeB64 = Buffer.from(text, 'utf8').toString('base64');
@@ -270,7 +270,7 @@ public class JarvisMediaKey {
   router.post('/remote/system-action', requireAuth, expressRateLimit('remote/system-action', 15, 60_000), async (req: Request, res: Response) => {
     const action = String(req.body?.action || '').trim();
     const approvalIdFromBody = typeof req.body?.approval_id === 'string' ? req.body.approval_id.trim() : '';
-    const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
     const actor = user?.username || 'admin';
 
     if (action === 'admin_command') {
@@ -398,7 +398,7 @@ public class JarvisMediaKey {
       res.status(400).json({ detail: 'Arquivo ausente ou maior que o limite permitido (10 MB base64).' });
       return;
     }
-    const actor = String((req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const actor = String((req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin').replace(/[^a-zA-Z0-9._-]/g, '_');
     try {
       const receiveDir = path.join(os.homedir(), 'Downloads', 'CalmonReceive', actor);
       await fs.promises.mkdir(receiveDir, { recursive: true });

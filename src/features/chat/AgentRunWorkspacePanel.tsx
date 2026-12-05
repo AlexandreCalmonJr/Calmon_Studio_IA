@@ -394,7 +394,7 @@ export const AgentRunWorkspacePanel: React.FC<AgentRunWorkspacePanelProps> = ({
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '12px 14px calc(18px + var(--jarvis-dock-clearance, 0px))',
+          padding: '12px 14px calc(18px + var(--calmon-dock-clearance, 0px))',
           display: 'flex',
           flexDirection: 'column',
           gap: '12px',

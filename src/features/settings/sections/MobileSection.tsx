@@ -60,7 +60,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
         const qrPayload =
           data.pairing_payload ||
           JSON.stringify({
-            hub: 'jarvis-hub',
+            hub: 'calmon-hub',
             v: '3.0.1',
             url: data.server_url || mobileDiscovery?.server_url || window.location.origin,
             token: data.device_token,
@@ -89,13 +89,13 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
         subtitle="Conecte seu smartphone via QR Code / rede local (LAN) ou gerencie o aplicativo Android."
       />
 
-      <div className="jarvis-settings-tabs" role="tablist" aria-label="Modo de celular e mobile">
+      <div className="calmon-settings-tabs" role="tablist" aria-label="Modo de celular e mobile">
         <button
           type="button"
           role="tab"
           aria-selected={mobileSubMode === 'pairing'}
           onClick={() => setMobileSubMode('pairing')}
-          className={`jarvis-settings-tab-btn ${mobileSubMode === 'pairing' ? 'is-active' : ''}`}
+          className={`calmon-settings-tab-btn ${mobileSubMode === 'pairing' ? 'is-active' : ''}`}
         >
           <QrCode size={14} />
           <span>Pareamento QR &amp; LAN</span>
@@ -105,7 +105,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
           role="tab"
           aria-selected={mobileSubMode === 'android_app'}
           onClick={() => setMobileSubMode('android_app')}
-          className={`jarvis-settings-tab-btn ${mobileSubMode === 'android_app' ? 'is-active' : ''}`}
+          className={`calmon-settings-tab-btn ${mobileSubMode === 'android_app' ? 'is-active' : ''}`}
         >
           <Smartphone size={14} />
           <span>App Mobile (Android)</span>
@@ -113,10 +113,10 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
       </div>
 
       {mobileSubMode === 'android_app' ? (
-        <div className="jarvis-settings-embedded">
+        <div className="calmon-settings-embedded">
           <Suspense
             fallback={
-              <div className="jarvis-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              <div className="calmon-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
                 A carregar App Mobile (Android)...
               </div>
             }
@@ -126,8 +126,8 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
         </div>
       ) : (
         <>
-          <section className="jarvis-settings-card">
-            <div className="jarvis-setting-row">
+          <section className="calmon-settings-card">
+            <div className="calmon-setting-row">
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '220px' }}>
                 <div
                   style={{
@@ -172,7 +172,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                       {mobileDiscovery?.server_url ? 'Online' : 'Indisponível'}
                     </span>
                   </div>
-                  <div className="jarvis-setting-row__desc">
+                  <div className="calmon-setting-row__desc">
                     {mobileDiscovery?.server_url
                       ? `Beacon UDP ativo na porta ${mobileDiscovery.udp_beacon_port} · Descoberta por broadcast na LAN`
                       : 'Descoberta automática indisponível. Utilize o pareamento por QR Code abaixo.'}
@@ -196,14 +196,14 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
             </div>
 
             <div
-              className="jarvis-tabular"
+              className="calmon-tabular"
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
                 gap: '10px',
               }}
             >
-              <div className="jarvis-settings-subcard">
+              <div className="calmon-settings-subcard">
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   IP na Rede Local (LAN)
                 </span>
@@ -211,7 +211,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                   {mobileDiscovery?.local_ip || '—'}
                 </span>
               </div>
-              <div className="jarvis-settings-subcard">
+              <div className="calmon-settings-subcard">
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   Porta API REST & WS
                 </span>
@@ -219,7 +219,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                   {mobileDiscovery?.api_port ?? '—'}
                 </span>
               </div>
-              <div className="jarvis-settings-subcard">
+              <div className="calmon-settings-subcard">
                 <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                   Descoberta UDP
                 </span>
@@ -238,7 +238,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
             </div>
           </section>
 
-          <section className="jarvis-settings-card" style={{ gap: '16px' }}>
+          <section className="calmon-settings-card" style={{ gap: '16px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div
                 style={{
@@ -259,7 +259,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                 <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)', display: 'block' }}>
                   Pareamento por QR Code Instantâneo
                 </strong>
-                <span className="jarvis-setting-row__desc">
+                <span className="calmon-setting-row__desc">
                   Conecte o aplicativo do celular sem precisar digitar IP nem tokens longos manualmente.
                 </span>
               </div>
@@ -277,7 +277,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                     value={mobilePairDeviceName}
                     onChange={(e) => setMobilePairDeviceName(e.target.value)}
                     placeholder="Ex: Samsung Galaxy S24, Pixel 8..."
-                    className="jarvis-input"
+                    className="calmon-input"
                   />
                 </div>
 
@@ -295,7 +295,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
               </div>
             ) : (
               <div
-                className="jarvis-settings-subcard"
+                className="calmon-settings-subcard"
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
@@ -306,7 +306,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                 }}
               >
                 <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', maxWidth: '480px', margin: 0 }}>
-                  Aponte o app JARVIS Mobile para a tela ou use{' '}
+                  Aponte o app calmon Mobile para a tela ou use{' '}
                   <strong style={{ color: 'var(--text-primary)' }}>"Parear via QR Code"</strong> no celular.
                 </p>
 
@@ -320,7 +320,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                 >
                   <img
                     src={mobilePairQr}
-                    alt="QR Code de Pareamento JARVIS"
+                    alt="QR Code de Pareamento calmon"
                     style={{ width: '210px', height: '210px', display: 'block' }}
                   />
                 </div>
@@ -334,7 +334,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                       id="mobile-pair-token"
                       readOnly
                       value={mobilePairToken}
-                      className="jarvis-input"
+                      className="calmon-input"
                       style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--accent-light)' }}
                       onFocus={(e) => e.currentTarget.select()}
                     />
@@ -369,15 +369,15 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
             )}
 
             <div
-              className="jarvis-setting-row"
+              className="calmon-setting-row"
               style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '14px' }}
             >
-              <div className="jarvis-setting-row__desc" style={{ marginTop: 0 }}>
+              <div className="calmon-setting-row__desc" style={{ marginTop: 0 }}>
                 Precisa gerenciar dispositivos conectados à sua conta ou revogar tokens?
               </div>
               <button
                 type="button"
-                onClick={() => emitAppEvent('jarvis:open-android-pairing')}
+                onClick={() => emitAppEvent('calmon:open-android-pairing')}
                 className="btn btn-secondary btn-sm"
               >
                 Abrir Modal de Dispositivos

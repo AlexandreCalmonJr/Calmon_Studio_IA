@@ -109,7 +109,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
       notify(`${pendingUninstall.displayName} desinstalado da sua equipe.`, 'info');
       setPendingUninstall(null);
       await onRefreshAgents();
-      emitAppEvent("jarvis:agents-updated");
+      emitAppEvent("calmon:agents-updated");
     } catch (err: any) {
       notify(err?.message || 'Não foi possível desinstalar o agente.', 'error');
     } finally {
@@ -118,10 +118,10 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
   };
 
   return (
-    <div className="jarvis-store-controls" style={{ gap: '16px' }}>
+    <div className="calmon-store-controls" style={{ gap: '16px' }}>
       {/* Barra de Busca e Filtro Disponíveis */}
-      <div className="jarvis-store-search-row">
-        <div className="jarvis-search-box jarvis-store-search-input">
+      <div className="calmon-store-search-row">
+        <div className="calmon-search-box calmon-store-search-input">
           <Search size={15} />
           <input
             type="text"
@@ -129,7 +129,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar agente por nome, especialidade ou missão..."
             aria-label="Buscar templates de agentes prontos"
-            className="jarvis-search-box__input"
+            className="calmon-search-box__input"
           />
           {search && (
             <button
@@ -166,7 +166,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
 
       {/* Abas de Categoria com Contagem */}
       <div
-        className="jarvis-segmented jarvis-store-segmented"
+        className="calmon-segmented calmon-store-segmented"
         role="tablist"
         aria-label="Categorias da biblioteca de agentes prontos"
       >
@@ -177,7 +177,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
             role="tab"
             aria-selected={category === tab.id}
             onClick={() => setCategory(tab.id)}
-            className={`jarvis-segmented-btn ${category === tab.id ? 'is-active' : ''}`}
+            className={`calmon-segmented-btn ${category === tab.id ? 'is-active' : ''}`}
           >
             <span>
               {(variant === 'store' ? STORE_TAB_SHORT_LABELS[tab.id] : tab.label)} ({categoryCounts[tab.id] ?? 0})
@@ -188,7 +188,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
 
       {/* Grid de Cards em 2 Colunas */}
       {filteredTemplates.length === 0 ? (
-        <div className="jarvis-empty-state">
+        <div className="calmon-empty-state">
           <Sparkles size={22} color="var(--text-muted)" />
           <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
             Nenhum agente pronto encontrado com esses filtros.
@@ -206,7 +206,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
           </button>
         </div>
       ) : (
-        <div className="jarvis-store-grid" data-store-variant={variant}>
+        <div className="calmon-store-grid" data-store-variant={variant}>
           {filteredTemplates.map((tpl) => {
             const installedMatch = findInstalledAgentForTemplate(tpl, installedAgents);
             const isInstalled = Boolean(installedMatch);
@@ -215,43 +215,43 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
             return (
               <article
                 key={tpl.templateId}
-                className={`jarvis-store-card ${isInstalled ? 'is-installed' : ''}`}
+                className={`calmon-store-card ${isInstalled ? 'is-installed' : ''}`}
               >
                 {/* Cabeçalho: Avatar + Título/Subtítulo + Tag Uppercase */}
-                <div className="jarvis-store-card__header">
-                  <div className="jarvis-store-card__identity">
+                <div className="calmon-store-card__header">
+                  <div className="calmon-store-card__identity">
                     <MascotAvatar
                       mascot={tpl.mascot}
                       role={tpl.role}
                       name={tpl.proper_name}
                       size={40}
                     />
-                    <div className="jarvis-store-card__titles">
-                      <div className="jarvis-store-card__title-row">
-                        <h3 className="jarvis-store-card__title">{tpl.proper_name}</h3>
-                        <span className="jarvis-store-card__handle">{tpl.handle}</span>
+                    <div className="calmon-store-card__titles">
+                      <div className="calmon-store-card__title-row">
+                        <h3 className="calmon-store-card__title">{tpl.proper_name}</h3>
+                        <span className="calmon-store-card__handle">{tpl.handle}</span>
                       </div>
-                      <div className="jarvis-store-card__subtitle">{tpl.title}</div>
+                      <div className="calmon-store-card__subtitle">{tpl.title}</div>
                     </div>
                   </div>
 
                   <span
-                    className={`jarvis-store-card__badge ${isInstalled ? 'is-active' : ''}`}
+                    className={`calmon-store-card__badge ${isInstalled ? 'is-active' : ''}`}
                   >
                     {isInstalled ? 'INSTALADO' : CATEGORY_SHORT_BADGES[tpl.category]}
                   </span>
                 </div>
 
                 {/* Descrição concisa */}
-                <p className="jarvis-store-card__desc">{tpl.tagline || tpl.mission}</p>
+                <p className="calmon-store-card__desc">{tpl.tagline || tpl.mission}</p>
 
                 {/* Rodapé de Ações */}
-                <div className="jarvis-store-card__footer">
+                <div className="calmon-store-card__footer">
                   {!isInstalled ? (
                     <>
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm jarvis-store-card__primary-btn"
+                        className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
                         onClick={() => setPreviewTemplate(tpl)}
                       >
                         <Plus size={14} />
@@ -259,10 +259,10 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
                       </button>
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm jarvis-store-card__secondary-btn"
+                        className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
                         onClick={() => setPreviewTemplate(tpl)}
                       >
-                        <span className="jarvis-tabular">{tpl.skills.length} skills</span>
+                        <span className="calmon-tabular">{tpl.skills.length} skills</span>
                       </button>
                     </>
                   ) : (
@@ -270,7 +270,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
                       {onOpenChat && installedMatch ? (
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm jarvis-store-card__primary-btn"
+                          className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
                           onClick={() => onOpenChat(installedMatch)}
                         >
                           <MessageSquare size={14} />
@@ -279,7 +279,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
                       ) : (
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm jarvis-store-card__primary-btn"
+                          className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
                           onClick={() => setPreviewTemplate(tpl)}
                         >
                           <Eye size={14} />
@@ -289,7 +289,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
 
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm jarvis-store-card__secondary-btn"
+                        className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
                         onClick={() => setPreviewTemplate(tpl)}
                       >
                         <span>Habilidades</span>

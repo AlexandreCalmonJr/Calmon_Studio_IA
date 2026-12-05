@@ -45,7 +45,7 @@ async function startTestApp(tempDir: string) {
   const store = createLocalSqliteBrainStore({
     dataDir: tempDir,
     brainName: 'Brain Audit Test',
-    assistantName: 'JARVIS',
+    assistantName: 'calmon',
   });
   const app = express();
   app.use('/api/v1', buildApiRouter({ store }));
@@ -64,16 +64,16 @@ async function startTestApp(tempDir: string) {
 }
 
 test('Otimização Backend: 404 real, rotas implementadas, persistência SQLite pós-restart e segurança', async (t) => {
-  const tempDir = makeTempDir('jarvis-opt-test-');
+  const tempDir = makeTempDir('calmon-opt-test-');
   const adminSid = ensureSession('admin', 'admin');
   const auditorSid = ensureSession('auditor_opt', 'auditor');
 
   const adminHeaders = {
-    'x-jarvis-session': adminSid,
+    'x-calmon-session': adminSid,
     'Content-Type': 'application/json',
   };
   const auditorHeaders = {
-    'x-jarvis-session': auditorSid,
+    'x-calmon-session': auditorSid,
     'Content-Type': 'application/json',
   };
 
@@ -130,7 +130,7 @@ test('Otimização Backend: 404 real, rotas implementadas, persistência SQLite 
         headers: adminHeaders,
         body: JSON.stringify({
           web_push_enabled: true,
-          webhook_url: 'https://hooks.example.com/jarvis-notify',
+          webhook_url: 'https://hooks.example.com/calmon-notify',
         }),
       });
       assert.equal(okPush.status, 200);
@@ -328,7 +328,7 @@ test('Otimização Backend: 404 real, rotas implementadas, persistência SQLite 
       const voiceRes = await fetch(`${instance.baseUrl}/voice/transcribe`, {
         method: 'POST',
         headers: adminHeaders,
-        body: JSON.stringify({ text: 'Ei JARVIS, resumo do dia' }),
+        body: JSON.stringify({ text: 'Ei calmon, resumo do dia' }),
       });
       assert.equal(voiceRes.status, 200);
       const voiceJson = await voiceRes.json();
@@ -414,7 +414,7 @@ test('Otimização Backend: 404 real, rotas implementadas, persistência SQLite 
       );
 
       const pushAfter = await (await fetch(`${instance.baseUrl}/push/config`, { headers: adminHeaders })).json();
-      assert.equal(pushAfter.webhook_url, 'https://hooks.example.com/jarvis-notify');
+      assert.equal(pushAfter.webhook_url, 'https://hooks.example.com/calmon-notify');
     });
   } finally {
     serverState.providerConnectivity.ollama_connected = prevOllama;

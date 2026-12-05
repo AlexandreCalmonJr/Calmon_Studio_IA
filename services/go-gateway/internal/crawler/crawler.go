@@ -86,7 +86,7 @@ func CrawlBatch(parentCtx context.Context, urls []string) []Result {
 				results[i] = Result{URL: target, Error: reqErr.Error(), DurationMs: time.Since(t0).Milliseconds()}
 				return
 			}
-			req.Header.Set("User-Agent", "JARVIS-Go-Crawler/2.0")
+			req.Header.Set("User-Agent", "calmon-Go-Crawler/2.0")
 
 			resp, doErr := client.Do(req)
 			if doErr != nil {

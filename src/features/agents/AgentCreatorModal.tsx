@@ -320,13 +320,13 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
         </div>
 
         {/* Navigation tabs */}
-        <div role="tablist" aria-label="Abas do criador de agente" className="jarvis-segmented">
+        <div role="tablist" aria-label="Abas do criador de agente" className="calmon-segmented">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'identity'}
             onClick={() => setActiveTab('identity')}
-            className={`jarvis-segmented-btn ${activeTab === 'identity' ? 'is-active' : ''}`}
+            className={`calmon-segmented-btn ${activeTab === 'identity' ? 'is-active' : ''}`}
           >
             <Palette size={13} />
             <span>Identidade & Mascote</span>
@@ -336,7 +336,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'behavior'}
             onClick={() => setActiveTab('behavior')}
-            className={`jarvis-segmented-btn ${activeTab === 'behavior' ? 'is-active' : ''}`}
+            className={`calmon-segmented-btn ${activeTab === 'behavior' ? 'is-active' : ''}`}
           >
             <Sliders size={13} />
             <span>Modelo, Foco & Delegação</span>
@@ -347,7 +347,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
               role="tab"
               aria-selected={activeTab === 'versions'}
               onClick={() => setActiveTab('versions')}
-              className={`jarvis-segmented-btn ${activeTab === 'versions' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${activeTab === 'versions' ? 'is-active' : ''}`}
             >
               <History size={13} />
               <span>Versões ({versions.length})</span>
@@ -356,7 +356,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
         </div>
 
         {error && (
-          <div role="alert" className="jarvis-error-banner">
+          <div role="alert" className="calmon-error-banner">
             {error}
           </div>
         )}
@@ -366,7 +366,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
             <>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px' }}>
                 <div>
-                  <label htmlFor="ag-proper-name" className="jarvis-field-label">
+                  <label htmlFor="ag-proper-name" className="calmon-field-label">
                     Nome próprio (como você vai chamar)
                   </label>
                   <input
@@ -380,12 +380,12 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                       }
                     }}
                     placeholder="Ex: Kira, Luna, Pedro, Sofia"
-                    className="jarvis-input"
+                    className="calmon-input"
                     required
                   />
                 </div>
                 <div>
-                  <label htmlFor="ag-handle" className="jarvis-field-label">
+                  <label htmlFor="ag-handle" className="calmon-field-label">
                     Atalho no chat (@handle)
                   </label>
                   <input
@@ -393,18 +393,18 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                     value={handle}
                     onChange={(e) => setHandle(e.target.value)}
                     placeholder={autoHandle(properName) || '@luna'}
-                    className="jarvis-input mono"
+                    className="calmon-input mono"
                   />
                 </div>
                 <div>
-                  <label htmlFor="ag-category" className="jarvis-field-label">
+                  <label htmlFor="ag-category" className="calmon-field-label">
                     Área / Categoria
                   </label>
                   <select
                     id="ag-category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="jarvis-input"
+                    className="calmon-input"
                   >
                     {CATEGORY_CHOICES.map((cat) => (
                       <option key={cat.id} value={cat.id}>
@@ -416,7 +416,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
               </div>
 
               <div>
-                <label htmlFor="ag-role-title" className="jarvis-field-label">
+                <label htmlFor="ag-role-title" className="calmon-field-label">
                   Função / Especialidade
                 </label>
                 <input
@@ -424,13 +424,13 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ex: Tutora de Biologia e Revisão de Provas"
-                  className="jarvis-input"
+                  className="calmon-input"
                   required
                 />
               </div>
 
               <div>
-                <label htmlFor="ag-mission" className="jarvis-field-label">
+                <label htmlFor="ag-mission" className="calmon-field-label">
                   Missão principal
                 </label>
                 <textarea
@@ -439,7 +439,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                   value={mission}
                   onChange={(e) => setMission(e.target.value)}
                   placeholder="Descreva o que este agente faz de melhor..."
-                  className="jarvis-input"
+                  className="calmon-input"
                 />
               </div>
 
@@ -481,7 +481,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                           setMascotColor(preset.defaultColor);
                           setMascotAccessory(preset.defaultAccessory);
                         }}
-                        className={`jarvis-choice-card ${selected ? 'is-active' : ''}`}
+                        className={`calmon-choice-card ${selected ? 'is-active' : ''}`}
                         style={{
                           alignItems: 'center',
                           textAlign: 'center',
@@ -505,7 +505,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
                   <div>
-                    <span className="jarvis-field-label">Cor de destaque</span>
+                    <span className="calmon-field-label">Cor de destaque</span>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
                       {MASCOT_COLOR_PALETTE.map((swatch) => (
                         <button
@@ -529,14 +529,14 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                   </div>
 
                   <div>
-                    <label htmlFor="ag-accessory" className="jarvis-field-label">
+                    <label htmlFor="ag-accessory" className="calmon-field-label">
                       Acessório
                     </label>
                     <select
                       id="ag-accessory"
                       value={mascotAccessory}
                       onChange={(e) => setMascotAccessory(e.target.value as MascotAccessory)}
-                      className="jarvis-input"
+                      className="calmon-input"
                     >
                       {Object.entries(MASCOT_ACCESSORY_LABELS).map(([k, lbl]) => (
                         <option key={k} value={k}>
@@ -547,14 +547,14 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                   </div>
 
                   <div>
-                    <label htmlFor="ag-mood" className="jarvis-field-label">
+                    <label htmlFor="ag-mood" className="calmon-field-label">
                       Estado padrão
                     </label>
                     <select
                       id="ag-mood"
                       value={mascotMood}
                       onChange={(e) => setMascotMood(e.target.value as MascotMood)}
-                      className="jarvis-input"
+                      className="calmon-input"
                     >
                       {Object.entries(MASCOT_MOOD_LABELS).map(([k, lbl]) => (
                         <option key={k} value={k}>
@@ -572,14 +572,14 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
             <>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                 <div>
-                  <label htmlFor="ag-model" className="jarvis-field-label">
+                  <label htmlFor="ag-model" className="calmon-field-label">
                     Modelo de IA preferido
                   </label>
                   <select
                     id="ag-model"
                     value={preferredModel}
                     onChange={(e) => setPreferredModel(e.target.value)}
-                    className="jarvis-input"
+                    className="calmon-input"
                   >
                     {installedModelOptions.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -590,14 +590,14 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="ag-routing" className="jarvis-field-label">
+                  <label htmlFor="ag-routing" className="calmon-field-label">
                     Política Local ↔ Online
                   </label>
                   <select
                     id="ag-routing"
                     value={routingPolicy}
                     onChange={(e) => setRoutingPolicy(e.target.value as any)}
-                    className="jarvis-input"
+                    className="calmon-input"
                   >
                     <option value="auto_hybrid">Automático Híbrido (Local + Nuvem)</option>
                     <option value="local_only">Somente Local (Ollama instalado)</option>
@@ -606,14 +606,14 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="ag-autonomy" className="jarvis-field-label">
+                  <label htmlFor="ag-autonomy" className="calmon-field-label">
                     Nível de Autonomia
                   </label>
                   <select
                     id="ag-autonomy"
                     value={autonomyLevel}
                     onChange={(e) => setAutonomyLevel(e.target.value as any)}
-                    className="jarvis-input"
+                    className="calmon-input"
                   >
                     <option value="read_only">Somente Leitura & Análise</option>
                     <option value="ask_approval">Pedir Aprovação antes de agir</option>
@@ -655,13 +655,13 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                     value={strictTopic}
                     onChange={(e) => setStrictTopic(e.target.value)}
                     placeholder="Tema exclusivo (ex.: Matemática e Estatística)"
-                    className="jarvis-input"
+                    className="calmon-input"
                   />
                 )}
               </div>
 
               <div>
-                <label htmlFor="ag-prompt" className="jarvis-field-label">
+                <label htmlFor="ag-prompt" className="calmon-field-label">
                   Instruções de personalidade e comportamento (System Prompt)
                 </label>
                 <textarea
@@ -670,13 +670,13 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                   value={systemPrompt}
                   onChange={(e) => setSystemPrompt(e.target.value)}
                   placeholder="Explique como este agente deve responder, tom de voz, formato preferido..."
-                  className="jarvis-input"
+                  className="calmon-input"
                 />
               </div>
 
               {/* Delegação entre agentes */}
               <div>
-                <span className="jarvis-field-label">Pode delegar tarefas para outros especialistas</span>
+                <span className="calmon-field-label">Pode delegar tarefas para outros especialistas</span>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
                   {allAgents
                     .filter((a) => a.role !== editingAgent?.role)
@@ -700,7 +700,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
 
               {isEditing && (
                 <div>
-                  <label htmlFor="ag-change-note" className="jarvis-field-label">
+                  <label htmlFor="ag-change-note" className="calmon-field-label">
                     Nota desta versão (opcional, para histórico de rollback)
                   </label>
                   <input
@@ -708,7 +708,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                     value={changeSummary}
                     onChange={(e) => setChangeSummary(e.target.value)}
                     placeholder="Ex.: Ajustei modelo para Gemini Online e ativei foco estrito"
-                    className="jarvis-input"
+                    className="calmon-input"
                   />
                 </div>
               )}
@@ -742,7 +742,7 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                   >
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        <span className="jarvis-tabular" style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-light)' }}>
+                        <span className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-light)' }}>
                           v{ver.version}
                         </span>{' '}
                         · {ver.summary}

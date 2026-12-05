@@ -45,7 +45,7 @@
       ],
       "origin": "existing",
       "existing_roles": [
-        "jarvis_master"
+        "calmon_master"
       ],
       "existing_handles": [
         "@maestro"

@@ -171,26 +171,26 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
   };
 
   return (
-    <section className="jarvis-schema-mode-root" aria-label="Modo Schema de Núcleos Individuais">
-      <div className="jarvis-schema-toolbar">
+    <section className="calmon-schema-mode-root" aria-label="Modo Schema de Núcleos Individuais">
+      <div className="calmon-schema-toolbar">
         <div>
-          <h2 className="jarvis-schema-toolbar-title">
+          <h2 className="calmon-schema-toolbar-title">
             Modo Schema — Núcleos Individuais Editáveis
           </h2>
-          <p className="jarvis-schema-toolbar-sub">
+          <p className="calmon-schema-toolbar-sub">
             Configure diretamente o loop de orquestração, modelos primário/fallback, autonomia,
             teto de custo, servidores MCP e arquivos SOUL.md/MEMORY.md de cada agente em cartões
             estruturados.
           </p>
         </div>
-        <div className="jarvis-schema-search-wrap">
+        <div className="calmon-schema-search-wrap">
           <label htmlFor="agent-schema-search" className="sr-only">
             Filtrar agentes no Modo Schema
           </label>
           <input
             id="agent-schema-search"
             type="search"
-            className="jarvis-input"
+            className="calmon-input"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder="Filtrar por agente, @handle, modelo ou loop..."
@@ -198,7 +198,7 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
         </div>
       </div>
 
-      <div className="jarvis-schema-grid">
+      <div className="calmon-schema-grid">
         {filteredAgents.map((agent) => {
           const core = drafts[agent.role];
           if (!core) return null;
@@ -213,38 +213,38 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
           return (
             <article
               key={agent.role}
-              className={`jarvis-schema-card ${isDirty ? 'is-dirty' : ''}`}
+              className={`calmon-schema-card ${isDirty ? 'is-dirty' : ''}`}
               data-schema-agent={agent.role}
             >
-              <header className="jarvis-schema-card-head">
-                <div className="jarvis-schema-card-id">
-                  <div className="jarvis-kicker-text">
+              <header className="calmon-schema-card-head">
+                <div className="calmon-schema-card-id">
+                  <div className="calmon-kicker-text">
                     <span className="mono">{handle}</span>
                     <span aria-hidden="true"> · </span>
                     <span className="mono">{core.workspace_slug}</span>
                     <span aria-hidden="true"> · </span>
-                    <span className={core.status === 'active' ? 'jarvis-text-success' : ''}>
+                    <span className={core.status === 'active' ? 'calmon-text-success' : ''}>
                       {core.status === 'active' ? 'Ativo' : 'Pausado'}
                     </span>
                   </div>
-                  <h3 className="jarvis-schema-card-title">{displayName}</h3>
-                  <p className="jarvis-schema-card-role">{agent.name}</p>
+                  <h3 className="calmon-schema-card-title">{displayName}</h3>
+                  <p className="calmon-schema-card-role">{agent.name}</p>
                 </div>
 
-                <div className="jarvis-schema-readiness">
-                  <span className="jarvis-pack-spec-label">Prontidão</span>
-                  <strong className="mono tabular-nums jarvis-schema-pct">
+                <div className="calmon-schema-readiness">
+                  <span className="calmon-pack-spec-label">Prontidão</span>
+                  <strong className="mono tabular-nums calmon-schema-pct">
                     {readiness.completenessPct}%
                   </strong>
                 </div>
               </header>
 
-              <div className="jarvis-schema-fields-grid">
-                <div className="jarvis-schema-field">
+              <div className="calmon-schema-fields-grid">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-orch-${agent.role}`}>Loop de Orquestração</label>
                   <select
                     id={`schema-orch-${agent.role}`}
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={core.orchestration_mode}
                     onChange={(e) =>
                       updateDraftField(
@@ -262,11 +262,11 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                   </select>
                 </div>
 
-                <div className="jarvis-schema-field">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-autonomy-${agent.role}`}>Política de Autonomia</label>
                   <select
                     id={`schema-autonomy-${agent.role}`}
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={core.autonomy_policy}
                     onChange={(e) =>
                       updateDraftField(
@@ -284,11 +284,11 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                   </select>
                 </div>
 
-                <div className="jarvis-schema-field">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-pprov-${agent.role}`}>Provedor Primário</label>
                   <select
                     id={`schema-pprov-${agent.role}`}
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={core.primary_provider}
                     onChange={(e) => updateDraftField(agent.role, 'primary_provider', e.target.value)}
                   >
@@ -300,22 +300,22 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                   </select>
                 </div>
 
-                <div className="jarvis-schema-field">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-pmodel-${agent.role}`}>Modelo Primário</label>
                   <input
                     id={`schema-pmodel-${agent.role}`}
                     type="text"
-                    className="jarvis-input mono"
+                    className="calmon-input mono"
                     value={core.primary_model}
                     onChange={(e) => updateDraftField(agent.role, 'primary_model', e.target.value)}
                   />
                 </div>
 
-                <div className="jarvis-schema-field">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-fprov-${agent.role}`}>Provedor Fallback</label>
                   <select
                     id={`schema-fprov-${agent.role}`}
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={core.fallback_provider}
                     onChange={(e) =>
                       updateDraftField(agent.role, 'fallback_provider', e.target.value)
@@ -329,25 +329,25 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                   </select>
                 </div>
 
-                <div className="jarvis-schema-field">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-fmodel-${agent.role}`}>Modelo Fallback</label>
                   <input
                     id={`schema-fmodel-${agent.role}`}
                     type="text"
-                    className="jarvis-input mono"
+                    className="calmon-input mono"
                     value={core.fallback_model}
                     onChange={(e) => updateDraftField(agent.role, 'fallback_model', e.target.value)}
                   />
                 </div>
 
-                <div className="jarvis-schema-field">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-steps-${agent.role}`}>Máx. Passos (1–30)</label>
                   <input
                     id={`schema-steps-${agent.role}`}
                     type="number"
                     min={1}
                     max={30}
-                    className="jarvis-input mono tabular-nums"
+                    className="calmon-input mono tabular-nums"
                     value={core.max_steps}
                     onChange={(e) =>
                       updateDraftField(agent.role, 'max_steps', Number(e.target.value) || 1)
@@ -355,14 +355,14 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                   />
                 </div>
 
-                <div className="jarvis-schema-field">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-depth-${agent.role}`}>Prof. Delegação (0–5)</label>
                   <input
                     id={`schema-depth-${agent.role}`}
                     type="number"
                     min={0}
                     max={5}
-                    className="jarvis-input mono tabular-nums"
+                    className="calmon-input mono tabular-nums"
                     value={core.max_delegation_depth}
                     onChange={(e) =>
                       updateDraftField(
@@ -374,7 +374,7 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                   />
                 </div>
 
-                <div className="jarvis-schema-field">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-budget-${agent.role}`}>Teto Diário (USD)</label>
                   <input
                     id={`schema-budget-${agent.role}`}
@@ -382,7 +382,7 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                     min={0}
                     max={500}
                     step={0.5}
-                    className="jarvis-input mono tabular-nums"
+                    className="calmon-input mono tabular-nums"
                     value={core.daily_budget_usd}
                     onChange={(e) =>
                       updateDraftField(
@@ -394,11 +394,11 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                   />
                 </div>
 
-                <div className="jarvis-schema-field">
+                <div className="calmon-schema-field">
                   <label htmlFor={`schema-status-${agent.role}`}>Status do Núcleo</label>
                   <select
                     id={`schema-status-${agent.role}`}
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={core.status}
                     onChange={(e) =>
                       updateDraftField(
@@ -414,13 +414,13 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                 </div>
               </div>
 
-              <div className="jarvis-schema-mcp-block">
-                <span className="jarvis-pack-spec-label">Servidores MCP Autorizados</span>
-                <div className="jarvis-schema-mcp-grid">
+              <div className="calmon-schema-mcp-block">
+                <span className="calmon-pack-spec-label">Servidores MCP Autorizados</span>
+                <div className="calmon-schema-mcp-grid">
                   {KNOWN_MCP_SERVERS.map((srv) => {
                     const checked = core.allowed_mcp_servers.includes(srv.id);
                     return (
-                      <label key={srv.id} className="jarvis-schema-check-row">
+                      <label key={srv.id} className="calmon-schema-check-row">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -433,7 +433,7 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                 </div>
               </div>
 
-              <div className="jarvis-schema-disclosure-row">
+              <div className="calmon-schema-disclosure-row">
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -469,23 +469,23 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
               </div>
 
               {showMarkdown && (
-                <div className="jarvis-schema-md-editors">
-                  <div className="jarvis-schema-field">
+                <div className="calmon-schema-md-editors">
+                  <div className="calmon-schema-field">
                     <label htmlFor={`schema-soul-${agent.role}`}>SOUL.md (Identidade & Protocolo)</label>
                     <textarea
                       id={`schema-soul-${agent.role}`}
                       rows={4}
-                      className="jarvis-input mono"
+                      className="calmon-input mono"
                       value={core.soul_markdown}
                       onChange={(e) => updateDraftField(agent.role, 'soul_markdown', e.target.value)}
                     />
                   </div>
-                  <div className="jarvis-schema-field">
+                  <div className="calmon-schema-field">
                     <label htmlFor={`schema-memory-${agent.role}`}>MEMORY.md (Memória Isolada)</label>
                     <textarea
                       id={`schema-memory-${agent.role}`}
                       rows={3}
-                      className="jarvis-input mono"
+                      className="calmon-input mono"
                       value={core.memory_markdown}
                       onChange={(e) => updateDraftField(agent.role, 'memory_markdown', e.target.value)}
                     />
@@ -494,7 +494,7 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
               )}
 
               {showJson && (
-                <pre className="jarvis-schema-json-pre mono" aria-label={`JSON do schema de ${displayName}`}>
+                <pre className="calmon-schema-json-pre mono" aria-label={`JSON do schema de ${displayName}`}>
                   {JSON.stringify(
                     {
                       agent_role: core.agent_role,
@@ -521,15 +521,15 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                 </pre>
               )}
 
-              <footer className="jarvis-schema-card-footer">
-                <div className="jarvis-schema-footer-hint">
+              <footer className="calmon-schema-card-footer">
+                <div className="calmon-schema-footer-hint">
                   <Cpu size={14} />
                   <span>
                     {isDirty ? 'Alterações pendentes de gravação' : 'Sincronizado com SQLite'}
                   </span>
                 </div>
 
-                <div className="jarvis-schema-footer-actions">
+                <div className="calmon-schema-footer-actions">
                   {isDirty && (
                     <button
                       type="button"

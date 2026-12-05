@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchHealth, fetchApprovals } from '../api';
 import { fetchResources, SystemResourceUsage } from '../services/api/system';
-import { subscribeJarvisRealtime } from '../services/api/brain';
+import { subscribecalmonRealtime } from '../services/api/brain';
 import type { ApprovalRequestItem, SystemHealth } from '../types';
 
 function isAbortError(err: unknown): boolean {
@@ -84,7 +84,7 @@ export function useSystemPolling() {
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     let wsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribeWs = subscribeJarvisRealtime((event) => {
+    const unsubscribeWs = subscribecalmonRealtime((event) => {
       if (
         event.type === 'sentinel_incident' ||
         event.type === 'companion_update' ||

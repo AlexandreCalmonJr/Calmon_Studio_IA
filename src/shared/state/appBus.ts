@@ -6,15 +6,15 @@
  */
 
 export interface AppEventMap {
-  'jarvis:agents-updated': void;
-  'jarvis:open-agent-chat': { agentId: string; agentName?: string };
-  'jarvis:session-deleted': { sessionId: string };
-  'jarvis:brain-switched': { id?: string; name?: string; mode?: string; profileId?: string; baseUrl?: string };
-  'jarvis:open-android-pairing': void;
-  'jarvis:open-access-management': void;
-  'jarvis_ui_preferences_changed': void;
-  'jarvis_voice_prefs_changed': void;
-  'jarvis_rail_agents_mode_changed': void;
+  'calmon:agents-updated': void;
+  'calmon:open-agent-chat': { agentId: string; agentName?: string };
+  'calmon:session-deleted': { sessionId: string };
+  'calmon:brain-switched': { id?: string; name?: string; mode?: string; profileId?: string; baseUrl?: string };
+  'calmon:open-android-pairing': void;
+  'calmon:open-access-management': void;
+  'calmon_ui_preferences_changed': void;
+  'calmon_voice_prefs_changed': void;
+  'calmon_rail_agents_mode_changed': void;
 }
 
 export type AppEventName = keyof AppEventMap;

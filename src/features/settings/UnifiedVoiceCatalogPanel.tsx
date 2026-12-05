@@ -140,7 +140,7 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
   };
 
   return (
-    <section className="jarvis-settings-card" style={{ gap: '14px' }}>
+    <section className="calmon-settings-card" style={{ gap: '14px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: '0.96rem' }}>Voz Natural Unificada (Assistente + Studio)</h3>
@@ -166,7 +166,7 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
           </label>
           <select
             id="unified-tts-engine"
-            className="jarvis-select"
+            className="calmon-select"
             value={selectedEngine}
             onChange={(e) => handleEngineChange(e.target.value)}
           >
@@ -194,7 +194,7 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
           </label>
           <select
             id="unified-tts-voice"
-            className="jarvis-select"
+            className="calmon-select"
             value={selectedVoice}
             onChange={(e) => handleVoiceChange(e.target.value)}
           >

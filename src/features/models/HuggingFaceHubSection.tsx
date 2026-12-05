@@ -51,11 +51,11 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
   const modelName = (model: any) => model.display_name || model.name || model.model_id || modelTag(model);
 
   return (
-    <section className="jarvis-settings-card">
-      <div className="jarvis-settings-card-header">
+    <section className="calmon-settings-card">
+      <div className="calmon-settings-card-header">
         <div>
-          <h3 className="jarvis-settings-card-title">Hugging Face Hub · Compatibilidade de Hardware</h3>
-          <p className="jarvis-settings-card-desc">
+          <h3 className="calmon-settings-card-title">Hugging Face Hub · Compatibilidade de Hardware</h3>
+          <p className="calmon-settings-card-desc">
             Pesquise modelos abertos reais no Hugging Face já classificados conforme a GPU e memória RAM do notebook ativo.
           </p>
         </div>
@@ -63,7 +63,7 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
 
       {!hfConnected && (
         <div
-          className="jarvis-callout jarvis-callout--info"
+          className="calmon-callout calmon-callout--info"
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}
         >
           <span>
@@ -78,12 +78,12 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
         </div>
       )}
 
-      <form onSubmit={onSearchSubmit} className="jarvis-filter-bar" style={{ padding: 0, border: 'none', background: 'transparent' }}>
-        <div className="jarvis-search-box" style={{ flex: '1 1 260px' }}>
+      <form onSubmit={onSearchSubmit} className="calmon-filter-bar" style={{ padding: 0, border: 'none', background: 'transparent' }}>
+        <div className="calmon-search-box" style={{ flex: '1 1 260px' }}>
           <Search size={14} />
           <input
             type="text"
-            className="jarvis-search-box__input"
+            className="calmon-search-box__input"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Pesquisar modelos GGUF, Qwen, Llama, DeepSeek…"
@@ -112,9 +112,9 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
       </form>
 
       {downloadingModelId && (
-        <div className="jarvis-settings-subcard" style={{ gap: '8px' }}>
+        <div className="calmon-settings-subcard" style={{ gap: '8px' }}>
           <div
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.8rem' }}
           >
             <strong style={{ color: 'var(--text-primary)' }}>{downloadStatusText}</strong>
@@ -142,12 +142,12 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
       )}
 
       {list.length === 0 ? (
-        <div className="jarvis-empty-state">
+        <div className="calmon-empty-state">
           <Box size={26} />
-          <div className="jarvis-empty-state-title">
+          <div className="calmon-empty-state-title">
             {hfConnected ? 'Nenhum modelo disponível' : 'Catálogo pausado enquanto desconectado'}
           </div>
-          <div className="jarvis-empty-state-desc">
+          <div className="calmon-empty-state-desc">
             {hfConnected
               ? 'Tente outro termo de pesquisa ou limpe o filtro para ver os modelos curados.'
               : 'Reconecte o Hugging Face acima ou na aba Consultor & Provedores para buscar modelos.'}
@@ -168,7 +168,7 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
             return (
               <article
                 key={tag || index}
-                className="jarvis-settings-subcard"
+                className="calmon-settings-subcard"
                 style={{ gap: '10px', justifyContent: 'space-between' }}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -205,7 +205,7 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
                   </span>
 
                   <div
-                    className="jarvis-tabular"
+                    className="calmon-tabular"
                     style={{
                       display: 'flex',
                       alignItems: 'center',

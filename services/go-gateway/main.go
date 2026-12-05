@@ -1,4 +1,4 @@
-// JARVIS AI Hub — Serviço Go (Edge Gateway de Alta Concorrência + Crawler)
+// calmon AI Hub — Serviço Go (Edge Gateway de Alta Concorrência + Crawler)
 // Estrutura modular: internal/config, internal/middleware, internal/crawler, internal/proxy.
 package main
 
@@ -7,14 +7,14 @@ import (
 	"net/http"
 	"time"
 
-	"jarvis-go-gateway/internal/config"
-	"jarvis-go-gateway/internal/proxy"
+	"calmon-go-gateway/internal/config"
+	"calmon-go-gateway/internal/proxy"
 )
 
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("[JARVIS Go Gateway] erro de configuração: %v", err)
+		log.Fatalf("[calmon Go Gateway] erro de configuração: %v", err)
 	}
 
 	startedAt := time.Now()
@@ -28,7 +28,7 @@ func main() {
 	}
 
 	log.Printf(
-		"[JARVIS Go Gateway] ouvindo em :%s | brain=%s | python=%s | rps=%.0f",
+		"[calmon Go Gateway] ouvindo em :%s | brain=%s | python=%s | rps=%.0f",
 		cfg.Port,
 		cfg.UpstreamBrainURL.String(),
 		cfg.PythonWorkerURL.String(),

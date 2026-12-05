@@ -1,6 +1,6 @@
 # Planejamento Estratégico — Evolução do Servidor Node + Worker Python
 
-> Documento de planejamento técnico do **JARVIS AI Hub / Calmon Studio**.
+> Documento de planejamento técnico do **calmon AI Hub / Calmon Studio**.
 > Base: auditoria do código em dezembro/2026 (Node 43.4k linhas, Python ~900 linhas).
 > Escopo: backend Node (Express/TS), worker Python (FastAPI), contrato entre os dois e operação.
 > Fora de escopo: redesign visual do HUD, migração de framework, troca de banco por Postgres.
@@ -23,7 +23,7 @@ O projeto já tem uma arquitetura **híbrida correta**: Node como orquestrador/B
 
 | Item | Status | Evidência |
 |---|---|---|
-| PY-01 paths multiplataforma | ✅ Concluído | `/health` → `data_dir` em `.jarvis-brain/python-worker` |
+| PY-01 paths multiplataforma | ✅ Concluído | `/health` → `data_dir` em `.calmon-brain/python-worker` |
 | PY-02 venv + instalador idempotente | ✅ Concluído | `.venv` com Python 3.11; `sidecar:install` / `:full` / `:check` |
 | PY-03 token interno obrigatório | ✅ Concluído | token compartilhado; sem token → 401 |
 | PY-04 limites de payload | ✅ Concluído | body > 16 MB → 413; `audio_base64` limitado |

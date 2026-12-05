@@ -3,7 +3,7 @@
  *
  * Antes o token era opcional: sem `INTERNAL_WORKER_TOKEN` o worker aceitava
  * qualquer requisição. Agora os dois lados usam o mesmo arquivo
- * (`.jarvis-brain/python-worker/.worker-token`), criado sob demanda. Assim o
+ * (`.calmon-brain/python-worker/.worker-token`), criado sob demanda. Assim o
  * worker funciona fechado por padrão, sem exigir configuração manual, e um
  * start manual (fora do supervisor) continua funcionando.
  */
@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export function pythonWorkerDataDir(appRoot: string = process.cwd()): string {
-  return path.join(appRoot, '.jarvis-brain', 'python-worker');
+  return path.join(appRoot, '.calmon-brain', 'python-worker');
 }
 
 export function workerTokenPath(appRoot: string = process.cwd()): string {

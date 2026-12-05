@@ -29,7 +29,7 @@ export const DesignStudioView: React.FC = () => {
 
   // Paleta de Cores
   const [primaryHex, setPrimaryHex] = useState('#3b82f6');
-  const [paletteName, setPaletteName] = useState('jarvis');
+  const [paletteName, setPaletteName] = useState('calmon');
   const [paletteData, setPaletteData] = useState<any | null>(null);
   const [paletteLoading, setPaletteLoading] = useState(false);
   const [paletteError, setPaletteError] = useState<string | null>(null);
@@ -129,9 +129,9 @@ export const DesignStudioView: React.FC = () => {
   };
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       {!roleLoaded && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           A verificar permissões do Design Studio…
         </div>
       )}
@@ -141,14 +141,14 @@ export const DesignStudioView: React.FC = () => {
         subtitle="Gerador de tokens visuais, paletas harmônicas, auditor WCAG 2.1 e boilerplates em React/Tailwind."
         icon={<Sparkles size={16} />}
         actions={
-          <div className="jarvis-segmented" role="tablist" aria-label="Ferramentas do Design Studio">
+          <div className="calmon-segmented" role="tablist" aria-label="Ferramentas do Design Studio">
             {canUseDesignTools && (
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeSubTab === 'palette'}
                 onClick={() => setActiveSubTab('palette')}
-                className={`jarvis-segmented-btn ${activeSubTab === 'palette' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${activeSubTab === 'palette' ? 'is-active' : ''}`}
               >
                 Paleta de Cores
               </button>
@@ -159,7 +159,7 @@ export const DesignStudioView: React.FC = () => {
                 role="tab"
                 aria-selected={activeSubTab === 'wcag'}
                 onClick={() => setActiveSubTab('wcag')}
-                className={`jarvis-segmented-btn ${activeSubTab === 'wcag' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${activeSubTab === 'wcag' ? 'is-active' : ''}`}
               >
                 Acessibilidade (WCAG)
               </button>
@@ -169,7 +169,7 @@ export const DesignStudioView: React.FC = () => {
               role="tab"
               aria-selected={activeSubTab === 'components'}
               onClick={() => setActiveSubTab('components')}
-              className={`jarvis-segmented-btn ${activeSubTab === 'components' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${activeSubTab === 'components' ? 'is-active' : ''}`}
             >
               Componentes Prontos
             </button>
@@ -181,7 +181,7 @@ export const DesignStudioView: React.FC = () => {
       {canUseDesignTools && activeSubTab === 'palette' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
           <div
-            className="jarvis-settings-card"
+            className="calmon-settings-card"
             style={{
               flexDirection: 'row',
               alignItems: 'flex-end',
@@ -199,7 +199,7 @@ export const DesignStudioView: React.FC = () => {
                   aria-label="Seletor visual de cor primária"
                   value={primaryHex}
                   onChange={(e) => setPrimaryHex(e.target.value)}
-                  className="jarvis-input"
+                  className="calmon-input"
                   style={{ width: '42px', height: '38px', padding: '3px', cursor: 'pointer' }}
                 />
                 <input
@@ -207,7 +207,7 @@ export const DesignStudioView: React.FC = () => {
                   type="text"
                   value={primaryHex}
                   onChange={(e) => setPrimaryHex(e.target.value)}
-                  className="jarvis-input"
+                  className="calmon-input"
                   style={{ fontFamily: 'var(--font-mono)', width: '112px' }}
                 />
               </div>
@@ -222,7 +222,7 @@ export const DesignStudioView: React.FC = () => {
                 type="text"
                 value={paletteName}
                 onChange={(e) => setPaletteName(e.target.value)}
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ width: '140px' }}
               />
             </div>
@@ -257,14 +257,14 @@ export const DesignStudioView: React.FC = () => {
           </div>
 
           {paletteError && (
-            <div role="alert" className="jarvis-error-banner">
+            <div role="alert" className="calmon-error-banner">
               {paletteError}
             </div>
           )}
 
           {/* Amostras da Escala 50 a 900 */}
           {paletteData?.shades && typeof paletteData.shades === 'object' && (
-            <div className="jarvis-settings-card" style={{ gap: '14px' }}>
+            <div className="calmon-settings-card" style={{ gap: '14px' }}>
               <h3 style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
                 Escala Harmônica de Tons (50 a 900)
               </h3>
@@ -284,7 +284,7 @@ export const DesignStudioView: React.FC = () => {
                   >
                     <div style={{ width: '100%', height: '54px', backgroundColor: hexVal }} />
                     <div style={{ padding: '8px 4px', textAlign: 'center' }}>
-                      <div className="jarvis-tabular" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      <div className="calmon-tabular" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                         {shade}
                       </div>
                       <div style={{ fontSize: '0.68rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
@@ -302,7 +302,7 @@ export const DesignStudioView: React.FC = () => {
       {/* ABA 2: AUDITORIA WCAG 2.1 */}
       {canUseDesignTools && activeSubTab === 'wcag' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          <div className="jarvis-settings-card" style={{ gap: '12px' }}>
+          <div className="calmon-settings-card" style={{ gap: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
               <label
                 htmlFor="wcag-markup-textarea"
@@ -326,19 +326,19 @@ export const DesignStudioView: React.FC = () => {
               rows={6}
               value={markupInput}
               onChange={(e) => setMarkupInput(e.target.value)}
-              className="jarvis-textarea"
+              className="calmon-textarea"
               style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
             />
           </div>
 
           {wcagError && (
-            <div role="alert" className="jarvis-error-banner">
+            <div role="alert" className="calmon-error-banner">
               {wcagError}
             </div>
           )}
 
           {wcagResult && (
-            <div className="jarvis-settings-card" style={{ gap: '14px' }}>
+            <div className="calmon-settings-card" style={{ gap: '14px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   {wcagResult.score >= 80 ? (
@@ -350,14 +350,14 @@ export const DesignStudioView: React.FC = () => {
                     <div style={{ fontWeight: 600, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
                       {wcagResult.verdict}
                     </div>
-                    <div className="jarvis-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    <div className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                       Total de não-conformidades: {wcagResult.total_issues}
                     </div>
                   </div>
                 </div>
 
                 <span
-                  className="jarvis-tabular"
+                  className="calmon-tabular"
                   style={{
                     fontSize: '0.84rem',
                     fontWeight: 700,
@@ -373,7 +373,7 @@ export const DesignStudioView: React.FC = () => {
                   {wcagResult.findings.map((f: any, idx: number) => (
                     <div
                       key={idx}
-                      className="jarvis-settings-subcard"
+                      className="calmon-settings-subcard"
                       style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -424,7 +424,7 @@ export const DesignStudioView: React.FC = () => {
       {activeSubTab === 'components' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-            <div className="jarvis-segmented" role="tablist" aria-label="Tipo de componente pronto">
+            <div className="calmon-segmented" role="tablist" aria-label="Tipo de componente pronto">
               {COMPONENT_TEMPLATES.map((comp) => (
                 <button
                   key={comp.id}
@@ -432,7 +432,7 @@ export const DesignStudioView: React.FC = () => {
                   role="tab"
                   aria-selected={selectedCompType === comp.id}
                   onClick={() => setSelectedCompType(comp.id)}
-                  className={`jarvis-segmented-btn ${selectedCompType === comp.id ? 'is-active' : ''}`}
+                  className={`calmon-segmented-btn ${selectedCompType === comp.id ? 'is-active' : ''}`}
                 >
                   {comp.label}
                 </button>
@@ -464,7 +464,7 @@ export const DesignStudioView: React.FC = () => {
             <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>Carregando componente...</div>
           )}
           {componentError && (
-            <div role="alert" className="jarvis-error-banner">
+            <div role="alert" className="calmon-error-banner">
               {componentError}
             </div>
           )}

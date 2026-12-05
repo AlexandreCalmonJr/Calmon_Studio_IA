@@ -17,12 +17,12 @@ import {
   rmsFromInt16,
 } from '../../shared/media/pcm';
 
-const WORKLET_NAME = 'jarvis-pcm-capture';
+const WORKLET_NAME = 'calmon-pcm-capture';
 
 /** Fonte do processor. Mantida como string para carregar via Blob URL no Vite. */
 export function buildPcmWorkletSource(): string {
   return `
-class JarvisPcmCaptureProcessor extends AudioWorkletProcessor {
+class calmonPcmCaptureProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     const config = (options && options.processorOptions) || {};
@@ -73,7 +73,7 @@ class JarvisPcmCaptureProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('${WORKLET_NAME}', JarvisPcmCaptureProcessor);
+registerProcessor('${WORKLET_NAME}', calmonPcmCaptureProcessor);
 `;
 }
 

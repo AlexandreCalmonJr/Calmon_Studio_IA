@@ -43,7 +43,7 @@ const makeSkill = (overrides: Partial<SkillInfo>): SkillInfo => ({
   domain: 'architecture',
   allowed_tools: [],
   required_permissions: [],
-  assigned_agents: ['jarvis_master'],
+  assigned_agents: ['calmon_master'],
   content_hash: 'abc123',
   is_approved: true,
   is_revoked: false,
@@ -87,7 +87,7 @@ const SAMPLE_SKILLS: SkillInfo[] = [
     origin: 'user_created',
     is_approved: true,
     is_revoked: false,
-    assigned_agents: ['jarvis_master'],
+    assigned_agents: ['calmon_master'],
   }),
 ];
 
@@ -296,14 +296,14 @@ test('storeAppsCatalog filters apps, counts categories, creates custom connector
     assert.equal(events[0].type, STORE_APPS_UPDATED_EVENT);
 
     // Malformed JSON and corrupted entries recover cleanly without throwing
-    storageMap.set('jarvis_connected_apps:anonymous', '{not-json');
+    storageMap.set('calmon_connected_apps:anonymous', '{not-json');
     assert.deepEqual(loadConnectedAppIds(), [...DEFAULT_CONNECTED_APP_IDS]);
 
-    storageMap.set('jarvis_connected_apps:anonymous', JSON.stringify([null, '', 'slack', 'slack']));
+    storageMap.set('calmon_connected_apps:anonymous', JSON.stringify([null, '', 'slack', 'slack']));
     assert.deepEqual(loadConnectedAppIds(), ['slack']);
 
     storageMap.set(
-      'jarvis_custom_store_apps:anonymous',
+      'calmon_custom_store_apps:anonymous',
       JSON.stringify([
         null,
         { id: '', name: 'Empty ID' },
@@ -317,7 +317,7 @@ test('storeAppsCatalog filters apps, counts categories, creates custom connector
     assert.equal(countStoreAppsByCategory(recoveredCustom).all, 1);
     assert.equal(countStoreAppsByCategory(recoveredCustom).development, 1);
 
-    storageMap.set('jarvis_custom_store_apps:anonymous', 'not-json');
+    storageMap.set('calmon_custom_store_apps:anonymous', 'not-json');
     assert.deepEqual(loadCustomStoreApps(), []);
   } finally {
     if (prevWindowDesc) {
@@ -342,13 +342,13 @@ test('Unified Store UI components render cleanly via SSR across all sections wit
         initialSection: section,
       })
     );
-    assert.ok(html.includes('jarvis-store-layout'), `section ${section} must render split-pane layout`);
+    assert.ok(html.includes('calmon-store-layout'), `section ${section} must render split-pane layout`);
     assert.ok(html.includes('aria-current="page"'), `section ${section} must mark active nav item`);
     assert.ok(!html.includes('<main'), `section ${section} must not render nested <main>`);
   }
 
   const skillsHtml = renderToStaticMarkup(React.createElement(SkillsCatalogPanel, { variant: 'store' }));
-  assert.ok(skillsHtml.includes('jarvis-store-segmented'));
+  assert.ok(skillsHtml.includes('calmon-store-segmented'));
 
   const cardHtml = renderToStaticMarkup(
     React.createElement(SkillCard, {
@@ -370,7 +370,7 @@ test('Unified Store UI components render cleanly via SSR across all sections wit
       variant: 'store',
     })
   );
-  assert.ok(templatesHtml.includes('jarvis-store-grid'));
+  assert.ok(templatesHtml.includes('calmon-store-grid'));
 
   const managerHtml = renderToStaticMarkup(React.createElement(SkillsManagerView, {}));
   assert.ok(!managerHtml.includes('<main'), 'SkillsManagerView must not render nested <main>');

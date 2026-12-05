@@ -84,7 +84,7 @@ interface SettingsViewProps {
 }
 
 const SectionFallback: React.FC<{ label?: string }> = ({ label = 'A carregar seção...' }) => (
-  <div className="jarvis-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+  <div className="calmon-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
     {label}
   </div>
 );
@@ -166,12 +166,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   })).filter((sec) => sec.items.length > 0);
 
   return (
-    <div className="jarvis-settings-layout">
-      <aside className="jarvis-settings-nav" aria-label="Menu de configurações">
-        <div className="jarvis-settings-nav__header">
-          <h2 className="jarvis-settings-nav__title">Configurações</h2>
+    <div className="calmon-settings-layout">
+      <aside className="calmon-settings-nav" aria-label="Menu de configurações">
+        <div className="calmon-settings-nav__header">
+          <h2 className="calmon-settings-nav__title">Configurações</h2>
 
-          <div className="jarvis-search-box">
+          <div className="calmon-search-box">
             <Search size={13} />
             <input
               type="text"
@@ -179,7 +179,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Filtrar seções..."
               aria-label="Filtrar seções de configurações"
-              className="jarvis-search-box__input"
+              className="calmon-search-box__input"
               style={{ fontSize: '0.8rem', padding: '5px 0' }}
             />
             {searchTerm && (
@@ -196,15 +196,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        <nav className="jarvis-settings-nav__list">
+        <nav className="calmon-settings-nav__list">
           {visibleSections.length === 0 ? (
             <div style={{ padding: '12px 10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
               Nenhuma seção encontrada para &ldquo;{searchTerm}&rdquo;.
             </div>
           ) : (
             visibleSections.map((sec) => (
-              <div key={sec.title} className="jarvis-settings-nav__group">
-                <div className="jarvis-settings-nav__group-title">{sec.title}</div>
+              <div key={sec.title} className="calmon-settings-nav__group">
+                <div className="calmon-settings-nav__group-title">{sec.title}</div>
                 {sec.items.map((item) => {
                   const isActive = activeSubTab === item.id;
                   const Icon = item.icon;
@@ -214,7 +214,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       onClick={() => setActiveSubTab(item.id)}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`jarvis-subnav-btn ${isActive ? 'is-active' : ''}`}
+                      className={`calmon-subnav-btn ${isActive ? 'is-active' : ''}`}
                     >
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
                         <Icon size={15} color={isActive ? 'var(--accent-light)' : 'var(--text-muted)'} />
@@ -228,12 +228,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </nav>
 
-        <div className="jarvis-settings-nav__footer">
+        <div className="calmon-settings-nav__footer">
           {identity.experienceMode === 'simple' && (
             <button
               type="button"
               onClick={() => setShowAdvancedInSimple((prev) => !prev)}
-              className="jarvis-subnav-btn"
+              className="calmon-subnav-btn"
               style={{ marginBottom: '2px' }}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
@@ -249,7 +249,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="button"
               onClick={() => setActiveSubTab('server')}
               aria-current={activeSubTab === 'server' ? 'page' : undefined}
-              className={`jarvis-subnav-btn ${activeSubTab === 'server' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${activeSubTab === 'server' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
                 <Server
@@ -267,9 +267,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </aside>
 
-      <main className="jarvis-settings-content">
+      <main className="calmon-settings-content">
         <div
-          className={`jarvis-settings-container ${
+          className={`calmon-settings-container ${
             WIDE_SETTINGS_TABS.has(activeSubTab) ||
             (activeSubTab === 'voice' && voiceSubMode === 'companion') ||
             (activeSubTab === 'mobile' && mobileSubMode === 'android_app')
@@ -322,7 +322,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </Suspense>
 
           {EMBEDDED_SETTINGS_TABS.has(activeSubTab) && (
-            <div className="jarvis-settings-embedded">
+            <div className="calmon-settings-embedded">
               {activeSubTab === 'server_logs' && (
                 <>
                   <PageHeader
@@ -330,13 +330,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     title="Logs & Custos"
                     subtitle="Acompanhe logs em tempo real, métricas operacionais e consumo por provedor."
                   />
-                  <div className="jarvis-settings-tabs" role="tablist" aria-label="Logs e custos">
+                  <div className="calmon-settings-tabs" role="tablist" aria-label="Logs e custos">
                     <button
                       type="button"
                       role="tab"
                       aria-selected={logsSubMode === 'logs'}
                       onClick={() => setLogsSubMode('logs')}
-                      className={`jarvis-settings-tab-btn ${logsSubMode === 'logs' ? 'is-active' : ''}`}
+                      className={`calmon-settings-tab-btn ${logsSubMode === 'logs' ? 'is-active' : ''}`}
                     >
                       <Terminal size={14} />
                       <span>Logs &amp; Métricas</span>
@@ -346,7 +346,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       role="tab"
                       aria-selected={logsSubMode === 'usage'}
                       onClick={() => setLogsSubMode('usage')}
-                      className={`jarvis-settings-tab-btn ${logsSubMode === 'usage' ? 'is-active' : ''}`}
+                      className={`calmon-settings-tab-btn ${logsSubMode === 'usage' ? 'is-active' : ''}`}
                     >
                       <TrendingUp size={14} />
                       <span>Uso e Custos</span>

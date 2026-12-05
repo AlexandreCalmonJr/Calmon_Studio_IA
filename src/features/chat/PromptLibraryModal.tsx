@@ -396,7 +396,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                       value={formTitle}
                       onChange={(e) => setFormTitle(e.target.value)}
                       placeholder="Ex.: Revisão de PR com foco em performance"
-                      className="jarvis-input"
+                      className="calmon-input"
                       style={{ fontSize: '0.82rem', padding: '7px 9px' }}
                     />
                   </label>
@@ -407,7 +407,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                       value={formCategory}
                       onChange={(e) => setFormCategory(e.target.value)}
                       placeholder="Engenharia"
-                      className="jarvis-input"
+                      className="calmon-input"
                       style={{ fontSize: '0.82rem', padding: '7px 9px' }}
                     />
                   </label>
@@ -420,7 +420,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                     value={formDescription}
                     onChange={(e) => setFormDescription(e.target.value)}
                     placeholder="Quando usar este template"
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ fontSize: '0.8rem', padding: '7px 9px' }}
                   />
                 </label>
@@ -433,7 +433,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                     value={formContent}
                     onChange={(e) => setFormContent(e.target.value)}
                     placeholder="Analise {{modulo}} considerando {{criterio}} e proponha melhorias práticas."
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ fontSize: '0.82rem', padding: '9px 10px', fontFamily: 'var(--font-mono)', lineHeight: 1.5 }}
                   />
                 </label>
@@ -445,7 +445,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                     value={formChangeNote}
                     onChange={(e) => setFormChangeNote(e.target.value)}
                     placeholder="Ex.: Adicionado critério de segurança"
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ fontSize: '0.8rem', padding: '7px 9px' }}
                   />
                 </label>
@@ -513,7 +513,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                           value={variableValues[varName] || ''}
                           onChange={(e) => setVariableValues((prev) => ({ ...prev, [varName]: e.target.value }))}
                           placeholder={`Valor para ${varName}`}
-                          className="jarvis-input"
+                          className="calmon-input"
                           style={{ fontSize: '0.8rem', padding: '6px 9px' }}
                         />
                       </label>

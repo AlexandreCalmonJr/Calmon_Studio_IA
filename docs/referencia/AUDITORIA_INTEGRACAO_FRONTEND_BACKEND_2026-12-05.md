@@ -489,7 +489,7 @@ tela. Regressão coberta por `tests/e2e/assistant-hud.spec.ts`.
 ### 12.4 Varredura por abas (todas as páginas)
 
 Cada uma das 35 rotas foi aberta e todas as abas/sub-abas visíveis
-(`role=tab` e `.jarvis-subnav-btn`) foram clicadas, com medição por aba.
+(`role=tab` e `.calmon-subnav-btn`) foram clicadas, com medição por aba.
 
 | Métrica | Resultado |
 | :--- | ---: |
@@ -591,8 +591,8 @@ Cobertura por página (abas / ações):
 
 | # | Severidade | Achado | Evidência |
 | :--- | :--- | :--- | :--- |
-| 1 | **P1 (F-03) — corrigido** | `/executive-report` chamava 3 rotas inexistentes | `404` em `intelligence/productivity-roi`, `intelligence/tech-debt/jarvis-ai-hub` e `intelligence/executive-report`; corrigido na §14, nova varredura com **0 4xx** |
-| 2 | **P2** | Delegação de tarefa falha com **502** quando não há LLM | `POST /agents/jarvis_master/task` → `502` com `detail` legível ("Ollama … fetch failed"). O 502 é tratado com toast, mas o endpoint não degrada como `/assistant/command` (que responde 200 com fallback) |
+| 1 | **P1 (F-03) — corrigido** | `/executive-report` chamava 3 rotas inexistentes | `404` em `intelligence/productivity-roi`, `intelligence/tech-debt/calmon-ai-hub` e `intelligence/executive-report`; corrigido na §14, nova varredura com **0 4xx** |
+| 2 | **P2** | Delegação de tarefa falha com **502** quando não há LLM | `POST /agents/calmon_master/task` → `502` com `detail` legível ("Ollama … fetch failed"). O 502 é tratado com toast, mas o endpoint não degrada como `/assistant/command` (que responde 200 com fallback) |
 | 3 | **P3** | Python worker de hardware offline gera fallback silencioso | `[python-worker] GET /hardware/scan falhou: fetch failed` no servidor, sem impacto na UI de `/advisor` (renderizou 2.204 caracteres) |
 
 > A linha 1 foi corrigida na Fase 1 (§14). As linhas 2 e 3 seguem em aberto e

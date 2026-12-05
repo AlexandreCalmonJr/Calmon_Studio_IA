@@ -26,7 +26,7 @@ func Load() (*Config, error) {
 
 	brainRaw := strings.TrimSpace(os.Getenv("UPSTREAM_BRAIN_URL"))
 	if brainRaw == "" {
-		brainRaw = "http://jarvis-brain-api:3000"
+		brainRaw = "http://calmon-brain-api:3000"
 	}
 	brainURL, err := url.Parse(brainRaw)
 	if err != nil || brainURL.Host == "" {
@@ -35,7 +35,7 @@ func Load() (*Config, error) {
 
 	pythonRaw := strings.TrimSpace(os.Getenv("PYTHON_WORKER_URL"))
 	if pythonRaw == "" {
-		pythonRaw = "http://jarvis-python-worker:8001"
+		pythonRaw = "http://calmon-python-worker:8001"
 	}
 	pythonURL, err := url.Parse(pythonRaw)
 	if err != nil || pythonURL.Host == "" {

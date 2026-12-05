@@ -12,12 +12,12 @@ import { redactSecrets } from '../security/redaction.ts';
 import type { ProjectCitation } from '../studios/chatStudioLogic.ts';
 
 export function getRequestOwner(req: Request): string {
-  const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+  const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
   return user?.username || 'admin';
 }
 
 export function getRequestUser(req: Request): UserAccount | undefined {
-  return (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+  return (req as Request & { calmonUser?: UserAccount }).calmonUser;
 }
 
 export function findAgentRoute(role: string): AgentRouteEntry | null {

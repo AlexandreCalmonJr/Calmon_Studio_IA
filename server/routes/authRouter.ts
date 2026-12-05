@@ -99,7 +99,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
       res.status(503).json({
         code: 'admin_token_disabled',
         detail:
-          'Login por token de administrador desativado: configure JARVIS_ADMIN_TOKEN para habilitar.',
+          'Login por token de administrador desativado: configure calmon_ADMIN_TOKEN para habilitar.',
       });
       return;
     }
@@ -267,7 +267,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   });
 
   router.post('/auth/change-password', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const currentPassword = String(
       req.body?.current_password || req.body?.currentPassword || req.body?.old_password || ''
     );
@@ -307,7 +307,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
     persistAllUsersAndProfiles(store);
     // Trocar a palavra-passe invalida qualquer outra sessão do mesmo utilizador
     // (token roubado deixa de funcionar) mantendo apenas a sessão que fez a troca.
-    const currentSessionId = (req as Request & { jarvisSession?: SessionRecord }).jarvisSession?.session_id;
+    const currentSessionId = (req as Request & { calmonSession?: SessionRecord }).calmonSession?.session_id;
     for (const [sid, record] of sessions.entries()) {
       if (record.username === user.username && sid !== currentSessionId) {
         sessions.delete(sid);
@@ -322,7 +322,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   });
 
   router.get('/auth/users', requireAuth, (req: Request, res: Response) => {
-    const session = (req as Request & { jarvisSession: SessionRecord }).jarvisSession;
+    const session = (req as Request & { calmonSession: SessionRecord }).calmonSession;
     if (session.role !== 'admin') {
       res.status(403).json({ detail: 'Apenas administradores podem gerir contas.' });
       return;
@@ -338,7 +338,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   });
 
   router.post('/auth/users', requireAuth, (req: Request, res: Response) => {
-    const session = (req as Request & { jarvisSession: SessionRecord }).jarvisSession;
+    const session = (req as Request & { calmonSession: SessionRecord }).calmonSession;
     if (session.role !== 'admin') {
       res.status(403).json({ detail: 'Apenas administradores podem criar contas.' });
       return;
@@ -361,7 +361,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   });
 
   router.put('/auth/users/:username/password', requireAuth, (req: Request, res: Response) => {
-    const session = (req as Request & { jarvisSession: SessionRecord }).jarvisSession;
+    const session = (req as Request & { calmonSession: SessionRecord }).calmonSession;
     if (session.role !== 'admin') {
       res.status(403).json({ detail: 'Apenas administradores podem redefinir senhas.' });
       return;
@@ -390,7 +390,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   });
 
   router.patch('/auth/users/:username/status', requireAuth, (req: Request, res: Response) => {
-    const session = (req as Request & { jarvisSession: SessionRecord }).jarvisSession;
+    const session = (req as Request & { calmonSession: SessionRecord }).calmonSession;
     if (session.role !== 'admin') {
       res.status(403).json({ detail: 'Apenas administradores podem alterar estados de contas.' });
       return;
@@ -418,7 +418,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
       device_token,
       server_url: origin,
       pairing_payload: JSON.stringify({
-        hub: 'jarvis-hub',
+        hub: 'calmon-hub',
         v: '3.0.1',
         url: origin,
         token: device_token,
@@ -429,7 +429,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
 
   // --- PROFILE & LEARNING ---
   router.get('/user/profile', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const stored = userProfiles.get(user.username) || {
       displayName: user.display_name,
       avatarIcon: user.display_name.slice(0, 1).toUpperCase(),
@@ -445,7 +445,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   });
 
   router.post('/user/profile', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const prev = userProfiles.get(user.username) || {};
     const merged = {
       ...prev,
@@ -462,12 +462,12 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   });
 
   router.get('/learning/progress', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     res.json(learningProgress.get(user.username) || { completed_modules: [], updated_at: nowIso() });
   });
 
   router.post('/learning/progress', requireAuth, (req: Request, res: Response) => {
-    const user = (req as Request & { jarvisUser: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser: UserAccount }).calmonUser;
     const next = {
       completed_modules: Array.isArray(req.body?.completed_modules) ? req.body.completed_modules : [],
       updated_at: nowIso(),

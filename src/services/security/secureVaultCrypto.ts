@@ -2,7 +2,7 @@
  * Módulo de proteção criptográfica no navegador via Web Crypto API (AES-GCM 256-bit).
  * Garante que nenhuma chave de API seja gravada em texto claro em localStorage ou sessionStorage.
  * As chaves reais residem exclusivamente no cofre criptografado do servidor (SQLite AES-256-GCM)
- * e no Cookie HttpOnly selado (`jarvis_provider_vault`), inacessível ao JavaScript do cliente.
+ * e no Cookie HttpOnly selado (`calmon_provider_vault`), inacessível ao JavaScript do cliente.
  */
 
 const LEGACY_PLAINTEXT_KEY_PATTERNS = [
@@ -16,7 +16,7 @@ const LEGACY_PLAINTEXT_KEY_PATTERNS = [
   /vault[_-]?plain/i,
 ];
 
-const PROTECTED_SESSION_META_KEY = 'jarvis.vault.meta.enc.v1';
+const PROTECTED_SESSION_META_KEY = 'calmon.vault.meta.enc.v1';
 
 let runtimeEphemeralKeyPromise: Promise<CryptoKey> | null = null;
 

@@ -5,7 +5,7 @@ import {
 } from '../../services/voice/voiceCompanion';
 import { enqueueRemoteCommand, sendVoiceTurn } from '../../services/api';
 
-const OFFLINE_QUEUE_STORAGE_KEY = 'jarvis_offline_queue_v1';
+const OFFLINE_QUEUE_STORAGE_KEY = 'calmon_offline_queue_v1';
 
 export function useOnlineStatus(): boolean {
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -46,7 +46,7 @@ export function useOfflineQueue() {
     setQueue(next);
     try {
       localStorage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify(next));
-      window.dispatchEvent(new CustomEvent('jarvis:offline-queue-updated', { detail: next }));
+      window.dispatchEvent(new CustomEvent('calmon:offline-queue-updated', { detail: next }));
     } catch {
       // ignore storage quota
     }
@@ -57,8 +57,8 @@ export function useOfflineQueue() {
       const detail = (ev as CustomEvent<OfflineCommandItem[]>).detail;
       if (Array.isArray(detail)) setQueue(detail);
     };
-    window.addEventListener('jarvis:offline-queue-updated', onUpdated);
-    return () => window.removeEventListener('jarvis:offline-queue-updated', onUpdated);
+    window.addEventListener('calmon:offline-queue-updated', onUpdated);
+    return () => window.removeEventListener('calmon:offline-queue-updated', onUpdated);
   }, []);
 
   const addCommand = useCallback((text: string, target: 'voice' | 'companion' = 'voice') => {

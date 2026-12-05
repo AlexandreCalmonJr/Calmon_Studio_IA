@@ -143,7 +143,7 @@ function printReport(
 
 function main(): void {
   const options = parseArgs(process.argv.slice(2));
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-sqlite-bench-'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-sqlite-bench-'));
   const store = createLocalSqliteBrainStore({
     dataDir: tempDir,
     dbFilename: 'bench.db',

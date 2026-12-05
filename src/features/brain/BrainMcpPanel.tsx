@@ -302,7 +302,7 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ex.: Go Crawler Gateway ou Filesystem MCP"
-                  className="jarvis-input"
+                  className="calmon-input"
                 />
               </div>
 
@@ -315,7 +315,7 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
                     id="mcp-transport-select"
                     value={transport}
                     onChange={(e) => setTransport(e.target.value as 'stdio' | 'http')}
-                    className="jarvis-select"
+                    className="calmon-select"
                   >
                     <option value="http">HTTP / HTTPS</option>
                     <option value="stdio">STDIO Local</option>
@@ -331,7 +331,7 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
                     value={endpoint}
                     onChange={(e) => setEndpoint(e.target.value)}
                     placeholder={transport === 'http' ? 'https://meu-mcp.ts.net' : 'mcp-server-filesystem'}
-                    className="jarvis-input mono"
+                    className="calmon-input mono"
                   />
                 </div>
               </div>
@@ -346,7 +346,7 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Escopo das ferramentas expostas por este servidor..."
-                  className="jarvis-input"
+                  className="calmon-input"
                 />
               </div>
 

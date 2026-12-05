@@ -3,8 +3,8 @@ import { getAccountStorageKey } from '../services/security/accountScope';
 import { detectWakeWord } from '../services/voice/voiceCompanion';
 import { notify } from '../shared/common/Toast';
 
-export const WAKE_WORD_PREF_KEY = 'jarvis_pref_wake_word_enabled';
-export const VOICE_AUTO_SPEAK_PREF_KEY = 'jarvis_pref_voice_auto_speak';
+export const WAKE_WORD_PREF_KEY = 'calmon_pref_wake_word_enabled';
+export const VOICE_AUTO_SPEAK_PREF_KEY = 'calmon_pref_voice_auto_speak';
 
 export function getWakeWordEnabledPref(): boolean {
   try {
@@ -17,7 +17,7 @@ export function getWakeWordEnabledPref(): boolean {
 export function setWakeWordEnabledPref(enabled: boolean): void {
   try {
     localStorage.setItem(getAccountStorageKey(WAKE_WORD_PREF_KEY), String(enabled));
-    window.dispatchEvent(new Event('jarvis_voice_prefs_changed'));
+    window.dispatchEvent(new Event('calmon_voice_prefs_changed'));
   } catch {}
 }
 
@@ -33,7 +33,7 @@ export function getVoiceAutoSpeakPref(): boolean {
 export function setVoiceAutoSpeakPref(enabled: boolean): void {
   try {
     localStorage.setItem(getAccountStorageKey(VOICE_AUTO_SPEAK_PREF_KEY), String(enabled));
-    window.dispatchEvent(new Event('jarvis_voice_prefs_changed'));
+    window.dispatchEvent(new Event('calmon_voice_prefs_changed'));
   } catch {}
 }
 
@@ -115,10 +115,10 @@ export function useWakeWordListener({
 
   useEffect(() => {
     const sync = () => setEnabledState(getWakeWordEnabledPref());
-    window.addEventListener('jarvis_voice_prefs_changed', sync);
+    window.addEventListener('calmon_voice_prefs_changed', sync);
     window.addEventListener('storage', sync);
     return () => {
-      window.removeEventListener('jarvis_voice_prefs_changed', sync);
+      window.removeEventListener('calmon_voice_prefs_changed', sync);
       window.removeEventListener('storage', sync);
     };
   }, []);

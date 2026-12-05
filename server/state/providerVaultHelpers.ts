@@ -24,7 +24,7 @@ export const isHttpsReq = (req: Request): boolean => {
 };
 
 export const getOwnerUserId = (req: Request): string => {
-  const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+  const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
   return user?.username || 'admin';
 };
 
