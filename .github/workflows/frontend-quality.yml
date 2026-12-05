@@ -1,4 +1,4 @@
-name: Frontend Responsive Quality
+name: Frontend Desktop Quality
 
 on:
   workflow_dispatch:
@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   responsive:
-    name: Frontend responsive and module verification (Chromium)
+    name: Frontend desktop and module verification (Chromium)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -47,7 +47,7 @@ jobs:
         run: npm run build
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Verify all modules at four viewport sizes
+      - name: Verify all modules at four desktop resolutions
         run: npx playwright test --config config/playwright.config.ts frontend-responsive.spec.ts
       - name: Verify module navigation, tabs, contracts and functional flows
         run: >-
@@ -62,7 +62,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: calmon-frontend-responsive-report
+          name: calmon-frontend-desktop-report
           path: |
             test-results/frontend-responsive/**
             test-results/**
