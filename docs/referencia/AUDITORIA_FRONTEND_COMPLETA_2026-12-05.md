@@ -17,7 +17,7 @@
 | Folhas de estilo em `src/styles` | **7** |
 | CSS principal de features | **84 KB** |
 | Shell/roteamento central | `src/App.tsx` — aproximadamente 56 KB |
-| Teste de responsividade em todos os módulos | **Adicionado nesta branch; aguardando execução** |
+| Teste responsivo em todos os módulos | **140/140 verificações aprovadas** no run 47522967111 (35 rotas × 4 viewports) |
 
 Os 127 arquivos TSX incluem telas, painéis, drawers, modais e componentes auxiliares; não representam 127 páginas independentes.
 
@@ -43,6 +43,25 @@ Os 127 arquivos TSX incluem telas, painéis, drawers, modais e componentes auxil
 - Existem testes E2E para rotas, abas e fluxos de módulos.
 
 A auditoria de integração documentada em 05/12/2026 registrou, após as fases 1 e 2, **35 páginas, 134 abas, 138 ações, 0 respostas 4xx/5xx na varredura e 11/11 testes transversais aprovados**. Esse é o último baseline documentado que encontrei; não é resultado de uma nova execução feita nesta branch.
+
+### Baseline de execução responsiva (05/12/2026)
+
+O workflow `Frontend Responsive Quality` executou com sucesso na branch de trabalho, commit `57b71a198deb73e8d4cc297852f71d26f7b1a46b`, run [47522967111](https://github.com/AlexandreCalmonJr/Calmon_Studio_IA/actions/runs/47522967111).
+
+| Verificação | Resultado |
+|---|---:|
+| Rotas percorridas | 35 |
+| Larguras | 390, 768, 1024 e 1440 px |
+| Verificações | **140** |
+| Overflow horizontal | **0** |
+| Páginas vazias | **0** |
+| Exceções JavaScript | **0** |
+| Lint / TypeScript / ESLint a11y | **Aprovado** |
+| Testes do roteador | **Aprovado** |
+| Build de produção | **Aprovado** |
+| Playwright responsivo | **1 teste aprovado** |
+
+**Achado posterior:** a matriz de tamanho de tela não exercitava a interação de abrir a gaveta mobile. Foi encontrada ausência da regra `.jarvis-sidebar.is-mobile-open` e adicionado CSS para drawer fixo acima do backdrop, além de um novo teste de abrir/fechar. Essa correção está no commit `f1dd0744367f3de2a9562cd73dadb37387bc7c7f`; a validação dessa revisão mais recente permanece pendente neste momento.
 
 ## 3. Achados prioritários
 
