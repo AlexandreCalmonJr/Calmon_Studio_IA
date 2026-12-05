@@ -182,3 +182,19 @@ test('mobile sidebar opens above the backdrop and can be closed', async ({
   await expect(sidebar).not.toHaveClass(/is-mobile-open/);
   await expect(sidebar).toBeHidden();
 });
+
+
+test('active module updates the browser title with Calmon Studio branding', async ({
+  page,
+  request,
+  context,
+}) => {
+  const state = await authenticate(request);
+  if (state.cookies.length > 0) await context.addCookies(state.cookies);
+
+  await page.goto('/overview', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveTitle('Visão Geral • Calmon Studio');
+
+  await page.goto('/tasks', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveTitle('Tarefas • Calmon Studio');
+});
