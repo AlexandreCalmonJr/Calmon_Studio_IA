@@ -48,7 +48,7 @@ export const HybridGatewayPanel: React.FC = () => {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const applyConfig = (config: HybridConfigResponse) => {
+  const applyConfig = useCallback((config: HybridConfigResponse) => {
     setProvider(config.provider_name || DEFAULT_PROVIDER.id);
     setEnabled(config.enabled !== false);
     setDefaultModel(config.default_model || DEFAULT_PROVIDER.defaultModel);
@@ -61,7 +61,7 @@ export const HybridGatewayPanel: React.FC = () => {
     setHasApiKey(config.has_api_key === true);
     setApiKey('');
     setShowKey(false);
-  };
+  }, []);
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
