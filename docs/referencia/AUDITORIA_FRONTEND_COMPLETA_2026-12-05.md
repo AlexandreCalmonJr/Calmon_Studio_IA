@@ -78,6 +78,30 @@ A matriz anterior incluía tamanhos mobile e tablet. O escopo foi alterado para 
 
 A nova matriz automatizada cobre as 35 rotas em **1024×768, 1280×800, 1440×900 e 1920×1080** (140 verificações de rota/resolução). A aprovação desta matriz e da nova auditoria WCAG depende do workflow atual; não são contabilizadas como aprovadas antes da conclusão dos jobs.
 
+## 2.2 Inventário visual dos módulos de rota
+
+Varredura estática dos 35 componentes de rota no branch de trabalho:
+
+| Padrão | Resultado | Leitura |
+|---|---:|---|
+| Componentes com `PageHeader` | **31/35** | Bom nível de reaproveitamento do cabeçalho |
+| Telas com cabeçalho próprio de tela cheia | **3/35** | Assistente, Chat e Workflows; manter composição própria |
+| Painel com hero/status especializado | **1/35** | Brain Server; preservar informação operacional e alinhar depois com tokens |
+| Componentes com `jarvis-page-shell` | **20/35** | Os restantes usam wrappers próprios, modos fullscreen ou layout interno |
+| Referências à família antiga `.btn` nos arquivos de rota | **~340** | Principal dívida para unificar estados, alturas e espaçamento |
+| Uso direto dos novos componentes `Button`/`IconButton` | **4 referências**, concentradas na Visão Geral | Migração do Design System ainda não foi propagada |
+
+Os componentes sem `jarvis-page-shell` incluem superfícies de tela cheia (Assistente, Chat, Workflows), páginas com composição interna (Learning, Settings, Skills e Store) e páginas a revisar quanto à largura/alinhamento (Architecture, Models, Pack Studio, Creative Studio, App Builder, GitHub Import e Studios Hub). O Hub de Estúdios recebeu o `PageHeader` compartilhado nesta branch; seu contêiner ainda é próprio, com largura de conteúdo menor.
+
+### Ordem sugerida para migrar botões e superfícies
+
+1. **Núcleo diário:** Tarefas, Agentes, Workspace, Aprovações, Modelos e Uso.
+2. **Engenharia e inteligência:** IDE, Arquitetura, Conhecimento, Skills, Workflows e Brain Server.
+3. **Estúdios e ecossistema:** Backend, QA, Design, Criativo, App Builder, GitHub, Android e Companion.
+4. **Governança e utilitários:** Segurança, Logs, Relatório Executivo, Controle Remoto, Loja, Configurações e Learning.
+
+Cada módulo deve migrar para `Button`, `IconButton`, `Input`, `Tabs`, `Card`, `EmptyState` e `ErrorBanner` quando compatível, com teste específico antes de remover classes antigas. Não fazer substituição em massa de `.btn` ou `.glass-panel`.
+
 ## 3. Achados prioritários
 
 ### P1 — Responsividade sem cobertura automatizada suficiente
