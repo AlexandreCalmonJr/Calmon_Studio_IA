@@ -226,7 +226,7 @@ export const ExecutiveReportView: React.FC = () => {
                 </div>
                 <div
                   className="jarvis-tabular"
-                  style={{ fontSize: '1.45rem', fontWeight: 600, color: '#4ade80', fontFamily: 'var(--font-mono)' }}
+                  style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--success-color)', fontFamily: 'var(--font-mono)' }}
                 >
                   US$ {roiData.cost_saved_usd}
                 </div>
@@ -258,7 +258,7 @@ export const ExecutiveReportView: React.FC = () => {
                 </div>
                 <div
                   className="jarvis-tabular"
-                  style={{ fontSize: '1.45rem', fontWeight: 600, color: '#fbbf24', fontFamily: 'var(--font-mono)' }}
+                  style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--warning-color)', fontFamily: 'var(--font-mono)' }}
                 >
                   {roiData.total_tasks_completed}
                 </div>
@@ -273,7 +273,7 @@ export const ExecutiveReportView: React.FC = () => {
                   <ShieldCheck size={15} color="#4ade80" />
                 </div>
                 <div
-                  style={{ fontSize: '1.15rem', fontWeight: 600, color: '#4ade80', fontFamily: 'var(--font-mono)' }}
+                  style={{ fontSize: '1.15rem', fontWeight: 600, color: 'var(--success-color)', fontFamily: 'var(--font-mono)' }}
                 >
                   Privado por conta
                 </div>
