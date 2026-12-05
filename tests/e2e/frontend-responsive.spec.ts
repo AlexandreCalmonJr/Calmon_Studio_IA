@@ -147,3 +147,38 @@ test('todas as páginas mantêm conteúdo utilizável em mobile, tablet e deskto
   expect(errors, 'exceções JavaScript ao abrir páginas').toEqual([]);
   expect(overflow, 'scroll horizontal no documento em algum tamanho de tela').toEqual([]);
 });
+
+
+test('mobile sidebar opens above the backdrop and can be closed', async ({
+  page,
+  request,
+  context,
+}) => {
+  const state = await authenticate(request);
+  if (state.cookies.length > 0) await context.addCookies(state.cookies);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/overview', { waitUntil: 'domcontentloaded' });
+
+  const toggle = page.getByRole('button', { name: /barra lateral/i }).first();
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+
+  const sidebar = page.getByRole('navigation', { name: 'Navegação Principal' });
+  await expect(sidebar).toHaveClass(/is-mobile-open/);
+  await expect(sidebar).toBeVisible();
+
+  await expect.poll(async () => {
+    const box = await sidebar.boundingBox();
+    return box ? Math.round(box.x) : 999;
+  }).toBe(0);
+
+  const sidebarZIndex = await sidebar.evaluate((element) =>
+    Number(window.getComputedStyle(element).zIndex)
+  );
+  expect(sidebarZIndex, 'a navegação precisa ficar acima do backdrop').toBeGreaterThan(90);
+
+  await page.getByRole('button', { name: 'Fechar menu' }).click();
+  await expect(sidebar).not.toHaveClass(/is-mobile-open/);
+  await expect(sidebar).toBeHidden();
+});
