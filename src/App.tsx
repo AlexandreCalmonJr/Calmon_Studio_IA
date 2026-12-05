@@ -27,7 +27,7 @@ import {
 import { OfflineIndicator } from './shared/network/OfflineIndicator';
 import { UpdateBanner } from './shared/common/UpdateBanner';
 import { ErrorBanner } from './shared/layout/StateFeedback';
-import { pathForTab, tabFromLocation } from './router';
+import { pathForTab, tabFromLocation, updateDocumentTitle } from './router';
 import { API_BASE } from './services/api/client';
 import { apiFetch } from './services/chat/sessionTransport';
 import { consumeAssistantStream } from './services/assistant/assistantStream';
@@ -639,6 +639,10 @@ const DashboardApp: React.FC = () => {
 
   const pendingApprovalsCount = approvals.filter((a) => a.status === 'pending').length;
   const activeMeta = TAB_LABELS[activeTab] || { section: 'JARVIS', title: 'Workspace' };
+
+  useEffect(() => {
+    updateDocumentTitle(activeTab, activeMeta.title);
+  }, [activeTab, activeMeta.title]);
   const isFullscreenTab = FULLSCREEN_TABS.has(activeTab);
   const showEscapePill = isSidebarHidden && !showAgentDock && NO_HEADER_TABS.has(activeTab);
   const dockClearance = computeDockClearancePx({
