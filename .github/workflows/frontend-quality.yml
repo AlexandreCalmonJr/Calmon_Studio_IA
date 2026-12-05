@@ -1,0 +1,54 @@
+name: Frontend Responsive Quality
+
+on:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'src/**'
+      - 'tests/e2e/**'
+      - 'config/playwright.config.ts'
+      - '.github/workflows/frontend-quality.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'tests/e2e/**'
+      - 'config/playwright.config.ts'
+      - '.github/workflows/frontend-quality.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  responsive:
+    name: Frontend responsive smoke (Chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build production frontend
+        run: npm run build
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Verify all modules at four viewport sizes
+        run: npx playwright test --config config/playwright.config.ts frontend-responsive.spec.ts
+      - name: Upload responsive diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: calmon-frontend-responsive-report
+          path: |
+            test-results/frontend-responsive/**
+            test-results/**
+          if-no-files-found: ignore
