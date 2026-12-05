@@ -30,7 +30,7 @@ const AssistantIdentityContext = createContext<AssistantIdentityContextValue | n
 
 function readStoredMode(): WorkspaceExperienceMode {
   try {
-    const raw = localStorage.getItem(getAccountStorageKey('jarvis_experience_mode'));
+    const raw = localStorage.getItem(getAccountStorageKey('calmon_experience_mode'));
     return normalizeExperienceMode(raw);
   } catch {
     return 'engineering';
@@ -39,7 +39,7 @@ function readStoredMode(): WorkspaceExperienceMode {
 
 function persistStoredMode(mode: WorkspaceExperienceMode): void {
   try {
-    localStorage.setItem(getAccountStorageKey('jarvis_experience_mode'), mode);
+    localStorage.setItem(getAccountStorageKey('calmon_experience_mode'), mode);
   } catch {}
 }
 

@@ -27,11 +27,11 @@ function seedSession(username: string, role: 'admin' | 'developer'): string {
 }
 
 test('P0-11: POST /approvals/:id/decide exige role admin', async (t) => {
-  const tempDir = makeTempDir('jarvis-system-approvals-test-');
+  const tempDir = makeTempDir('calmon-system-approvals-test-');
   const tempStore = createLocalSqliteBrainStore({
     dataDir: tempDir,
     brainName: 'Brain Teste Aprovações',
-    assistantName: 'JARVIS',
+    assistantName: 'calmon',
   });
 
   const app = express();
@@ -58,11 +58,11 @@ test('P0-11: POST /approvals/:id/decide exige role admin', async (t) => {
   serverState.approvals.push({ id: approvalId, status: 'pending', title: 'Ação administrativa de teste' });
 
   const devHeaders = {
-    'x-jarvis-session': devSessionId,
+    'x-calmon-session': devSessionId,
     'Content-Type': 'application/json',
   };
   const adminHeaders = {
-    'x-jarvis-session': adminSessionId,
+    'x-calmon-session': adminSessionId,
     'Content-Type': 'application/json',
   };
 

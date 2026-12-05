@@ -80,7 +80,7 @@ export interface SkillInfo {
 }
 
 export const AGENT_ROLE_LABELS: Record<string, string> = {
-  jarvis_master: 'Maestro Orquestrador',
+  calmon_master: 'Maestro Orquestrador',
   sentinel_security: 'Sentinela de Segurança',
   english_tutor: 'Professora de Inglês',
   math_tutor: 'Tutor de Matemática',

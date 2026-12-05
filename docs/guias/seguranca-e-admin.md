@@ -9,5 +9,5 @@
 - **Cofre Criptografado:** chaves de provedores são cifradas com **AES-256-GCM** e isoladas por `owner_user_id`.
 
 ## 3. Persistência & Migrações SQLite WAL
-- O banco `.jarvis-brain/brain.db` utiliza **SQLite WAL** com tabela `schema_migrations` versionada, índices compostos em `(session_id, created_at)`, limpeza automática de sessões expiradas (90 dias) e `PRAGMA wal_checkpoint(TRUNCATE)` no encerramento limpo.
+- O banco `.calmon-brain/brain.db` utiliza **SQLite WAL** com tabela `schema_migrations` versionada, índices compostos em `(session_id, created_at)`, limpeza automática de sessões expiradas (90 dias) e `PRAGMA wal_checkpoint(TRUNCATE)` no encerramento limpo.
 

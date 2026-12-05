@@ -54,7 +54,7 @@ async function authenticate(request: APIRequestContext): Promise<StorageState> {
 
 async function csrfHeaders(context: APIRequestContext): Promise<Record<string, string>> {
   const state = await context.storageState();
-  const csrf = state.cookies.find((cookie) => cookie.name === 'jarvis_csrf')?.value ?? '';
+  const csrf = state.cookies.find((cookie) => cookie.name === 'calmon_csrf')?.value ?? '';
   return { Origin: 'http://127.0.0.1:3099', 'x-csrf-token': csrf };
 }
 
@@ -66,7 +66,7 @@ async function preparePage(page: Page): Promise<void> {
       const key = localStorage.key(i);
       if (key && key.includes('experience_mode')) localStorage.setItem(key, 'engineering');
     }
-    localStorage.setItem('jarvis_models_ui_mode', 'advanced');
+    localStorage.setItem('calmon_models_ui_mode', 'advanced');
   });
 }
 
@@ -215,9 +215,9 @@ test.describe('Verificação integral do frontend', () => {
 
     // F-03: relatório executivo — três rotas intelligence/* implementadas.
     for (const route of [
-      '/api/v1/intelligence/tech-debt/jarvis-ai-hub',
+      '/api/v1/intelligence/tech-debt/calmon-ai-hub',
       '/api/v1/intelligence/productivity-roi',
-      '/api/v1/intelligence/executive-report?project_id=jarvis-ai-hub',
+      '/api/v1/intelligence/executive-report?project_id=calmon-ai-hub',
     ]) {
       const res = await api.get(route);
       expect(res.status(), `${route} deve responder 200`).toBe(200);

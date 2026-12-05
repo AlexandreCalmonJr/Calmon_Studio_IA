@@ -194,17 +194,17 @@ export const RuntimeMetricsPanel: React.FC = () => {
   ];
 
   return (
-    <section className="jarvis-settings-section" aria-labelledby="runtime-metrics-title">
-      <h3 className="jarvis-settings-section__title" id="runtime-metrics-title">
+    <section className="calmon-settings-section" aria-labelledby="runtime-metrics-title">
+      <h3 className="calmon-settings-section__title" id="runtime-metrics-title">
         <Activity size={14} color="var(--accent-light)" />
         <span>Métricas de Runtime (Latência, Erros &amp; Fila)</span>
       </h3>
 
-      <div className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <div className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div>
-            <div className="jarvis-setting-row__title">Observabilidade do Control Plane</div>
-            <div className="jarvis-setting-row__desc">
+            <div className="calmon-setting-row__title">Observabilidade do Control Plane</div>
+            <div className="calmon-setting-row__desc">
               Agregados por rota desde o último boot. Atualiza automaticamente a cada{' '}
               {REFRESH_INTERVAL_MS / 1000}s; nenhum dado sai desta instância.
             </div>
@@ -222,19 +222,19 @@ export const RuntimeMetricsPanel: React.FC = () => {
         </div>
 
         {error && (
-          <div className="jarvis-callout jarvis-callout--warning" role="alert">
+          <div className="calmon-callout calmon-callout--warning" role="alert">
             Não foi possível ler as métricas: {error}
           </div>
         )}
 
-        <div className="jarvis-kpi-strip">
+        <div className="calmon-kpi-strip">
           {cards.map((card) => (
-            <div key={card.label} className="jarvis-kpi-card">
+            <div key={card.label} className="calmon-kpi-card">
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)' }}>
                 <span style={{ color: card.color, display: 'inline-flex' }}>{card.icon}</span>
                 <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>{card.label}</span>
               </div>
-              <div className="jarvis-kpi-card__value" style={{ color: card.color }}>
+              <div className="calmon-kpi-card__value" style={{ color: card.color }}>
                 {card.value}
               </div>
               <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{card.hint}</div>
@@ -243,21 +243,21 @@ export const RuntimeMetricsPanel: React.FC = () => {
         </div>
 
         <div style={{ display: 'grid', gap: '6px' }}>
-          <div className="jarvis-setting-row__title" style={{ fontSize: '0.86rem' }}>
+          <div className="calmon-setting-row__title" style={{ fontSize: '0.86rem' }}>
             Rotas mais chamadas
           </div>
-          <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row__desc">
             Latência média por rota nas últimas requisições observadas.
           </div>
         </div>
 
         {routes.length === 0 ? (
-          <div className="jarvis-setting-row__desc" style={{ padding: '12px 0' }}>
+          <div className="calmon-setting-row__desc" style={{ padding: '12px 0' }}>
             Nenhuma requisição medida desde o boot deste servidor.
           </div>
         ) : (
-          <div className="jarvis-table-wrap" style={{ overflowX: 'auto' }}>
-            <table className="jarvis-table jarvis-tabular">
+          <div className="calmon-table-wrap" style={{ overflowX: 'auto' }}>
+            <table className="calmon-table calmon-tabular">
               <caption className="sr-only">Métricas de latência e erro por rota HTTP</caption>
               <thead>
                 <tr>
@@ -302,7 +302,7 @@ export const RuntimeMetricsPanel: React.FC = () => {
         )}
 
         {worker && (workerFailures > 0 || worker.lastError) && (
-          <div className="jarvis-setting-row__desc" role="status">
+          <div className="calmon-setting-row__desc" role="status">
             Worker Python: {workerFailures} falha(s) de {workerCalls} chamada(s) (
             {workerFailureRate.toFixed(1)}%)
             {worker.lastError ? ` · último erro: ${worker.lastError}` : ''}
@@ -310,7 +310,7 @@ export const RuntimeMetricsPanel: React.FC = () => {
         )}
 
         {sidecar && !sidecarHealthy && (
-          <div className="jarvis-setting-row__desc" role="status">
+          <div className="calmon-setting-row__desc" role="status">
             Sidecar em estado “{sidecarLabel}”
             {sidecar.restarts > 0 ? ` · ${sidecar.restarts} reinício(s)` : ''}
             {sidecar.lastError ? ` · ${sidecar.lastError}` : ''}

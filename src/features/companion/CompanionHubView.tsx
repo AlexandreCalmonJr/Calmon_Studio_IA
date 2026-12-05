@@ -136,10 +136,10 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = data.filename || 'jarvis-companion.mjs';
+      a.download = data.filename || 'calmon-companion.mjs';
       a.click();
       URL.revokeObjectURL(url);
-      notify('Script jarvis-companion.mjs baixado! Execute com: node jarvis-companion.mjs', 'success');
+      notify('Script calmon-companion.mjs baixado! Execute com: node calmon-companion.mjs', 'success');
     } catch (err: any) {
       notify(err?.message || 'Erro ao exportar script do Companion.', 'error');
     } finally {
@@ -261,7 +261,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
   };
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         icon={<Smartphone size={18} />}
         title="Voz & Desktop Companion"
@@ -271,13 +271,13 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
             <button type="button" onClick={onOpenVoiceHud} className="btn btn-primary btn-sm">
               <Mic size={14} /> Abrir Voz &ldquo;Ei {assistantName}&rdquo;
             </button>
-            <div className="jarvis-segmented" role="tablist" aria-label="Módulos Voz e Companion">
+            <div className="calmon-segmented" role="tablist" aria-label="Módulos Voz e Companion">
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'companion'}
                 onClick={() => setActiveTab('companion')}
-                className={`jarvis-segmented-btn ${activeTab === 'companion' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${activeTab === 'companion' ? 'is-active' : ''}`}
               >
                 Desktop Companion & QR
               </button>
@@ -286,7 +286,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                 role="tab"
                 aria-selected={activeTab === 'voice'}
                 onClick={() => setActiveTab('voice')}
-                className={`jarvis-segmented-btn ${activeTab === 'voice' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${activeTab === 'voice' ? 'is-active' : ''}`}
               >
                 Voz & Fila Offline
               </button>
@@ -295,7 +295,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                 role="tab"
                 aria-selected={activeTab === 'push'}
                 onClick={() => setActiveTab('push')}
-                className={`jarvis-segmented-btn ${activeTab === 'push' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${activeTab === 'push' ? 'is-active' : ''}`}
               >
                 Push & Telegram
               </button>
@@ -304,7 +304,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                 role="tab"
                 aria-selected={activeTab === 'offline'}
                 onClick={() => setActiveTab('offline')}
-                className={`jarvis-segmented-btn ${activeTab === 'offline' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${activeTab === 'offline' ? 'is-active' : ''}`}
               >
                 PWA & Instalar App
               </button>
@@ -441,11 +441,11 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                           className="btn btn-primary btn-sm"
                         >
                           <Download size={14} />
-                          {downloadingScript ? 'Exportando...' : 'Baixar jarvis-companion.mjs'}
+                          {downloadingScript ? 'Exportando...' : 'Baixar calmon-companion.mjs'}
                         </button>
                       </div>
                       <code style={{ fontSize: '0.72rem', padding: '6px 9px', borderRadius: '6px', backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
-                        node jarvis-companion.mjs
+                        node calmon-companion.mjs
                       </code>
                     </div>
                   </div>
@@ -766,7 +766,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       type="url"
                       value={webhookUrl}
                       onChange={(e) => setWebhookUrl(e.target.value)}
-                      placeholder="https://hooks.exemplo.com/jarvis"
+                      placeholder="https://hooks.exemplo.com/calmon"
                       style={{ ...s.input, marginTop: '4px', fontFamily: 'var(--font-mono)' }}
                     />
                   </div>

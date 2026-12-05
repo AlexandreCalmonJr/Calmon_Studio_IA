@@ -555,7 +555,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
   // --- VERIFICADOR DE NOVA VERSÃO (GITHUB RELEASES) ---
   router.get('/system/check-release', requireAuth, async (_req: Request, res: Response) => {
     const currentVersion = process.env.CALMON_APP_VERSION || '3.0.1';
-    const repo = process.env.CALMON_GITHUB_REPO || 'AlexandreCalmonJr/Frontend_JarvisHub';
+    const repo = process.env.CALMON_GITHUB_REPO || 'AlexandreCalmonJr/Frontend_calmonHub';
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 4500);

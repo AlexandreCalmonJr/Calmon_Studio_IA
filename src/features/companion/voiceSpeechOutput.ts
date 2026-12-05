@@ -20,7 +20,7 @@ export interface VoiceOutputSettings {
   vadPauseMs: number;
 }
 
-export function playJarvisChime(): void {
+export function playcalmonChime(): void {
   try {
     const AudioCtx =
       window.AudioContext ||
@@ -65,7 +65,7 @@ function pickNaturalBrowserVoice(lang: 'pt-BR' | 'en-US'): SpeechSynthesisVoice 
 
 export function readVoiceSettings(): VoiceOutputSettings {
   try {
-    const raw = localStorage.getItem(getAccountStorageKey('jarvis_openbot_general_settings'));
+    const raw = localStorage.getItem(getAccountStorageKey('calmon_openbot_general_settings'));
     if (raw) {
       const parsed = JSON.parse(raw);
       return {

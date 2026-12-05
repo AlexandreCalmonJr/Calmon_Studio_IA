@@ -20,19 +20,19 @@ export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({
   const [activeTab, setActiveTab] = useState<SecurityTab>('sentinel');
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         icon={<Shield size={18} />}
         title="Sentinela & Segurança"
         subtitle="SOC pessoal com Kira Sentinela, Vault Lock, Escudo PII, matriz granular de permissões por pasta, contenção e auditoria."
         actions={
-          <div className="jarvis-segmented" role="tablist" aria-label="Módulos de segurança">
+          <div className="calmon-segmented" role="tablist" aria-label="Módulos de segurança">
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'sentinel'}
               onClick={() => setActiveTab('sentinel')}
-              className={`jarvis-segmented-btn ${activeTab === 'sentinel' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${activeTab === 'sentinel' ? 'is-active' : ''}`}
             >
               Sentinela & Incidentes
             </button>
@@ -41,7 +41,7 @@ export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({
               role="tab"
               aria-selected={activeTab === 'permissions'}
               onClick={() => setActiveTab('permissions')}
-              className={`jarvis-segmented-btn ${activeTab === 'permissions' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${activeTab === 'permissions' ? 'is-active' : ''}`}
             >
               Matriz de Permissões
             </button>
@@ -50,7 +50,7 @@ export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({
               role="tab"
               aria-selected={activeTab === 'containment'}
               onClick={() => setActiveTab('containment')}
-              className={`jarvis-segmented-btn ${activeTab === 'containment' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${activeTab === 'containment' ? 'is-active' : ''}`}
             >
               Contenção & Auditoria
             </button>
@@ -59,7 +59,7 @@ export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({
               role="tab"
               aria-selected={activeTab === 'devsecops'}
               onClick={() => setActiveTab('devsecops')}
-              className={`jarvis-segmented-btn ${activeTab === 'devsecops' ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${activeTab === 'devsecops' ? 'is-active' : ''}`}
             >
               DevSecOps & CVEs
             </button>

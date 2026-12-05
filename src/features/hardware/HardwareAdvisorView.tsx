@@ -135,8 +135,8 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
 
   if (!roleLoaded) {
     return (
-      <div className="jarvis-page-shell">
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+      <div className="calmon-page-shell">
+        <div role="status" className="calmon-callout calmon-callout--info">
           Verificando permissões do diagnóstico de hardware…
         </div>
       </div>
@@ -145,14 +145,14 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
 
   if (!isAdmin) {
     return (
-      <div className={embedded ? '' : 'jarvis-page-shell'}>
+      <div className={embedded ? '' : 'calmon-page-shell'}>
         {!embedded && (
           <PageHeader
             title="Diagnóstico de Hardware & Modelos"
             subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
           />
         )}
-        <div className="jarvis-callout jarvis-callout--info">
+        <div className="calmon-callout calmon-callout--info">
           O diagnóstico da máquina anfitriã e as alterações globais de desempenho estão disponíveis apenas para administradores.
         </div>
       </div>
@@ -161,17 +161,17 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
 
   if (loading && !data) {
     return (
-      <div className={embedded ? '' : 'jarvis-page-shell'}>
+      <div className={embedded ? '' : 'calmon-page-shell'}>
         {!embedded && (
           <PageHeader
             title="Diagnóstico de Hardware & Modelos"
             subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
           />
         )}
-        <div role="status" className="jarvis-empty-state">
+        <div role="status" className="calmon-empty-state">
           <RefreshCw size={24} className="spin" />
-          <div className="jarvis-empty-state-title">Diagnosticando hardware do computador…</div>
-          <div className="jarvis-empty-state-desc">
+          <div className="calmon-empty-state-title">Diagnosticando hardware do computador…</div>
+          <div className="calmon-empty-state-desc">
             Identificando processador, memória RAM, aceleradores gráficos e modelos Ollama locais.
           </div>
         </div>
@@ -181,15 +181,15 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
 
   if (!data && !loading) {
     return (
-      <div className={embedded ? '' : 'jarvis-page-shell'}>
+      <div className={embedded ? '' : 'calmon-page-shell'}>
         {!embedded && (
           <PageHeader
             title="Diagnóstico de Hardware & Modelos"
             subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
           />
         )}
-        <section className="jarvis-settings-card">
-          <div role="alert" className="jarvis-error-banner" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <section className="calmon-settings-card">
+          <div role="alert" className="calmon-error-banner" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <AlertCircle size={16} />
             <span>{loadError || 'Diagnóstico de hardware indisponível.'}</span>
           </div>
@@ -216,14 +216,14 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
   const cloudOptions = recs.cloud_acceleration_options || [];
 
   return (
-    <div className={embedded ? '' : 'jarvis-page-shell'} style={embedded ? { display: 'flex', flexDirection: 'column', gap: '18px' } : undefined}>
+    <div className={embedded ? '' : 'calmon-page-shell'} style={embedded ? { display: 'flex', flexDirection: 'column', gap: '18px' } : undefined}>
       {!embedded && (
         <PageHeader
           title="Diagnóstico de Hardware & Modelos"
           subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
           meta={[
-            <span key="cpu" className="jarvis-tabular">{cpu.logical_cores || '—'} threads lógicas</span>,
-            <span key="ram" className="jarvis-tabular">{ram.total_gb ? `${ram.total_gb} GB RAM` : 'RAM indisponível'}</span>,
+            <span key="cpu" className="calmon-tabular">{cpu.logical_cores || '—'} threads lógicas</span>,
+            <span key="ram" className="calmon-tabular">{ram.total_gb ? `${ram.total_gb} GB RAM` : 'RAM indisponível'}</span>,
             gpu.has_dedicated_gpu ? 'GPU Dedicada' : 'Gráficos Integrados',
           ]}
           actions={
@@ -241,13 +241,13 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
       )}
 
       {(performanceError || actionError) && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {performanceError || actionError}
         </div>
       )}
 
       {/* Banner de Diagnóstico e Perfil do Equipamento */}
-      <section className="jarvis-settings-card">
+      <section className="calmon-settings-card">
         <div
           style={{
             display: 'flex',
@@ -282,7 +282,7 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
             {applySuccess && (
               <div
                 role="status"
-                className="jarvis-callout jarvis-callout--success"
+                className="calmon-callout calmon-callout--success"
                 style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}
               >
                 <CheckCircle2 size={15} />
@@ -319,7 +319,7 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
           saving={perfSaving}
         />
       ) : (
-        <div className="jarvis-callout jarvis-callout--info">
+        <div className="calmon-callout calmon-callout--info">
           O perfil de desempenho não está disponível; não é possível guardar alterações até obter uma leitura válida do hardware.
         </div>
       )}

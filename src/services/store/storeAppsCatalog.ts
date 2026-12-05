@@ -168,7 +168,7 @@ export const STORE_APPS: StoreAppItem[] = [
   },
 ];
 
-export const STORE_APPS_UPDATED_EVENT = 'jarvis:store-apps-updated';
+export const STORE_APPS_UPDATED_EVENT = 'calmon:store-apps-updated';
 
 export interface StoreAppsUpdatedDetail {
   connectedAppIds?: string[];
@@ -251,7 +251,7 @@ function normalizeStoredCustomApp(raw: unknown): StoreAppItem | null {
 export function loadConnectedAppIds(): string[] {
   if (!hasLocalStorage()) return [...DEFAULT_CONNECTED_APP_IDS];
   try {
-    const raw = localStorage.getItem(getAccountStorageKey('jarvis_connected_apps'));
+    const raw = localStorage.getItem(getAccountStorageKey('calmon_connected_apps'));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -280,7 +280,7 @@ export function saveConnectedAppIds(ids: string[]): string[] {
   );
   if (hasLocalStorage()) {
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_connected_apps'), JSON.stringify(unique));
+      localStorage.setItem(getAccountStorageKey('calmon_connected_apps'), JSON.stringify(unique));
     } catch {}
   }
   broadcastStoreAppsUpdated({ connectedAppIds: unique });
@@ -290,7 +290,7 @@ export function saveConnectedAppIds(ids: string[]): string[] {
 export function loadCustomStoreApps(): StoreAppItem[] {
   if (!hasLocalStorage()) return [];
   try {
-    const raw = localStorage.getItem(getAccountStorageKey('jarvis_custom_store_apps'));
+    const raw = localStorage.getItem(getAccountStorageKey('calmon_custom_store_apps'));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -322,7 +322,7 @@ export function saveCustomStoreApps(apps: StoreAppItem[]): StoreAppItem[] {
   }
   if (hasLocalStorage()) {
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_custom_store_apps'), JSON.stringify(sanitized));
+      localStorage.setItem(getAccountStorageKey('calmon_custom_store_apps'), JSON.stringify(sanitized));
     } catch {}
   }
   broadcastStoreAppsUpdated({ customApps: sanitized });

@@ -12,7 +12,7 @@ test('slugifyAppName and buildPackageId produce valid Android reverse-domain IDs
   assert.equal(slugifyAppName('Minha Loja & Caixa 24h!'), 'minha-loja-caixa-24h');
   const pkg = buildPackageId('123 Gestão Fácil');
   assert.match(pkg, /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
-  assert.equal(buildPackageId('Controle de Vendas'), 'br.jarvis.controledevendas');
+  assert.equal(buildPackageId('Controle de Vendas'), 'br.calmon.controledevendas');
 });
 
 test('detectAppPresetFromPrompt routes everyday ideas to matching presets', () => {

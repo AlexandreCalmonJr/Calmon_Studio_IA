@@ -66,7 +66,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
       notify(`${label} foi desinstalado da sua equipe.`, 'info');
       setPendingUninstall(null);
       await loadAgents();
-      emitAppEvent("jarvis:agents-updated");
+      emitAppEvent("calmon:agents-updated");
     } catch (err: any) {
       notify(err?.message || 'Não foi possível desinstalar este agente.', 'error');
     } finally {
@@ -116,7 +116,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
     const onAgentsUpdated = () => {
       void loadAgents();
     };
-    const unsubAgents = subscribeAppEvent('jarvis:agents-updated', onAgentsUpdated);
+    const unsubAgents = subscribeAppEvent('calmon:agents-updated', onAgentsUpdated);
     window.addEventListener(PACKS_UPDATED_EVENT, onAgentsUpdated);
     return () => {
       unsubAgents();
@@ -153,7 +153,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
   };
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         icon={<Bot size={18} />}
         title={isSimpleMode ? `Equipe de ${assistantName}` : 'Central de Agentes & Loja de Templates'}
@@ -215,7 +215,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
 
       {/* Alternador Principal: Meus Agentes Instalados vs Modo Schema vs Loja de Agentes Prontos */}
       <div
-        className="jarvis-segmented"
+        className="calmon-segmented"
         role="tablist"
         aria-label="Seções da central de agentes"
         style={{ alignSelf: 'flex-start' }}
@@ -225,7 +225,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           role="tab"
           aria-selected={section === 'installed'}
           onClick={() => setSection('installed')}
-          className={`jarvis-segmented-btn ${section === 'installed' ? 'is-active' : ''}`}
+          className={`calmon-segmented-btn ${section === 'installed' ? 'is-active' : ''}`}
         >
           <Bot size={14} />
           <span>Meus Agentes ({agents.length})</span>
@@ -235,7 +235,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           role="tab"
           aria-selected={section === 'schema'}
           onClick={() => setSection('schema')}
-          className={`jarvis-segmented-btn ${section === 'schema' ? 'is-active' : ''}`}
+          className={`calmon-segmented-btn ${section === 'schema' ? 'is-active' : ''}`}
         >
           <Code2 size={14} />
           <span>Modo Schema ({agents.length})</span>
@@ -245,7 +245,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           role="tab"
           aria-selected={section === 'store'}
           onClick={() => setSection('store')}
-          className={`jarvis-segmented-btn ${section === 'store' ? 'is-active' : ''}`}
+          className={`calmon-segmented-btn ${section === 'store' ? 'is-active' : ''}`}
         >
           <Sparkles size={14} />
           <span>Loja de Agentes Prontos ({AGENT_TEMPLATE_LIBRARY.length})</span>
@@ -253,7 +253,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
       </div>
 
       {loadError && (
-        <div role="alert" className="jarvis-error-banner" style={{ justifyContent: 'space-between' }}>
+        <div role="alert" className="calmon-error-banner" style={{ justifyContent: 'space-between' }}>
           <span>Não foi possível carregar os agentes: {loadError}</span>
           <button type="button" onClick={loadAgents} className="btn btn-ghost btn-xs">
             Tentar novamente
@@ -266,7 +266,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           installedAgents={agents}
           onRefreshAgents={loadAgents}
           onOpenChat={(ag) => {
-            emitAppEvent("jarvis:open-agent-chat", { agentId: ag.role, agentName: ag.proper_name || ag.name });
+            emitAppEvent("calmon:open-agent-chat", { agentId: ag.role, agentName: ag.proper_name || ag.name });
           }}
         />
       ) : section === 'schema' ? (
@@ -282,8 +282,8 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
       ) : (
         <>
           {/* Barra Unificada de Busca e Categorias */}
-          <div className="jarvis-filter-bar">
-            <div className="jarvis-search-box" style={{ flex: '1 1 240px', maxWidth: '380px' }}>
+          <div className="calmon-filter-bar">
+            <div className="calmon-search-box" style={{ flex: '1 1 240px', maxWidth: '380px' }}>
               <Search size={14} />
               <input
                 type="text"
@@ -291,7 +291,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
                 aria-label="Filtrar especialistas"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="jarvis-search-box__input"
+                className="calmon-search-box__input"
               />
               {search && (
                 <button
@@ -306,7 +306,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
               )}
             </div>
 
-            <div className="jarvis-segmented" role="tablist" aria-label="Categorias de agentes" style={{ flexWrap: 'wrap' }}>
+            <div className="calmon-segmented" role="tablist" aria-label="Categorias de agentes" style={{ flexWrap: 'wrap' }}>
               {[
                 { id: 'all', label: `Todos (${agents.length})` },
                 { id: 'studies', label: 'Estudos & Pesquisa' },
@@ -321,7 +321,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
                   role="tab"
                   aria-selected={categoryFilter === cat.id}
                   onClick={() => setCategoryFilter(cat.id as AgentCategory)}
-                  className={`jarvis-segmented-btn ${categoryFilter === cat.id ? 'is-active' : ''}`}
+                  className={`calmon-segmented-btn ${categoryFilter === cat.id ? 'is-active' : ''}`}
                 >
                   {cat.label}
                 </button>
@@ -330,7 +330,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           </div>
 
           {filteredAgents.length === 0 && !loading && !loadError && (
-            <div role="status" className="jarvis-empty-state">
+            <div role="status" className="calmon-empty-state">
               <Bot size={22} color="var(--text-muted)" />
               <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
                 {agents.length === 0
@@ -360,7 +360,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           )}
 
           {/* Grid de Especialistas com Mascotes */}
-          <div className="jarvis-card-grid">
+          <div className="calmon-card-grid">
         {filteredAgents.map((agent) => {
           const isOnlineModel =
             agent.routing_policy === 'online_only' ||
@@ -378,7 +378,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           return (
             <article
               key={agent.role}
-              className="jarvis-settings-card"
+              className="calmon-settings-card"
               style={{
                 justifyContent: 'space-between',
                 gap: '14px',
@@ -553,7 +553,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
                   <span aria-hidden="true"> · </span>
                   <span>{agent.is_read_only ? 'Somente leitura' : 'Pode propor ações'}</span>
                   <span aria-hidden="true"> · </span>
-                  <span className="jarvis-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
+                  <span className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
                     v{agent.version || 1}
                   </span>
                 </div>

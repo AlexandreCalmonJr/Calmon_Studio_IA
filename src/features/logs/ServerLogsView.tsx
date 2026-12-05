@@ -297,7 +297,7 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
 
   return (
     <div
-      className={embedded ? '' : 'jarvis-page-shell'}
+      className={embedded ? '' : 'calmon-page-shell'}
       style={embedded ? { display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' } : undefined}
     >
       {!embedded && (
@@ -316,7 +316,7 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
                 >
                   {isStreaming ? 'Stream ativo' : 'Stream pausado'}
                 </span>,
-                <span key="events-count" className="jarvis-tabular">
+                <span key="events-count" className="calmon-tabular">
                   {hasActiveFilter
                     ? `${filteredLogs.length} de ${logs.length} eventos`
                     : `${logs.length} evento${logs.length === 1 ? '' : 's'}`}
@@ -420,13 +420,13 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
       )}
 
       {!roleLoaded && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           A verificar permissões dos logs do servidor…
         </div>
       )}
 
       {roleLoaded && !isAdmin && (
-        <div className="jarvis-callout jarvis-callout--info">
+        <div className="calmon-callout calmon-callout--info">
           Os logs globais do servidor, exportação de auditoria (JSON/CSV) e limpeza do buffer são restritos a administradores. As métricas individuais de inferência permanecem disponíveis nos módulos autorizados da sua conta.
         </div>
       )}
@@ -436,7 +436,7 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
           {lastExportStatus && (
             <div
               role="status"
-              className="jarvis-callout jarvis-callout--success"
+              className="calmon-callout calmon-callout--success"
               style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
             >
               <Download size={15} />
@@ -444,17 +444,17 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
             </div>
           )}
           {loading && (
-            <div role="status" className="jarvis-callout jarvis-callout--info">
+            <div role="status" className="calmon-callout calmon-callout--info">
               Carregando logs e métricas…
             </div>
           )}
           {logsError && (
-            <div role="alert" className="jarvis-error-banner">
+            <div role="alert" className="calmon-error-banner">
               {logsError}
             </div>
           )}
           {metricsError && (
-            <div role="alert" className="jarvis-callout jarvis-callout--danger">
+            <div role="alert" className="calmon-callout calmon-callout--danger">
               Métricas indisponíveis: {metricsError}
             </div>
           )}

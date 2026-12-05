@@ -39,7 +39,7 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
 
   const [dynamicIslandEnabled, setDynamicIslandEnabled] = useState<boolean>(() => {
     try {
-      const v = localStorage.getItem(getAccountStorageKey('jarvis_pref_dynamic_island'));
+      const v = localStorage.getItem(getAccountStorageKey('calmon_pref_dynamic_island'));
       return v !== null ? v !== 'false' : true;
     } catch {
       return true;
@@ -47,7 +47,7 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
   });
   const [agentDockEnabled, setAgentDockEnabled] = useState<boolean>(() => {
     try {
-      const v = localStorage.getItem(getAccountStorageKey('jarvis_pref_agent_dock'));
+      const v = localStorage.getItem(getAccountStorageKey('calmon_pref_agent_dock'));
       return v !== null ? v !== 'false' : true;
     } catch {
       return true;
@@ -59,17 +59,17 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
   useEffect(() => {
     const syncLayout = () => {
       try {
-        const dockVal = localStorage.getItem(getAccountStorageKey('jarvis_pref_agent_dock'));
+        const dockVal = localStorage.getItem(getAccountStorageKey('calmon_pref_agent_dock'));
         setAgentDockEnabled(dockVal !== null ? dockVal !== 'false' : true);
       } catch {}
       setSidebarHiddenPref(loadSidebarHidden());
       setDockMinimizedPref(loadDockMinimized());
     };
-    window.addEventListener('jarvis_ui_preferences_changed', syncLayout);
+    window.addEventListener('calmon_ui_preferences_changed', syncLayout);
     window.addEventListener(SIDEBAR_HIDDEN_UPDATED_EVENT, syncLayout);
     window.addEventListener(DOCK_MINIMIZED_UPDATED_EVENT, syncLayout);
     return () => {
-      window.removeEventListener('jarvis_ui_preferences_changed', syncLayout);
+      window.removeEventListener('calmon_ui_preferences_changed', syncLayout);
       window.removeEventListener(SIDEBAR_HIDDEN_UPDATED_EVENT, syncLayout);
       window.removeEventListener(DOCK_MINIMIZED_UPDATED_EVENT, syncLayout);
     };
@@ -79,8 +79,8 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
     const nextVal = !dynamicIslandEnabled;
     setDynamicIslandEnabled(nextVal);
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_pref_dynamic_island'), String(nextVal));
-      window.dispatchEvent(new Event('jarvis_ui_preferences_changed'));
+      localStorage.setItem(getAccountStorageKey('calmon_pref_dynamic_island'), String(nextVal));
+      window.dispatchEvent(new Event('calmon_ui_preferences_changed'));
     } catch {}
     notify(`Dynamic Island ${nextVal ? 'ativada' : 'ocultada'}.`, 'info');
   };
@@ -89,8 +89,8 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
     const nextVal = !agentDockEnabled;
     setAgentDockEnabled(nextVal);
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_pref_agent_dock'), String(nextVal));
-      window.dispatchEvent(new Event('jarvis_ui_preferences_changed'));
+      localStorage.setItem(getAccountStorageKey('calmon_pref_agent_dock'), String(nextVal));
+      window.dispatchEvent(new Event('calmon_ui_preferences_changed'));
     } catch {}
     notify(`Dock macOS ${nextVal ? 'ativado' : 'ocultado'}.`, 'info');
   };
@@ -151,13 +151,13 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
           title="Modelos & Provedores de IA"
           subtitle="Configure chaves de API (OpenAI, Anthropic, Gemini, DeepSeek, Groq), Ollama local e hardware."
           actions={
-            <div className="jarvis-segmented" role="tablist" aria-label="Sub-seções de Modelos e Provedores">
+            <div className="calmon-segmented" role="tablist" aria-label="Sub-seções de Modelos e Provedores">
               <button
                 type="button"
                 role="tab"
                 aria-selected={providersSubMode === 'models'}
                 onClick={() => setProvidersSubMode('models')}
-                className={`jarvis-segmented-btn ${providersSubMode === 'models' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${providersSubMode === 'models' ? 'is-active' : ''}`}
               >
                 Modelos &amp; Hardware
               </button>
@@ -166,7 +166,7 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
                 role="tab"
                 aria-selected={providersSubMode === 'keys'}
                 onClick={() => setProvidersSubMode('keys')}
-                className={`jarvis-segmented-btn ${providersSubMode === 'keys' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${providersSubMode === 'keys' ? 'is-active' : ''}`}
               >
                 Provedores &amp; API Keys
               </button>
@@ -175,7 +175,7 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
                 role="tab"
                 aria-selected={providersSubMode === 'keyvault'}
                 onClick={() => setProvidersSubMode('keyvault')}
-                className={`jarvis-segmented-btn ${providersSubMode === 'keyvault' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${providersSubMode === 'keyvault' ? 'is-active' : ''}`}
               >
                 Cofre de Chaves
               </button>
@@ -185,13 +185,13 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
 
         {providersSubMode === 'keys' && (
           <>
-            <section className="jarvis-settings-section">
-              <h3 className="jarvis-settings-section__title">Runtimes Locais</h3>
-              <div className="jarvis-settings-card">
-                <div className="jarvis-setting-row">
-                  <div className="jarvis-setting-row__info">
-                    <div className="jarvis-setting-row__title">Ollama Local Daemon</div>
-                    <div className="jarvis-setting-row__desc">
+            <section className="calmon-settings-section">
+              <h3 className="calmon-settings-section__title">Runtimes Locais</h3>
+              <div className="calmon-settings-card">
+                <div className="calmon-setting-row">
+                  <div className="calmon-setting-row__info">
+                    <div className="calmon-setting-row__title">Ollama Local Daemon</div>
+                    <div className="calmon-setting-row__desc">
                       <code>http://localhost:11434</code> · Modelos locais gerenciados na aba Modelos &amp; Hardware
                     </div>
                   </div>
@@ -207,30 +207,30 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
               </div>
             </section>
 
-            <section className="jarvis-settings-section">
-              <h3 className="jarvis-settings-section__title">Python Worker / Sidecar de Voz &amp; Embeddings</h3>
+            <section className="calmon-settings-section">
+              <h3 className="calmon-settings-section__title">Python Worker / Sidecar de Voz &amp; Embeddings</h3>
               <PythonSidecarCard />
             </section>
 
-            <section className="jarvis-settings-section">
-              <h3 className="jarvis-settings-section__title">Chaves de API de Terceiros (Anthropic, OpenAI, DeepSeek, Groq)</h3>
+            <section className="calmon-settings-section">
+              <h3 className="calmon-settings-section__title">Chaves de API de Terceiros (Anthropic, OpenAI, DeepSeek, Groq)</h3>
               <ThirdPartyApiKeysCard />
             </section>
           </>
         )}
 
         {providersSubMode === 'keyvault' && (
-          <section className="jarvis-settings-section">
-            <h3 className="jarvis-settings-section__title">Cofre de Chaves (KeyVault)</h3>
+          <section className="calmon-settings-section">
+            <h3 className="calmon-settings-section__title">Cofre de Chaves (KeyVault)</h3>
             <KeyVaultManager />
           </section>
         )}
 
         {providersSubMode === 'models' && (
-          <section className="jarvis-settings-section">
+          <section className="calmon-settings-section">
             <Suspense
               fallback={
-                <div className="jarvis-settings-card" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                <div className="calmon-settings-card" style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>
                   A carregar Modelos &amp; Hardware...
                 </div>
               }
@@ -252,29 +252,29 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
           subtitle="Configure o Dock flutuante, Dynamic Island, barra lateral e comportamento do aplicativo."
         />
 
-        <section className="jarvis-settings-section">
-          <h3 className="jarvis-settings-section__title">Navegação &amp; Dock macOS</h3>
-          <div className="jarvis-settings-card">
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Ativar Dock Flutuante macOS</div>
-                <div className="jarvis-setting-row__desc">
+        <section className="calmon-settings-section">
+          <h3 className="calmon-settings-section__title">Navegação &amp; Dock macOS</h3>
+          <div className="calmon-settings-card">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Ativar Dock Flutuante macOS</div>
+                <div className="calmon-setting-row__desc">
                   Dock flutuante centralizado no rodapé com Launchpad, favoritos fixados e especialistas instalados.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 {renderSettingToggle(agentDockEnabled, handleToggleDock, 'Ativar Dock Flutuante macOS')}
               </div>
             </div>
 
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Modo Dock Puro (Ocultar Barra Lateral)</div>
-                <div className="jarvis-setting-row__desc">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Modo Dock Puro (Ocultar Barra Lateral)</div>
+                <div className="calmon-setting-row__desc">
                   Oculta a barra lateral esquerda flutuante para liberar 100% da largura, usando o Dock e o Launchpad (Ctrl+Shift+L).
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 {renderSettingToggle(
                   sidebarHiddenPref,
                   handleToggleSidebarHiddenPref,
@@ -283,14 +283,14 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
               </div>
             </div>
 
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Recolher Dock para Pílula Discreta</div>
-                <div className="jarvis-setting-row__desc">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Recolher Dock para Pílula Discreta</div>
+                <div className="calmon-setting-row__desc">
                   Mantém o Dock minimizado em uma pílula compacta no rodapé até você expandir novamente.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 {renderSettingToggle(
                   dockMinimizedPref,
                   handleToggleDockMinimizedPref,
@@ -301,50 +301,50 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
           </div>
         </section>
 
-        <section className="jarvis-settings-section">
-          <h3 className="jarvis-settings-section__title">Dynamic Island</h3>
-          <div className="jarvis-settings-card">
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Ativar Dynamic Island</div>
-                <div className="jarvis-setting-row__desc">
+        <section className="calmon-settings-section">
+          <h3 className="calmon-settings-section__title">Dynamic Island</h3>
+          <div className="calmon-settings-card">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Ativar Dynamic Island</div>
+                <div className="calmon-setting-row__desc">
                   Exibe a cápsula de status e telemetria rápida na barra superior do console.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 {renderSettingToggle(dynamicIslandEnabled, handleToggleIsland, 'Ativar Dynamic Island')}
               </div>
             </div>
           </div>
         </section>
 
-        <section className="jarvis-settings-section">
-          <h3 className="jarvis-settings-section__title">Cliente Desktop</h3>
-          <div className="jarvis-callout jarvis-callout--warning" role="note">
+        <section className="calmon-settings-section">
+          <h3 className="calmon-settings-section__title">Cliente Desktop</h3>
+          <div className="calmon-callout calmon-callout--warning" role="note">
             Preferências do cliente desktop: o dashboard web não altera o arranque do sistema operacional nem o comportamento da bandeja.
           </div>
 
-          <div className="jarvis-settings-card">
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Iniciar com o sistema</div>
-                <div className="jarvis-setting-row__desc">
+          <div className="calmon-settings-card">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Iniciar com o sistema</div>
+                <div className="calmon-setting-row__desc">
                   Abre o Calmon IA em segundo plano assim que o computador inicializar.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 {renderSettingToggle(launchOnStartup, () => setLaunchOnStartup(!launchOnStartup), 'Iniciar com o sistema')}
               </div>
             </div>
 
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Minimizar para a bandeja</div>
-                <div className="jarvis-setting-row__desc">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Minimizar para a bandeja</div>
+                <div className="calmon-setting-row__desc">
                   Ao fechar a janela, mantém o assistente e os nós em execução silenciosa.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 {renderSettingToggle(minimizeToTray, () => setMinimizeToTray(!minimizeToTray), 'Minimizar para a bandeja')}
               </div>
             </div>
@@ -362,43 +362,43 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
         subtitle="Políticas de proteção aplicadas pelo backend quando agentes executam scripts, testes e ações no sistema de arquivos."
       />
 
-      <section className="jarvis-settings-section">
-        <h3 className="jarvis-settings-section__title">Segurança & Sandbox do Workspace</h3>
-        <div className="jarvis-settings-card">
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Leitura Restrita ao Workspace</div>
-              <div className="jarvis-setting-row__desc">
+      <section className="calmon-settings-section">
+        <h3 className="calmon-settings-section__title">Segurança & Sandbox do Workspace</h3>
+        <div className="calmon-settings-card">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Leitura Restrita ao Workspace</div>
+              <div className="calmon-setting-row__desc">
                 Caminhos absolutos e travessias para fora do projeto ativo são bloqueados pelo executor.
               </div>
             </div>
             {renderPolicyStatus('Aplicado pelo backend')}
           </div>
 
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Redação de Segredos</div>
-              <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Redação de Segredos</div>
+              <div className="calmon-setting-row__desc">
                 Chaves e tokens conhecidos são removidos das saídas e dos registos de auditoria.
               </div>
             </div>
             {renderPolicyStatus('Ativa')}
           </div>
 
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Aprovação de Comandos no Terminal</div>
-              <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Aprovação de Comandos no Terminal</div>
+              <div className="calmon-setting-row__desc">
                 Escritas e execuções exigem aprovação humana no modo ASK e continuam protegidas no modo AUTO.
               </div>
             </div>
             {renderPolicyStatus('Obrigatória')}
           </div>
 
-          <div className="jarvis-setting-row">
-            <div className="jarvis-setting-row__info">
-              <div className="jarvis-setting-row__title">Timeout de Comandos</div>
-              <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row">
+            <div className="calmon-setting-row__info">
+              <div className="calmon-setting-row__title">Timeout de Comandos</div>
+              <div className="calmon-setting-row__desc">
                 Definido por chamada da ferramenta e limitado pelo backend; não é configurável nesta página.
               </div>
             </div>

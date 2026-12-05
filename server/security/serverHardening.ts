@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Request, Response, NextFunction } from 'express';
 import { redactSecrets } from './redaction.ts';
 
-export const SESSION_COOKIE = 'jarvis_session';
+export const SESSION_COOKIE = 'calmon_session';
 export const DEFAULT_BOOTSTRAP_ADMIN_EMAIL = 'alexandrecalmonjunior@gmail.com';
 
 export interface BaseSessionRecord {
@@ -68,7 +68,7 @@ export function getSessionFromUpgradeRequest<S extends BaseSessionRecord, U exte
   if (!request || !sessionMap) return null;
   const headers = request.headers || {};
   const cookies = parseCookies(headers.cookie);
-  const headerToken = String(headers['x-jarvis-session'] || '').trim();
+  const headerToken = String(headers['x-calmon-session'] || '').trim();
   const authHeader = String(headers['authorization'] || '').trim();
   const bearerToken = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
 
@@ -122,7 +122,7 @@ export function verifyWebSocketUpgrade<S extends BaseSessionRecord, U extends Ba
         };
       }
       const extraOrigins = new Set(
-        String(process.env.JARVIS_ALLOWED_ORIGINS || '')
+        String(process.env.calmon_ALLOWED_ORIGINS || '')
           .split(',')
           .map((o) => o.trim().toLowerCase().replace(/\/+$/, ''))
           .filter(Boolean)
@@ -183,7 +183,7 @@ export function handleGlobalServerError(
 
   const method = req?.method || 'GET';
   const url = req?.originalUrl || req?.url || '/';
-  console.error(`[JARVIS Server Error] ${method} ${url}:`, safeMessage);
+  console.error(`[calmon Server Error] ${method} ${url}:`, safeMessage);
 
   const rawCode = typeof err?.statusCode === 'number'
     ? err.statusCode
@@ -218,7 +218,7 @@ export function requireRole(
   ...allowedRoles: Array<'admin' | 'developer' | 'auditor'>
 ): (req: Request, res: Response, next: NextFunction) => void {
   return (req: Request, res: Response, next: NextFunction) => {
-    const session = (req as Request & { jarvisSession?: BaseSessionRecord }).jarvisSession;
+    const session = (req as Request & { calmonSession?: BaseSessionRecord }).calmonSession;
     if (!session) {
       res.status(401).json({ detail: 'Sessão não autenticada.' });
       return;

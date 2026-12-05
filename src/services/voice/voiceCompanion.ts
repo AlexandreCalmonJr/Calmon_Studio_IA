@@ -29,9 +29,9 @@ function stripDiacritics(input: string): string {
 }
 
 /**
- * Detecta palavra de ativação dinâmica ("Ei Calmon IA", "Ei JARVIS", "Hey Maria", "Oi João", etc.)
+ * Detecta palavra de ativação dinâmica ("Ei Calmon IA", "Ei calmon", "Hey Maria", "Oi João", etc.)
  * e extrai o comando falado logo após a saudação.
- * Suporta pontuação natural (ex: "Ei, JARVIS!"), variações fonéticas do Web Speech API em PT-BR
+ * Suporta pontuação natural (ex: "Ei, calmon!"), variações fonéticas do Web Speech API em PT-BR
  * e comandos emitidos com ou sem pausa.
  */
 export function detectWakeWord(transcript: string, assistantName: string): WakeWordDetectionResult {
@@ -43,12 +43,12 @@ export function detectWakeWord(transcript: string, assistantName: string): WakeW
   const displayAssistant = (assistantName || 'Calmon IA').trim() || 'Calmon IA';
   const cleanAssistant = stripDiacritics(displayAssistant);
   const compactAssistant = cleanAssistant.replace(/[^a-z0-9]/g, '');
-  const isJarvis = compactAssistant === 'jarvis';
+  const iscalmon = compactAssistant === 'calmon';
   const isCalmon = compactAssistant === 'calmonia' || compactAssistant === 'calmon';
 
   // Variações e transcrições fonéticas comuns do Web Speech API em PT-BR
-  const namePattern = isJarvis
-    ? '(?:jarvis|jarves|jarbas|iarvis|iarves|jervis|jarvys|gervis|gerbis|jarbis|jarviz|djarvis|jarve|joao|j\\.?a\\.?r\\.?v\\.?i\\.?s\\.?)'
+  const namePattern = iscalmon
+    ? '(?:calmon|jarves|jarbas|iarvis|iarves|jervis|jarvys|gervis|gerbis|jarbis|jarviz|dcalmon|jarve|joao|j\\.?a\\.?r\\.?v\\.?i\\.?s\\.?)'
     : isCalmon
       ? '(?:calmon\\s+ia|calmon|calmom|calman|kalmon|carol\\s+ia|calmon\\s+ai)'
       : cleanAssistant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -71,7 +71,7 @@ export function detectWakeWord(transcript: string, assistantName: string): WakeW
     };
   }
 
-  // Também detecta menção direta isolada ou após fronteira de frase ("JARVIS, me ajude", "Calmon, ...")
+  // Também detecta menção direta isolada ou após fronteira de frase ("calmon, me ajude", "Calmon, ...")
   const directRegex = new RegExp(`(?:^|[!?:;.-]+|,[\\s]*)${namePattern}\\b[\\s,!?:;.-]*`, 'i');
   const directMatch = norm.match(directRegex);
   if (directMatch && typeof directMatch.index === 'number') {
@@ -161,15 +161,15 @@ export function generateCompanionBridgeScript(params: {
 
   return `#!/usr/bin/env node
 /**
- * JARVIS Desktop Companion — Agente de Segundo Plano (PC <-> Celular PWA)
- * Uso: node jarvis-companion.mjs
+ * calmon Desktop Companion — Agente de Segundo Plano (PC <-> Celular PWA)
+ * Uso: node calmon-companion.mjs
  * Requisitos: Node.js 18+ (zero dependências externas)
  */
 import os from 'node:os';
 
-const HUB_URL = process.env.JARVIS_HUB_URL || '${safeUrl}';
-const PAIRING_CODE = process.env.JARVIS_PAIRING_CODE || '${safeCode}';
-const DEVICE_NAME = process.env.JARVIS_DEVICE_NAME || '${safeName}';
+const HUB_URL = process.env.calmon_HUB_URL || '${safeUrl}';
+const PAIRING_CODE = process.env.calmon_PAIRING_CODE || '${safeCode}';
+const DEVICE_NAME = process.env.calmon_DEVICE_NAME || '${safeName}';
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
 const INTERVAL_MS = 15000;
 
@@ -210,13 +210,13 @@ async function sendHeartbeat() {
       body: JSON.stringify(payload),
     });
     const out = await res.json();
-    console.log(\`[JARVIS Companion] Heartbeat enviado (\${res.status}) · CPU \${cpuPercent}% · RAM \${ramPercent}% · Ollama: \${ollama.online ? 'ON' : 'OFF'}\`, out.pending_commands ? \`· \${out.pending_commands} comando(s) na fila\` : '');
+    console.log(\`[calmon Companion] Heartbeat enviado (\${res.status}) · CPU \${cpuPercent}% · RAM \${ramPercent}% · Ollama: \${ollama.online ? 'ON' : 'OFF'}\`, out.pending_commands ? \`· \${out.pending_commands} comando(s) na fila\` : '');
   } catch (err) {
-    console.error('[JARVIS Companion] Falha de conexão com o Hub:', err.message);
+    console.error('[calmon Companion] Falha de conexão com o Hub:', err.message);
   }
 }
 
-console.log(\`JARVIS Desktop Companion iniciado para "\${DEVICE_NAME}" -> \${HUB_URL}\`);
+console.log(\`calmon Desktop Companion iniciado para "\${DEVICE_NAME}" -> \${HUB_URL}\`);
 sendHeartbeat();
 setInterval(sendHeartbeat, INTERVAL_MS);
 `;

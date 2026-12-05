@@ -258,7 +258,7 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       token_estimate: Math.max(40, Math.round(content.length / 4)),
       allowed_agents: Array.isArray(req.body?.allowed_agents) && req.body.allowed_agents.length
         ? req.body.allowed_agents.map((r: unknown) => String(r))
-        : ['jarvis_master'],
+        : ['calmon_master'],
       tags: Array.isArray(req.body?.tags) ? req.body.tags.map((t: unknown) => String(t)) : ['contexto'],
       created_at: nowIso(),
       updated_at: nowIso(),
@@ -360,7 +360,7 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
       const instructions = [
         `Origem GitHub (somente leitura): ${inspection.canonicalUrl}`,
         `Resumo: ${inspection.summaryPtBr}`,
-        `Como aplicar no Calmon Studio: ${inspection.howItBoostsJarvis}`,
+        `Como aplicar no Calmon Studio: ${inspection.howItBoostscalmon}`,
         inspection.detectedCapabilities.length
           ? `Capacidades detectadas:\n${inspection.detectedCapabilities.map((c) => `- ${c.title}: ${c.description}`).join('\n')}`
           : '',

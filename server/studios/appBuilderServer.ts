@@ -107,7 +107,7 @@ Retorne um JSON estruturado com:
   });
 
   const parsed = JSON.parse((response.text || '{}').trim()) as any;
-  const appName = (input.name?.trim() || parsed.name || 'Meu App JARVIS').slice(0, 52);
+  const appName = (input.name?.trim() || parsed.name || 'Meu App calmon').slice(0, 52);
   const metricMode: AppBlueprintSpec['metricMode'] =
     parsed.metricMode === 'sum_currency' || parsed.metricMode === 'count_done'
       ? parsed.metricMode
@@ -168,7 +168,7 @@ Retorne um JSON estruturado com:
     name: appName,
     slug: slugifyAppName(appName),
     packageId: buildPackageId(appName),
-    tagline: String(parsed.tagline || 'Criado sob medida no Construtor de Apps JARVIS'),
+    tagline: String(parsed.tagline || 'Criado sob medida no Construtor de Apps calmon'),
     description: String(parsed.description || prompt || appName),
     platform,
     accentColor: input.accentColor || '#f97316',
@@ -193,7 +193,7 @@ export async function packageProjectToZipBuffer(
   files: GeneratedProjectFile[]
 ): Promise<Buffer> {
   const zip = new JSZip();
-  const rootFolder = zip.folder(slug || 'meu-app-jarvis')!;
+  const rootFolder = zip.folder(slug || 'meu-app-calmon')!;
   for (const file of files) {
     rootFolder.file(file.path, file.content);
   }

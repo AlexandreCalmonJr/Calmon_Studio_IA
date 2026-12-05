@@ -28,8 +28,8 @@ export interface AccentOption {
   hex: string;
 }
 
-export const THEME_STORAGE_KEY = 'jarvis_dynamic_theme_v1';
-export const THEME_CHANGED_EVENT = 'jarvis:theme-changed';
+export const THEME_STORAGE_KEY = 'calmon_dynamic_theme_v1';
+export const THEME_CHANGED_EVENT = 'calmon:theme-changed';
 
 export const DEFAULT_THEME_PREFERENCES: ThemePreferences = {
   themeMode: 'friendly_light',

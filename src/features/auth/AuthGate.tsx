@@ -207,13 +207,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
     const handleLogout = () => {
       void logout();
     };
-    const unsubAndroid = subscribeAppEvent('jarvis:open-android-pairing', handleOpenAndroid);
-    const unsubAccess = subscribeAppEvent('jarvis:open-access-management', handleOpenAccess);
-    window.addEventListener('jarvis:logout', handleLogout);
+    const unsubAndroid = subscribeAppEvent('calmon:open-android-pairing', handleOpenAndroid);
+    const unsubAccess = subscribeAppEvent('calmon:open-access-management', handleOpenAccess);
+    window.addEventListener('calmon:logout', handleLogout);
     return () => {
       unsubAndroid();
       unsubAccess();
-      window.removeEventListener('jarvis:logout', handleLogout);
+      window.removeEventListener('calmon:logout', handleLogout);
     };
   }, []);
 
@@ -449,7 +449,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
         const qrContent =
           payload.pairing_payload ||
           JSON.stringify({
-            hub: 'jarvis-hub',
+            hub: 'calmon-hub',
             v: '3.0.1',
             url: payload.server_url || window.location.origin,
             token: payload.device_token,
@@ -524,8 +524,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
           : 'Escuro Studio';
 
     return (
-      <main style={styles.screen} className="jarvis-auth-screen">
-        <div className="jarvis-auth-theme-bar">
+      <main style={styles.screen} className="calmon-auth-screen">
+        <div className="calmon-auth-theme-bar">
           <button
             type="button"
             onClick={handleCycleAuthTheme}
@@ -546,7 +546,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
         </div>
 
         {/* Coluna Esquerda: Painel Institucional Desktop Tela Cheia */}
-        <aside className="jarvis-auth-showcase" style={styles.showcase} aria-label="Apresentação Calmon Studio">
+        <aside className="calmon-auth-showcase" style={styles.showcase} aria-label="Apresentação Calmon Studio">
           <div style={styles.brandRow}>
             <div style={styles.mark}>C</div>
             <div>
@@ -574,7 +574,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
 
             <div style={{ display: 'grid', gap: '10px', marginTop: '6px' }}>
               <div
-                className="jarvis-settings-subcard"
+                className="calmon-settings-subcard"
                 style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '4px' }}
               >
                 <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>18 Especialistas Integrados</strong>
@@ -583,7 +583,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                 </span>
               </div>
               <div
-                className="jarvis-settings-subcard"
+                className="calmon-settings-subcard"
                 style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '4px' }}
               >
                 <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>Privacidade &amp; Cofre Local</strong>
@@ -600,7 +600,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
         </aside>
 
         {/* Coluna Direita: Formulário Full-Height */}
-        <section style={styles.panel} className="jarvis-auth-panel" aria-labelledby="login-title">
+        <section style={styles.panel} className="calmon-auth-panel" aria-labelledby="login-title">
           <div style={styles.panelInner}>
           <h1 id="login-title" style={styles.title}>
             {primaryTab === 'login' ? 'Bem-vindo de volta' : 'Criar sua conta'}
@@ -608,7 +608,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
           <p style={styles.muted}>
             {primaryTab === 'login'
               ? 'Entre com o Google ou selecione o seu perfil para continuar com o seu assistente.'
-              : 'Crie um espaço pessoal em segundos e escolha o nome do seu assistente (ex.: Maria, João ou JARVIS).'}
+              : 'Crie um espaço pessoal em segundos e escolha o nome do seu assistente (ex.: Maria, João ou calmon).'}
           </p>
 
           {/* Primary 2-Tab Switcher */}
@@ -718,7 +718,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                             pwEl?.focus();
                           }}
                           aria-pressed={isSelected}
-                          className={`jarvis-choice-card ${isSelected ? 'is-active' : ''}`}
+                          className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
                           style={{
                             padding: '9px 11px',
                             display: 'flex',
@@ -788,7 +788,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder={PT_BR.auth.userPlaceholder}
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={styles.input}
                     aria-invalid={Boolean(error)}
                     required
@@ -798,7 +798,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   <label style={styles.label} htmlFor="auth-password">
                     Senha
                   </label>
-                  <div className="jarvis-password-wrap">
+                  <div className="calmon-password-wrap">
                     <input
                       id="auth-password"
                       type={showLoginPassword ? 'text' : 'password'}
@@ -806,14 +806,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Digite sua senha"
-                      className="jarvis-input jarvis-password-input"
+                      className="calmon-input calmon-password-input"
                       style={styles.input}
                       aria-invalid={Boolean(error)}
                       required
                     />
                     <button
                       type="button"
-                      className="jarvis-password-toggle"
+                      className="calmon-password-toggle"
                       aria-label={showLoginPassword ? 'Ocultar senha de login' : 'Mostrar senha de login'}
                       aria-pressed={showLoginPassword}
                       onClick={() => setShowLoginPassword((prev) => !prev)}
@@ -883,7 +883,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                             ? 'Token inicial de ativação'
                             : 'Token de administrador'}
                         </label>
-                        <div className="jarvis-password-wrap">
+                        <div className="calmon-password-wrap">
                           <input
                             id="auth-token"
                             type={showToken ? 'text' : 'password'}
@@ -891,13 +891,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                             value={token}
                             onChange={(e) => setToken(e.target.value)}
                             placeholder="Cole o token de acesso"
-                            className="jarvis-input jarvis-password-input"
+                            className="calmon-input calmon-password-input"
                             style={styles.input}
                             required
                           />
                           <button
                             type="button"
-                            className="jarvis-password-toggle"
+                            className="calmon-password-toggle"
                             aria-label={showToken ? 'Ocultar token' : 'Mostrar token'}
                             aria-pressed={showToken}
                             onClick={() => setShowToken((prev) => !prev)}
@@ -920,7 +920,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
             </>
           ) : (
             <form onSubmit={submitPersonalRegistration} style={styles.form}>
-              <div className="jarvis-auth-two-col">
+              <div className="calmon-auth-two-col">
                 <div>
                   <label style={styles.label} htmlFor="reg-name">
                     Seu nome
@@ -930,7 +930,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     value={regDisplayName}
                     onChange={(e) => setRegDisplayName(e.target.value)}
                     placeholder="Ex: Ana Clara"
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={styles.input}
                     minLength={2}
                     maxLength={80}
@@ -947,7 +947,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     value={regUsername}
                     onChange={(e) => setRegUsername(e.target.value.replace(/[^a-zA-Z0-9._-]/g, ''))}
                     placeholder="Ex: ana"
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={styles.input}
                     minLength={3}
                     maxLength={32}
@@ -960,7 +960,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                 <label style={styles.label} htmlFor="reg-password">
                   Escolha uma senha (mín. 8 caracteres)
                 </label>
-                <div className="jarvis-password-wrap">
+                <div className="calmon-password-wrap">
                   <input
                     id="reg-password"
                     type={showRegPassword ? 'text' : 'password'}
@@ -968,7 +968,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     placeholder="Mínimo de 8 caracteres"
-                    className="jarvis-input jarvis-password-input"
+                    className="calmon-input calmon-password-input"
                     style={styles.input}
                     aria-describedby="reg-password-help"
                     aria-invalid={Boolean(error)}
@@ -977,7 +977,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   />
                   <button
                     type="button"
-                    className="jarvis-password-toggle"
+                    className="calmon-password-toggle"
                     aria-label={showRegPassword ? 'Ocultar senha de cadastro' : 'Mostrar senha de cadastro'}
                     aria-pressed={showRegPassword}
                     onClick={() => setShowRegPassword((prev) => !prev)}
@@ -999,20 +999,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                           ? 'Senha boa'
                           : 'Senha básica';
                   return (
-                    <div id="reg-password-help" className="jarvis-pw-meter">
-                      <div className="jarvis-pw-bars" aria-hidden="true">
-                        <span className={`jarvis-pw-bar ${score >= 1 ? 'is-on' : ''}`} />
-                        <span className={`jarvis-pw-bar ${score >= 2 ? 'is-on' : ''}`} />
-                        <span className={`jarvis-pw-bar ${score >= 3 ? 'is-strong' : ''}`} />
+                    <div id="reg-password-help" className="calmon-pw-meter">
+                      <div className="calmon-pw-bars" aria-hidden="true">
+                        <span className={`calmon-pw-bar ${score >= 1 ? 'is-on' : ''}`} />
+                        <span className={`calmon-pw-bar ${score >= 2 ? 'is-on' : ''}`} />
+                        <span className={`calmon-pw-bar ${score >= 3 ? 'is-strong' : ''}`} />
                       </div>
-                      <div className="jarvis-pw-hints">
+                      <div className="calmon-pw-hints">
                         <span className={hasMinLen ? 'is-met' : ''}>
                           <CheckCircle2 size={12} /> 8+ chars
                         </span>
                         <span className={hasLetterNum ? 'is-met' : ''}>
                           <CheckCircle2 size={12} /> Letras & números
                         </span>
-                        <span className="jarvis-pw-level">{levelLabel}</span>
+                        <span className="calmon-pw-level">{levelLabel}</span>
                       </div>
                     </div>
                   );
@@ -1053,7 +1053,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   value={regAssistantName}
                   onChange={(e) => setRegAssistantName(e.target.value)}
                   placeholder="Ou digite qualquer nome (ex: Maria, João...)"
-                  className="jarvis-input"
+                  className="calmon-input"
                   maxLength={40}
                   required
                 />
@@ -1062,7 +1062,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     type="button"
                     aria-pressed={regMode === 'simple'}
                     onClick={() => setRegMode('simple')}
-                    className={`jarvis-choice-card ${regMode === 'simple' ? 'is-active' : ''}`}
+                    className={`calmon-choice-card ${regMode === 'simple' ? 'is-active' : ''}`}
                     style={{ padding: '8px 10px' }}
                   >
                     <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -1076,7 +1076,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     type="button"
                     aria-pressed={regMode === 'engineering'}
                     onClick={() => setRegMode('engineering')}
-                    className={`jarvis-choice-card ${regMode === 'engineering' ? 'is-active' : ''}`}
+                    className={`calmon-choice-card ${regMode === 'engineering' ? 'is-active' : ''}`}
                     style={{ padding: '8px 10px' }}
                   >
                     <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -1142,7 +1142,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
           >
             <div style={styles.accessHeader}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div className="jarvis-page-header-icon">
+                <div className="calmon-page-header-icon">
                   <Smartphone size={18} />
                 </div>
                 <div>
@@ -1176,7 +1176,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                       id="device-name"
                       value={deviceName}
                       onChange={(e) => setDeviceName(e.target.value)}
-                      className="jarvis-input"
+                      className="calmon-input"
                       style={styles.input}
                       maxLength={100}
                       required
@@ -1224,7 +1224,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   aria-label="Token do dispositivo"
                   readOnly
                   value={deviceToken}
-                  className="jarvis-input mono"
+                  className="calmon-input mono"
                   style={{ textAlign: 'center' }}
                   onFocus={(e) => e.currentTarget.select()}
                 />
@@ -1264,7 +1264,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
           >
             <div style={styles.accessHeader}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div className="jarvis-page-header-icon">
+                <div className="calmon-page-header-icon">
                   <Users size={18} />
                 </div>
                 <div>
@@ -1302,7 +1302,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     id="authgate-new-username"
                     value={newUser.username}
                     onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
-                    className="jarvis-input"
+                    className="calmon-input"
                     minLength={3}
                     maxLength={48}
                     pattern="[a-zA-Z0-9._-]+"
@@ -1315,7 +1315,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     id="authgate-new-display-name"
                     value={newUser.display_name}
                     onChange={(e) => setNewUser({ ...newUser, display_name: e.target.value })}
-                    className="jarvis-input"
+                    className="calmon-input"
                     minLength={2}
                     maxLength={100}
                     required
@@ -1337,7 +1337,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     autoComplete="new-password"
                     value={newUser.password}
                     onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
-                    className="jarvis-input"
+                    className="calmon-input"
                     minLength={12}
                     required
                   />
@@ -1350,7 +1350,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     onChange={(e) =>
                       setNewUser({ ...newUser, role: e.target.value as 'admin' | 'developer' | 'auditor' })
                     }
-                    className="jarvis-select"
+                    className="calmon-select"
                   >
                     <option value="admin">Administrador — controlo total</option>
                     <option value="developer">Desenvolvedor — acesso de trabalho</option>
@@ -1378,7 +1378,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   autoComplete="new-password"
                   value={resetPassword}
                   onChange={(e) => setResetPassword(e.target.value)}
-                  className="jarvis-input"
+                  className="calmon-input"
                   minLength={12}
                   placeholder="Mínimo de 12 caracteres"
                   required

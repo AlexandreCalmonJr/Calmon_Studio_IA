@@ -4,27 +4,27 @@
  *
  * Uso:
  *   node scripts/smoke-control-plane.mjs --token <BOOTSTRAP_TOKEN>
- *   node scripts/smoke-control-plane.mjs --cookie "jarvis_session=..."
+ *   node scripts/smoke-control-plane.mjs --cookie "calmon_session=..."
  *   node scripts/smoke-control-plane.mjs --username admin --password ... 
  *
  * Opções:
  *   --base-url <url>   default: http://127.0.0.1:${PORT || 3000}
- *   --token <token>    bootstrap token exibido no boot ou JARVIS_ADMIN_TOKEN
+ *   --token <token>    bootstrap token exibido no boot ou calmon_ADMIN_TOKEN
  *   --cookie <valor>   cookie de sessão já autenticado
  *   --username/--password
  *   --skip-ws          não testa o transporte Live
  *   --skip-mutating    não cria aprovação nem escreve memória
  *   --timeout <ms>     timeout por espera (default 30000)
  *
- * Também aceita JARVIS_SESSION, JARVIS_BOOTSTRAP_TOKEN, JARVIS_ADMIN_TOKEN,
- * JARVIS_USERNAME, JARVIS_PASSWORD e ADMIN_PASSWORD.
+ * Também aceita calmon_SESSION, calmon_BOOTSTRAP_TOKEN, calmon_ADMIN_TOKEN,
+ * calmon_USERNAME, calmon_PASSWORD e ADMIN_PASSWORD.
  */
 import process from 'node:process';
 import WebSocket from 'ws';
 
 const HELP = `Smoke do Control Plane — uso:
   node scripts/smoke-control-plane.mjs --token <BOOTSTRAP_TOKEN>
-  node scripts/smoke-control-plane.mjs --cookie "jarvis_session=..."
+  node scripts/smoke-control-plane.mjs --cookie "calmon_session=..."
   node scripts/smoke-control-plane.mjs --username admin --password <senha>`;
 
 function parseArgs(argv) {
@@ -59,15 +59,15 @@ if (args.help || args.h) {
 }
 
 const baseUrl = String(
-  args['base-url'] || process.env.JARVIS_SMOKE_BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`
+  args['base-url'] || process.env.calmon_SMOKE_BASE_URL || `http://127.0.0.1:${process.env.PORT || 3000}`
 ).replace(/\/+$/, '');
 const wsUrl = `${baseUrl.replace(/^http/, 'ws')}/ws`;
 const origin = new URL(baseUrl).origin;
-const apiPrefix = String(args['api-prefix'] || process.env.JARVIS_SMOKE_API_PREFIX || '/api/v1').replace(
+const apiPrefix = String(args['api-prefix'] || process.env.calmon_SMOKE_API_PREFIX || '/api/v1').replace(
   /\/+$/,
   ''
 );
-const timeoutMs = Math.max(1_000, Number(args.timeout || process.env.JARVIS_SMOKE_TIMEOUT_MS) || 30_000);
+const timeoutMs = Math.max(1_000, Number(args.timeout || process.env.calmon_SMOKE_TIMEOUT_MS) || 30_000);
 const skipWs = Boolean(args['skip-ws']);
 const skipMutating = Boolean(args['skip-mutating']);
 
@@ -83,14 +83,14 @@ function absorbCookieHeader(header) {
   }
 }
 
-absorbCookieHeader(args.cookie || process.env.JARVIS_SESSION || '');
+absorbCookieHeader(args.cookie || process.env.calmon_SESSION || '');
 
 function cookieHeader() {
   return [...cookieJar.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
 }
 
 function csrfToken() {
-  return cookieJar.get('jarvis_csrf') || '';
+  return cookieJar.get('calmon_csrf') || '';
 }
 const results = [];
 let failures = 0;
@@ -132,9 +132,9 @@ async function api(path, { method = 'GET', body } = {}) {
   if (cookieJar.size > 0) headers.Cookie = cookieHeader();
   if (methodUpper !== 'GET' && methodUpper !== 'HEAD') {
     const csrf = csrfToken();
-    const sessionId = cookieJar.get('jarvis_session');
+    const sessionId = cookieJar.get('calmon_session');
     if (csrf) headers['x-csrf-token'] = csrf;
-    else if (sessionId) headers['x-jarvis-session'] = sessionId;
+    else if (sessionId) headers['x-calmon-session'] = sessionId;
   }
 
   const res = await fetch(`${baseUrl}${apiPrefix}${path}`, {
@@ -181,9 +181,9 @@ function summarize(data) {
 }
 
 async function authenticate() {
-  if (cookieJar.has('jarvis_session')) return 'cookie informado';
+  if (cookieJar.has('calmon_session')) return 'cookie informado';
 
-  const token = String(args.token || process.env.JARVIS_BOOTSTRAP_TOKEN || process.env.JARVIS_ADMIN_TOKEN || '').trim();
+  const token = String(args.token || process.env.calmon_BOOTSTRAP_TOKEN || process.env.calmon_ADMIN_TOKEN || '').trim();
   if (token) {
     try {
       await api('/auth/bootstrap/exchange', { method: 'POST', body: { token } });
@@ -199,9 +199,9 @@ async function authenticate() {
     }
   }
 
-  const username = String(args.username || process.env.JARVIS_USERNAME || '').trim();
+  const username = String(args.username || process.env.calmon_USERNAME || '').trim();
   const password = String(
-    args.password || process.env.JARVIS_PASSWORD || process.env.ADMIN_PASSWORD || ''
+    args.password || process.env.calmon_PASSWORD || process.env.ADMIN_PASSWORD || ''
   );
   if (username && password) {
     await api('/auth/password-login', { method: 'POST', body: { username, password } });
@@ -209,7 +209,7 @@ async function authenticate() {
   }
 
   throw new Error(
-    'sem credencial: use --token <bootstrap>, --cookie "jarvis_session=..." ou --username/--password'
+    'sem credencial: use --token <bootstrap>, --cookie "calmon_session=..." ou --username/--password'
   );
 }
 

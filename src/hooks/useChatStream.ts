@@ -19,11 +19,11 @@ import {
   saveLocalSessionsCatalog,
 } from '../features/chat/ChatHistoryDrawer';
 
-const STORAGE_MESSAGES_KEY = 'jarvis_chat_messages_v1';
-const STORAGE_SESSION_KEY = 'jarvis_chat_session_id_v1';
+const STORAGE_MESSAGES_KEY = 'calmon_chat_messages_v1';
+const STORAGE_SESSION_KEY = 'calmon_chat_session_id_v1';
 
 export const INITIAL_GREETING: ChatMessage = {
-  sender: 'jarvis',
+  sender: 'calmon',
   text: 'Olá! Sou o Calmon IA. Posso ajudar a planear, analisar e executar tarefas com os agentes e ferramentas efetivamente disponíveis, respeitando as permissões e aprovações configuradas no ambiente.',
   timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
 };
@@ -117,7 +117,7 @@ export function useChatStream(
   const deletedSessionsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    return subscribeAppEvent('jarvis:session-deleted', (detail) => {
+    return subscribeAppEvent('calmon:session-deleted', (detail) => {
       if (detail?.sessionId) deletedSessionsRef.current.add(detail.sessionId);
     });
   }, []);
@@ -416,7 +416,7 @@ export function useChatStream(
     setMessages((prev) => {
       const next = [...prev];
       const lastIdx = next.length - 1;
-      if (lastIdx >= 0 && next[lastIdx].sender === 'jarvis') {
+      if (lastIdx >= 0 && next[lastIdx].sender === 'calmon') {
         const cur = next[lastIdx].text;
         next[lastIdx] = {
           ...next[lastIdx],
@@ -452,7 +452,7 @@ export function useChatStream(
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `conversa-jarvis-${sessionId.slice(0, 8)}.md`;
+      a.download = `conversa-calmon-${sessionId.slice(0, 8)}.md`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -516,7 +516,7 @@ export function useChatStream(
         ...prev,
         { sender: 'user', text: trimmed, timestamp: timeStr },
         {
-          sender: 'jarvis',
+          sender: 'calmon',
           text: `🌿 **Modo Ponytail Atualizado: ${targetLevel.toUpperCase()}**\n\n` +
             (targetLevel === 'off'
               ? 'O modo Ponytail foi desativado. Os agentes operarão em modo de criação livre.'
@@ -539,7 +539,7 @@ export function useChatStream(
           ...prev,
           { sender: 'user', text: trimmed, timestamp: timeStr },
           {
-            sender: 'jarvis',
+            sender: 'calmon',
             text: '🦙 **Comando /model:**\n\n' +
               'Uso: `/model <nome_do_modelo>` ou `/model auto` (para voltar ao modelo padrão de cada agente)\n\n' +
               'Exemplos de modelos disponíveis:\n' +
@@ -562,7 +562,7 @@ export function useChatStream(
         ...prev,
         { sender: 'user', text: trimmed, timestamp: timeStr },
         {
-          sender: 'jarvis',
+          sender: 'calmon',
           text:
             normalizedModel === 'auto'
               ? '✅ **Seleção de modelo redefinida para Automático (Agente).**\n\nAs próximas mensagens usarão o modelo configurado individualmente em cada especialista.'
@@ -585,7 +585,7 @@ export function useChatStream(
           ...prev,
           { sender: 'user', text: trimmed, timestamp: timeStr },
           {
-            sender: 'jarvis',
+            sender: 'calmon',
             text: '⚠️ **Nenhum projeto anexado ao Chat.**\n\n' +
               'Para desfazer uma alteração de código via Git rollback, anexe um projeto ao chat clicando no botão **"Anexar Projeto"** no topo.',
             timestamp: timeStr,
@@ -601,7 +601,7 @@ export function useChatStream(
           ...prev,
           { sender: 'user', text: trimmed, timestamp: timeStr },
           {
-            sender: 'jarvis',
+            sender: 'calmon',
             text: `↩ **Rollback Git Executado:**\n\n` +
               (res.status === 'cannot_rollback'
                 ? `ℹ️ *${res.message}*`
@@ -621,7 +621,7 @@ export function useChatStream(
         ...prev,
         { sender: 'user', text: trimmed, timestamp: timeStr },
         {
-          sender: 'jarvis',
+          sender: 'calmon',
           text: '🛠️ **Comandos Rápidos Disponíveis no Calmon Studio:**\n\n' +
             '- `🌿 /ponytail [senior|lite|ultra|off]`: Ajusta a disciplina de código limpo e YAGNI.\n' +
             '- `🦙 /model <nome>`: Altera o modelo de inferência (ex: /model qwen2.5-coder:7b).\n' +
@@ -677,7 +677,7 @@ export function useChatStream(
         parentMessageId: options?.parentMessageId ?? null,
         attachments: options?.attachments,
       },
-      { sender: 'jarvis', text: '', timestamp: timeStr },
+      { sender: 'calmon', text: '', timestamp: timeStr },
     ]);
     setLoading(true);
 
@@ -710,7 +710,7 @@ export function useChatStream(
             setMessages((prev) => {
               const next = [...prev];
               const lastIdx = next.length - 1;
-              if (lastIdx >= 0 && next[lastIdx].sender === 'jarvis') {
+              if (lastIdx >= 0 && next[lastIdx].sender === 'calmon') {
                 next[lastIdx] = {
                   ...next[lastIdx],
                   text: accumulatedText,
@@ -726,7 +726,7 @@ export function useChatStream(
           setMessages((prev) => {
             const next = [...prev];
             const lastIdx = next.length - 1;
-            if (lastIdx >= 0 && next[lastIdx].sender === 'jarvis') {
+            if (lastIdx >= 0 && next[lastIdx].sender === 'calmon') {
               next[lastIdx] = {
                 ...next[lastIdx],
                 taskData: {
@@ -750,7 +750,7 @@ export function useChatStream(
                 id: String(done.user_message_id),
               };
             }
-            if (lastIdx >= 0 && next[lastIdx].sender === 'jarvis') {
+            if (lastIdx >= 0 && next[lastIdx].sender === 'calmon') {
               next[lastIdx] = {
                 ...next[lastIdx],
                 id: done.assistant_message_id ? String(done.assistant_message_id) : next[lastIdx].id,
@@ -785,7 +785,7 @@ export function useChatStream(
           setMessages((prev) => {
             const next = [...prev];
             const lastIdx = next.length - 1;
-            if (lastIdx >= 0 && next[lastIdx].sender === 'jarvis') {
+            if (lastIdx >= 0 && next[lastIdx].sender === 'calmon') {
               next[lastIdx] = {
                 ...next[lastIdx],
                 text: `[${errorLabel}]: ${readableError}`,
@@ -798,7 +798,7 @@ export function useChatStream(
           setMessages((prev) => {
             const next = [...prev];
             const lastIdx = next.length - 1;
-            if (lastIdx >= 0 && next[lastIdx].sender === 'jarvis') {
+            if (lastIdx >= 0 && next[lastIdx].sender === 'calmon') {
               next[lastIdx] = {
                 ...next[lastIdx],
                 statusMessage: statusPayload.message || 'Calmon IA · Maestro coordenando os especialistas...',
@@ -825,7 +825,7 @@ export function useChatStream(
       setMessages((prev) => {
         const next = [...prev];
         const lastIdx = next.length - 1;
-        if (lastIdx >= 0 && next[lastIdx].sender === 'jarvis') {
+        if (lastIdx >= 0 && next[lastIdx].sender === 'calmon') {
           next[lastIdx] = {
             ...next[lastIdx],
             text: `[Erro de ligação]: ${message}`,
@@ -899,7 +899,7 @@ export function useChatStream(
       ...prev,
       { sender: 'user', text: promptText, timestamp: timeStr },
       {
-        sender: 'jarvis',
+        sender: 'calmon',
         text: answerText,
         timestamp: timeStr,
         telemetry: telemetry || null,

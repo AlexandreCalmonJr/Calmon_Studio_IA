@@ -27,12 +27,12 @@ export const FolderIndexModal: React.FC<FolderIndexModalProps> = ({
       <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <label htmlFor="vault-folder-path" className="user-profile-field-label">
-            Caminho físico da pasta no servidor JARVIS
+            Caminho físico da pasta no servidor calmon
           </label>
           <input
             id="vault-folder-path"
             type="text"
-            className="jarvis-input"
+            className="calmon-input"
             placeholder="Ex: /srv/projetos/documentacao ou D:\Manuais"
             value={folderPath}
             onChange={(e) => setFolderPath(e.target.value)}
@@ -47,15 +47,15 @@ export const FolderIndexModal: React.FC<FolderIndexModalProps> = ({
           <input
             id="vault-folder-category"
             type="text"
-            className="jarvis-input"
+            className="calmon-input"
             placeholder="Ex: arquitetura, regras_negocio, apis..."
             value={folderCategory}
             onChange={(e) => setFolderCategory(e.target.value)}
           />
         </div>
 
-        <div className="jarvis-callout jarvis-callout--info">
-          O JARVIS percorrerá uma pasta acessível no servidor, recursivamente. Em instalações remotas, este caminho não aponta para o disco do seu computador. Apenas pastas de projetos e uploads autorizados da sua conta serão aceitas.
+        <div className="calmon-callout calmon-callout--info">
+          O calmon percorrerá uma pasta acessível no servidor, recursivamente. Em instalações remotas, este caminho não aponta para o disco do seu computador. Apenas pastas de projetos e uploads autorizados da sua conta serão aceitas.
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '4px' }}>
@@ -106,7 +106,7 @@ export const TextSnippetModal: React.FC<TextSnippetModalProps> = ({
           <input
             id="vault-snippet-title"
             type="text"
-            className="jarvis-input"
+            className="calmon-input"
             placeholder="Ex: Regras de Negócio do Projeto X"
             value={textDocName}
             onChange={(e) => setTextDocName(e.target.value)}
@@ -121,7 +121,7 @@ export const TextSnippetModal: React.FC<TextSnippetModalProps> = ({
           <input
             id="vault-snippet-category"
             type="text"
-            className="jarvis-input"
+            className="calmon-input"
             placeholder="Ex: arquitetura, requisitos, backend..."
             value={textCategory}
             onChange={(e) => setTextCategory(e.target.value)}
@@ -135,7 +135,7 @@ export const TextSnippetModal: React.FC<TextSnippetModalProps> = ({
           <textarea
             id="vault-snippet-content"
             rows={8}
-            className="jarvis-textarea"
+            className="calmon-textarea"
             placeholder="Cole ou digite o texto técnico, requisitos ou decisões arquiteturais aqui..."
             value={textContent}
             onChange={(e) => setTextContent(e.target.value)}

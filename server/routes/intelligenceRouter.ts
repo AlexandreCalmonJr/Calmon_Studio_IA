@@ -350,7 +350,7 @@ export function createIntelligenceRouter(): Router {
       fail(res, 404, 'project_not_found', 'Projeto não encontrado para o relatório executivo.');
       return;
     }
-    const session = (req as Request & { jarvisSession?: { role?: string } }).jarvisSession;
+    const session = (req as Request & { calmonSession?: { role?: string } }).calmonSession;
     const isAdmin = session?.role === 'admin';
     const debt = buildTechDebt(project);
     res.json({

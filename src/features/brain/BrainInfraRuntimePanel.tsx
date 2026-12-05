@@ -174,7 +174,7 @@ export const BrainInfraRuntimePanel: React.FC = () => {
         provider: chanProvider,
         label: chanLabel.trim(),
         external_chat_id: chanExternalId.trim(),
-        agent_role: 'jarvis_master',
+        agent_role: 'calmon_master',
       });
       setBindings((prev) => [res.binding, ...prev]);
       setChanLabel('');
@@ -371,7 +371,7 @@ export const BrainInfraRuntimePanel: React.FC = () => {
             <div className="tabular-nums" style={{ marginTop: '6px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
               {diag.storage.bucket
                 ? `Bucket: ${diag.storage.bucket} · SigV4: ${diag.storage.sigv4_enabled ? 'ativo' : 'pendente'} · ${diag.storage.remote_synced_count ?? 0} sync(s)`
-                : 'Confinado em .jarvis-brain/artifacts · S3/MinIO/GCS SigV4 pronto via .env'}
+                : 'Confinado em .calmon-brain/artifacts · S3/MinIO/GCS SigV4 pronto via .env'}
             </div>
           </div>
 

@@ -605,7 +605,7 @@ export const SentinelSocSection: React.FC<{
               <Radio size={15} color="var(--accent-color)" />
               <span>Feed de Incidentes SOC & Playbooks</span>
             </h2>
-            <div className="jarvis-segmented" role="tablist" aria-label="Filtro de incidentes">
+            <div className="calmon-segmented" role="tablist" aria-label="Filtro de incidentes">
               <button
                 type="button"
                 onClick={() => setIncidentFilter('all')}

@@ -1,4 +1,4 @@
-# Security Specification — JARVIS AI Hub Firestore Rules
+# Security Specification — calmon AI Hub Firestore Rules
 
 ## 1. Data Invariants
 
@@ -29,7 +29,7 @@
 1. **Shadow Field Injection on User Create**:
    `{ "ownerId": "uid_a", "displayName": "Ana", "assistantName": "Maria", "experienceMode": "simple", "avatarIcon": "M", "isAdmin": true, "createdAt": "<ts>", "updatedAt": "<ts>" }`
 2. **Identity Spoofing on User Create**:
-   `{ "ownerId": "uid_victim", "displayName": "Hacker", "assistantName": "JARVIS", "experienceMode": "engineering", "avatarIcon": "H", "createdAt": "<ts>", "updatedAt": "<ts>" }`
+   `{ "ownerId": "uid_victim", "displayName": "Hacker", "assistantName": "calmon", "experienceMode": "engineering", "avatarIcon": "H", "createdAt": "<ts>", "updatedAt": "<ts>" }`
 3. **Unverified Email Write Bypass**:
    Authenticated with `email: "Alexandrecalmonjunior@gmail.com"` and `email_verified: false` attempting to read `/users/uid_victim` or write `/admins/uid_attacker`.
 4. **PII Cross-User Read Attempt**:

@@ -58,7 +58,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [activeInspectionId, setActiveInspectionId] = useState<string | null>(null);
-  const [selectedSkillAgents, setSelectedSkillAgents] = useState<string[]>(['jarvis_master']);
+  const [selectedSkillAgents, setSelectedSkillAgents] = useState<string[]>(['calmon_master']);
   const [customSkillName, setCustomSkillName] = useState('');
   const [customAgentName, setCustomAgentName] = useState('');
   const [incorporatingMode, setIncorporatingMode] = useState<GitHubIncorporationMode | null>(null);
@@ -172,7 +172,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
       notify(res.message, 'success');
 
       if (mode === 'agent' || mode === 'skill') {
-        emitAppEvent("jarvis:agents-updated");
+        emitAppEvent("calmon:agents-updated");
       }
     } catch (err: any) {
       const msg = err?.message || 'Não foi possível concluir a incorporação.';
@@ -184,13 +184,13 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
   };
 
   return (
-    <div className="jarvis-settings-container is-wide" style={{ paddingBottom: '36px' }}>
+    <div className="calmon-settings-container is-wide" style={{ paddingBottom: '36px' }}>
       <PageHeader
         icon={<GitBranch size={18} />}
         title="Importador de Repositórios do GitHub"
         subtitle="Cole o link de qualquer repositório público do GitHub. O Calmon IA lê a estrutura e a documentação em português e permite incorporar com 1 clique como Habilidade, Novo Agente ou Base de Conhecimento."
         meta={[
-          <span key="readonly-pill" className="jarvis-status-pill is-ok">
+          <span key="readonly-pill" className="calmon-status-pill is-ok">
             <ShieldCheck size={14} />
             <span>Análise somente leitura · aprovação obrigatória</span>
           </span>,
@@ -198,7 +198,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
       />
 
       {/* Formulário de Leitura do Repositório */}
-      <section className="jarvis-settings-card" style={{ padding: '20px 22px' }}>
+      <section className="calmon-settings-card" style={{ padding: '20px 22px' }}>
         <form onSubmit={handleInspectSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <label
@@ -223,7 +223,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                 <input
                   id="github-repo-url"
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   style={{ paddingLeft: '36px', width: '100%' }}
                   placeholder="https://github.com/usuario/projeto ou usuario/projeto"
                   value={repoUrl}
@@ -330,7 +330,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
       {activeInspection && (
         <section
           ref={reportSectionRef}
-          className="jarvis-settings-card"
+          className="calmon-settings-card"
           style={{
             padding: '0',
             overflow: 'hidden',
@@ -449,7 +449,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
 
           {/* Corpo da Análise */}
           <div style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            {/* Resumo + Como turbina o JARVIS */}
+            {/* Resumo + Como turbina o calmon */}
             <div
               style={{
                 display: 'grid',
@@ -457,7 +457,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                 gap: '14px',
               }}
             >
-              <div className="jarvis-settings-subcard" style={{ padding: '16px', gap: '6px' }}>
+              <div className="calmon-settings-subcard" style={{ padding: '16px', gap: '6px' }}>
                 <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-light)', textTransform: 'uppercase' }}>
                   O que este projeto faz
                 </div>
@@ -470,7 +470,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                   Como pode turbinar o JARVIS
                 </div>
                 <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                  {activeInspection.howItBoostsJarvis}
+                  {activeInspection.howItBoostscalmon}
                 </p>
               </div>
             </div>
@@ -483,7 +483,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                 gap: '14px',
               }}
             >
-              <div className="jarvis-settings-subcard" style={{ padding: '16px', gap: '10px' }}>
+              <div className="calmon-settings-subcard" style={{ padding: '16px', gap: '10px' }}>
                 <h3 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   Funções e capacidades detectadas ({activeInspection.detectedCapabilities.length})
                 </h3>
@@ -509,7 +509,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                 </div>
               </div>
 
-              <div className="jarvis-settings-subcard" style={{ padding: '16px', gap: '10px' }}>
+              <div className="calmon-settings-subcard" style={{ padding: '16px', gap: '10px' }}>
                 <h3 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   Estrutura inspecionada (raiz)
                 </h3>
@@ -646,7 +646,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
               >
                 {/* Card 1: Habilidade */}
                 <div
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{
                     padding: '16px',
                     display: 'flex',
@@ -667,7 +667,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     </p>
                     <input
                       type="text"
-                      className="jarvis-input"
+                      className="calmon-input"
                       aria-label="Nome da habilidade"
                       value={customSkillName}
                       onChange={(e) => setCustomSkillName(e.target.value)}
@@ -727,7 +727,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
 
                 {/* Card 2: Novo Agente */}
                 <div
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{
                     padding: '16px',
                     display: 'flex',
@@ -748,7 +748,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     </p>
                     <input
                       type="text"
-                      className="jarvis-input"
+                      className="calmon-input"
                       aria-label="Nome do especialista"
                       value={customAgentName}
                       onChange={(e) => setCustomAgentName(e.target.value)}
@@ -789,7 +789,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
 
                 {/* Card 3: Base de Conhecimento */}
                 <div
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{
                     padding: '16px',
                     display: 'flex',
@@ -871,7 +871,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                       setActiveInspectionId(item.id);
                     }
                   }}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{
                     padding: '14px',
                     cursor: 'pointer',

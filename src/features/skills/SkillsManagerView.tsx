@@ -279,7 +279,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
       setConnectedApps(detail?.connectedAppIds ?? loadConnectedAppIds());
       setCustomApps(detail?.customApps ?? loadCustomStoreApps());
     };
-    const unsubAgents = subscribeAppEvent('jarvis:agents-updated', onAgentsUpdated);
+    const unsubAgents = subscribeAppEvent('calmon:agents-updated', onAgentsUpdated);
     window.addEventListener(STORE_APPS_UPDATED_EVENT, onStoreAppsUpdated);
     return () => {
       cancelled = true;
@@ -382,26 +382,26 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
   );
 
   return (
-    <div className="jarvis-settings-layout">
+    <div className="calmon-settings-layout">
       {/* Sub-navegação lateral responsiva da Loja */}
-      <aside className="jarvis-settings-nav" aria-label="Navegação da Loja e Habilidades">
-        <div className="jarvis-settings-nav__header">
-          <h2 className="jarvis-settings-nav__title">Loja & Habilidades</h2>
+      <aside className="calmon-settings-nav" aria-label="Navegação da Loja e Habilidades">
+        <div className="calmon-settings-nav__header">
+          <h2 className="calmon-settings-nav__title">Loja & Habilidades</h2>
         </div>
 
-        <div className="jarvis-settings-nav__list">
-          <div className="jarvis-settings-nav__group">
-            <div className="jarvis-settings-nav__group-title">Explorar</div>
+        <div className="calmon-settings-nav__list">
+          <div className="calmon-settings-nav__group">
+            <div className="calmon-settings-nav__group-title">Explorar</div>
             <button
               type="button"
               onClick={() => setActiveStoreTab('apps')}
-              className={`jarvis-subnav-btn ${activeStoreTab === 'apps' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${activeStoreTab === 'apps' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
                 <LayoutGrid size={15} />
                 <span>Apps</span>
               </span>
-              <span className="jarvis-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+              <span className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                 {allStoreApps.length}
               </span>
             </button>
@@ -409,13 +409,13 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
             <button
               type="button"
               onClick={() => setActiveStoreTab('agents')}
-              className={`jarvis-subnav-btn ${activeStoreTab === 'agents' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${activeStoreTab === 'agents' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
                 <Bot size={15} />
                 <span>Agentes</span>
               </span>
-              <span className="jarvis-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+              <span className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                 {AGENT_TEMPLATE_LIBRARY.length}
               </span>
             </button>
@@ -423,13 +423,13 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
             <button
               type="button"
               onClick={() => setActiveStoreTab('skills')}
-              className={`jarvis-subnav-btn ${activeStoreTab === 'skills' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${activeStoreTab === 'skills' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
                 <BookOpen size={15} />
                 <span>Habilidades</span>
               </span>
-              <span className="jarvis-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+              <span className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                 {skills.length}
               </span>
             </button>
@@ -438,7 +438,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
               type="button"
               data-testid="store-tab-integrations"
               onClick={() => setActiveStoreTab('integrations')}
-              className={`jarvis-subnav-btn ${activeStoreTab === 'integrations' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${activeStoreTab === 'integrations' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
                 <Plug size={15} />
@@ -448,14 +448,14 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
           </div>
 
           {connectedStoreApps.length > 0 && (
-            <div className="jarvis-settings-nav__group">
-              <div className="jarvis-settings-nav__group-title">Seus apps ({connectedStoreApps.length})</div>
+            <div className="calmon-settings-nav__group">
+              <div className="calmon-settings-nav__group-title">Seus apps ({connectedStoreApps.length})</div>
               {connectedStoreApps.map((app) => (
                 <button
                   key={app.id}
                   type="button"
                   onClick={() => setSelectedAppForModal(app)}
-                  className="jarvis-subnav-btn"
+                  className="calmon-subnav-btn"
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
                     {renderAppIcon(app.iconType, 18)}
@@ -471,19 +471,19 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
       </aside>
 
       {/* Área Principal */}
-      <div className="jarvis-settings-content">
+      <div className="calmon-settings-content">
         {/* VIEW 1: APPS */}
         {activeStoreTab === 'apps' && (
-          <div className="jarvis-settings-container is-wide">
+          <div className="calmon-settings-container is-wide">
             <PageHeader
               title="Apps & Conectores"
               subtitle="Conecte as ferramentas, cofres e servidores MCP com que seus agentes trabalham."
               icon={<LayoutGrid size={16} />}
               meta={[
-                <span key="conn" className="jarvis-tabular">
+                <span key="conn" className="calmon-tabular">
                   {connectedStoreApps.length} conectados
                 </span>,
-                <span key="total" className="jarvis-tabular">
+                <span key="total" className="calmon-tabular">
                   {allStoreApps.length} disponíveis
                 </span>,
               ]}
@@ -499,8 +499,8 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
               }
             />
 
-            <div className="jarvis-filter-bar">
-              <div className="jarvis-search-box" style={{ flex: 1, maxWidth: '460px', minWidth: 'min(100%, 220px)' }}>
+            <div className="calmon-filter-bar">
+              <div className="calmon-search-box" style={{ flex: 1, maxWidth: '460px', minWidth: 'min(100%, 220px)' }}>
                 <Search size={15} />
                 <input
                   type="text"
@@ -508,7 +508,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                   onChange={(e) => setAppSearchQuery(e.target.value)}
                   placeholder="Buscar apps e conectores..."
                   aria-label="Buscar apps e conectores"
-                  className="jarvis-search-box__input"
+                  className="calmon-search-box__input"
                 />
                 {appSearchQuery && (
                   <button
@@ -525,7 +525,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
             </div>
 
             {appSections.length === 0 ? (
-              <div className="jarvis-empty-state">
+              <div className="calmon-empty-state">
                 <LayoutGrid size={26} color="var(--text-muted)" />
                 <div style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                   Nenhum conector encontrado
@@ -536,23 +536,23 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
               </div>
             ) : (
               appSections.map((section) => (
-                <section key={section.id} className="jarvis-settings-section">
+                <section key={section.id} className="calmon-settings-section">
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                    <h2 className="jarvis-settings-section__title">
+                    <h2 className="calmon-settings-section__title">
                       <span>{section.title}</span>
-                      <span className="jarvis-tabular" style={{ color: 'var(--text-secondary)' }}>
+                      <span className="calmon-tabular" style={{ color: 'var(--text-secondary)' }}>
                         · {section.items.length}
                       </span>
                     </h2>
                   </div>
 
-                  <div className="jarvis-card-grid">
+                  <div className="calmon-card-grid">
                     {section.items.map((app) => {
                       const isConnected = connectedApps.includes(app.id);
                       return (
                         <div
                           key={app.id}
-                          className="jarvis-settings-card"
+                          className="calmon-settings-card"
                           style={{
                             flexDirection: 'row',
                             alignItems: 'center',
@@ -624,16 +624,16 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
 
         {/* VIEW 2: AGENTES (Biblioteca Unificada Pronta em 1 Clique) */}
         {activeStoreTab === 'agents' && (
-          <div className="jarvis-settings-container is-wide">
+          <div className="calmon-settings-container is-wide">
             <PageHeader
               title="Loja de Agentes IA Prontos"
               subtitle="Todos os agentes — do dia a dia à engenharia, dados e segurança — já prontos com habilidades configuradas. Instale em 1 clique e desinstale os que não usar."
               icon={<Bot size={16} />}
               meta={[
-                <span key="tpl" className="jarvis-tabular">
+                <span key="tpl" className="calmon-tabular">
                   {AGENT_TEMPLATE_LIBRARY.length} templates prontos
                 </span>,
-                <span key="active" className="jarvis-tabular">
+                <span key="active" className="calmon-tabular">
                   {agents.length} instalados na sua equipe
                 </span>,
               ]}
@@ -643,7 +643,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
               installedAgents={agents}
               onRefreshAgents={loadData}
               onOpenChat={(ag) => {
-                emitAppEvent("jarvis:open-agent-chat", { agentId: ag.role, agentName: ag.proper_name || ag.name });
+                emitAppEvent("calmon:open-agent-chat", { agentId: ag.role, agentName: ag.proper_name || ag.name });
               }}
             />
           </div>
@@ -651,9 +651,9 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
 
         {/* VIEW 3: HABILIDADES DOS AGENTES */}
         {activeStoreTab === 'skills' && (
-          <div className="jarvis-settings-container is-wide" style={{ gap: '20px' }}>
+          <div className="calmon-settings-container is-wide" style={{ gap: '20px' }}>
             {!roleLoaded && (
-              <div role="status" className="jarvis-callout jarvis-callout--info">
+              <div role="status" className="calmon-callout calmon-callout--info">
                 A verificar permissões do Gestor de Habilidades…
               </div>
             )}
@@ -663,13 +663,13 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
               subtitle="Capacidades modulares, ferramentas e diretrizes especializadas que você pode anexar diretamente aos seus agentes instalados."
               icon={<BookOpen size={16} />}
               meta={[
-                <span key="active" className="jarvis-tabular">
+                <span key="active" className="calmon-tabular">
                   <strong style={{ color: 'var(--text-primary)' }}>
                     {activeCount}/{skills.length}
                   </strong>{' '}
                   ativas
                 </span>,
-                <span key="spec" className="jarvis-tabular">
+                <span key="spec" className="calmon-tabular">
                   {agents.length} agentes instalados
                 </span>,
               ]}
@@ -727,27 +727,27 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
             />
 
             {catalogError && (
-              <div role="alert" className="jarvis-error-banner">
+              <div role="alert" className="calmon-error-banner">
                 {catalogError}
               </div>
             )}
             {agentsError && (
-              <div role="alert" className="jarvis-callout jarvis-callout--warning">
+              <div role="alert" className="calmon-callout calmon-callout--warning">
                 Agentes indisponíveis: {agentsError}
               </div>
             )}
             {ponytailError && (
-              <div role="alert" className="jarvis-callout jarvis-callout--warning">
+              <div role="alert" className="calmon-callout calmon-callout--warning">
                 Política Ponytail indisponível: {ponytailError}
               </div>
             )}
 
             {/* Política Ponytail */}
-            <div className="jarvis-settings-card">
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
+            <div className="calmon-settings-card">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span className="jarvis-setting-row__title">
+                    <span className="calmon-setting-row__title">
                       Modo Ponytail (The Laziest Senior Developer)
                     </span>
                     <span
@@ -762,12 +762,12 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                       · {ponytailLevel !== 'off' ? 'YAGNI Ativo' : 'Desativado'}
                     </span>
                   </div>
-                  <div className="jarvis-setting-row__desc">
+                  <div className="calmon-setting-row__desc">
                     Política global de minimalismo técnico: reaproveitar código existente, usar standard library e evitar dependências redundantes.
                   </div>
                 </div>
 
-                <div className="jarvis-setting-row__control">
+                <div className="calmon-setting-row__control">
                   <label
                     htmlFor="ponytail-level-select"
                     style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 500 }}
@@ -781,7 +781,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                       disabled={savingPonytail}
                       onChange={(e) => handlePonytailChange(e.target.value)}
                       aria-label="Nível do modo Ponytail"
-                      className="jarvis-select"
+                      className="calmon-select"
                       style={{ width: 'auto', minWidth: '220px' }}
                     >
                       <option value="off">Desativado (Criação Livre)</option>
@@ -800,7 +800,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
 
             {/* Categorias de Skills */}
             <div
-              className="jarvis-segmented"
+              className="calmon-segmented"
               style={{ overflowX: 'auto', flexWrap: 'nowrap', maxWidth: '100%' }}
               role="tablist"
               aria-label="Categorias de habilidades"
@@ -818,7 +818,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                   role="tab"
                   aria-selected={categoryTab === tab.id}
                   onClick={() => setCategoryTab(tab.id)}
-                  className={`jarvis-segmented-btn ${categoryTab === tab.id ? 'is-active' : ''}`}
+                  className={`calmon-segmented-btn ${categoryTab === tab.id ? 'is-active' : ''}`}
                   style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                 >
                   {tab.label}
@@ -827,8 +827,8 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
             </div>
 
             {/* Barra de Filtros e Busca de Skills */}
-            <div className="jarvis-filter-bar">
-              <div className="jarvis-search-box" style={{ flex: 1, minWidth: 'min(100%, 220px)' }}>
+            <div className="calmon-filter-bar">
+              <div className="calmon-search-box" style={{ flex: 1, minWidth: 'min(100%, 220px)' }}>
                 <Search size={15} />
                 <input
                   type="text"
@@ -836,7 +836,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                   aria-label="Buscar habilidades"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="jarvis-search-box__input"
+                  className="calmon-search-box__input"
                 />
                 {searchQuery && (
                   <button
@@ -858,7 +858,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                     value={domainFilter}
                     onChange={(e) => setDomainFilter(e.target.value)}
                     aria-label="Filtrar por domínio"
-                    className="jarvis-select"
+                    className="calmon-select"
                     style={{ width: 'auto', minWidth: '150px', fontSize: '0.8rem', padding: '7px 10px' }}
                   >
                     <option value="all">Todos os Domínios</option>
@@ -874,7 +874,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
                   aria-label="Filtrar por status"
-                  className="jarvis-select"
+                  className="calmon-select"
                   style={{ width: 'auto', minWidth: '140px', fontSize: '0.8rem', padding: '7px 10px' }}
                 >
                   <option value="all">Todos os Status</option>
@@ -886,18 +886,18 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
 
             {/* Grid de Skills */}
             {loading ? (
-              <div className="jarvis-empty-state">
+              <div className="calmon-empty-state">
                 <RefreshCw size={22} className="spin" color="var(--text-muted)" />
                 <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                   Carregando catálogo de skills e vinculações...
                 </span>
               </div>
             ) : catalogError ? (
-              <div role="alert" className="jarvis-error-banner">
+              <div role="alert" className="calmon-error-banner">
                 O catálogo não pôde ser carregado. Atualize a página ou tente novamente.
               </div>
             ) : filteredSkills.length === 0 ? (
-              <div className="jarvis-empty-state">
+              <div className="calmon-empty-state">
                 <BookOpen size={28} color="var(--text-muted)" />
                 <div style={{ fontSize: '0.94rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                   Nenhuma skill encontrada com os filtros selecionados
@@ -907,7 +907,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="jarvis-store-grid">
+              <div className="calmon-store-grid">
                 {filteredSkills.map((skill) => (
                   <SkillCard
                     key={skill.id}
@@ -995,7 +995,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                 placeholder="Insira o token ou webhook..."
                 value={appTokenInput}
                 onChange={(e) => setAppTokenInput(e.target.value)}
-                className="jarvis-input"
+                className="calmon-input"
               />
               <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '6px' }}>
                 As credenciais são criptografadas e persistidas no cofre isolado da sua conta.
@@ -1025,7 +1025,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
               placeholder="Ex: Minha API Interna, Notion MCP..."
               value={customAppName}
               onChange={(e) => setCustomAppName(e.target.value)}
-              className="jarvis-input"
+              className="calmon-input"
               required
             />
           </div>
@@ -1038,7 +1038,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
               id="custom-app-type"
               value={customAppType}
               onChange={(e) => setCustomAppType(e.target.value as 'mcp' | 'webhook' | 'custom_tool')}
-              className="jarvis-select"
+              className="calmon-select"
             >
               <option value="mcp">Servidor MCP (Model Context Protocol via Stdio / SSE)</option>
               <option value="webhook">Webhook / Endpoint REST</option>
@@ -1056,7 +1056,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
               placeholder="Ex: npx -y @modelcontextprotocol/server-postgres ou https://api.exemplo.com/mcp"
               value={customAppEndpoint}
               onChange={(e) => setCustomAppEndpoint(e.target.value)}
-              className="jarvis-input"
+              className="calmon-input"
               style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
               required
             />

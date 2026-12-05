@@ -78,7 +78,7 @@ export const AgentSkillsModal: React.FC<AgentSkillsModalProps> = ({
     try {
       await updateAgentSkills(agent.role, selectedSkillIds);
       notify(`Habilidades de ${displayName} atualizadas (${selectedSkillIds.length} ativas).`, 'success');
-      emitAppEvent("jarvis:agents-updated");
+      emitAppEvent("calmon:agents-updated");
       await onSaved();
       onClose();
     } catch (err: any) {
@@ -107,7 +107,7 @@ export const AgentSkillsModal: React.FC<AgentSkillsModalProps> = ({
             flexWrap: 'wrap',
           }}
         >
-          <span className="jarvis-tabular" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+          <span className="calmon-tabular" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
             Vinculadas:{' '}
             <strong style={{ color: 'var(--accent-light)' }}>{selectedSkillIds.length}</strong> de{' '}
             {skills.length} habilidades
@@ -123,14 +123,14 @@ export const AgentSkillsModal: React.FC<AgentSkillsModalProps> = ({
               className="btn btn-primary btn-sm"
             >
               {saving ? <RefreshCw size={14} className="spin" /> : <Check size={14} />}
-              <span className="jarvis-tabular">Salvar habilidades ({selectedSkillIds.length})</span>
+              <span className="calmon-tabular">Salvar habilidades ({selectedSkillIds.length})</span>
             </button>
           </div>
         </div>
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <div className="jarvis-search-box" style={{ width: '100%' }}>
+        <div className="calmon-search-box" style={{ width: '100%' }}>
           <Search size={15} />
           <input
             type="text"
@@ -138,7 +138,7 @@ export const AgentSkillsModal: React.FC<AgentSkillsModalProps> = ({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar habilidade por nome, função ou área..."
             aria-label="Buscar habilidades para vincular ao agente"
-            className="jarvis-search-box__input"
+            className="calmon-search-box__input"
           />
           {search && (
             <button
@@ -154,14 +154,14 @@ export const AgentSkillsModal: React.FC<AgentSkillsModalProps> = ({
         </div>
 
         {loading ? (
-          <div className="jarvis-empty-state" style={{ padding: '32px 16px' }}>
+          <div className="calmon-empty-state" style={{ padding: '32px 16px' }}>
             <RefreshCw size={20} className="spin" color="var(--text-muted)" />
             <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
               Carregando habilidades do hub...
             </span>
           </div>
         ) : filteredSkills.length === 0 ? (
-          <div className="jarvis-empty-state" style={{ padding: '28px 16px' }}>
+          <div className="calmon-empty-state" style={{ padding: '28px 16px' }}>
             <Sparkles size={22} color="var(--text-muted)" />
             <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
               Nenhuma habilidade encontrada para essa busca.
@@ -186,7 +186,7 @@ export const AgentSkillsModal: React.FC<AgentSkillsModalProps> = ({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => toggleSkillId(sk.id)}
-                  className={`jarvis-choice-card ${isSelected ? 'is-active' : ''}`}
+                  className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
                   style={{ textAlign: 'left', alignItems: 'flex-start' }}
                 >
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', width: '100%' }}>

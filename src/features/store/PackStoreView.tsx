@@ -241,7 +241,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
       setConnectedAppIds(detail?.connectedAppIds ?? loadConnectedAppIds());
       setCustomApps(detail?.customApps ?? loadCustomStoreApps());
     };
-    const unsubAgents = subscribeAppEvent('jarvis:agents-updated', onAgentsUpdated);
+    const unsubAgents = subscribeAppEvent('calmon:agents-updated', onAgentsUpdated);
     window.addEventListener(PACKS_UPDATED_EVENT, onPacksUpdated);
     window.addEventListener(STORE_APPS_UPDATED_EVENT, onStoreAppsUpdated);
     return () => {
@@ -261,7 +261,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
       setFeedback(
         `Pacote "${pack.name}" instalado: ${pack.tabs.length} módulos liberados na barra lateral e ${pack.agents.length} agente(s) provisionado(s) com núcleo próprio.`
       );
-      emitAppEvent("jarvis:agents-updated");
+      emitAppEvent("calmon:agents-updated");
       refreshCatalogSideEffects();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível instalar o pacote.');
@@ -280,7 +280,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
       setFeedback(
         `Pacote "${pack.name}" removido da barra lateral. Você pode reinstalá-lo a qualquer momento em 1 clique.`
       );
-      emitAppEvent("jarvis:agents-updated");
+      emitAppEvent("calmon:agents-updated");
       refreshCatalogSideEffects();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível remover o pacote.');
@@ -439,22 +439,22 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
   }, [packsList, skillsSnapshot, skillsCountOverride, connectedStoreApps.length, allStoreApps.length]);
 
   return (
-    <div className="jarvis-settings-layout jarvis-store-layout">
+    <div className="calmon-settings-layout calmon-store-layout">
       {/* Navegação Lateral da Loja Unificada (Padrão Split-Pane) */}
-      <aside className="jarvis-settings-nav" aria-label="Navegação da Loja Unificada">
-        <div className="jarvis-settings-nav__header">
-          <h2 className="jarvis-settings-nav__title">Loja Unificada</h2>
+      <aside className="calmon-settings-nav" aria-label="Navegação da Loja Unificada">
+        <div className="calmon-settings-nav__header">
+          <h2 className="calmon-settings-nav__title">Loja Unificada</h2>
         </div>
 
-        <nav className="jarvis-settings-nav__list" aria-label="Departamentos da Loja Unificada">
-          <div className="jarvis-settings-nav__group">
-            <div className="jarvis-settings-nav__group-title">Explorar</div>
+        <nav className="calmon-settings-nav__list" aria-label="Departamentos da Loja Unificada">
+          <div className="calmon-settings-nav__group">
+            <div className="calmon-settings-nav__group-title">Explorar</div>
 
             <button
               type="button"
               aria-current={activeSection === 'packs' ? 'page' : undefined}
               onClick={() => setActiveSection('packs')}
-              className={`jarvis-subnav-btn ${activeSection === 'packs' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${activeSection === 'packs' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                 <Package size={15} />
@@ -462,7 +462,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                   Pacotes & Núcleos
                 </span>
               </span>
-              <span className="jarvis-tabular jarvis-store-nav-count">
+              <span className="calmon-tabular calmon-store-nav-count">
                 {unifiedSummary.totalPacks}
               </span>
             </button>
@@ -471,7 +471,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               type="button"
               aria-current={activeSection === 'apps' ? 'page' : undefined}
               onClick={() => setActiveSection('apps')}
-              className={`jarvis-subnav-btn ${activeSection === 'apps' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${activeSection === 'apps' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                 <LayoutGrid size={15} />
@@ -479,7 +479,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                   Apps & Conectores
                 </span>
               </span>
-              <span className="jarvis-tabular jarvis-store-nav-count">
+              <span className="calmon-tabular calmon-store-nav-count">
                 {allStoreApps.length}
               </span>
             </button>
@@ -488,7 +488,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               type="button"
               aria-current={activeSection === 'templates' ? 'page' : undefined}
               onClick={() => setActiveSection('templates')}
-              className={`jarvis-subnav-btn ${activeSection === 'templates' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${activeSection === 'templates' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                 <Bot size={15} />
@@ -496,7 +496,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                   Agentes
                 </span>
               </span>
-              <span className="jarvis-tabular jarvis-store-nav-count">
+              <span className="calmon-tabular calmon-store-nav-count">
                 {unifiedSummary.totalTemplates}
               </span>
             </button>
@@ -505,7 +505,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               type="button"
               aria-current={activeSection === 'skills' ? 'page' : undefined}
               onClick={() => setActiveSection('skills')}
-              className={`jarvis-subnav-btn ${activeSection === 'skills' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${activeSection === 'skills' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                 <BookOpen size={15} />
@@ -513,15 +513,15 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                   Habilidades
                 </span>
               </span>
-              <span className="jarvis-tabular jarvis-store-nav-count">
+              <span className="calmon-tabular calmon-store-nav-count">
                 {unifiedSummary.totalSkills}
               </span>
             </button>
           </div>
 
           {connectedStoreApps.length > 0 && (
-            <div className="jarvis-settings-nav__group jarvis-store-apps-group">
-              <div className="jarvis-settings-nav__group-title">
+            <div className="calmon-settings-nav__group calmon-store-apps-group">
+              <div className="calmon-settings-nav__group-title">
                 Seus apps ({connectedStoreApps.length})
               </div>
               {connectedStoreApps.map((app) => (
@@ -532,7 +532,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                     setActiveSection('apps');
                     handleOpenAppModal(app);
                   }}
-                  className="jarvis-subnav-btn"
+                  className="calmon-subnav-btn"
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
                     <StoreAppIcon iconType={app.iconType} size={18} />
@@ -547,10 +547,10 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
         </nav>
 
         {/* Rodapé da Sub-Navegação: Atalhos Rápidos */}
-        <div className="jarvis-settings-nav__footer jarvis-store-nav-footer">
+        <div className="calmon-settings-nav__footer calmon-store-nav-footer">
           <button
             type="button"
-            className="jarvis-subnav-btn"
+            className="calmon-subnav-btn"
             onClick={() => onNavigate('agents')}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
@@ -560,7 +560,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
           </button>
           <button
             type="button"
-            className="jarvis-subnav-btn"
+            className="calmon-subnav-btn"
             onClick={() => onNavigate('architecture')}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
@@ -571,7 +571,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
           {canManagePacks && (
             <button
               type="button"
-              className="jarvis-subnav-btn"
+              className="calmon-subnav-btn"
               onClick={() => onNavigate('pack_studio')}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
@@ -584,8 +584,8 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
       </aside>
 
       {/* Área Principal de Catálogo */}
-      <div className="jarvis-settings-content">
-        <div className="jarvis-store-container">
+      <div className="calmon-settings-content">
+        <div className="calmon-store-container">
           {/* DEPARTMENT 1: PACOTES & NÚCLEOS */}
           {activeSection === 'packs' && (
             <>
@@ -595,13 +595,13 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 title="Pacotes & Núcleos Modulares"
                 subtitle="Instale pacotes modulares com telas exclusivas, agentes especialistas com núcleo próprio, habilidades e trilhas de estudo."
                 meta={[
-                  <span key="installed" className="jarvis-tabular">
+                  <span key="installed" className="calmon-tabular">
                     {summary ? `${summary.installedCount}/${summary.totalPacks}` : `${unifiedSummary.installedPacks}/${unifiedSummary.totalPacks}`} instalados
                   </span>,
-                  <span key="cores" className="jarvis-tabular">
+                  <span key="cores" className="calmon-tabular">
                     {summary?.bundledAgentsCount ?? 0} núcleos próprios
                   </span>,
-                  <span key="tracks" className="jarvis-tabular">
+                  <span key="tracks" className="calmon-tabular">
                     {(summary?.unlockedModulesCount ?? 0) + (summary?.studyTracksCount ?? 0)} módulos & trilhas
                   </span>,
                 ]}
@@ -619,13 +619,13 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 }
               />
 
-              <div className="jarvis-store-controls">
-                <div className="jarvis-store-search-row">
-                  <div className="jarvis-search-box jarvis-store-search-input">
+              <div className="calmon-store-controls">
+                <div className="calmon-store-search-row">
+                  <div className="calmon-search-box calmon-store-search-input">
                     <Search size={15} />
                     <input
                       type="text"
-                      className="jarvis-search-box__input"
+                      className="calmon-search-box__input"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder="Buscar pacote, agente (ex.: Arquiteto, Vetor), módulo ou trilha..."
@@ -646,7 +646,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 </div>
 
                 <div
-                  className="jarvis-segmented jarvis-store-segmented"
+                  className="calmon-segmented calmon-store-segmented"
                   role="group"
                   aria-label="Filtrar pacotes por categoria"
                 >
@@ -656,7 +656,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                       type="button"
                       aria-pressed={categoryFilter === opt.id}
                       onClick={() => setCategoryFilter(opt.id)}
-                      className={`jarvis-segmented-btn ${categoryFilter === opt.id ? 'is-active' : ''}`}
+                      className={`calmon-segmented-btn ${categoryFilter === opt.id ? 'is-active' : ''}`}
                     >
                       <span>
                         {opt.label} ({packFilterCounts[opt.id] ?? 0})
@@ -667,25 +667,25 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               </div>
 
               {error && (
-                <div className="jarvis-inline-alert is-error" role="alert">
+                <div className="calmon-inline-alert is-error" role="alert">
                   <span>{error}</span>
                 </div>
               )}
 
               {feedback && (
-                <div className="jarvis-inline-alert is-success" role="status">
+                <div className="calmon-inline-alert is-success" role="status">
                   <Check size={15} />
                   <span>{feedback}</span>
                 </div>
               )}
 
               {loading ? (
-                <div className="jarvis-pack-loading">
+                <div className="calmon-pack-loading">
                   <Loader2 size={18} className="spin" />
                   <span>Carregando catálogo modular...</span>
                 </div>
               ) : filteredPacks.length === 0 ? (
-                <div className="jarvis-pack-empty glass-panel">
+                <div className="calmon-pack-empty glass-panel">
                   <Package size={24} />
                   <h3>Nenhum pacote encontrado</h3>
                   <p>Limpe a busca ou troque o filtro de categoria para ver todos os pacotes disponíveis.</p>
@@ -701,7 +701,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="jarvis-store-grid">
+                <div className="calmon-store-grid">
                   {filteredPacks.map((pack) => {
                     const isBusy = busyPackId === pack.id;
                     const isExpanded = Boolean(expandedPacks[pack.id]);
@@ -711,14 +711,14 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                     return (
                       <article
                         key={pack.id}
-                        className={`jarvis-store-card ${pack.installed ? 'is-installed' : ''}`}
+                        className={`calmon-store-card ${pack.installed ? 'is-installed' : ''}`}
                         data-pack-id={pack.id}
                       >
                         {/* Cabeçalho do Card */}
-                        <div className="jarvis-store-card__header">
-                          <div className="jarvis-store-card__identity">
+                        <div className="calmon-store-card__header">
+                          <div className="calmon-store-card__identity">
                             <div
-                              className="jarvis-store-icon-badge"
+                              className="calmon-store-icon-badge"
                               style={{
                                 backgroundColor: visual.bg,
                                 borderColor: visual.border,
@@ -728,38 +728,38 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                             >
                               <PackIcon size={18} />
                             </div>
-                            <div className="jarvis-store-card__titles">
-                              <div className="jarvis-store-card__title-row">
-                                <h3 className="jarvis-store-card__title">{pack.name}</h3>
+                            <div className="calmon-store-card__titles">
+                              <div className="calmon-store-card__title-row">
+                                <h3 className="calmon-store-card__title">{pack.name}</h3>
                                 {pack.is_custom && (
-                                  <span className="jarvis-store-card__handle">custom</span>
+                                  <span className="calmon-store-card__handle">custom</span>
                                 )}
                               </div>
-                              <div className="jarvis-store-card__subtitle">
+                              <div className="calmon-store-card__subtitle">
                                 v{pack.version} · {pack.agents.length} agente(s) · {pack.tabs.length} módulo(s)
                               </div>
                             </div>
                           </div>
 
                           <span
-                            className={`jarvis-store-card__badge ${pack.installed ? 'is-active' : ''}`}
+                            className={`calmon-store-card__badge ${pack.installed ? 'is-active' : ''}`}
                           >
                             {pack.installed ? 'INSTALADO' : PACK_CATEGORY_SHORT[pack.category]}
                           </span>
                         </div>
 
                         {/* Descrição */}
-                        <p className="jarvis-store-card__desc">{pack.description || pack.tagline}</p>
+                        <p className="calmon-store-card__desc">{pack.description || pack.tagline}</p>
 
                         {/* Meta compacta: Agentes + Trigger de Expansão */}
-                        <div className="jarvis-store-card__meta-line">
+                        <div className="calmon-store-card__meta-line">
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {pack.agents.map((a) => `${a.proper_name} (${a.handle})`).join(' · ')}
                           </span>
 
                           <button
                             type="button"
-                            className="jarvis-pack-expand-btn"
+                            className="calmon-pack-expand-btn"
                             aria-expanded={isExpanded}
                             onClick={() =>
                               setExpandedPacks((prev) => ({ ...prev, [pack.id]: !prev[pack.id] }))
@@ -775,29 +775,29 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
 
                         {/* Detalhes Expandidos (Módulos, Inspeção de Núcleo, Trilhas e MCP) */}
                         {isExpanded && (
-                          <div className="jarvis-store-card__expand">
-                            <div className="jarvis-pack-spec-row">
-                              <span className="jarvis-pack-spec-label">Módulos desbloqueados</span>
-                              <div className="jarvis-pack-link-list">
+                          <div className="calmon-store-card__expand">
+                            <div className="calmon-pack-spec-row">
+                              <span className="calmon-pack-spec-label">Módulos desbloqueados</span>
+                              <div className="calmon-pack-link-list">
                                 {pack.tabs.map((tabId, idx) => {
                                   const label = pack.tab_labels[tabId] || tabId;
                                   return (
                                     <React.Fragment key={tabId}>
                                       {idx > 0 && (
-                                        <span className="jarvis-sep" aria-hidden="true">
+                                        <span className="calmon-sep" aria-hidden="true">
                                           ·
                                         </span>
                                       )}
                                       {pack.installed ? (
                                         <button
                                           type="button"
-                                          className="jarvis-inline-link"
+                                          className="calmon-inline-link"
                                           onClick={() => onNavigate(tabId)}
                                         >
                                           {label}
                                         </button>
                                       ) : (
-                                        <span className="jarvis-muted-item">{label}</span>
+                                        <span className="calmon-muted-item">{label}</span>
                                       )}
                                     </React.Fragment>
                                   );
@@ -805,25 +805,25 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                               </div>
                             </div>
 
-                            <div className="jarvis-pack-spec-row">
-                              <span className="jarvis-pack-spec-label">
+                            <div className="calmon-pack-spec-row">
+                              <span className="calmon-pack-spec-label">
                                 Agentes com núcleo próprio ({pack.agents.length})
                               </span>
-                              <div className="jarvis-pack-agent-list">
+                              <div className="calmon-pack-agent-list">
                                 {pack.agents.map((ag) => (
-                                  <div key={ag.role} className="jarvis-pack-agent-row">
+                                  <div key={ag.role} className="calmon-pack-agent-row">
                                     <div>
                                       <strong>{ag.proper_name}</strong>{' '}
-                                      <span className="mono jarvis-core-handle">{ag.handle}</span>
-                                      <span className="jarvis-sep" aria-hidden="true">
+                                      <span className="mono calmon-core-handle">{ag.handle}</span>
+                                      <span className="calmon-sep" aria-hidden="true">
                                         {' · '}
                                       </span>
-                                      <span className="jarvis-muted-item">{ag.name}</span>
+                                      <span className="calmon-muted-item">{ag.name}</span>
                                     </div>
                                     {pack.installed && (
                                       <button
                                         type="button"
-                                        className="jarvis-inline-link"
+                                        className="calmon-inline-link"
                                         onClick={() =>
                                           setInspectingAgent({
                                             role: ag.role,
@@ -841,9 +841,9 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                             </div>
 
                             {pack.study_tracks.length > 0 && (
-                              <div className="jarvis-pack-detail-group">
-                                <span className="jarvis-pack-spec-label">Trilhas para Conhecimento</span>
-                                <ul className="jarvis-pack-ul">
+                              <div className="calmon-pack-detail-group">
+                                <span className="calmon-pack-spec-label">Trilhas para Conhecimento</span>
+                                <ul className="calmon-pack-ul">
                                   {pack.study_tracks.map((track) => (
                                     <li key={track.id}>
                                       <strong>{track.title}</strong> — {track.summary}
@@ -853,10 +853,10 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                               </div>
                             )}
 
-                            <div className="jarvis-pack-detail-group">
-                              <span className="jarvis-pack-spec-label">Habilidades & Presets MCP</span>
-                              <p className="jarvis-pack-inline-prose">{pack.skills.join(' · ')}</p>
-                              <p className="jarvis-pack-inline-prose mono">
+                            <div className="calmon-pack-detail-group">
+                              <span className="calmon-pack-spec-label">Habilidades & Presets MCP</span>
+                              <p className="calmon-pack-inline-prose">{pack.skills.join(' · ')}</p>
+                              <p className="calmon-pack-inline-prose mono">
                                 MCP: {pack.mcp_presets.join(', ')}
                               </p>
                             </div>
@@ -864,12 +864,12 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                         )}
 
                         {/* Rodapé de Ações */}
-                        <div className="jarvis-store-card__footer">
+                        <div className="calmon-store-card__footer">
                           {pack.installed ? (
                             <>
                               <button
                                 type="button"
-                                className="btn btn-secondary btn-sm jarvis-store-card__primary-btn"
+                                className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
                                 onClick={() => onNavigate(pack.tabs[0] || 'agents')}
                               >
                                 <ArrowUpRight size={14} />
@@ -877,7 +877,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-ghost btn-sm jarvis-danger-text-btn jarvis-store-card__secondary-btn"
+                                className="btn btn-ghost btn-sm calmon-danger-text-btn calmon-store-card__secondary-btn"
                                 disabled={isBusy}
                                 onClick={() => void handleUninstall(pack)}
                               >
@@ -889,7 +889,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                             <>
                               <button
                                 type="button"
-                                className="btn btn-secondary btn-sm jarvis-store-card__primary-btn"
+                                className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
                                 disabled={isBusy}
                                 onClick={() => void handleInstall(pack)}
                               >
@@ -898,7 +898,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-ghost btn-sm jarvis-store-card__secondary-btn"
+                                className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
                                 onClick={() =>
                                   setExpandedPacks((prev) => ({ ...prev, [pack.id]: !prev[pack.id] }))
                                 }
@@ -925,10 +925,10 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 title="Apps & Conectores MCP"
                 subtitle="Conecte ferramentas, cofres, repositórios GitHub, tokens do Figma, Context Sets e servidores MCP com que seus agentes trabalham."
                 meta={[
-                  <span key="conn" className="jarvis-tabular">
+                  <span key="conn" className="calmon-tabular">
                     {connectedStoreApps.length} conectados
                   </span>,
-                  <span key="total" className="jarvis-tabular">
+                  <span key="total" className="calmon-tabular">
                     {allStoreApps.length} disponíveis
                   </span>,
                 ]}
@@ -944,9 +944,9 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 }
               />
 
-              <div className="jarvis-store-controls">
-                <div className="jarvis-store-search-row">
-                  <div className="jarvis-search-box jarvis-store-search-input">
+              <div className="calmon-store-controls">
+                <div className="calmon-store-search-row">
+                  <div className="calmon-search-box calmon-store-search-input">
                     <Search size={15} />
                     <input
                       type="text"
@@ -954,7 +954,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                       onChange={(e) => setAppSearch(e.target.value)}
                       placeholder="Buscar apps, integrações e servidores MCP..."
                       aria-label="Buscar apps e conectores"
-                      className="jarvis-search-box__input"
+                      className="calmon-search-box__input"
                     />
                     {appSearch && (
                       <button
@@ -971,7 +971,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 </div>
 
                 <div
-                  className="jarvis-segmented jarvis-store-segmented"
+                  className="calmon-segmented calmon-store-segmented"
                   role="tablist"
                   aria-label="Categorias de apps e conectores"
                 >
@@ -991,7 +991,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                       role="tab"
                       aria-selected={appCategory === tab.id}
                       onClick={() => setAppCategory(tab.id)}
-                      className={`jarvis-segmented-btn ${appCategory === tab.id ? 'is-active' : ''}`}
+                      className={`calmon-segmented-btn ${appCategory === tab.id ? 'is-active' : ''}`}
                     >
                       {tab.label}
                     </button>
@@ -1002,7 +1002,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               {appCategory !== 'live' && (
                 <>
                   {filteredApps.length === 0 ? (
-                    <div className="jarvis-empty-state">
+                    <div className="calmon-empty-state">
                       <LayoutGrid size={24} color="var(--text-muted)" />
                       <div style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                         Nenhum conector encontrado
@@ -1022,46 +1022,46 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <div className="jarvis-store-grid">
+                    <div className="calmon-store-grid">
                       {filteredApps.map((app) => {
                         const isConnected = connectedAppIds.includes(app.id);
                         return (
                           <article
                             key={app.id}
-                            className={`jarvis-store-card ${isConnected ? 'is-installed' : ''}`}
+                            className={`calmon-store-card ${isConnected ? 'is-installed' : ''}`}
                           >
-                            <div className="jarvis-store-card__header">
-                              <div className="jarvis-store-card__identity">
+                            <div className="calmon-store-card__header">
+                              <div className="calmon-store-card__identity">
                                 <StoreAppIcon iconType={app.iconType} size={40} />
-                                <div className="jarvis-store-card__titles">
-                                  <div className="jarvis-store-card__title-row">
-                                    <h3 className="jarvis-store-card__title">{app.name}</h3>
+                                <div className="calmon-store-card__titles">
+                                  <div className="calmon-store-card__title-row">
+                                    <h3 className="calmon-store-card__title">{app.name}</h3>
                                     {app.isCustom && (
-                                      <span className="jarvis-store-card__handle">
+                                      <span className="calmon-store-card__handle">
                                         {app.connectionType?.toUpperCase() || 'MCP'}
                                       </span>
                                     )}
                                   </div>
-                                  <div className="jarvis-store-card__subtitle">
+                                  <div className="calmon-store-card__subtitle">
                                     {APP_CATEGORY_LABELS[app.category]}
                                   </div>
                                 </div>
                               </div>
 
                               <span
-                                className={`jarvis-store-card__badge ${isConnected ? 'is-active' : ''}`}
+                                className={`calmon-store-card__badge ${isConnected ? 'is-active' : ''}`}
                               >
                                 {isConnected ? 'CONECTADO' : APP_CATEGORY_SHORT_LABELS[app.category]}
                               </span>
                             </div>
 
-                            <p className="jarvis-store-card__desc">{app.description}</p>
+                            <p className="calmon-store-card__desc">{app.description}</p>
 
-                            <div className="jarvis-store-card__footer">
+                            <div className="calmon-store-card__footer">
                               <button
                                 type="button"
                                 onClick={() => handleOpenAppModal(app)}
-                                className="btn btn-secondary btn-sm jarvis-store-card__primary-btn"
+                                className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
                               >
                                 {isConnected ? (
                                   <>
@@ -1090,7 +1090,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => disconnectApp(app.id)}
-                                  className="btn btn-ghost btn-sm jarvis-store-card__secondary-btn"
+                                  className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
                                 >
                                   <span>Desconectar</span>
                                 </button>
@@ -1105,7 +1105,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               )}
 
               {(appCategory === 'all' || appCategory === 'live') && (
-                <div className={appCategory === 'all' && filteredApps.length > 0 ? 'jarvis-store-section-divider' : ''}>
+                <div className={appCategory === 'all' && filteredApps.length > 0 ? 'calmon-store-section-divider' : ''}>
                   <IntegrationsHubPanel
                     embedded
                     onSkillImported={() => {
@@ -1135,10 +1135,10 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 title="Catálogo de Agentes IA"
                 subtitle="Agentes autônomos com papéis formais, habilidades configuradas e personalidades prontas para instalar na sua equipe em 1 clique."
                 meta={[
-                  <span key="tpl" className="jarvis-tabular">
+                  <span key="tpl" className="calmon-tabular">
                     {AGENT_TEMPLATE_LIBRARY.length} especialistas prontos
                   </span>,
-                  <span key="inst" className="jarvis-tabular">
+                  <span key="inst" className="calmon-tabular">
                     {installedAgents.length} instalados na equipe
                   </span>,
                 ]}
@@ -1254,8 +1254,8 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
             </p>
 
             {selectedAppForModal.isCustom && selectedAppForModal.endpoint && (
-              <div className="jarvis-settings-subcard">
-                <div className="jarvis-pack-spec-label" style={{ marginBottom: '4px' }}>
+              <div className="calmon-settings-subcard">
+                <div className="calmon-pack-spec-label" style={{ marginBottom: '4px' }}>
                   Endpoint / Comando ({selectedAppForModal.connectionType?.toUpperCase() || 'MCP'})
                 </div>
                 <code className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-primary)', wordBreak: 'break-all' }}>
@@ -1274,7 +1274,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 placeholder="Insira o token ou webhook..."
                 value={appTokenInput}
                 onChange={(e) => setAppTokenInput(e.target.value)}
-                className="jarvis-input"
+                className="calmon-input"
               />
               <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '6px' }}>
                 As credenciais são criptografadas e persistidas no cofre isolado da sua conta.
@@ -1304,7 +1304,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               placeholder="Ex: Minha API Interna, Notion MCP..."
               value={customAppName}
               onChange={(e) => setCustomAppName(e.target.value)}
-              className="jarvis-input"
+              className="calmon-input"
               required
             />
           </div>
@@ -1317,7 +1317,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               id="custom-app-type"
               value={customAppType}
               onChange={(e) => setCustomAppType(e.target.value as 'mcp' | 'webhook' | 'custom_tool')}
-              className="jarvis-select"
+              className="calmon-select"
             >
               <option value="mcp">Servidor MCP (Model Context Protocol via Stdio / SSE)</option>
               <option value="webhook">Webhook / Endpoint REST</option>
@@ -1335,7 +1335,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               placeholder="Ex: npx -y @modelcontextprotocol/server-postgres ou https://api.exemplo.com/mcp"
               value={customAppEndpoint}
               onChange={(e) => setCustomAppEndpoint(e.target.value)}
-              className="jarvis-input"
+              className="calmon-input"
               style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
               required
             />

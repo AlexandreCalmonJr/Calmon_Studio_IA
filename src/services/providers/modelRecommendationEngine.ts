@@ -138,7 +138,7 @@ export function buildAgentModelRecommendations(
       title: 'Orquestração & Documentos',
       description: 'Maestro, Apresentações, PDFs, Finanças, Fluxos e Design',
       agentRoles: [
-        'jarvis_master',
+        'calmon_master',
         'presentation_creator',
         'document_specialist',
         'finance_business',

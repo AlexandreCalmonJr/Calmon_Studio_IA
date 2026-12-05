@@ -165,7 +165,7 @@ export function openAndInitializeDatabase(deps: OpenDatabaseDeps): DatabaseSync 
     const shmPath = `${dbPath}-shm`;
     if (fs.existsSync(walPath) || fs.existsSync(shmPath)) {
       console.warn(
-        '[JARVIS Brain SQLite] Sidecar WAL/SHM desalinhado detectado; isolando em backups/ para preservar o banco principal.'
+        '[calmon Brain SQLite] Sidecar WAL/SHM desalinhado detectado; isolando em backups/ para preservar o banco principal.'
       );
       quarantineFiles(backupsDir, [walPath, shmPath], 'corrupted-wal');
       try {
@@ -178,7 +178,7 @@ export function openAndInitializeDatabase(deps: OpenDatabaseDeps): DatabaseSync 
     }
 
     console.warn(
-      '[JARVIS Brain SQLite] Banco SQLite corrompido detectado; movendo arquivo original para backups/ e recriando banco limpo.'
+      '[calmon Brain SQLite] Banco SQLite corrompido detectado; movendo arquivo original para backups/ e recriando banco limpo.'
     );
     quarantineFiles(backupsDir, [dbPath, walPath, shmPath], 'corrupted-db');
     return tryInit();
@@ -317,7 +317,7 @@ export function ensureInitialRecords(deps: InitialRecordsDeps): void {
         BRAIN_SCHEMA_VERSION,
         'SQLite WAL (node:sqlite)',
         assistantName,
-        '_jarvis-brain._tcp.local',
+        '_calmon-brain._tcp.local',
         now,
         now
       );

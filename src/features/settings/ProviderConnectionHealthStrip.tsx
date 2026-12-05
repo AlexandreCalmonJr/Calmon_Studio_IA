@@ -22,13 +22,13 @@ interface SignalBarsProps {
 export const SignalBars: React.FC<SignalBarsProps> = ({ bars, color }) => {
   const heights = [4, 7, 10, 13];
   return (
-    <span className="jarvis-signal-bars" aria-hidden="true">
+    <span className="calmon-signal-bars" aria-hidden="true">
       {heights.map((h, idx) => {
         const active = idx < bars;
         return (
           <span
             key={h}
-            className="jarvis-signal-bars__bar"
+            className="calmon-signal-bars__bar"
             style={{
               height: `${h}px`,
               backgroundColor: active ? color : 'rgba(148, 163, 184, 0.22)',
@@ -100,21 +100,21 @@ export const ProviderInlineHealthBar: React.FC<ProviderInlineHealthBarProps> = (
 
   return (
     <div
-      className="jarvis-health-inline"
+      className="calmon-health-inline"
       data-testid={`provider-inline-health-${provider}`}
       aria-label={`Saúde de conexão ${provider}: ${health.label}`}
     >
-      <div className="jarvis-health-inline__left">
+      <div className="calmon-health-inline__left">
         <SignalBars bars={health.signalBars} color={health.color} />
         <span style={{ fontWeight: 600, color: health.color }}>{health.label}</span>
         {health.latencyMs !== null && (
           <span
-            className="jarvis-latency-track"
+            className="calmon-latency-track"
             style={{ width: '64px' }}
             aria-hidden="true"
           >
             <span
-              className="jarvis-latency-track__fill"
+              className="calmon-latency-track__fill"
               style={{
                 width: `${health.latencyPercent}%`,
                 backgroundColor: health.color,
@@ -129,7 +129,7 @@ export const ProviderInlineHealthBar: React.FC<ProviderInlineHealthBarProps> = (
         )}
       </div>
 
-      <div className="jarvis-health-inline__right">
+      <div className="calmon-health-inline__right">
         <span style={{ color: health.latencyMs !== null ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: 600 }}>
           {health.latencyMs !== null ? `${health.latencyMs} ms` : '— ms'}
         </span>
@@ -251,11 +251,11 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
 
   return (
     <section
-      className="jarvis-health-matrix"
+      className="calmon-health-matrix"
       data-testid="configured-providers-health-strip"
       aria-label="Indicador de latência e saúde de conexão dos provedores configurados"
     >
-      <div className="jarvis-health-matrix__header">
+      <div className="calmon-health-matrix__header">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
             <Activity size={14} style={{ color: 'var(--accent-light)', flexShrink: 0 }} />
@@ -264,7 +264,7 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
             </strong>
           </div>
 
-          <div className="jarvis-health-matrix__meta">
+          <div className="calmon-health-matrix__meta">
             <span>
               {summary.totalConfigured}{' '}
               {summary.totalConfigured === 1 ? 'provedor configurado' : 'provedores configurados'}
@@ -318,13 +318,13 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
 
       {rows.length === 0 ? (
         <div
-          className="jarvis-callout"
+          className="calmon-callout"
           style={{ fontSize: '0.76rem', padding: '10px 12px', color: 'var(--text-secondary)' }}
         >
           Nenhum provedor configurado nesta sessão ainda. Salve uma chave de OpenAI, Anthropic, DeepSeek ou compatível acima para monitorar a latência e saúde em tempo real.
         </div>
       ) : (
-        <div className="jarvis-health-table" role="list">
+        <div className="calmon-health-table" role="list">
           {rows.map((row) => {
             const rowBusy = Boolean(
               probingAll || (row.externalItem && busyProviderMap[row.externalItem.provider])
@@ -333,12 +333,12 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
               <div
                 key={row.id}
                 role="listitem"
-                className="jarvis-health-row"
+                className="calmon-health-row"
                 data-testid={`health-row-${row.id}`}
                 data-health-tier={row.health.tier}
               >
-                <div className="jarvis-health-row__provider">
-                  <div className="jarvis-health-row__name">
+                <div className="calmon-health-row__provider">
+                  <div className="calmon-health-row__name">
                     <span>{row.name}</span>
                     {row.isDefault && (
                       <span style={{ fontSize: '0.7rem', fontWeight: 500, color: 'var(--accent-light)' }}>
@@ -351,19 +351,19 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
                       </span>
                     )}
                   </div>
-                  <div className="jarvis-health-row__model" title={`${row.model}${row.endpointHost ? ` · ${row.endpointHost}` : ''}`}>
+                  <div className="calmon-health-row__model" title={`${row.model}${row.endpointHost ? ` · ${row.endpointHost}` : ''}`}>
                     {row.model}
                     {row.endpointHost ? ` · ${row.endpointHost}` : ''}
                   </div>
                 </div>
 
-                <div className="jarvis-health-row__status" style={{ color: row.health.color }}>
+                <div className="calmon-health-row__status" style={{ color: row.health.color }}>
                   <SignalBars bars={row.health.signalBars} color={row.health.color} />
                   <span>{row.health.label}</span>
                 </div>
 
-                <div className="jarvis-health-row__latency">
-                  <div className="jarvis-health-row__latency-top">
+                <div className="calmon-health-row__latency">
+                  <div className="calmon-health-row__latency-top">
                     <span style={{ color: row.health.latencyMs !== null ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: 600 }}>
                       {row.health.latencyMs !== null ? `${row.health.latencyMs} ms` : '— ms'}
                     </span>
@@ -371,9 +371,9 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
                       {row.health.statusCode !== null ? `HTTP ${row.health.statusCode}` : 'Sem ping'}
                     </span>
                   </div>
-                  <div className="jarvis-latency-track" aria-hidden="true">
+                  <div className="calmon-latency-track" aria-hidden="true">
                     <div
-                      className="jarvis-latency-track__fill"
+                      className="calmon-latency-track__fill"
                       style={{
                         width: `${row.health.latencyPercent}%`,
                         backgroundColor: row.health.color,

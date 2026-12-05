@@ -23,7 +23,7 @@ async function requestWithHumanApproval<T>(
   const previewValue = firstData.diff || firstData.path || firstData.current_head || firstData.project_id || '';
   const previewText = String(previewValue).slice(0, 3500);
   const approved = await new Promise<boolean>((resolve) => {
-    window.dispatchEvent(new CustomEvent('jarvis:approval-prompt', {
+    window.dispatchEvent(new CustomEvent('calmon:approval-prompt', {
       detail: { impactLabel, previewText, resolve },
     }));
   });

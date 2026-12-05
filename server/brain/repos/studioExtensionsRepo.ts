@@ -256,7 +256,7 @@ export class StudioExtensionsRepository {
       description: String(row.description || ''),
       system_instructions: String(row.system_instructions || ''),
       default_model: String(row.default_model || ''),
-      default_agent_role: String(row.default_agent_role || 'jarvis_master'),
+      default_agent_role: String(row.default_agent_role || 'calmon_master'),
       color: String(row.color || '#3b82f6'),
       document_count: Number(row.document_count || 0),
       created_at: String(row.created_at),
@@ -284,7 +284,7 @@ export class StudioExtensionsRepository {
       description: String(row.description || ''),
       system_instructions: String(row.system_instructions || ''),
       default_model: String(row.default_model || ''),
-      default_agent_role: String(row.default_agent_role || 'jarvis_master'),
+      default_agent_role: String(row.default_agent_role || 'calmon_master'),
       color: String(row.color || '#3b82f6'),
       document_count: docs ? docs.length : undefined,
       documents: docs,
@@ -311,7 +311,7 @@ export class StudioExtensionsRepository {
     const description = String(input.description || '').trim().slice(0, 400);
     const systemInstructions = String(input.system_instructions || '').slice(0, 12000);
     const defaultModel = String(input.default_model || '').trim().slice(0, 120);
-    const defaultAgentRole = String(input.default_agent_role || 'jarvis_master').trim().slice(0, 64);
+    const defaultAgentRole = String(input.default_agent_role || 'calmon_master').trim().slice(0, 64);
     const color = String(input.color || '#3b82f6').trim().slice(0, 24);
 
     this.stmt(
@@ -364,7 +364,7 @@ export class StudioExtensionsRepository {
       patch.default_model !== undefined ? String(patch.default_model).trim().slice(0, 120) : existing.default_model;
     const defaultAgentRole =
       patch.default_agent_role !== undefined
-        ? String(patch.default_agent_role).trim().slice(0, 64) || 'jarvis_master'
+        ? String(patch.default_agent_role).trim().slice(0, 64) || 'calmon_master'
         : existing.default_agent_role;
     const color = patch.color !== undefined ? String(patch.color).trim().slice(0, 24) || existing.color : existing.color;
 

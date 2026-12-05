@@ -228,7 +228,7 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
   );
 
   return (
-    <div className="jarvis-store-controls" style={{ gap: '18px' }}>
+    <div className="calmon-store-controls" style={{ gap: '18px' }}>
       {variant === 'store' ? (
         <PageHeader
           variant="flat"
@@ -236,10 +236,10 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
           title="Catálogo de Habilidades (Skills)"
           subtitle="Ative playbooks especializados, importe receitas Markdown/ECC ou vincule habilidades diretamente aos seus agentes."
           meta={[
-            <span key="active" className="jarvis-tabular">
+            <span key="active" className="calmon-tabular">
               {activeCount}/{skills.length} ativas
             </span>,
-            <span key="agents" className="jarvis-tabular">
+            <span key="agents" className="calmon-tabular">
               {agents.length} agentes na equipe
             </span>,
           ]}
@@ -282,8 +282,8 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
       )}
 
       {/* Search + Status Row */}
-      <div className="jarvis-store-search-row">
-        <div className="jarvis-search-box jarvis-store-search-input">
+      <div className="calmon-store-search-row">
+        <div className="calmon-search-box calmon-store-search-input">
           <Search size={15} />
           <input
             type="text"
@@ -291,7 +291,7 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar habilidade por nome, domínio ou especialista..."
             aria-label="Buscar habilidades"
-            className="jarvis-search-box__input"
+            className="calmon-search-box__input"
           />
           {search && (
             <button
@@ -306,7 +306,7 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
           )}
         </div>
 
-        <div className="jarvis-segmented" role="group" aria-label="Filtrar por status">
+        <div className="calmon-segmented" role="group" aria-label="Filtrar por status">
           {([
             { id: 'all', label: 'Todos' },
             { id: 'active', label: 'Ativas' },
@@ -317,7 +317,7 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
               type="button"
               aria-pressed={status === st.id}
               onClick={() => setStatus(st.id)}
-              className={`jarvis-segmented-btn ${status === st.id ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${status === st.id ? 'is-active' : ''}`}
             >
               {st.label}
             </button>
@@ -327,7 +327,7 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
 
       {/* Category Filter Tabs with Counts */}
       <div
-        className="jarvis-segmented jarvis-store-segmented"
+        className="calmon-segmented calmon-store-segmented"
         role="group"
         aria-label="Filtrar por categoria"
       >
@@ -337,7 +337,7 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
             type="button"
             aria-pressed={category === tab.id}
             onClick={() => setCategory(tab.id)}
-            className={`jarvis-segmented-btn ${category === tab.id ? 'is-active' : ''}`}
+            className={`calmon-segmented-btn ${category === tab.id ? 'is-active' : ''}`}
           >
             <span>
               {tab.label} ({categoryCounts[tab.id] ?? 0})
@@ -347,18 +347,18 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
       </div>
 
       {error && (
-        <div className="jarvis-inline-alert is-error" role="alert">
+        <div className="calmon-inline-alert is-error" role="alert">
           <span>{error}</span>
         </div>
       )}
 
       {loading ? (
-        <div className="jarvis-pack-loading">
+        <div className="calmon-pack-loading">
           <Loader2 size={18} className="spin" />
           <span>Carregando habilidades dos agentes...</span>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="jarvis-pack-empty glass-panel">
+        <div className="calmon-pack-empty glass-panel">
           <BookOpen size={24} />
           <h3>Nenhuma habilidade encontrada</h3>
           <p>Ajuste os filtros ou crie sua própria habilidade personalizada para os agentes.</p>
@@ -375,7 +375,7 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
           </button>
         </div>
       ) : (
-        <div className="jarvis-store-grid">
+        <div className="calmon-store-grid">
           {filtered.map((skill) => (
             <SkillCard
               key={skill.id}

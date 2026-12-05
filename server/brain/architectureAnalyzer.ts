@@ -77,7 +77,7 @@ const IGNORED_DIRS = new Set([
   'release',
   'android',
   '.playwright-cli',
-  '.jarvis-brain',
+  '.calmon-brain',
   '.aistudio',
   '.vite',
   'coverage',
@@ -409,7 +409,7 @@ export function analyzeProjectArchitecture(rootDir: string): ProjectArchitecture
       rationale:
         'Uma folha global única dificulta manutenção e aumenta risco de efeitos colaterais entre telas.',
       actionSteps: [
-        'Separar `:root` tokens em `src/styles/tokens.css` e primitivos (`.btn`, `.jarvis-input`, modais) em `src/styles/primitives.css`.',
+        'Separar `:root` tokens em `src/styles/tokens.css` e primitivos (`.btn`, `.calmon-input`, modais) em `src/styles/primitives.css`.',
         'Co-localizar folhas específicas de pacotes (ex.: Loja, Agente de Arquitetura) sob `src/styles/modules/`.',
       ],
       targetPaths: ['src/index.css'],

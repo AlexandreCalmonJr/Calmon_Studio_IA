@@ -175,11 +175,11 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
     <div
       ref={overlayRef}
       role="presentation"
-      className="jarvis-launchpad-overlay"
+      className="calmon-launchpad-overlay"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      data-testid="jarvis-launchpad-overlay"
+      data-testid="calmon-launchpad-overlay"
     >
       <div
         ref={panelRef}
@@ -187,19 +187,19 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="jarvis-launchpad-panel"
+        className="calmon-launchpad-panel"
       >
         {/* Top Bar do Launchpad */}
-        <div className="jarvis-launchpad-header">
+        <div className="calmon-launchpad-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-            <div className="jarvis-launchpad-brand-badge" aria-hidden="true">
+            <div className="calmon-launchpad-brand-badge" aria-hidden="true">
               <LaunchpadGlyph size={20} />
             </div>
             <div style={{ minWidth: 0 }}>
-              <h2 id={titleId} className="jarvis-launchpad-title">
+              <h2 id={titleId} className="calmon-launchpad-title">
                 Launchpad · Módulos do {assistantName}
               </h2>
-              <p className="jarvis-launchpad-subtitle">
+              <p className="calmon-launchpad-subtitle">
                 Abra qualquer workspace ou fixe seus favoritos no Dock inferior
               </p>
             </div>
@@ -252,8 +252,8 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
         </div>
 
         {/* Busca centralizada estilo macOS */}
-        <div className="jarvis-launchpad-search-wrap">
-          <div className="jarvis-search-box jarvis-launchpad-search">
+        <div className="calmon-launchpad-search-wrap">
+          <div className="calmon-search-box calmon-launchpad-search">
             <Search size={16} />
             <input
               ref={searchInputRef}
@@ -262,7 +262,7 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar módulo, estúdio, ferramenta ou agente..."
               aria-label="Buscar módulos no Launchpad"
-              className="jarvis-search-box__input"
+              className="calmon-search-box__input"
             />
             {query && (
               <button
@@ -278,9 +278,9 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
         </div>
 
         {/* Grade de Módulos e Agentes */}
-        <div className="jarvis-launchpad-scroll">
+        <div className="calmon-launchpad-scroll">
           {groupedSections.length === 0 && matchingAgents.length === 0 ? (
-            <div className="jarvis-empty-state" style={{ margin: '12px 0' }}>
+            <div className="calmon-empty-state" style={{ margin: '12px 0' }}>
               <Search size={24} color="var(--text-muted)" />
               <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                 Nenhum módulo encontrado para &ldquo;{query}&rdquo;
@@ -293,12 +293,12 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
               {groupedSections.map((group) => (
                 <section key={group.id} aria-label={group.title}>
-                  <div className="jarvis-launchpad-section-title">
+                  <div className="calmon-launchpad-section-title">
                     <span>{group.title}</span>
-                    <span className="jarvis-tabular">{group.items.length}</span>
+                    <span className="calmon-tabular">{group.items.length}</span>
                   </div>
 
-                  <div className="jarvis-launchpad-grid">
+                  <div className="calmon-launchpad-grid">
                     {group.items.map((item) => {
                       const isActive = activeTab === item.id;
                       const isPinned = favoriteSet.has(item.id);
@@ -314,7 +314,7 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
                       return (
                         <div
                           key={item.id}
-                          className={`jarvis-launchpad-tile ${isActive ? 'is-active' : ''}`}
+                          className={`calmon-launchpad-tile ${isActive ? 'is-active' : ''}`}
                         >
                           <button
                             type="button"
@@ -322,12 +322,12 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
                               onNavigate(item.id);
                               onClose();
                             }}
-                            className="jarvis-launchpad-tile__launch"
+                            className="calmon-launchpad-tile__launch"
                             aria-current={isActive ? 'page' : undefined}
                             title={item.description}
                           >
                             <div
-                              className="jarvis-launchpad-tile-icon"
+                              className="calmon-launchpad-tile-icon"
                               style={{
                                 backgroundColor: `${item.color}1c`,
                                 borderColor: isActive ? item.color : `${item.color}42`,
@@ -336,19 +336,19 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
                             >
                               <NavIcon iconKey={item.iconKey} size={24} color={item.color} />
                               {badge !== undefined && (
-                                <span className="jarvis-launchpad-badge tabular-nums">
+                                <span className="calmon-launchpad-badge tabular-nums">
                                   {badge}
                                 </span>
                               )}
                             </div>
 
-                            <span className="jarvis-launchpad-tile__label">
+                            <span className="calmon-launchpad-tile__label">
                               {displayLabel}
                             </span>
 
                             {isActive && (
                               <span
-                                className="jarvis-launchpad-active-dot"
+                                className="calmon-launchpad-active-dot"
                                 aria-hidden="true"
                                 style={{ backgroundColor: item.color }}
                               />
@@ -361,7 +361,7 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
                               e.stopPropagation();
                               onToggleFavorite(item.id);
                             }}
-                            className={`jarvis-launchpad-pin-btn ${isPinned ? 'is-pinned' : ''}`}
+                            className={`calmon-launchpad-pin-btn ${isPinned ? 'is-pinned' : ''}`}
                             aria-label={
                               isPinned
                                 ? `Remover ${displayLabel} dos favoritos do Dock`
@@ -389,15 +389,15 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
               {/* Agentes instalados acessíveis rapidamente pelo Launchpad */}
               {matchingAgents.length > 0 && onSelectAgent && (
                 <section aria-label="Meus Agentes Instalados">
-                  <div className="jarvis-launchpad-section-title">
+                  <div className="calmon-launchpad-section-title">
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                       <Bot size={13} color="var(--accent-light)" />
                       <span>Meus Agentes Instalados</span>
                     </span>
-                    <span className="jarvis-tabular">{matchingAgents.length}</span>
+                    <span className="calmon-tabular">{matchingAgents.length}</span>
                   </div>
 
-                  <div className="jarvis-launchpad-agents-row">
+                  <div className="calmon-launchpad-agents-row">
                     {matchingAgents.map((agent) => (
                       <button
                         key={agent.id}
@@ -406,11 +406,11 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
                           onSelectAgent(agent.id);
                           onClose();
                         }}
-                        className="jarvis-launchpad-agent-chip"
+                        className="calmon-launchpad-agent-chip"
                         title={`${agent.properName} (${agent.handle}) — ${agent.subtitle}`}
                       >
                         <span
-                          className="jarvis-launchpad-agent-avatar"
+                          className="calmon-launchpad-agent-avatar"
                           style={{
                             backgroundColor: `${agent.color}22`,
                             borderColor: `${agent.color}55`,
@@ -420,10 +420,10 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
                           {getInitials(agent.properName)}
                         </span>
                         <span style={{ minWidth: 0, textAlign: 'left' }}>
-                          <span className="jarvis-launchpad-agent-name">
+                          <span className="calmon-launchpad-agent-name">
                             {agent.properName}
                           </span>
-                          <span className="jarvis-launchpad-agent-sub">
+                          <span className="calmon-launchpad-agent-sub">
                             {agent.handle}
                           </span>
                         </span>
@@ -437,10 +437,10 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
         </div>
 
         {/* Rodapé do Launchpad */}
-        <div className="jarvis-launchpad-footer">
+        <div className="calmon-launchpad-footer">
           <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
             Clique em <strong style={{ color: 'var(--text-secondary)' }}>Fixar (📌)</strong> em qualquer ícone para personalizar os Favoritos do Dock ·{' '}
-            <kbd className="jarvis-launchpad-kbd">Esc</kbd> para fechar
+            <kbd className="calmon-launchpad-kbd">Esc</kbd> para fechar
           </span>
           {!isSimpleMode && (
             <button

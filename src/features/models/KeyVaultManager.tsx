@@ -113,27 +113,27 @@ export const KeyVaultManager: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <div className="jarvis-callout jarvis-callout--info">
+      <div className="calmon-callout calmon-callout--info">
         Cofre privado por conta: cada utilizador vê e gere apenas as suas credenciais. As chaves ficam cifradas em repouso; a interface mostra apenas a máscara e o segredo nunca é recuperado para o navegador.
       </div>
 
       {error && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {error}
         </div>
       )}
 
       {message && (
-        <div role="status" className="jarvis-callout jarvis-callout--success">
+        <div role="status" className="calmon-callout calmon-callout--success">
           {message}
         </div>
       )}
 
-      <form onSubmit={save} className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <form onSubmit={save} className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div>
-            <h3 className="jarvis-settings-card-title">Adicionar ou atualizar credencial</h3>
-            <p className="jarvis-settings-card-desc">
+            <h3 className="calmon-settings-card-title">Adicionar ou atualizar credencial</h3>
+            <p className="calmon-settings-card-desc">
               A chave secreta é enviada uma única vez e armazenada cifrada no servidor.
             </p>
           </div>
@@ -147,7 +147,7 @@ export const KeyVaultManager: React.FC = () => {
             <input
               id="kv-key-id"
               required
-              className="jarvis-input"
+              className="calmon-input"
               value={keyId}
               onChange={(e) => setKeyId(e.target.value)}
               placeholder="ex.: openai-primary"
@@ -161,7 +161,7 @@ export const KeyVaultManager: React.FC = () => {
             <input
               id="kv-label"
               required
-              className="jarvis-input"
+              className="calmon-input"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="Provedor principal"
@@ -174,7 +174,7 @@ export const KeyVaultManager: React.FC = () => {
             </label>
             <select
               id="kv-provider"
-              className="jarvis-select"
+              className="calmon-select"
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
             >
@@ -192,7 +192,7 @@ export const KeyVaultManager: React.FC = () => {
             </label>
             <input
               id="kv-default-model"
-              className="jarvis-input"
+              className="calmon-input"
               value={defaultModel}
               onChange={(e) => setDefaultModel(e.target.value)}
               placeholder="modelo opcional"
@@ -205,7 +205,7 @@ export const KeyVaultManager: React.FC = () => {
             </label>
             <input
               id="kv-base-url"
-              className="jarvis-input"
+              className="calmon-input"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
               placeholder="https://api.provedor.com/v1"
@@ -221,7 +221,7 @@ export const KeyVaultManager: React.FC = () => {
               required
               type="password"
               autoComplete="new-password"
-              className="jarvis-input"
+              className="calmon-input"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder="A chave será enviada uma vez e guardada cifrada"
@@ -236,11 +236,11 @@ export const KeyVaultManager: React.FC = () => {
         </div>
       </form>
 
-      <section className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <section className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div>
-            <h3 className="jarvis-settings-card-title">Credenciais registadas</h3>
-            <p className="jarvis-settings-card-desc">
+            <h3 className="calmon-settings-card-title">Credenciais registadas</h3>
+            <p className="calmon-settings-card-desc">
               Gerencie a chave predefinida da conta, teste conectividade ou remova credenciais antigas.
             </p>
           </div>
@@ -251,14 +251,14 @@ export const KeyVaultManager: React.FC = () => {
         </div>
 
         {loading ? (
-          <div role="status" className="jarvis-callout jarvis-callout--info">
+          <div role="status" className="calmon-callout calmon-callout--info">
             A carregar credenciais…
           </div>
         ) : keys.length === 0 ? (
-          <div className="jarvis-empty-state">
+          <div className="calmon-empty-state">
             <KeyRound size={26} />
-            <div className="jarvis-empty-state-title">O cofre ainda não contém credenciais</div>
-            <div className="jarvis-empty-state-desc">
+            <div className="calmon-empty-state-title">O cofre ainda não contém credenciais</div>
+            <div className="calmon-empty-state-desc">
               Adicione uma chave acima para ativar provedores externos nas suas inferências.
             </div>
           </div>
@@ -267,7 +267,7 @@ export const KeyVaultManager: React.FC = () => {
             {keys.map((item) => (
               <article
                 key={item.key_id}
-                className="jarvis-settings-subcard"
+                className="calmon-settings-subcard"
                 style={{
                   flexDirection: 'row',
                   justifyContent: 'space-between',

@@ -161,7 +161,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
   const [availableModels, setAvailableModels] = useState<FormattedChatModel[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     try {
-      return localStorage.getItem(getAccountStorageKey('jarvis_selected_model')) || 'auto';
+      return localStorage.getItem(getAccountStorageKey('calmon_selected_model')) || 'auto';
     } catch {
       return 'auto';
     }
@@ -175,7 +175,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
         if (!isMounted || !data) return;
         const list = parseChatModelOptions(data);
         setAvailableModels(list);
-        const saved = localStorage.getItem(getAccountStorageKey('jarvis_selected_model'));
+        const saved = localStorage.getItem(getAccountStorageKey('calmon_selected_model'));
         if (!saved || saved === 'auto') {
           setSelectedModel('auto');
         } else {
@@ -193,9 +193,9 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     setSelectedModel(normalized);
     try {
       if (normalized === 'auto') {
-        localStorage.removeItem(getAccountStorageKey('jarvis_selected_model'));
+        localStorage.removeItem(getAccountStorageKey('calmon_selected_model'));
       } else {
-        localStorage.setItem(getAccountStorageKey('jarvis_selected_model'), normalized);
+        localStorage.setItem(getAccountStorageKey('calmon_selected_model'), normalized);
       }
     } catch {}
   }, []);
@@ -417,7 +417,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     setTabs((prev) =>
       prev.map((t) =>
         (t.id === 'default' || t.id === sessionId) &&
-        (t.title === 'Calmon IA' || t.title === 'JARVIS' || t.title === 'Calmon')
+        (t.title === 'Calmon IA' || t.title === 'calmon' || t.title === 'Calmon')
           ? { ...t, title: assistantName }
           : t
       )
@@ -436,7 +436,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
         .catch(() => {});
     };
     loadAgents();
-    const unsubAgents = subscribeAppEvent('jarvis:agents-updated', loadAgents);
+    const unsubAgents = subscribeAppEvent('calmon:agents-updated', loadAgents);
     return () => {
       active = false;
       unsubAgents();
@@ -506,7 +506,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             }
             return {
               id: m.id !== undefined ? String(m.id) : undefined,
-              sender: isUser ? 'user' : 'jarvis',
+              sender: isUser ? 'user' : 'calmon',
               text: m.content || '',
               taskData: matchedTaskData,
               parentMessageId: m.parent_message_id ?? null,
@@ -532,7 +532,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             const summary = t.state?.final_summary || t.final_summary;
             if (summary) {
               reconstructed.push({
-                sender: 'jarvis',
+                sender: 'calmon',
                 text: summary,
                 taskData: t.state || t,
                 timestamp: time,
@@ -985,7 +985,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              padding: '24px 20px calc(28px + var(--jarvis-dock-clearance, 0px))',
+              padding: '24px 20px calc(28px + var(--calmon-dock-clearance, 0px))',
               overflowY: 'auto',
               animation: 'fadeIn 0.25s ease-out',
             }}
@@ -1091,14 +1091,14 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             />
 
             {/* Sugestões clicáveis para descoberta imediata */}
-            <div className="jarvis-starter-grid" aria-label="Sugestões para começar">
+            <div className="calmon-starter-grid" aria-label="Sugestões para começar">
               {STARTER_CARDS.map((card) => {
                 const Icon = card.icon;
                 return (
                   <button
                     key={card.title}
                     type="button"
-                    className="jarvis-choice-card"
+                    className="calmon-choice-card"
                     onClick={() => handleFormSubmit(card.prompt, selectedModel)}
                   >
                     <div
@@ -1261,7 +1261,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             {/* Cápsula de Entrada Fixada na Base */}
             <div
               style={{
-                padding: '8px 24px calc(16px + var(--jarvis-dock-clearance, 0px))',
+                padding: '8px 24px calc(16px + var(--calmon-dock-clearance, 0px))',
                 backgroundColor: 'var(--bg-primary)',
               }}
             >
@@ -1307,18 +1307,18 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                 onExportChat={handleExportChat}
               />
               <div
-                className="jarvis-context-usage"
+                className="calmon-context-usage"
                 role="status"
                 aria-live="off"
                 title={`~${estimatedContextTokens.toLocaleString('pt-BR')} de 128.000 tokens estimados na janela de contexto`}
               >
                 <span>Contexto</span>
-                <span className="jarvis-tabular tabular-nums" style={{ opacity: 0.85 }}>
+                <span className="calmon-tabular tabular-nums" style={{ opacity: 0.85 }}>
                   {formattedContextTokens} / 128k
                 </span>
-                <div className="jarvis-context-usage__track" aria-hidden="true">
+                <div className="calmon-context-usage__track" aria-hidden="true">
                   <div
-                    className="jarvis-context-usage__fill"
+                    className="calmon-context-usage__fill"
                     style={{
                       width: estimatedContextTokens > 0 ? `${Math.max(1.5, contextUsagePercent)}%` : '0%',
                       backgroundColor: contextUsageColor,
@@ -1326,7 +1326,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                   />
                 </div>
                 <span
-                  className="jarvis-tabular tabular-nums"
+                  className="calmon-tabular tabular-nums"
                   style={{
                     color: contextUsagePercent >= 50 ? contextUsageColor : 'var(--text-muted)',
                     fontWeight: contextUsagePercent >= 80 ? 600 : 500,

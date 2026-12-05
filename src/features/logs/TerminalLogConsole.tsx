@@ -53,7 +53,7 @@ export const TerminalLogConsole: React.FC<TerminalLogConsoleProps> = ({
 
   return (
     <section
-      className="jarvis-settings-card"
+      className="calmon-settings-card"
       style={{
         padding: 0,
         height: '520px',
@@ -77,7 +77,7 @@ export const TerminalLogConsole: React.FC<TerminalLogConsoleProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Terminal size={15} color="var(--accent-color)" />
           <span
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{
               fontSize: '0.8rem',
               fontWeight: 600,
@@ -91,13 +91,13 @@ export const TerminalLogConsole: React.FC<TerminalLogConsoleProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <div className="jarvis-segmented" role="group" aria-label="Filtrar por nível de log">
+          <div className="calmon-segmented" role="group" aria-label="Filtrar por nível de log">
             {['ALL', 'INFO', 'WARNING', 'ERROR'].map((lvl) => (
               <button
                 key={lvl}
                 type="button"
                 onClick={() => setLevelFilter(lvl)}
-                className={`jarvis-segmented-btn ${levelFilter === lvl ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${levelFilter === lvl ? 'is-active' : ''}`}
                 style={{ padding: '5px 10px', fontSize: '0.74rem' }}
               >
                 {lvl === 'ALL' ? 'Todos' : lvl}
@@ -105,11 +105,11 @@ export const TerminalLogConsole: React.FC<TerminalLogConsoleProps> = ({
             ))}
           </div>
 
-          <div className="jarvis-search-box" style={{ minHeight: '34px', padding: '0 10px', width: '210px' }}>
+          <div className="calmon-search-box" style={{ minHeight: '34px', padding: '0 10px', width: '210px' }}>
             <Search size={13} />
             <input
               type="text"
-              className="jarvis-search-box__input"
+              className="calmon-search-box__input"
               placeholder="Filtrar logs..."
               aria-label="Filtrar logs por texto"
               value={searchFilter}

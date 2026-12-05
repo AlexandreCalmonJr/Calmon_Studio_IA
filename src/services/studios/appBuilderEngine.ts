@@ -91,15 +91,15 @@ export function slugifyAppName(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 42);
-  return slug || 'meu-app-jarvis';
+  return slug || 'meu-app-calmon';
 }
 
 export function buildPackageId(name: string): string {
   const clean = slugifyAppName(name)
     .replace(/-/g, '')
     .replace(/[^a-z0-9]/g, '');
-  const safeSuffix = /^[a-z]/.test(clean) ? clean : `app${clean || 'jarvis'}`;
-  return `br.jarvis.${safeSuffix.slice(0, 28)}`;
+  const safeSuffix = /^[a-z]/.test(clean) ? clean : `app${clean || 'calmon'}`;
+  return `br.calmon.${safeSuffix.slice(0, 28)}`;
 }
 
 export function detectAppPresetFromPrompt(prompt: string): AppPresetId {
@@ -272,7 +272,7 @@ export function buildInteractiveAppHtml(spec: AppBlueprintSpec): string {
   const safeTagline = escapeHtml(spec.tagline);
   const accent = /^#[0-9a-fA-F]{6}$/.test(spec.accentColor) ? spec.accentColor : '#f97316';
   const serializedConfig = JSON.stringify({
-    storageKey: `jarvis_app_${spec.slug}`,
+    storageKey: `calmon_app_${spec.slug}`,
     entityName: spec.entityName,
     entityPlural: spec.entityPlural,
     primaryMetricLabel: spec.primaryMetricLabel,
@@ -728,7 +728,7 @@ app.on('window-all-closed', () => {
         language: 'javascript',
         content: `const { contextBridge } = require('electron');
 
-contextBridge.exposeInMainWorld('jarvisDesktopApp', {
+contextBridge.exposeInMainWorld('calmonDesktopApp', {
   appName: ${JSON.stringify(spec.name)},
   platform: process.platform,
 });

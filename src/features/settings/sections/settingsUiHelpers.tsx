@@ -36,7 +36,7 @@ export function useGeneralSettings() {
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(getAccountStorageKey('jarvis_openbot_general_settings'));
+      const raw = localStorage.getItem(getAccountStorageKey('calmon_openbot_general_settings'));
       if (!raw) return;
       const parsed = JSON.parse(raw);
       setSettings((prev) => ({
@@ -73,7 +73,7 @@ export function useGeneralSettings() {
     setSettings((prev) => {
       const next = { ...prev, ...updates };
       try {
-        localStorage.setItem(getAccountStorageKey('jarvis_openbot_general_settings'), JSON.stringify(next));
+        localStorage.setItem(getAccountStorageKey('calmon_openbot_general_settings'), JSON.stringify(next));
       } catch {
         // ignore quota errors
       }
@@ -95,9 +95,9 @@ export const renderSettingToggle = (
     aria-checked={checked}
     aria-label={ariaLabel}
     onClick={onToggle}
-    className={`jarvis-switch ${checked ? 'is-checked' : ''}`}
+    className={`calmon-switch ${checked ? 'is-checked' : ''}`}
   >
-    <span className="jarvis-switch__thumb" />
+    <span className="calmon-switch__thumb" />
   </button>
 );
 

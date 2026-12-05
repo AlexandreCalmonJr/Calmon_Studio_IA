@@ -692,7 +692,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '16px 16px calc(16px + var(--jarvis-dock-clearance, 0px))',
+          padding: '16px 16px calc(16px + var(--calmon-dock-clearance, 0px))',
           display: 'flex',
           flexDirection: 'column',
           gap: '16px',
@@ -717,12 +717,12 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                 <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                   Fábrica de Artefatos Reais
                 </span>
-                <div className="jarvis-segmented">
+                <div className="calmon-segmented">
                   <button
                     type="button"
                     data-testid="artifact-kind-pptx"
                     onClick={() => setGenKind('pptx')}
-                    className={`jarvis-segmented-btn ${genKind === 'pptx' ? 'is-active' : ''}`}
+                    className={`calmon-segmented-btn ${genKind === 'pptx' ? 'is-active' : ''}`}
                   >
                     Slides .PPTX
                   </button>
@@ -730,7 +730,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                     type="button"
                     data-testid="artifact-kind-pdf"
                     onClick={() => setGenKind('pdf')}
-                    className={`jarvis-segmented-btn ${genKind === 'pdf' ? 'is-active' : ''}`}
+                    className={`calmon-segmented-btn ${genKind === 'pdf' ? 'is-active' : ''}`}
                   >
                     Relatório .PDF
                   </button>
@@ -738,7 +738,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                     type="button"
                     data-testid="artifact-kind-png"
                     onClick={() => setGenKind('png')}
-                    className={`jarvis-segmented-btn ${genKind === 'png' ? 'is-active' : ''}`}
+                    className={`calmon-segmented-btn ${genKind === 'png' ? 'is-active' : ''}`}
                   >
                     Poster .PNG
                   </button>
@@ -753,7 +753,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                   value={genTopic}
                   onChange={(e) => setGenTopic(e.target.value)}
                   placeholder="Ex.: Plano Estratégico Q3 de IA Híbrida & Segurança"
-                  className="jarvis-input"
+                  className="calmon-input"
                   style={{ flex: 1, fontSize: '0.82rem', padding: '8px 10px' }}
                 />
                 <button
@@ -864,7 +864,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                     data-testid="slide-title-editor"
                     value={currentSlide.title}
                     onChange={(e) => updateSlideField(activeSlideIdx, 'title', e.target.value)}
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ fontSize: '0.82rem', padding: '7px 10px' }}
                   />
                   <input
@@ -872,7 +872,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                     aria-label="Subtítulo do slide atual"
                     value={currentSlide.subtitle || ''}
                     onChange={(e) => updateSlideField(activeSlideIdx, 'subtitle', e.target.value)}
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ fontSize: '0.78rem', padding: '6px 10px' }}
                     placeholder="Subtítulo opcional"
                   />
@@ -881,7 +881,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                     aria-label="Tópicos do slide atual"
                     value={currentSlide.bullets.join('\n')}
                     onChange={(e) => updateSlideField(activeSlideIdx, 'bullets', e.target.value)}
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ fontSize: '0.78rem', padding: '8px 10px', resize: 'vertical' }}
                   />
                 </div>
@@ -928,7 +928,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                         aria-label={`Título da seção ${idx + 1}`}
                         value={sec.heading}
                         onChange={(e) => updateSectionField(idx, 'heading', e.target.value)}
-                        className="jarvis-input"
+                        className="calmon-input"
                         style={{ fontSize: '0.86rem', fontWeight: 700, padding: '6px 9px' }}
                       />
                       <textarea
@@ -936,7 +936,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                         aria-label={`Texto da seção ${idx + 1}`}
                         value={sec.body}
                         onChange={(e) => updateSectionField(idx, 'body', e.target.value)}
-                        className="jarvis-input"
+                        className="calmon-input"
                         style={{ fontSize: '0.78rem', padding: '7px 9px', lineHeight: 1.5 }}
                       />
                       {Array.isArray(sec.highlights) && sec.highlights.length > 0 && (
@@ -1063,7 +1063,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                   setSelectedSnippet(sel);
                 }}
                 aria-label="Editor de código e texto do artefato"
-                className="jarvis-input"
+                className="calmon-input"
                 style={{
                   flex: 1,
                   minHeight: '420px',

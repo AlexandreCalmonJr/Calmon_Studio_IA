@@ -13,8 +13,8 @@ export interface CatalogAgent {
 export const ALL_26_AGENTS: CatalogAgent[] = [
   // 1. Orquestração & Planejamento
   {
-    id: 'jarvis_master',
-    role: 'jarvis_master',
+    id: 'calmon_master',
+    role: 'calmon_master',
     name: 'Calmon IA · Maestro',
     category: 'orchestration',
     categoryLabel: 'Orquestração & Governança',

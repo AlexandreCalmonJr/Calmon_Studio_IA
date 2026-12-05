@@ -6,7 +6,7 @@ import { TAB_PATHS } from '../../src/router';
 
 /**
  * Varredura profunda por página: além de abrir cada rota, clica em todas as
- * abas/sub-abas visíveis (`role=tab` e `.jarvis-subnav-btn`) e registra erros
+ * abas/sub-abas visíveis (`role=tab` e `.calmon-subnav-btn`) e registra erros
  * de render, exceções, 4xx/5xx e console por aba.
  *
  * Relatório: `test-results/frontend-tabs/tabs.json`.
@@ -110,7 +110,7 @@ test('clica em todas as abas de todas as páginas', async ({ page, request, cont
     // clique (aba ativa, painéis recolhidos, contadores). Clique via DOM evita
     // timeouts por sobreposição de header/backdrop.
     for (let guard = 0; guard < 40; guard += 1) {
-      const visibleTabs = page.locator('[role="tab"]:visible, .jarvis-subnav-btn:visible');
+      const visibleTabs = page.locator('[role="tab"]:visible, .calmon-subnav-btn:visible');
       const countNow = await visibleTabs.count();
       let index = -1;
       let label = '';

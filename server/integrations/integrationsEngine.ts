@@ -46,7 +46,7 @@ export async function inspectGitHubRepository(
 
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'jarvis-ai-hub',
+    'User-Agent': 'calmon-ai-hub',
   };
   if (token && token.trim()) {
     headers.Authorization = `Bearer ${token.trim()}`;
@@ -249,7 +249,7 @@ export async function syncFigmaDesignTokens(
   fileInput: string,
   token?: string
 ): Promise<FigmaDesignTokenPack> {
-  const fileKey = parseFigmaFileKey(fileInput) || 'JarvisDesignSystem2026';
+  const fileKey = parseFigmaFileKey(fileInput) || 'calmonDesignSystem2026';
 
   if (token && token.trim()) {
     try {
@@ -295,7 +295,7 @@ export async function syncFigmaDesignTokens(
               ? extractedColors
               : [
                   { name: 'Obsidian Canvas', hex: '#0B0D12' },
-                  { name: 'JARVIS Orange', hex: '#F97316' },
+                  { name: 'calmon Orange', hex: '#F97316' },
                 ],
           typography: [
             { name: 'Display / Título', fontFamily: 'Plus Jakarta Sans', sizePx: 28 },
@@ -317,7 +317,7 @@ export async function syncFigmaDesignTokens(
     colors: [
       { name: 'Obsidian Canvas', hex: '#0B0D12' },
       { name: 'Surface Elevated', hex: '#12161F' },
-      { name: 'JARVIS Orange', hex: '#F97316' },
+      { name: 'calmon Orange', hex: '#F97316' },
       { name: 'Amber Highlight', hex: '#FB923C' },
       { name: 'Emerald Safe', hex: '#10B981' },
     ],

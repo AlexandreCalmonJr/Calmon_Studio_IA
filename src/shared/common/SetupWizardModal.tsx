@@ -538,12 +538,12 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <Cpu size={20} color="#34d399" />
                     <span style={{ fontSize: '0.94rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      Modelos Locais Recomendados para o JARVIS
+                      Modelos Locais Recomendados para o calmon
                     </span>
                   </div>
 
                   <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: '1.5' }}>
-                    O JARVIS utiliza o modelo leve <code>llama3.2:3b</code> para triagem de tarefas e o <code>qwen2.5-coder:7b</code> para desenvolvimento de código.
+                    O calmon utiliza o modelo leve <code>llama3.2:3b</code> para triagem de tarefas e o <code>qwen2.5-coder:7b</code> para desenvolvimento de código.
                   </div>
 
                   <div
@@ -638,7 +638,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
             </div>
           )}
         {finishError && (
-          <div className="jarvis-callout jarvis-callout--danger" role="alert" style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="calmon-callout calmon-callout--danger" role="alert" style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <AlertCircle size={15} />
             <span>{finishError}</span>
           </div>

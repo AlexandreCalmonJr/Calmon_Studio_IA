@@ -49,7 +49,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="JARVIS Python 3.11 RAG & Compute Worker",
+    title="calmon Python 3.11 RAG & Compute Worker",
     version=__version__,
     description="Serviço FastAPI + LangChain/LangGraph + ChromaDB + Hardware/Voice/AST Worker.",
     lifespan=lifespan,

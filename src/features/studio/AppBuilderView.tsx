@@ -40,7 +40,7 @@ type WorkspaceInnerTab = 'preview' | 'files' | 'guide';
 type PreviewViewport = 'mobile' | 'desktop';
 
 const ACCENT_SWATCHES = [
-  { hex: '#f97316', label: 'Laranja JARVIS' },
+  { hex: '#f97316', label: 'Laranja calmon' },
   { hex: '#10b981', label: 'Esmeralda' },
   { hex: '#38bdf8', label: 'Azul Celeste' },
   { hex: '#a855f7', label: 'Violeta' },
@@ -299,7 +299,7 @@ export const AppBuilderView: React.FC = () => {
   }, [activeApp]);
 
   return (
-    <div className="jarvis-settings-container is-wide" style={{ paddingBottom: '36px' }}>
+    <div className="calmon-settings-container is-wide" style={{ paddingBottom: '36px' }}>
       <PageHeader
         icon={<AppWindow size={18} />}
         title="Construtor de Apps — Android & Windows"
@@ -309,7 +309,7 @@ export const AppBuilderView: React.FC = () => {
       <div
         role="group"
         aria-label="Selecionar plataforma do aplicativo"
-        className="jarvis-settings-tabs"
+        className="calmon-settings-tabs"
       >
         {(
           [
@@ -326,7 +326,7 @@ export const AppBuilderView: React.FC = () => {
               type="button"
               onClick={() => setTargetPlatform(opt.id)}
               aria-pressed={active}
-              className={`jarvis-settings-tab-btn ${active ? 'is-active' : ''}`}
+              className={`calmon-settings-tab-btn ${active ? 'is-active' : ''}`}
             >
               <Icon size={14} />
               <span>{opt.label}</span>
@@ -360,7 +360,7 @@ export const AppBuilderView: React.FC = () => {
             return (
               <div
                 key={preset.id}
-                className="jarvis-settings-subcard"
+                className="calmon-settings-subcard"
                 style={{
                   padding: '16px',
                   display: 'flex',
@@ -440,7 +440,7 @@ export const AppBuilderView: React.FC = () => {
       </section>
 
       {/* Criador Personalizado */}
-      <section className="jarvis-settings-card" style={{ padding: '20px 22px' }}>
+      <section className="calmon-settings-card" style={{ padding: '20px 22px' }}>
         <form onSubmit={handleGenerateCustom} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
             <div>
@@ -496,7 +496,7 @@ export const AppBuilderView: React.FC = () => {
               <input
                 id="app-builder-name"
                 type="text"
-                className="jarvis-input"
+                className="calmon-input"
                 placeholder="Ex.: Controle da Barbearia, Minhas Despesas..."
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
@@ -513,7 +513,7 @@ export const AppBuilderView: React.FC = () => {
               <input
                 id="app-builder-prompt"
                 type="text"
-                className="jarvis-input"
+                className="calmon-input"
                 placeholder="Ex.: Registrar clientes, serviço, horário e valor cobrado com soma automática"
                 value={customPrompt}
                 onChange={(e) => setCustomPrompt(e.target.value)}
@@ -596,7 +596,7 @@ export const AppBuilderView: React.FC = () => {
       {activeApp && (
         <section
           ref={studioSectionRef}
-          className="jarvis-settings-card"
+          className="calmon-settings-card"
           style={{
             padding: '0',
             overflow: 'hidden',
@@ -907,7 +907,7 @@ export const AppBuilderView: React.FC = () => {
                 }}
               >
                 <div
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{ padding: '10px', display: 'flex', flexDirection: 'column', gap: '4px' }}
                 >
                   <div
@@ -950,7 +950,7 @@ export const AppBuilderView: React.FC = () => {
 
                 {activeFile && (
                   <div
-                    className="jarvis-settings-subcard"
+                    className="calmon-settings-subcard"
                     style={{ padding: '0', overflow: 'hidden', minWidth: 0 }}
                   >
                     <div
@@ -1030,7 +1030,7 @@ export const AppBuilderView: React.FC = () => {
                   {buildSteps.map((step) => (
                     <div
                       key={step.id}
-                      className="jarvis-settings-subcard"
+                      className="calmon-settings-subcard"
                       style={{
                         padding: '16px',
                         display: 'flex',
@@ -1145,7 +1145,7 @@ export const AppBuilderView: React.FC = () => {
                       setSelectedFilePath(item.files[0]?.path || '');
                     }
                   }}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{
                     padding: '14px',
                     cursor: 'pointer',

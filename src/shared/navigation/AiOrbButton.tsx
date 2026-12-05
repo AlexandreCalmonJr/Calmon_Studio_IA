@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
-export const VOICE_HUD_TOGGLE_EVENT = 'jarvis:toggle-voice-hud';
-export const VOICE_HUD_STATE_EVENT = 'jarvis:voice-hud-state';
+export const VOICE_HUD_TOGGLE_EVENT = 'calmon:toggle-voice-hud';
+export const VOICE_HUD_STATE_EVENT = 'calmon:voice-hud-state';
 
 interface AiOrbButtonProps {
   assistantName?: string;
@@ -45,7 +45,7 @@ export const AiOrbButton: React.FC<AiOrbButtonProps> = ({
     <button
       type="button"
       onClick={handleClick}
-      className={`jarvis-ai-orb-btn ${centered ? 'jarvis-ai-orb-btn--centered' : ''} ${isActive ? 'is-active' : ''}`}
+      className={`calmon-ai-orb-btn ${centered ? 'calmon-ai-orb-btn--centered' : ''} ${isActive ? 'is-active' : ''}`}
       title={
         isActive
           ? `Voz ativa ("Ei ${assistantName}") · Clique para alternar`
@@ -54,9 +54,9 @@ export const AiOrbButton: React.FC<AiOrbButtonProps> = ({
       aria-label={`Falar com ${assistantName}`}
       aria-pressed={isActive}
     >
-      <span className="jarvis-ai-orb-ring" aria-hidden="true" />
-      <span className="jarvis-ai-orb-sphere" aria-hidden="true">
-        <span className="jarvis-ai-orb-letter">C</span>
+      <span className="calmon-ai-orb-ring" aria-hidden="true" />
+      <span className="calmon-ai-orb-sphere" aria-hidden="true">
+        <span className="calmon-ai-orb-letter">C</span>
       </span>
     </button>
   );

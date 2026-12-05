@@ -441,7 +441,7 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       res.status(404).json({ detail: 'Especialista não encontrado.' });
       return;
     }
-    if (target.role === 'jarvis_master') {
+    if (target.role === 'calmon_master') {
       res.status(400).json({
         detail: 'O Maestro Orquestrador principal não pode ser desinstalado, pois coordena o hub.',
       });

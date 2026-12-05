@@ -9,7 +9,7 @@ import { createPacksRouter } from './packsRouter.ts';
 import { serverState, sessions, users } from '../state/serverState.ts';
 
 async function withTestServer(fn: (baseUrl: string, tokens: { admin: string; auditor: string }) => Promise<void>) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-pack-updates-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-pack-updates-test-'));
   const store = createLocalSqliteBrainStore({ dataDir: tmpDir });
   const app = express();
   app.use(express.json());

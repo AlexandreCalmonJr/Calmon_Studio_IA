@@ -10,7 +10,7 @@ import {
   resolveVaultSecretPath,
 } from './vaultSecret.ts';
 
-const MANAGED_ENV_KEYS = ['JARVIS_VAULT_PIN', 'SQLITE_DATA_DIR'] as const;
+const MANAGED_ENV_KEYS = ['calmon_VAULT_PIN', 'SQLITE_DATA_DIR'] as const;
 const originalEnv = new Map<string, string | undefined>();
 
 test.before(() => {
@@ -31,16 +31,16 @@ test.after(() => {
 });
 
 function createTempDataDir(t: { after: (fn: () => void) => void }): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-vault-secret-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-vault-secret-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
-test('JARVIS_VAULT_PIN tem precedência sobre arquivo persistido', (t) => {
+test('calmon_VAULT_PIN tem precedência sobre arquivo persistido', (t) => {
   const dir = createTempDataDir(t);
   process.env.SQLITE_DATA_DIR = dir;
   fs.writeFileSync(path.join(dir, VAULT_PIN_FILE_NAME), 'pin-persistido', 'utf8');
-  process.env.JARVIS_VAULT_PIN = '  pin-do-ambiente  ';
+  process.env.calmon_VAULT_PIN = '  pin-do-ambiente  ';
 
   const result = resolveVaultSecret();
 
@@ -50,7 +50,7 @@ test('JARVIS_VAULT_PIN tem precedência sobre arquivo persistido', (t) => {
 test('Sem env, gera e persiste; segunda chamada lê o mesmo segredo', (t) => {
   const dir = createTempDataDir(t);
   process.env.SQLITE_DATA_DIR = dir;
-  delete process.env.JARVIS_VAULT_PIN;
+  delete process.env.calmon_VAULT_PIN;
 
   const first = resolveVaultSecret();
   assert.equal(first.source, 'generated');
@@ -67,7 +67,7 @@ test('Sem env, gera e persiste; segunda chamada lê o mesmo segredo', (t) => {
 test('Arquivo gerado é não vazio e o caminho respeita SQLITE_DATA_DIR', (t) => {
   const dir = createTempDataDir(t);
   process.env.SQLITE_DATA_DIR = dir;
-  delete process.env.JARVIS_VAULT_PIN;
+  delete process.env.calmon_VAULT_PIN;
 
   resolveVaultSecret();
 
@@ -78,8 +78,8 @@ test('Arquivo gerado é não vazio e o caminho respeita SQLITE_DATA_DIR', (t) =>
 });
 
 test('SQLITE_DATA_DIR com prefixo ~ é expandido para o home do usuário', () => {
-  process.env.SQLITE_DATA_DIR = '~/jarvis-vault-tilde-test';
-  const expected = path.join(os.homedir(), 'jarvis-vault-tilde-test');
+  process.env.SQLITE_DATA_DIR = '~/calmon-vault-tilde-test';
+  const expected = path.join(os.homedir(), 'calmon-vault-tilde-test');
   assert.equal(resolveVaultDataDir(), expected);
   assert.equal(resolveVaultSecretPath(), path.join(expected, VAULT_PIN_FILE_NAME));
   assert.ok(!resolveVaultDataDir().includes('~'), 'não deve criar diretório literal "~"');

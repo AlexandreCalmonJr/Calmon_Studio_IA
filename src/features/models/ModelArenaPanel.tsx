@@ -84,7 +84,7 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
     const reasoningOpen = openReasoning[side];
     return (
       <article
-        className="jarvis-settings-subcard"
+        className="calmon-settings-subcard"
         style={{
           gap: '12px',
           borderColor: isWinner ? 'var(--accent-color)' : 'var(--border-color)',
@@ -97,7 +97,7 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
               <Cpu size={14} color="var(--accent-light)" />
               <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>{label}</strong>
             </div>
-            <div className="jarvis-tabular" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+            <div className="calmon-tabular" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
               <span style={{ color: data.execution_mode === 'LOCAL' ? '#4ade80' : '#60a5fa', fontWeight: 700 }}>
                 {data.execution_mode}
               </span>{' '}
@@ -141,7 +141,7 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
 
           <div style={{ fontSize: '0.86rem', lineHeight: 1.6, color: 'var(--text-primary)' }}>
             {data.error ? (
-              <div className="jarvis-callout jarvis-callout--danger">{data.error}</div>
+              <div className="calmon-callout calmon-callout--danger">{data.error}</div>
             ) : (
               <MarkdownMessage content={data.text} />
             )}
@@ -191,11 +191,11 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
   };
 
   return (
-    <section className="jarvis-settings-card">
-      <div className="jarvis-settings-card-header">
+    <section className="calmon-settings-card">
+      <div className="calmon-settings-card-header">
         <div>
-          <h3 className="jarvis-settings-card-title">Modo Arena (Comparação A/B Lado a Lado)</h3>
-          <p className="jarvis-settings-card-desc">
+          <h3 className="calmon-settings-card-title">Modo Arena (Comparação A/B Lado a Lado)</h3>
+          <p className="calmon-settings-card-desc">
             Envie a mesma pergunta para dois modelos simultaneamente e compare velocidade, clareza e raciocínio.
           </p>
         </div>
@@ -206,7 +206,7 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
           <label style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
             <span className="user-profile-field-label">Modelo A (Esquerda)</span>
             <select
-              className="jarvis-input"
+              className="calmon-input"
               value={modelA}
               onChange={(e) => setModelA(e.target.value)}
             >
@@ -221,7 +221,7 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
           <label style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
             <span className="user-profile-field-label">Modelo B (Direita)</span>
             <select
-              className="jarvis-input"
+              className="calmon-input"
               value={modelB}
               onChange={(e) => setModelB(e.target.value)}
             >
@@ -237,7 +237,7 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
         <label style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
           <span className="user-profile-field-label">Prompt de teste</span>
           <textarea
-            className="jarvis-input"
+            className="calmon-input"
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}

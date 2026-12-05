@@ -298,7 +298,7 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
         av.mood = live?.mood || 'debating';
         av.speechBubble =
           live?.activity ||
-          (av.id === 'jarvis_master' ? 'Moderando Mesa Redonda' : 'Deliberando na Mesa Redonda');
+          (av.id === 'calmon_master' ? 'Moderando Mesa Redonda' : 'Deliberando na Mesa Redonda');
         av.bubbleTimer = 420;
         av.isLiveControlled = true;
       } else if (live && live.mood !== 'idle') {
@@ -331,7 +331,7 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
       const avatars = avatarsRef.current;
       if (next) {
         const priority = [
-          'jarvis_master',
+          'calmon_master',
           'software_architect',
           'sentinel_security',
           'cybersecurity_engineer',
@@ -347,7 +347,7 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
           av.targetX = seat.x;
           av.targetY = seat.y;
           av.mood = 'debating';
-          av.speechBubble = av.id === 'jarvis_master' ? 'Reunindo especialistas...' : 'Indo à Mesa Redonda';
+          av.speechBubble = av.id === 'calmon_master' ? 'Reunindo especialistas...' : 'Indo à Mesa Redonda';
           av.bubbleTimer = 300;
         });
       } else {
@@ -497,7 +497,7 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
       ctx.ellipse(rt.x, rt.y + 10, 62, 31, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Table top obsidian + JARVIS Orange rim
+      // Table top obsidian + calmon Orange rim
       ctx.fillStyle = '#181e2c';
       ctx.beginPath();
       ctx.ellipse(rt.x, rt.y, 64, 32, 0, 0, Math.PI * 2);
@@ -650,8 +650,8 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
         ctx.arc(3.1 + eyeShift, -5.6 - bounce, 0.6, 0, Math.PI * 2);
         ctx.fill();
 
-        // Maestro orange crown dot for jarvis_master
-        if (av.id === 'jarvis_master') {
+        // Maestro orange crown dot for calmon_master
+        if (av.id === 'calmon_master') {
           ctx.fillStyle = '#fbbf24';
           ctx.beginPath();
           ctx.moveTo(-5, -17 - bounce);
@@ -763,7 +763,7 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
             Andar Isométrico 2.5D
           </span>
           <span style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>·</span>
-          <span className="jarvis-tabular" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+          <span className="calmon-tabular" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
             {agents.length} mascotes
           </span>
           {roundtableTopic && (

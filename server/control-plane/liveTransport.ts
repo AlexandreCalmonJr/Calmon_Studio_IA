@@ -120,7 +120,7 @@ function resolveLiveCredential(
   const requestLike = {
     headers: { cookie: ctx.cookie || '' },
     secure: false,
-    jarvisUser: { username: ownerUserId },
+    calmonUser: { username: ownerUserId },
   } as unknown as Request;
   return resolveExternalCredentialForRequest(requestLike, ctx.store, ownerUserId, undefined, provider);
 }

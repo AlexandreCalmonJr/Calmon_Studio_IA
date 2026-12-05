@@ -10,7 +10,7 @@ import type {
   BrainDeploymentOptions,
   BrainMode,
   GeneratedServerArtifact,
-  JarvisBrainPack,
+  calmonBrainPack,
 } from '../brain/brainArchitectureEngine';
 
 export interface WorkspaceIndexStats {
@@ -284,12 +284,12 @@ export async function removeBrainProfileApi(id: string): Promise<BrainProfilesRe
   return data;
 }
 
-export async function exportBrainPackApi(): Promise<JarvisBrainPack> {
+export async function exportBrainPackApi(): Promise<calmonBrainPack> {
   const res = await apiFetch(`${API_BASE}/brain/export`, {
     method: 'POST',
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Falha ao exportar o pacote .jarvis-pack.');
+  if (!res.ok) throw new Error(data.error || 'Falha ao exportar o pacote .calmon-pack.');
   return data;
 }
 
@@ -303,7 +303,7 @@ export async function importBrainPackApi(pack: unknown): Promise<{
     body: JSON.stringify(pack),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Falha ao importar o pacote .jarvis-pack.');
+  if (!res.ok) throw new Error(data.error || 'Falha ao importar o pacote .calmon-pack.');
   return data;
 }
 
@@ -355,7 +355,7 @@ export async function downloadDualModeBundleZipApi(options: Partial<BrainDeploym
   const blob = await res.blob();
   const disposition = res.headers.get('Content-Disposition') || '';
   const match = disposition.match(/filename="([^"]+)"/);
-  const filename = match?.[1] || 'jarvis-brain-server.zip';
+  const filename = match?.[1] || 'calmon-brain-server.zip';
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

@@ -83,7 +83,7 @@ export const AgentActionsModal: React.FC<AgentActionsModalProps> = ({
               onClose();
               onOpenConfig();
             }}
-            className="jarvis-choice-card"
+            className="calmon-choice-card"
           >
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '4px' }}>
               <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'var(--accent-soft)', color: 'var(--accent-light)', flexShrink: 0 }}>
@@ -107,7 +107,7 @@ export const AgentActionsModal: React.FC<AgentActionsModalProps> = ({
               onClose();
               onOpenPlayground();
             }}
-            className="jarvis-choice-card"
+            className="calmon-choice-card"
           >
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '4px' }}>
               <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'var(--accent-soft)', color: 'var(--accent-light)', flexShrink: 0 }}>
@@ -131,7 +131,7 @@ export const AgentActionsModal: React.FC<AgentActionsModalProps> = ({
               onClose();
               onOpenConfig();
             }}
-            className="jarvis-choice-card"
+            className="calmon-choice-card"
           >
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '4px' }}>
               <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'var(--accent-soft)', color: 'var(--accent-light)', flexShrink: 0 }}>
@@ -156,7 +156,7 @@ export const AgentActionsModal: React.FC<AgentActionsModalProps> = ({
                 onResetToHybridDefault();
                 onClose();
               }}
-              className="jarvis-choice-card"
+              className="calmon-choice-card"
             >
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '4px' }}>
                 <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'var(--success-soft)', color: '#4ade80', flexShrink: 0 }}>

@@ -5,7 +5,7 @@
  *   1. Modo Local Sem Docker (SQLite WAL + sqlite-vec em pasta única — ideal para usuários comuns)
  *   2. Modo Docker Completo (PostgreSQL 16 + pgvector + Redis + Ollama opcional + Caddy HTTPS)
  *
- * Também centraliza a validação segura de URLs de Cérebros, portabilidade (.jarvis-pack)
+ * Também centraliza a validação segura de URLs de Cérebros, portabilidade (.calmon-pack)
  * e documentação comparativa de arquitetura e mapa completo da API /api/v1.
  */
 
@@ -47,7 +47,7 @@ export interface GeneratedServerArtifact {
   content: string;
 }
 
-export interface JarvisBrainPackAgent {
+export interface calmonBrainPackAgent {
   role: string;
   name: string;
   handle: string;
@@ -57,7 +57,7 @@ export interface JarvisBrainPackAgent {
   is_custom?: boolean;
 }
 
-export interface JarvisBrainPackSkill {
+export interface calmonBrainPackSkill {
   id: string;
   name: string;
   description: string;
@@ -66,7 +66,7 @@ export interface JarvisBrainPackSkill {
   assigned_agents?: string[];
 }
 
-export interface JarvisBrainPackWorkflow {
+export interface calmonBrainPackWorkflow {
   id: string;
   title: string;
   description: string;
@@ -76,16 +76,16 @@ export interface JarvisBrainPackWorkflow {
   edges?: unknown[];
 }
 
-export interface JarvisBrainPackKnowledge {
+export interface calmonBrainPackKnowledge {
   name: string;
   category: string;
   content: string;
   file_type?: string;
 }
 
-export interface JarvisBrainPack {
+export interface calmonBrainPack {
   schemaVersion: '1.0';
-  format: 'jarvis-brain-pack';
+  format: 'calmon-brain-pack';
   exportedAt: string;
   sourceBrain: {
     name: string;
@@ -93,10 +93,10 @@ export interface JarvisBrainPack {
     databaseEngine: string;
     version: string;
   };
-  agents: JarvisBrainPackAgent[];
-  skills: JarvisBrainPackSkill[];
-  workflows: JarvisBrainPackWorkflow[];
-  knowledge: JarvisBrainPackKnowledge[];
+  agents: calmonBrainPackAgent[];
+  skills: calmonBrainPackSkill[];
+  workflows: calmonBrainPackWorkflow[];
+  knowledge: calmonBrainPackKnowledge[];
 }
 
 export interface LanguageArchitectureRow {
@@ -124,7 +124,7 @@ export const DEFAULT_DEPLOYMENT_OPTIONS: BrainDeploymentOptions = {
   enablePythonWorker: true,
   enableGoGateway: true,
   dataDir: '~/Calmon-Brain',
-  postgresDb: 'jarvis_brain',
+  postgresDb: 'calmon_brain',
   assistantName: 'Calmon IA',
 };
 
@@ -168,8 +168,8 @@ export const UNIFIED_API_ROUTE_MAP: ApiRouteReference[] = [
   { group: 'Cérebro & Multi-Brain', method: 'GET', path: '/api/v1/brain/health', summary: 'Saúde, latência, banco, Gemini, Ollama e Redis (Docker Healthcheck)', auth: 'Público (Health)' },
   { group: 'Cérebro & Multi-Brain', method: 'GET', path: '/api/v1/brain/profiles', summary: 'Lista todos os Cérebros cadastrados (Local, Docker, Nuvem)', auth: 'JWT / Sessão' },
   { group: 'Cérebro & Multi-Brain', method: 'POST', path: '/api/v1/brain/profiles/:id/activate', summary: 'Alterna o Cérebro ativo com 1 clique', auth: 'JWT / Sessão' },
-  { group: 'Cérebro & Multi-Brain', method: 'POST', path: '/api/v1/brain/export', summary: 'Exporta pacote portátil .jarvis-pack.json (sem segredos)', auth: 'JWT / Sessão' },
-  { group: 'Cérebro & Multi-Brain', method: 'POST', path: '/api/v1/brain/import', summary: 'Importa e mescla .jarvis-pack.json (ex.: SQLite → Docker)', auth: 'JWT / Sessão' },
+  { group: 'Cérebro & Multi-Brain', method: 'POST', path: '/api/v1/brain/export', summary: 'Exporta pacote portátil .calmon-pack.json (sem segredos)', auth: 'JWT / Sessão' },
+  { group: 'Cérebro & Multi-Brain', method: 'POST', path: '/api/v1/brain/import', summary: 'Importa e mescla .calmon-pack.json (ex.: SQLite → Docker)', auth: 'JWT / Sessão' },
   { group: 'Cérebro & Multi-Brain', method: 'POST', path: '/api/v1/brain/backup', summary: 'Cria snapshot SQLite WAL consistente em disco (VACUUM INTO)', auth: 'JWT / Sessão' },
   { group: 'Cérebro & Multi-Brain', method: 'POST', path: '/api/v1/brain/bundle.zip', summary: 'Baixa o pacote poliglota (Node 22 + Python 3.11 + Go Gateway + Docker)', auth: 'JWT / Sessão' },
 
@@ -354,7 +354,7 @@ export function createDefaultBrainProfiles(currentOrigin = 'http://localhost:300
     {
       id: 'brain_remote_tailscale',
       name: 'Acesso Remoto · Tailscale / VPS HTTPS',
-      baseUrl: 'https://meu-jarvis.ts.net',
+      baseUrl: 'https://meu-calmon.ts.net',
       mode: 'cloud',
       databaseEngine: 'PostgreSQL 16 + Caddy HTTPS',
       description: 'Conecte o navegador e o App Android de qualquer lugar com túnel criptografado sem abrir portas no roteador.',
@@ -369,19 +369,19 @@ export function createDefaultBrainProfiles(currentOrigin = 'http://localhost:300
   ];
 }
 
-export function validateJarvisBrainPack(raw: unknown): {
+export function validatecalmonBrainPack(raw: unknown): {
   valid: boolean;
-  pack?: JarvisBrainPack;
+  pack?: calmonBrainPack;
   error?: string;
 } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { valid: false, error: 'Arquivo inválido: o pacote .jarvis-pack precisa ser um objeto JSON.' };
+    return { valid: false, error: 'Arquivo inválido: o pacote .calmon-pack precisa ser um objeto JSON.' };
   }
   const obj = raw as Record<string, unknown>;
-  if (obj.format !== 'jarvis-brain-pack' || obj.schemaVersion !== '1.0') {
+  if (obj.format !== 'calmon-brain-pack' || obj.schemaVersion !== '1.0') {
     return {
       valid: false,
-      error: 'Formato não reconhecido. Selecione um arquivo exportado pelo JARVIS (schemaVersion 1.0).',
+      error: 'Formato não reconhecido. Selecione um arquivo exportado pelo calmon (schemaVersion 1.0).',
     };
   }
 
@@ -390,7 +390,7 @@ export function validateJarvisBrainPack(raw: unknown): {
   const rawWorkflows = Array.isArray(obj.workflows) ? obj.workflows.slice(0, 60) : [];
   const rawKnowledge = Array.isArray(obj.knowledge) ? obj.knowledge.slice(0, 100) : [];
 
-  const agents: JarvisBrainPackAgent[] = rawAgents
+  const agents: calmonBrainPackAgent[] = rawAgents
     .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
     .map((a) => ({
       role: String(a.role || '').trim().replace(/[^a-z0-9_-]/gi, '_').slice(0, 60),
@@ -405,7 +405,7 @@ export function validateJarvisBrainPack(raw: unknown): {
     }))
     .filter((a) => a.role.length >= 2 && a.name.length >= 2);
 
-  const skills: JarvisBrainPackSkill[] = rawSkills
+  const skills: calmonBrainPackSkill[] = rawSkills
     .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
     .map((s) => ({
       id: String(s.id || `skill_imp_${Math.random().toString(36).slice(2, 8)}`).trim().slice(0, 80),
@@ -419,7 +419,7 @@ export function validateJarvisBrainPack(raw: unknown): {
     }))
     .filter((s) => s.name.length >= 2);
 
-  const workflows: JarvisBrainPackWorkflow[] = rawWorkflows
+  const workflows: calmonBrainPackWorkflow[] = rawWorkflows
     .filter((w): w is Record<string, unknown> => Boolean(w && typeof w === 'object'))
     .map((w) => ({
       id: String(w.id || `wf_imp_${Math.random().toString(36).slice(2, 8)}`).trim().slice(0, 80),
@@ -432,7 +432,7 @@ export function validateJarvisBrainPack(raw: unknown): {
     }))
     .filter((w) => w.title.length >= 2);
 
-  const knowledge: JarvisBrainPackKnowledge[] = rawKnowledge
+  const knowledge: calmonBrainPackKnowledge[] = rawKnowledge
     .filter((k): k is Record<string, unknown> => Boolean(k && typeof k === 'object'))
     .map((k) => ({
       name: String(k.name || '').trim().slice(0, 120),
@@ -451,7 +451,7 @@ export function validateJarvisBrainPack(raw: unknown): {
     valid: true,
     pack: {
       schemaVersion: '1.0',
-      format: 'jarvis-brain-pack',
+      format: 'calmon-brain-pack',
       exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
       sourceBrain: {
         name: String(src.name || 'Cérebro Importado').trim().slice(0, 80),
@@ -468,12 +468,12 @@ export function validateJarvisBrainPack(raw: unknown): {
 }
 
 function sanitizeDbName(name: string): string {
-  const clean = String(name || 'jarvis_brain')
+  const clean = String(name || 'calmon_brain')
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, '_')
     .replace(/^_+/, '')
     .slice(0, 40);
-  return clean || 'jarvis_brain';
+  return clean || 'calmon_brain';
 }
 
 /**
@@ -496,72 +496,72 @@ export function buildDualModeServerArtifacts(
   const ollamaBlock = opts.enableOllama
     ? `
   # Motor local opcional de modelos privados (ativar com: docker compose --profile local-ai up -d)
-  jarvis-ollama:
+  calmon-ollama:
     image: ollama/ollama:latest
-    container_name: jarvis-ollama
+    container_name: calmon-ollama
     profiles: ["local-ai"]
     restart: unless-stopped
     ports:
       - "11434:11434"
     volumes:
-      - jarvis_ollama_models:/root/.ollama
+      - calmon_ollama_models:/root/.ollama
 `
     : '';
 
   const gatewayBlock = opts.enableRemoteGateway
     ? `
   # Proxy HTTPS automático para acesso remoto seguro do App Android (ativar com: --profile remote)
-  jarvis-gateway:
+  calmon-gateway:
     image: caddy:2-alpine
-    container_name: jarvis-gateway
+    container_name: calmon-gateway
     profiles: ["remote"]
     restart: unless-stopped
     depends_on:
-      - jarvis-brain-api
+      - calmon-brain-api
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - jarvis_caddy_data:/data
-      - jarvis_caddy_config:/config
+      - calmon_caddy_data:/data
+      - calmon_caddy_config:/config
 `
     : '';
 
   const pythonWorkerBlock = opts.enablePythonWorker
     ? `
   # Worker Python 3.11 para RAG híbrido FTS5+vetores, extração Hermes e automações (--profile python-worker)
-  jarvis-python-worker:
+  calmon-python-worker:
     build:
       context: ./services/python-worker
       dockerfile: Dockerfile
-    container_name: jarvis-python-worker
+    container_name: calmon-python-worker
     profiles: ["python-worker"]
     restart: unless-stopped
     environment:
-      - BRAIN_API_URL=http://jarvis-brain-api:3000
-      - REDIS_URL=redis://jarvis-brain-redis:6379
+      - BRAIN_API_URL=http://calmon-brain-api:3000
+      - REDIS_URL=redis://calmon-brain-redis:6379
     volumes:
-      - jarvis_brain_storage:/app/storage:ro
+      - calmon_brain_storage:/app/storage:ro
 `
     : '';
 
   const goGatewayBlock = opts.enableGoGateway
     ? `
   # Serviço Go (Edge Gateway + WebSockets + Crawler Concorrente) (--profile go-gateway)
-  jarvis-go-gateway:
+  calmon-go-gateway:
     build:
       context: ./services/go-gateway
       dockerfile: Dockerfile
-    container_name: jarvis-go-gateway
+    container_name: calmon-go-gateway
     profiles: ["go-gateway"]
     restart: unless-stopped
     depends_on:
-      - jarvis-brain-api
+      - calmon-brain-api
     ports:
       - "\${GO_GATEWAY_PORT:-8080}:8080"
     environment:
-      - UPSTREAM_BRAIN_URL=http://jarvis-brain-api:3000
+      - UPSTREAM_BRAIN_URL=http://calmon-brain-api:3000
       - GATEWAY_PORT=8080
       - RATE_LIMIT_RPS=40
       - INTERNAL_GATEWAY_TOKEN=\${INTERNAL_GATEWAY_TOKEN:-}
@@ -574,8 +574,8 @@ export function buildDualModeServerArtifacts(
     : '';
 
   const extraVolumes = [
-    opts.enableOllama ? '  jarvis_ollama_models:' : '',
-    opts.enableRemoteGateway ? '  jarvis_caddy_data:\n  jarvis_caddy_config:' : '',
+    opts.enableOllama ? '  calmon_ollama_models:' : '',
+    opts.enableRemoteGateway ? '  calmon_caddy_data:\n  calmon_caddy_config:' : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -586,11 +586,11 @@ export function buildDualModeServerArtifacts(
 # Com HTTPS remoto (Caddy):     docker compose --profile remote up -d
 
 services:
-  jarvis-brain-api:
+  calmon-brain-api:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: jarvis-brain-api
+    container_name: calmon-brain-api
     restart: unless-stopped
     ports:
       - "\${PORT:-${opts.port}}:3000"
@@ -600,49 +600,49 @@ services:
       - BRAIN_MODE=docker_postgres
       - BRAIN_NAME=\${BRAIN_NAME:-${opts.brainName}}
       - ASSISTANT_NAME=\${ASSISTANT_NAME:-${opts.assistantName}}
-      - DATABASE_URL=postgresql://\${POSTGRES_USER:-jarvis}:\${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@jarvis-brain-db:5432/\${POSTGRES_DB:-${opts.postgresDb}}
-      - REDIS_URL=redis://jarvis-brain-redis:6379
+      - DATABASE_URL=postgresql://\${POSTGRES_USER:-calmon}:\${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@calmon-brain-db:5432/\${POSTGRES_DB:-${opts.postgresDb}}
+      - REDIS_URL=redis://calmon-brain-redis:6379
       - GEMINI_API_KEY=\${GEMINI_API_KEY:-}
       - GITHUB_TOKEN=\${GITHUB_TOKEN:-}
-      - OLLAMA_HOST=\${OLLAMA_HOST:-http://jarvis-ollama:11434}
+      - OLLAMA_HOST=\${OLLAMA_HOST:-http://calmon-ollama:11434}
       - JWT_SECRET=\${JWT_SECRET:?Defina JWT_SECRET no .env}
       - MDNS_ENABLED=true
     depends_on:
-      jarvis-brain-db:
+      calmon-brain-db:
         condition: service_healthy
-      jarvis-brain-redis:
+      calmon-brain-redis:
         condition: service_healthy
     volumes:
-      - jarvis_brain_storage:/app/storage
+      - calmon_brain_storage:/app/storage
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/v1/brain/health"]
       interval: 20s
       timeout: 5s
       retries: 3
 
-  jarvis-brain-db:
+  calmon-brain-db:
     image: pgvector/pgvector:pg16
-    container_name: jarvis-brain-db
+    container_name: calmon-brain-db
     restart: unless-stopped
     environment:
-      - POSTGRES_USER=\${POSTGRES_USER:-jarvis}
+      - POSTGRES_USER=\${POSTGRES_USER:-calmon}
       - POSTGRES_PASSWORD=\${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
       - POSTGRES_DB=\${POSTGRES_DB:-${opts.postgresDb}}
     volumes:
-      - jarvis_pg_data:/var/lib/postgresql/data
+      - calmon_pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \${POSTGRES_USER:-jarvis} -d \${POSTGRES_DB:-${opts.postgresDb}}"]
+      test: ["CMD-SHELL", "pg_isready -U \${POSTGRES_USER:-calmon} -d \${POSTGRES_DB:-${opts.postgresDb}}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  jarvis-brain-redis:
+  calmon-brain-redis:
     image: redis:7-alpine
-    container_name: jarvis-brain-redis
+    container_name: calmon-brain-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
-      - jarvis_redis_data:/data
+      - calmon_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -650,9 +650,9 @@ services:
       retries: 5
 ${ollamaBlock}${gatewayBlock}${pythonWorkerBlock}${goGatewayBlock}
 volumes:
-  jarvis_brain_storage:
-  jarvis_pg_data:
-  jarvis_redis_data:
+  calmon_brain_storage:
+  calmon_pg_data:
+  calmon_redis_data:
 ${extraVolumes}
 `;
 
@@ -704,7 +704,7 @@ SQLITE_DATA_DIR=${opts.dataDir}
 SQLITE_DB_PATH=${opts.dataDir}/brain.db
 
 # Modo Docker (PostgreSQL + pgvector + Redis)
-POSTGRES_USER=jarvis
+POSTGRES_USER=calmon
 POSTGRES_PASSWORD=
 POSTGRES_DB=${opts.postgresDb}
 DATABASE_URL=
@@ -720,7 +720,7 @@ OLLAMA_HOST=http://127.0.0.1:11434
 `;
 
   const drizzleSchema = `/**
- * Modelagem de Dados Unificada — JARVIS Brain (SQLite Local & PostgreSQL Docker)
+ * Modelagem de Dados Unificada — calmon Brain (SQLite Local & PostgreSQL Docker)
  *
  * Mantém o mesmo contrato de entidades nos dois motores:
  *   - Modo Comum (Sem Docker): SQLite WAL + sqlite-vec
@@ -920,7 +920,7 @@ export function resolveBrainDriverFromEnv(env = process.env): ActiveBrainDriverI
     return {
       mode: 'docker_postgres',
       engine: 'PostgreSQL 16 + pgvector',
-      location: 'Container Docker (jarvis-brain-db:5432)',
+      location: 'Container Docker (calmon-brain-db:5432)',
       vectorSupport: 'pgvector HNSW',
       queueBackend: env.REDIS_URL ? 'Redis 7' : 'In-Memory Queue',
     };
@@ -960,10 +960,10 @@ export SQLITE_DATA_DIR="$DATA_DIR"
 export PORT="\${PORT:-${opts.port}}"
 
 echo "============================================================"
-echo "  JARVIS Brain · Modo Local (Sem Docker)"
+echo "  calmon Brain · Modo Local (Sem Docker)"
 echo "  Banco de dados: $DATA_DIR/brain.db (SQLite WAL)"
 echo "  URL Local:      http://localhost:$PORT"
-echo "  mDNS Wi-Fi:     _jarvis-brain._tcp.local"
+echo "  mDNS Wi-Fi:     _calmon-brain._tcp.local"
 echo "============================================================"
 
 npm install --no-audit --no-fund
@@ -978,7 +978,7 @@ npm run dev
 
 seu-cerebro.exemplo.com {
   encode zstd gzip
-  reverse_proxy jarvis-brain-api:3000 {
+  reverse_proxy calmon-brain-api:3000 {
     flush_interval -1
   }
 }
@@ -994,7 +994,7 @@ Este pacote permite rodar o **Cérebro do Calmon Studio** exatamente do jeito qu
 Ideal para quem quer instalar rápido no próprio notebook ou PC sem configurar contêineres.
 
 - **Banco de Dados**: SQLite em modo WAL + \`sqlite-vec\` salvo em pasta única (\`${opts.dataDir}/brain.db\`).
-- **Backup fácil**: basta copiar a pasta \`${opts.dataDir}\` ou clicar em **Exportar .jarvis-pack** no Hub.
+- **Backup fácil**: basta copiar a pasta \`${opts.dataDir}\` ou clicar em **Exportar .calmon-pack** no Hub.
 - **Como iniciar**:
   \`\`\`bash
   cp .env.example .env
@@ -1008,11 +1008,11 @@ Ideal para quem quer instalar rápido no próprio notebook ou PC sem configurar 
 Ideal para rodar em um Mini PC, NAS, servidor doméstico ou VPS com alta escala e fila assíncrona.
 
 - **Serviços incluídos**:
-  1. \`jarvis-brain-api\` — API TypeScript + SSE/WebSocket (porta \`${opts.port}\`)
-  2. \`jarvis-brain-db\` — **PostgreSQL 16 + pgvector**
-  3. \`jarvis-brain-redis\` — Fila de jobs, fluxos agendados e cache rápido
-  4. \`jarvis-ollama\` *(opcional \`--profile local-ai\`)* — Modelos privados 100% offline
-  5. \`jarvis-gateway\` *(opcional \`--profile remote\`)* — HTTPS automático com Caddy
+  1. \`calmon-brain-api\` — API TypeScript + SSE/WebSocket (porta \`${opts.port}\`)
+  2. \`calmon-brain-db\` — **PostgreSQL 16 + pgvector**
+  3. \`calmon-brain-redis\` — Fila de jobs, fluxos agendados e cache rápido
+  4. \`calmon-ollama\` *(opcional \`--profile local-ai\`)* — Modelos privados 100% offline
+  5. \`calmon-gateway\` *(opcional \`--profile remote\`)* — HTTPS automático com Caddy
 - **Como iniciar**:
   \`\`\`bash
   cp .env.example .env
@@ -1027,10 +1027,10 @@ Ideal para rodar em um Mini PC, NAS, servidor doméstico ou VPS com alta escala 
 ## Conectando Múltiplos Cérebros (Web + App Android)
 1. No Hub Web ou no App Android, abra **Cérebros & Servidor**.
 2. Cadastre quantos cérebros quiser (*Notebook Local*, *Casa Docker*, *Escritório HTTPS*).
-3. Alterne entre eles com **1 clique** — ou migre seus agentes, habilidades, fluxos e memória do **SQLite Local → Docker PostgreSQL** usando **Exportar / Importar \`.jarvis-pack.json\`**.
+3. Alterne entre eles com **1 clique** — ou migre seus agentes, habilidades, fluxos e memória do **SQLite Local → Docker PostgreSQL** usando **Exportar / Importar \`.calmon-pack.json\`**.
 `;
 
-  const goMod = `module jarvis-go-gateway
+  const goMod = `module calmon-go-gateway
 
 go 1.23
 `;
@@ -1139,7 +1139,7 @@ func main() {
 	}
 	upstreamRaw := os.Getenv("UPSTREAM_BRAIN_URL")
 	if upstreamRaw == "" {
-		upstreamRaw = "http://jarvis-brain-api:${opts.port}"
+		upstreamRaw = "http://calmon-brain-api:${opts.port}"
 	}
 	upstream, err := url.Parse(upstreamRaw)
 	if err != nil {
@@ -1157,7 +1157,7 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status":         "online",
-			"service":        "jarvis-go-gateway",
+			"service":        "calmon-go-gateway",
 			"brain_name":     "${opts.brainName}",
 			"upstream":       upstream.String(),
 			"uptime_seconds": int(time.Since(startedAt).Seconds()),
@@ -1199,7 +1199,7 @@ func main() {
 				ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 				defer cancel()
 				hReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
-				hReq.Header.Set("User-Agent", "JARVIS-Go-Crawler/1.0")
+				hReq.Header.Set("User-Agent", "calmon-Go-Crawler/1.0")
 				resp, err := client.Do(hReq)
 				if err != nil {
 					results[i] = crawlItem{URL: target, Error: err.Error(), DurationMs: time.Since(t0).Milliseconds()}
@@ -1238,7 +1238,7 @@ func main() {
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	log.Printf("[JARVIS Go Gateway] ouvindo na porta %s -> %s", port, upstream.String())
+	log.Printf("[calmon Go Gateway] ouvindo na porta %s -> %s", port, upstream.String())
 	log.Fatal(srv.ListenAndServe())
 }
 `;
@@ -1248,14 +1248,14 @@ FROM golang:1.23-alpine AS builder
 WORKDIR /src
 COPY go.mod ./
 COPY main.go ./
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/jarvis-go-gateway .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/calmon-go-gateway .
 
 FROM alpine:3.20
-RUN adduser -D -H -u 10001 jarvis && apk add --no-cache ca-certificates wget
-COPY --from=builder /out/jarvis-go-gateway /usr/local/bin/jarvis-go-gateway
-USER jarvis
+RUN adduser -D -H -u 10001 calmon && apk add --no-cache ca-certificates wget
+COPY --from=builder /out/calmon-go-gateway /usr/local/bin/calmon-go-gateway
+USER calmon
 EXPOSE 8080
-CMD ["/usr/local/bin/jarvis-go-gateway"]
+CMD ["/usr/local/bin/calmon-go-gateway"]
 `;
 
   const pythonRequirements = `# Calmon Studio — Worker Python 3.11 (FastAPI + LangChain/LangGraph + OpenClaw Vector Store)
@@ -1285,8 +1285,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
-RUN useradd -m -u 10001 jarvis && mkdir -p /app/chroma_data && chown -R jarvis:jarvis /app
-USER jarvis
+RUN useradd -m -u 10001 calmon && mkdir -p /app/chroma_data && chown -R calmon:calmon /app
+USER calmon
 EXPOSE 8001
 HEALTHCHECK --interval=20s --timeout=5s --start-period=15s --retries=3 CMD curl -fsS http://127.0.0.1:8001/health || exit 1
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001"]
@@ -1296,7 +1296,7 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001"]
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-app = FastAPI(title="JARVIS Python RAG Worker", version="2.0.0")
+app = FastAPI(title="calmon Python RAG Worker", version="2.0.0")
 
 class RagQuery(BaseModel):
     query: str
@@ -1307,7 +1307,7 @@ class RagQuery(BaseModel):
 def health():
     return {
         "status": "online",
-        "service": "jarvis-python-worker",
+        "service": "calmon-python-worker",
         "engine": "fastapi+langgraph+chromadb+sqlalchemy",
         "openclaw_compatible": True,
     }

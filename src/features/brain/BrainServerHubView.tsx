@@ -152,7 +152,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
   const [newDescription, setNewDescription] = useState<string>('');
   const [addingBrain, setAddingBrain] = useState<boolean>(false);
 
-  // Migração .jarvis-pack & Backup SQLite
+  // Migração .calmon-pack & Backup SQLite
   const [exportingPack, setExportingPack] = useState<boolean>(false);
   const [importingPack, setImportingPack] = useState<boolean>(false);
   const [creatingBackup, setCreatingBackup] = useState<boolean>(false);
@@ -352,7 +352,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
       const res = await activateBrainProfileApi(profile.id);
       setProfiles(res.profiles);
       setActiveProfileId(res.activeProfileId);
-      emitAppEvent('jarvis:brain-switched', {
+      emitAppEvent('calmon:brain-switched', {
         id: res.active.id,
         name: res.active.name,
         mode: res.active.mode,
@@ -432,7 +432,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `jarvis-brain-pack-${new Date().toISOString().slice(0, 10)}.jarvis-pack.json`;
+      a.download = `calmon-brain-pack-${new Date().toISOString().slice(0, 10)}.calmon-pack.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -459,7 +459,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
       notify(res.message, 'success');
       await loadAllBrainState();
     } catch (err: any) {
-      notify(err?.message || 'Arquivo .jarvis-pack inválido ou corrompido.', 'error');
+      notify(err?.message || 'Arquivo .calmon-pack inválido ou corrompido.', 'error');
     } finally {
       setImportingPack(false);
       if (packInputRef.current) {
@@ -494,10 +494,10 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
   };
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       {/* Hero Header Horizontal */}
       <section
-        className="jarvis-settings-card"
+        className="calmon-settings-card"
         style={{
           padding: 'var(--card-padding)',
           display: 'flex',
@@ -768,7 +768,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
         <BrainMcpPanel onMutated={() => void loadAllBrainState()} />
       )}
 
-      {/* ABA 1: GERENCIADOR MULTI-CÉREBROS + MIGRAÇÃO .jarvis-pack */}
+      {/* ABA 1: GERENCIADOR MULTI-CÉREBROS + MIGRAÇÃO .calmon-pack */}
       {activeTab === 'multi_brain' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
           {/* Resumo do Cérebro Ativo */}
@@ -779,7 +779,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
               gap: '12px',
             }}
           >
-            <div className="jarvis-settings-card" style={{ padding: '16px', gap: '6px' }}>
+            <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
                 <Activity size={14} color="#6ee7b7" />
                 <span>Cérebro Conectado Agora</span>
@@ -792,7 +792,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
               </div>
             </div>
 
-            <div className="jarvis-settings-card" style={{ padding: '16px', gap: '6px' }}>
+            <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
                 <Database size={14} color="var(--accent-light)" />
                 <span>Motor de Banco &amp; Vetores</span>
@@ -817,7 +817,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
               </div>
             </div>
 
-            <div className="jarvis-settings-card" style={{ padding: '16px', gap: '6px' }}>
+            <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
                 <Cpu size={14} color="#93c5fd" />
                 <span>Memória Sincronizada</span>
@@ -832,13 +832,13 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
               </div>
             </div>
 
-            <div className="jarvis-settings-card" style={{ padding: '16px', gap: '6px' }}>
+            <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
                 <Radio size={14} color="#c084fc" />
                 <span>Descoberta Local (mDNS)</span>
               </div>
               <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                {brainInfo?.mdns_service || '_jarvis-brain._tcp.local'}
+                {brainInfo?.mdns_service || '_calmon-brain._tcp.local'}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                 App Android encontra seu PC ou Docker no Wi-Fi automaticamente
@@ -856,7 +856,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
             }}
           >
             {/* Lista de Cérebros Registrados */}
-            <section className="jarvis-settings-card" style={{ padding: '22px', gap: '14px' }}>
+            <section className="calmon-settings-card" style={{ padding: '22px', gap: '14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
@@ -895,7 +895,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                   return (
                     <div
                       key={profile.id}
-                      className="jarvis-settings-subcard"
+                      className="calmon-settings-subcard"
                       style={{
                         padding: '14px',
                         gap: '10px',
@@ -1012,15 +1012,15 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
               </div>
             </section>
 
-            {/* Coluna Direita: Conectar Novo Cérebro + Portabilidade .jarvis-pack */}
+            {/* Coluna Direita: Conectar Novo Cérebro + Portabilidade .calmon-pack */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <form onSubmit={handleAddProfile} className="jarvis-settings-card" style={{ padding: '22px', gap: '12px' }}>
+              <form onSubmit={handleAddProfile} className="calmon-settings-card" style={{ padding: '22px', gap: '12px' }}>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                     Conectar Novo Cérebro (PC, Docker ou VPS)
                   </h2>
                   <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                    Subiu o JARVIS em um Docker na sua máquina, Mini PC ou servidor? Adicione abaixo para alternar quando quiser.
+                    Subiu o calmon em um Docker na sua máquina, Mini PC ou servidor? Adicione abaixo para alternar quando quiser.
                   </p>
                 </div>
 
@@ -1028,7 +1028,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                   <span>Nome amigável</span>
                   <input
                     type="text"
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="Ex.: Meu Docker no Escritório"
@@ -1040,10 +1040,10 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                   <span>Endereço do servidor (LAN/mDNS ou HTTPS)</span>
                   <input
                     type="text"
-                    className="jarvis-input"
+                    className="calmon-input"
                     value={newUrl}
                     onChange={(e) => setNewUrl(e.target.value)}
-                    placeholder="Ex.: http://192.168.1.90:3000 ou https://jarvis.meudominio.com"
+                    placeholder="Ex.: http://192.168.1.90:3000 ou https://calmon.meudominio.com"
                     aria-label="Endereço URL do novo Cérebro"
                   />
                 </label>
@@ -1052,7 +1052,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                   <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                     <span>Tipo de Cérebro</span>
                     <select
-                      className="jarvis-input"
+                      className="calmon-input"
                       value={newMode}
                       onChange={(e) => setNewMode(e.target.value as BrainMode)}
                       aria-label="Tipo de Cérebro"
@@ -1067,7 +1067,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                     <span>Nota opcional</span>
                     <input
                       type="text"
-                      className="jarvis-input"
+                      className="calmon-input"
                       value={newDescription}
                       onChange={(e) => setNewDescription(e.target.value)}
                       placeholder="Ex.: Com GPU RTX para Ollama"
@@ -1082,13 +1082,13 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                 </button>
               </form>
 
-              {/* Portabilidade e Migração .jarvis-pack */}
-              <section className="jarvis-settings-card" style={{ padding: '22px', gap: '12px' }}>
+              {/* Portabilidade e Migração .calmon-pack */}
+              <section className="calmon-settings-card" style={{ padding: '22px', gap: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <ShieldCheck size={18} color="#6ee7b7" />
                   <div>
                     <h2 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      Migração &amp; Backup Portátil (.jarvis-pack)
+                      Migração &amp; Backup Portátil (.calmon-pack)
                     </h2>
                     <p style={{ margin: '2px 0 0', fontSize: '0.79rem', color: 'var(--text-secondary)' }}>
                       Evoluiu do modo Local (SQLite) para Docker (PostgreSQL)? Leve todos os seus agentes, habilidades, fluxos e documentos sem perder nada — chaves de API nunca são exportadas.
@@ -1114,7 +1114,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                     className="btn btn-secondary btn-sm"
                   >
                     {exportingPack ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
-                    <span>Exportar .jarvis-pack.json</span>
+                    <span>Exportar .calmon-pack.json</span>
                   </button>
 
                   <button
@@ -1124,12 +1124,12 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                     className="btn btn-secondary btn-sm"
                   >
                     {importingPack ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
-                    <span>Importar .jarvis-pack.json</span>
+                    <span>Importar .calmon-pack.json</span>
                   </button>
                   <input
                     ref={packInputRef}
                     type="file"
-                    accept=".json,.jarvis-pack.json"
+                    accept=".json,.calmon-pack.json"
                     onChange={(e) => void handleImportPackFile(e)}
                     style={{ display: 'none' }}
                   />

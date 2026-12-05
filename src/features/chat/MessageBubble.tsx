@@ -110,7 +110,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
   onSwitchBranch,
   onInspectCitation,
 }) => {
-  const isJarvis = message.sender === 'jarvis';
+  const iscalmon = message.sender === 'calmon';
   const [showReasoning, setShowReasoning] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const speechAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -127,12 +127,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
   const userProfile = getUserProfile();
   const { assistantName } = useAssistantIdentity();
   const activeAgentMeta = task?.agent_meta;
-  const isSpecialistResponse = Boolean(activeAgentMeta && activeAgentMeta.role && activeAgentMeta.role !== 'jarvis_master');
+  const isSpecialistResponse = Boolean(activeAgentMeta && activeAgentMeta.role && activeAgentMeta.role !== 'calmon_master');
   const speakerLabel = isSpecialistResponse
     ? `${activeAgentMeta?.proper_name || activeAgentMeta?.name} · ${activeAgentMeta?.name}`
     : assistantName;
   const speakerMascot =
-    activeAgentMeta?.mascot || getDefaultMascotForRole(activeAgentMeta?.role || 'jarvis_master');
+    activeAgentMeta?.mascot || getDefaultMascotForRole(activeAgentMeta?.role || 'calmon_master');
 
   useEffect(() => {
     return () => {
@@ -147,7 +147,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
   useEffect(() => {
     let active = true;
-    if (!isJarvis || !task?.task_id) {
+    if (!iscalmon || !task?.task_id) {
       setInferenceRecords([]);
       return () => { active = false; };
     }
@@ -159,7 +159,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
         if (active) console.warn('Não foi possível carregar avaliações da inferência:', error);
       });
     return () => { active = false; };
-  }, [isJarvis, task?.task_id]);
+  }, [iscalmon, task?.task_id]);
 
   const handleInferenceRating = async (inferenceId: string, rating: number) => {
     setFeedbackLoadingId(inferenceId);
@@ -176,7 +176,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
     }
   };
 
-  const parsedJson = isJarvis ? parseJsonPayload(message.text) : null;
+  const parsedJson = iscalmon ? parseJsonPayload(message.text) : null;
   const displayText = parsedJson?.chat_response || message.text;
   const agentMode = parsedJson?.active_agent_mode;
 
@@ -258,9 +258,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
       await distillToBrain({
         prompt: task?.plan_steps?.[0] || `Insight de ${speakerLabel}`,
         answer: displayText,
-        agent_role: activeAgentMeta?.role || 'jarvis_master',
+        agent_role: activeAgentMeta?.role || 'calmon_master',
         agent_name: activeAgentMeta?.proper_name || assistantName,
-        layer: activeAgentMeta?.role && activeAgentMeta.role !== 'jarvis_master' ? 'agent' : 'private',
+        layer: activeAgentMeta?.role && activeAgentMeta.role !== 'calmon_master' ? 'agent' : 'private',
         sources: task?.sources,
       });
       setSavedToBrain(true);
@@ -344,7 +344,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
     return null;
   };
 
-  const artifact = isJarvis ? extractArtifactInfo() : null;
+  const artifact = iscalmon ? extractArtifactInfo() : null;
 
   const extractProjectSlug = (): string | null => {
     if (parsedJson?.project_id) return parsedJson.project_id;
@@ -355,7 +355,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
     if (match) return match[1];
     return null;
   };
-  const projectSlug = isJarvis ? extractProjectSlug() : null;
+  const projectSlug = iscalmon ? extractProjectSlug() : null;
 
   const handleOpenFolder = async (slug: string) => {
     try {
@@ -370,14 +370,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
       style={{
         display: 'flex',
         gap: '12px',
-        alignSelf: isJarvis ? 'flex-start' : 'flex-end',
-        maxWidth: isJarvis ? '94%' : '80%',
-        width: isJarvis ? '100%' : 'fit-content',
-        marginLeft: isJarvis ? '0' : 'auto',
+        alignSelf: iscalmon ? 'flex-start' : 'flex-end',
+        maxWidth: iscalmon ? '94%' : '80%',
+        width: iscalmon ? '100%' : 'fit-content',
+        marginLeft: iscalmon ? '0' : 'auto',
         animation: 'fadeIn 0.25s ease-out',
       }}
     >
-      {isJarvis && (
+      {iscalmon && (
         <div style={{ flexShrink: 0, marginTop: '2px' }}>
           <MascotAvatar mascot={speakerMascot} size={32} />
         </div>
@@ -385,11 +385,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
       <div
         style={{
-          flex: isJarvis ? 1 : 'initial',
+          flex: iscalmon ? 1 : 'initial',
           display: 'flex',
           flexDirection: 'column',
-          alignItems: isJarvis ? 'flex-start' : 'flex-end',
-          width: isJarvis ? '100%' : 'fit-content',
+          alignItems: iscalmon ? 'flex-start' : 'flex-end',
+          width: iscalmon ? '100%' : 'fit-content',
         }}
       >
         {/* Meta Header */}
@@ -402,11 +402,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
             marginBottom: '6px',
             fontSize: '0.74rem',
             color: 'var(--text-muted)',
-            justifyContent: isJarvis ? 'flex-start' : 'flex-end',
+            justifyContent: iscalmon ? 'flex-start' : 'flex-end',
             width: '100%',
           }}
         >
-          {isJarvis ? (
+          {iscalmon ? (
             <>
               <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{speakerLabel}</span>
               {task?.execution_mode && (
@@ -449,7 +449,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               {typeof task?.latency_ms === 'number' && task.latency_ms > 0 && (
                 <>
                   <span>·</span>
-                  <span className="jarvis-tabular">{task.latency_ms} ms</span>
+                  <span className="calmon-tabular">{task.latency_ms} ms</span>
                 </>
               )}
               <span>·</span>
@@ -499,18 +499,18 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
         {/* Message Bubble Card */}
         <div
-          className={!isJarvis ? 'openbot-coral-bubble' : ''}
+          className={!iscalmon ? 'openbot-coral-bubble' : ''}
           style={{
-            backgroundColor: isJarvis ? 'transparent' : 'var(--accent-color)',
-            color: isJarvis ? 'var(--text-primary)' : '#ffffff',
-            padding: isJarvis ? '2px 0 8px 0' : '11px 16px',
-            borderRadius: isJarvis ? '0' : '14px 14px 4px 14px',
-            width: isJarvis ? '100%' : 'fit-content',
+            backgroundColor: iscalmon ? 'transparent' : 'var(--accent-color)',
+            color: iscalmon ? 'var(--text-primary)' : '#ffffff',
+            padding: iscalmon ? '2px 0 8px 0' : '11px 16px',
+            borderRadius: iscalmon ? '0' : '14px 14px 4px 14px',
+            width: iscalmon ? '100%' : 'fit-content',
             maxWidth: '100%',
           }}
         >
           {/* Aviso explícito de fallback ou remapeamento de modelo (sempre visível fora da gaveta) */}
-          {isJarvis && task && (task.fallback_occurred || task.routing_note) && (
+          {iscalmon && task && (task.fallback_occurred || task.routing_note) && (
             <div
               data-testid="message-fallback-notice"
               role="status"
@@ -561,7 +561,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           )}
 
           {/* Gaveta expansível "Ver raciocínio" (estilo DeepSeek) & Etapas */}
-          {isJarvis &&
+          {iscalmon &&
             task &&
             (task.reasoning ||
               task.routing_note ||
@@ -589,12 +589,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   <Brain size={12} color="var(--accent-light)" />
                   <span>{showReasoning ? 'Ocultar raciocínio' : 'Ver raciocínio'}</span>
                   {typeof task.latency_ms === 'number' && task.latency_ms > 0 && (
-                    <span className="jarvis-tabular tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                    <span className="calmon-tabular tabular-nums" style={{ color: 'var(--text-muted)' }}>
                       · {(task.latency_ms / 1000).toFixed(1)}s
                     </span>
                   )}
                   {task.plan_steps && task.plan_steps.length > 0 && (
-                    <span className="jarvis-tabular tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                    <span className="calmon-tabular tabular-nums" style={{ color: 'var(--text-muted)' }}>
                       · {task.plan_steps.length} etapas
                     </span>
                   )}
@@ -747,12 +747,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           {/* Texto Principal da Mensagem com Detecção de Thinking e Markdown */}
           <div
             style={{
-              fontSize: isJarvis ? '0.90rem' : '0.92rem',
-              lineHeight: isJarvis ? '1.65' : '1.55',
+              fontSize: iscalmon ? '0.90rem' : '0.92rem',
+              lineHeight: iscalmon ? '1.65' : '1.55',
               wordBreak: 'break-word',
             }}
           >
-            {isJarvis ? (
+            {iscalmon ? (
               (!displayText || displayText.trim() === '') ? (
                 <div
                   style={{
@@ -812,7 +812,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           </div>
 
           {/* Fontes consultadas na Web (Google Search Grounding) */}
-          {isJarvis && Array.isArray(task?.sources) && task.sources.length > 0 && (
+          {iscalmon && Array.isArray(task?.sources) && task.sources.length > 0 && (
             <div
               data-testid="message-web-sources"
               style={{
@@ -852,7 +852,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
             </div>
           )}
 
-          {isJarvis && inferenceRecords.length > 0 && (
+          {iscalmon && inferenceRecords.length > 0 && (
             <div
               style={{
                 width: '100%',
@@ -914,7 +914,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           )}
 
           {/* Mídias Geradas Inline (Imagens, Vídeos e Planilhas) */}
-          {isJarvis && Array.isArray(task?.media_assets) && task.media_assets.length > 0 && (
+          {iscalmon && Array.isArray(task?.media_assets) && task.media_assets.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '14px' }}>
               {task.media_assets.map((asset) => {
                 if (asset.kind === 'image') {
@@ -1053,7 +1053,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           )}
 
           {/* Card de Artefato Real Gerado (.PPTX, .PDF, .PNG) */}
-          {isJarvis && task?.artifact_payload && (
+          {iscalmon && task?.artifact_payload && (
             <div
               data-testid="message-deliverable-card"
               style={{
@@ -1070,7 +1070,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                <div className="jarvis-page-header-icon">
+                <div className="calmon-page-header-icon">
                   <Sparkles size={16} />
                 </div>
                 <div style={{ minWidth: 0 }}>
@@ -1118,7 +1118,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div className="jarvis-page-header-icon">
+                <div className="calmon-page-header-icon">
                   <Sparkles size={18} />
                 </div>
                 <div>
@@ -1162,7 +1162,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           )}
 
           {/* Anexos multimodais da mensagem do usuário */}
-          {!isJarvis && attachments.length > 0 && (
+          {!iscalmon && attachments.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
               {attachments.map((att, attIdx) => {
                 const imgSrc =
@@ -1221,7 +1221,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           )}
 
           {/* Edição inline da mensagem do usuário */}
-          {!isJarvis && isEditing && (
+          {!iscalmon && isEditing && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '280px', marginTop: '6px' }}>
               <textarea
                 rows={3}
@@ -1263,7 +1263,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           )}
 
           {/* Citações clicáveis do Projeto do Estúdio (RAG) */}
-          {isJarvis && citations.length > 0 && (
+          {iscalmon && citations.length > 0 && (
             <div
               data-testid="message-citations-bar"
               style={{
@@ -1338,7 +1338,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           style={{
             display: 'flex',
             alignItems: 'center',
-            justifyContent: isJarvis ? 'space-between' : 'flex-end',
+            justifyContent: iscalmon ? 'space-between' : 'flex-end',
             flexWrap: 'wrap',
             gap: '8px',
             width: '100%',
@@ -1389,7 +1389,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                 type="button"
                 onClick={handleCopyMessage}
                 className="btn btn-ghost btn-xs"
-                aria-label={isJarvis ? 'Copiar resposta' : 'Copiar mensagem'}
+                aria-label={iscalmon ? 'Copiar resposta' : 'Copiar mensagem'}
                 title="Copiar texto completo"
               >
                 {copiedMsg ? <Check size={12} color="#4ade80" /> : <Copy size={12} />}
@@ -1397,7 +1397,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               </button>
             )}
 
-            {!isJarvis && onEditMessage && typeof messageIndex === 'number' && !isEditing && (
+            {!iscalmon && onEditMessage && typeof messageIndex === 'number' && !isEditing && (
               <button
                 type="button"
                 onClick={() => {
@@ -1413,7 +1413,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               </button>
             )}
 
-            {isJarvis && onRegenerate && typeof messageIndex === 'number' && messageIndex > 0 && (
+            {iscalmon && onRegenerate && typeof messageIndex === 'number' && messageIndex > 0 && (
               <>
                 <button
                   type="button"
@@ -1457,7 +1457,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               </>
             )}
 
-            {isJarvis && onForkConversation && (
+            {iscalmon && onForkConversation && (
               <button
                 type="button"
                 onClick={() => onForkConversation(message.id)}
@@ -1471,7 +1471,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
             )}
           </div>
 
-          {isJarvis && telemetry && (
+          {iscalmon && telemetry && (
             <div
               data-testid="message-telemetry-footer"
               className="tabular-nums"
@@ -1508,7 +1508,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
         </div>
       </div>
 
-      {!isJarvis && (
+      {!iscalmon && (
         <div
           style={{
             width: '28px',

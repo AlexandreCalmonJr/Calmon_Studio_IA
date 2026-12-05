@@ -183,7 +183,7 @@ export const CompareSplitView: React.FC<CompareSplitViewProps> = ({
               aria-label="Selecionar Modelo A"
               value={leftModel}
               onChange={(e) => setLeftModel(e.target.value)}
-              className="jarvis-input"
+              className="calmon-input"
               style={{ fontSize: '0.8rem', padding: '7px 9px' }}
             >
               {modelOptions.map((m) => (
@@ -200,7 +200,7 @@ export const CompareSplitView: React.FC<CompareSplitViewProps> = ({
               aria-label="Selecionar Modelo B"
               value={rightModel}
               onChange={(e) => setRightModel(e.target.value)}
-              className="jarvis-input"
+              className="calmon-input"
               style={{ fontSize: '0.8rem', padding: '7px 9px' }}
             >
               {modelOptions.map((m) => (
@@ -218,7 +218,7 @@ export const CompareSplitView: React.FC<CompareSplitViewProps> = ({
           onChange={(e) => setPrompt(e.target.value)}
           placeholder="Digite o prompt para avaliar nos dois modelos simultaneamente..."
           aria-label="Prompt de comparação entre modelos"
-          className="jarvis-input"
+          className="calmon-input"
           style={{ fontSize: '0.84rem', padding: '9px 11px', resize: 'vertical' }}
         />
 

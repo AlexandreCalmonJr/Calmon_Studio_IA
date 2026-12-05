@@ -1,4 +1,4 @@
-# JARVIS AI Hub — Stack Docker Dual-Mode (Usuário Avançado)
+# calmon AI Hub — Stack Docker Dual-Mode (Usuário Avançado)
 # Para rodar SEM Docker (usuário comum): npm install && npm run dev (usa SQLite local)
 # Para rodar COM Docker:
 #   docker compose up -d
@@ -6,11 +6,11 @@
 #   docker compose --profile remote up -d     (inclui HTTPS automático Caddy)
 
 services:
-  jarvis-brain-api:
+  calmon-brain-api:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: jarvis-brain-api
+    container_name: calmon-brain-api
     restart: unless-stopped
     ports:
       - "${PORT:-3000}:3000"
@@ -18,9 +18,9 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - BRAIN_MODE=docker_postgres
-      - BRAIN_NAME=${BRAIN_NAME:-Cérebro JARVIS Docker}
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-jarvis}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@jarvis-brain-db:5432/${POSTGRES_DB:-jarvis_brain}
-      - REDIS_URL=redis://jarvis-brain-redis:6379
+      - BRAIN_NAME=${BRAIN_NAME:-Cérebro calmon Docker}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-calmon}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@calmon-brain-db:5432/${POSTGRES_DB:-calmon_brain}
+      - REDIS_URL=redis://calmon-brain-redis:6379
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
@@ -34,67 +34,67 @@ services:
       - CUSTOM_LLM_MODEL=${CUSTOM_LLM_MODEL:-}
       - KEYVAULT_MASTER_KEY=${KEYVAULT_MASTER_KEY:-}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
-      - OLLAMA_HOST=${OLLAMA_HOST:-http://jarvis-ollama:11434}
-      - PYTHON_WORKER_URL=http://jarvis-python-worker:8001
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://calmon-ollama:11434}
+      - PYTHON_WORKER_URL=http://calmon-python-worker:8001
       - INTERNAL_WORKER_TOKEN=${INTERNAL_WORKER_TOKEN:-}
       - JWT_SECRET=${JWT_SECRET:?Defina JWT_SECRET no .env}
     depends_on:
-      jarvis-brain-db:
+      calmon-brain-db:
         condition: service_healthy
-      jarvis-brain-redis:
+      calmon-brain-redis:
         condition: service_healthy
     volumes:
-      - jarvis_brain_storage:/app/storage
+      - calmon_brain_storage:/app/storage
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/livez"]
       interval: 20s
       timeout: 5s
       retries: 3
 
-  jarvis-brain-db:
+  calmon-brain-db:
     image: pgvector/pgvector:pg16
-    container_name: jarvis-brain-db
+    container_name: calmon-brain-db
     restart: unless-stopped
     environment:
-      - POSTGRES_USER=${POSTGRES_USER:-jarvis}
+      - POSTGRES_USER=${POSTGRES_USER:-calmon}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
-      - POSTGRES_DB=${POSTGRES_DB:-jarvis_brain}
+      - POSTGRES_DB=${POSTGRES_DB:-calmon_brain}
     volumes:
-      - jarvis_pg_data:/var/lib/postgresql/data
+      - calmon_pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jarvis} -d ${POSTGRES_DB:-jarvis_brain}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-calmon} -d ${POSTGRES_DB:-calmon_brain}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  jarvis-brain-redis:
+  calmon-brain-redis:
     image: redis:7-alpine
-    container_name: jarvis-brain-redis
+    container_name: calmon-brain-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
-      - jarvis_redis_data:/data
+      - calmon_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 3s
       retries: 5
 
-  jarvis-ollama:
+  calmon-ollama:
     image: ollama/ollama:latest
-    container_name: jarvis-ollama
+    container_name: calmon-ollama
     profiles: ["local-ai"]
     restart: unless-stopped
     ports:
       - "11434:11434"
     volumes:
-      - jarvis_ollama_models:/root/.ollama
+      - calmon_ollama_models:/root/.ollama
 
-  jarvis-python-worker:
+  calmon-python-worker:
     build:
       context: ./services/python-worker
       dockerfile: Dockerfile
-    container_name: jarvis-python-worker
+    container_name: calmon-python-worker
     profiles: ["python-worker"]
     restart: unless-stopped
     ports:
@@ -109,35 +109,35 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
     volumes:
-      - jarvis_brain_storage:/app/storage
-      - jarvis_chroma_data:/app/chroma_data
+      - calmon_brain_storage:/app/storage
+      - calmon_chroma_data:/app/chroma_data
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
       interval: 15s
       timeout: 5s
       retries: 3
 
-  jarvis-go-gateway:
+  calmon-go-gateway:
     build:
       context: ./services/go-gateway
       dockerfile: Dockerfile
-    container_name: jarvis-go-gateway
+    container_name: calmon-go-gateway
     profiles: ["go-gateway"]
     restart: unless-stopped
     depends_on:
-      - jarvis-brain-api
+      - calmon-brain-api
     ports:
       - "${GO_GATEWAY_PORT:-8080}:8080"
     environment:
-      - UPSTREAM_BRAIN_URL=http://jarvis-brain-api:3000
-      - PYTHON_WORKER_URL=http://jarvis-python-worker:8001
+      - UPSTREAM_BRAIN_URL=http://calmon-brain-api:3000
+      - PYTHON_WORKER_URL=http://calmon-python-worker:8001
       - GATEWAY_PORT=8080
       - RATE_LIMIT_RPS=${RATE_LIMIT_RPS:-60}
       - INTERNAL_GATEWAY_TOKEN=${INTERNAL_GATEWAY_TOKEN:-}
 
 volumes:
-  jarvis_brain_storage:
-  jarvis_pg_data:
-  jarvis_redis_data:
-  jarvis_ollama_models:
-  jarvis_chroma_data:
+  calmon_brain_storage:
+  calmon_pg_data:
+  calmon_redis_data:
+  calmon_ollama_models:
+  calmon_chroma_data:

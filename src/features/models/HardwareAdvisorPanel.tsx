@@ -73,7 +73,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
 
   if (loading && !advisor) {
     return (
-      <div className="jarvis-callout jarvis-callout--info" role="status">
+      <div className="calmon-callout calmon-callout--info" role="status">
         Analisando perfil de hardware, GPU e provedores de IA…
       </div>
     );
@@ -81,7 +81,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
 
   if (!advisor) {
     return (
-      <div className="jarvis-callout jarvis-callout--danger" role="alert">
+      <div className="calmon-callout calmon-callout--danger" role="alert">
         Não foi possível carregar o Consultor de Hardware e Provedores.
       </div>
     );
@@ -194,11 +194,11 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
       {sectionMode !== 'recommendations_only' && (
       <>
       {/* 1. Provedores Conectados (Ollama, Hugging Face, Gemini Online) */}
-      <section className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <section className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div>
-            <h3 className="jarvis-settings-card-title">Provedores de IA & Roteamento Híbrido</h3>
-            <p className="jarvis-settings-card-desc">
+            <h3 className="calmon-settings-card-title">Provedores de IA & Roteamento Híbrido</h3>
+            <p className="calmon-settings-card-desc">
               Conecte ou desconecte provedores para recalcular automaticamente qual modelo local ou online atende melhor cada especialista.
             </p>
           </div>
@@ -212,7 +212,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
           }}
         >
           {/* Ollama Local */}
-          <article className="jarvis-settings-subcard" style={{ justifyContent: 'space-between', gap: '12px' }}>
+          <article className="calmon-settings-subcard" style={{ justifyContent: 'space-between', gap: '12px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                 <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Ollama Local (PC / LAN)</strong>
@@ -229,7 +229,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
               <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                 Inferência privada no seu computador. Ideal para cibersegurança, dados sensíveis e código offline.
               </p>
-              <div className="jarvis-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+              <div className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                 {activeProfile?.ollama_url || 'http://127.0.0.1:11434'} ·{' '}
                 {advisor.providers.ollama_reachable
                   ? `Alcançável (${advisor.providers.ollama_latency_ms ?? 0} ms)`
@@ -256,7 +256,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
           </article>
 
           {/* Hugging Face Hub */}
-          <article className="jarvis-settings-subcard" style={{ justifyContent: 'space-between', gap: '12px' }}>
+          <article className="calmon-settings-subcard" style={{ justifyContent: 'space-between', gap: '12px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                 <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Hugging Face Hub</strong>
@@ -306,7 +306,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
           </article>
 
           {/* Gemini Online (gerenciado no servidor — sem campo de API Key) */}
-          <article className="jarvis-settings-subcard" style={{ justifyContent: 'space-between', gap: '12px' }}>
+          <article className="calmon-settings-subcard" style={{ justifyContent: 'space-between', gap: '12px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                 <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Gemini Online</strong>
@@ -354,11 +354,11 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
       </section>
 
       {/* 2. Perfil de Hardware & GPU dos Notebooks */}
-      <section className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <section className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div>
-            <h3 className="jarvis-settings-card-title">Perfil de Hardware & GPU do Notebook</h3>
-            <p className="jarvis-settings-card-desc">
+            <h3 className="calmon-settings-card-title">Perfil de Hardware & GPU do Notebook</h3>
+            <p className="calmon-settings-card-desc">
               Alterne entre seus notebooks ou ajuste CPU, RAM e VRAM para calibrar o limite de modelos locais.
             </p>
           </div>
@@ -387,7 +387,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                 type="button"
                 disabled={savingProfile}
                 onClick={() => void handleSelectProfile(prof.id)}
-                className={`jarvis-choice-card ${isSelected ? 'is-active' : ''}`}
+                className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
                 style={{ textAlign: 'left' }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' }}>
@@ -400,7 +400,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   </span>
                 </div>
                 <div
-                  className="jarvis-tabular"
+                  className="calmon-tabular"
                   style={{
                     marginTop: '8px',
                     display: 'flex',
@@ -430,21 +430,21 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
         {editingProfile && activeProfile && (
           <form
             onSubmit={handleSaveProfileEdits}
-            className="jarvis-settings-subcard"
+            className="calmon-settings-subcard"
             style={{ marginTop: '4px', gap: '12px' }}
           >
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <span className="user-profile-field-label">Nome do computador</span>
-                <input className="jarvis-input" value={formLabel} onChange={(e) => setFormLabel(e.target.value)} />
+                <input className="calmon-input" value={formLabel} onChange={(e) => setFormLabel(e.target.value)} />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <span className="user-profile-field-label">Processador (CPU)</span>
-                <input className="jarvis-input" value={formCpu} onChange={(e) => setFormCpu(e.target.value)} />
+                <input className="calmon-input" value={formCpu} onChange={(e) => setFormCpu(e.target.value)} />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <span className="user-profile-field-label">Placa de Vídeo (GPU)</span>
-                <input className="jarvis-input" value={formGpu} onChange={(e) => setFormGpu(e.target.value)} />
+                <input className="calmon-input" value={formGpu} onChange={(e) => setFormGpu(e.target.value)} />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <span className="user-profile-field-label">VRAM da GPU (GB)</span>
@@ -453,7 +453,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   min={0}
                   max={192}
                   step={1}
-                  className="jarvis-input jarvis-tabular"
+                  className="calmon-input calmon-tabular"
                   value={formVram}
                   onChange={(e) => setFormVram(Number(e.target.value))}
                 />
@@ -465,7 +465,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   min={4}
                   max={512}
                   step={2}
-                  className="jarvis-input jarvis-tabular"
+                  className="calmon-input calmon-tabular"
                   value={formRam}
                   onChange={(e) => setFormRam(Number(e.target.value))}
                 />
@@ -473,7 +473,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
               <label style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                 <span className="user-profile-field-label">Endereço Ollama (Local / LAN)</span>
                 <input
-                  className="jarvis-input"
+                  className="calmon-input"
                   style={{ fontFamily: 'var(--font-mono)' }}
                   value={formOllamaUrl}
                   onChange={(e) => setFormOllamaUrl(e.target.value)}
@@ -498,13 +498,13 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
       {sectionMode !== 'providers_hardware' && (
       <>
       {/* 3. Matriz "Melhor Modelo por Agente" */}
-      <section className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <section className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div>
-            <h3 className="jarvis-settings-card-title">Melhor Modelo por Agente</h3>
-            <p className="jarvis-settings-card-desc">
+            <h3 className="calmon-settings-card-title">Melhor Modelo por Agente</h3>
+            <p className="calmon-settings-card-desc">
               Calculado para <strong>{activeProfile?.label}</strong> ({activeProfile?.vram_gb} GB VRAM · {activeProfile?.ram_gb} GB RAM) ·{' '}
-              <span className="jarvis-tabular">{localCount} local</span> · <span className="jarvis-tabular">{onlineCount} online</span>.
+              <span className="calmon-tabular">{localCount} local</span> · <span className="calmon-tabular">{onlineCount} online</span>.
             </p>
           </div>
           <button
@@ -520,7 +520,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
         </div>
 
         {!advisor.providers.huggingface_connected && (
-          <div className="jarvis-callout jarvis-callout--info" role="status">
+          <div className="calmon-callout calmon-callout--info" role="status">
             <strong>Hugging Face desconectado:</strong> o consultor priorizou modelos locais leves no Ollama para segurança e código (compatíveis com sua GPU de {activeProfile?.vram_gb} GB VRAM) e Gemini Online para design, apresentações e pesquisa web.
           </div>
         )}

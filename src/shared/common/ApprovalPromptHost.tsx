@@ -16,8 +16,8 @@ export const ApprovalPromptHost: React.FC = () => {
       const detail = (event as CustomEvent<ApprovalPromptDetail>).detail;
       if (detail && typeof detail.resolve === 'function') setPrompt(detail);
     };
-    window.addEventListener('jarvis:approval-prompt', handlePrompt);
-    return () => window.removeEventListener('jarvis:approval-prompt', handlePrompt);
+    window.addEventListener('calmon:approval-prompt', handlePrompt);
+    return () => window.removeEventListener('calmon:approval-prompt', handlePrompt);
   }, []);
 
   const decide = (approved: boolean) => {
@@ -31,7 +31,7 @@ export const ApprovalPromptHost: React.FC = () => {
       isOpen={!!prompt}
       onClose={() => decide(false)}
       title="Aprovação necessária"
-      subtitle="Revise o impacto antes de permitir que o JARVIS continue."
+      subtitle="Revise o impacto antes de permitir que o calmon continue."
       icon={<AlertTriangle size={19} />}
       maxWidth="xl"
       footer={(

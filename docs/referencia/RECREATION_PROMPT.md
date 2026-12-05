@@ -1,11 +1,11 @@
-# Prompt Mestre para Recriar o JARVIS AI Hub do Zero
+# Prompt Mestre para Recriar o calmon AI Hub do Zero
 
 > Copie e cole o prompt abaixo em um novo projeto/conversa para recriar uma aplicação com a mesma arquitetura, stack, design system Obsidian Studio, banco híbrido SQLite WAL + FTS5 + vetores, cofre criptografado de APIs e microsserviços Python/Go.
 
 ---
 
 ```markdown
-Crie uma aplicação web full-stack de produção chamada **JARVIS AI Hub** — um sistema operacional pessoal multi-agente em português (PT-BR), com arquitetura modular, estética **Obsidian Studio** e suporte a modo local sem Docker (**SQLite WAL + FTS5 + vetores**) além de empacotamento Docker com microsserviços **Python 3.11** e **Go 1.23**.
+Crie uma aplicação web full-stack de produção chamada **calmon AI Hub** — um sistema operacional pessoal multi-agente em português (PT-BR), com arquitetura modular, estética **Obsidian Studio** e suporte a modo local sem Docker (**SQLite WAL + FTS5 + vetores**) além de empacotamento Docker com microsserviços **Python 3.11** e **Go 1.23**.
 
 ### 1. Stack e Arquitetura Geral
 - **Frontend**: React 19, TypeScript, Vite 6, PWA (`vite-plugin-pwa`), `lucide-react`, `recharts`, `qrcode`.
@@ -22,14 +22,14 @@ Crie uma aplicação web full-stack de produção chamada **JARVIS AI Hub** — 
   - `server/` com motores especializados (`providerEngine.ts`, `hybridAiEngine.ts`, `brainServer.ts`, `artifactEngine.ts`, `spreadsheetServer.ts`) e `server/brain/` (`models.ts`, `sqliteBrainStore.ts`, `workspaceMemoryStore.ts`, `sessionLaneQueue.ts`, `pythonWorkerBridge.ts`, `brainRouter.ts`).
 
 ### 2. Banco de Dados & Memória Híbrida (OpenClaw / Hermes / GrokBot)
-- **SQLite WAL local** em `.jarvis-brain/brain.db` com consultas estritamente parametrizadas e tabelas para:
+- **SQLite WAL local** em `.calmon-brain/brain.db` com consultas estritamente parametrizadas e tabelas para:
   - Identidade e perfis do Cérebro (`brain_identity`, `brain_profiles`, `paired_devices`).
   - Conversas, especialistas, skills e tarefas (`chat_sessions`, `chat_messages`, `agents`, `skills`, `agent_skills`, `workflows`, `workflow_runs`).
   - **Memória editável em Markdown** por workspace isolado (`MEMORY.md` e `SOUL.md` em `agent_workspaces` e `markdown_memory_files`) com confinamento de caminho contra path traversal.
   - **Busca híbrida FTS5 + vetores** (`memory_entries`, `memory_chunks`, `memory_chunks_fts` FTS5, `memory_embeddings`).
   - **Filas seriais por sessão** (`session_lane_jobs` / single-writer queue), **Protocolo MCP nativo** (`mcp_servers`, `mcp_tool_logs`) e auditoria (`audit_logs`).
   - **Cofre de credenciais de terceiros** (`provider_vault_keys`) com chaves criptografadas e telemetria real de saúde (`last_tested_at`, `last_test_status`, `last_test_message`, `last_latency_ms`, `last_status_code`).
-- Backup real em disco e exportação/importação transacional `.jarvis-pack`.
+- Backup real em disco e exportação/importação transacional `.calmon-pack`.
 - Sem dados mockados no backend: toda listagem, status de saúde, latência e execução deve refletir estado real do servidor e do banco.
 
 ### 3. Gestão Multi-Provedor (BYOK), Segurança e Saúde de Conexão (`SettingsView`)
@@ -37,7 +37,7 @@ Crie uma aplicação web full-stack de produção chamada **JARVIS AI Hub** — 
 - **Google Gemini** permanece 100% gerenciado pelas variáveis de ambiente do servidor (nunca pedir chave Gemini na UI).
 - **Blindagem de Segredos**:
   - Nunca gravar chaves em texto claro no `localStorage` ou `sessionStorage` (incluir limpeza automática de chaves legadas e metadados cifrados via Web Crypto API AES-GCM 256-bit).
-  - Criptografar chaves no backend com **AES-256-GCM** (`KEYVAULT_MASTER_KEY` / `JWT_SECRET`) e selar em **Cookie HttpOnly** (`jarvis_provider_vault`, `SameSite`, `Secure` em HTTPS).
+  - Criptografar chaves no backend com **AES-256-GCM** (`KEYVAULT_MASTER_KEY` / `JWT_SECRET`) e selar em **Cookie HttpOnly** (`calmon_provider_vault`, `SameSite`, `Secure` em HTTPS).
   - Validação anti-SSRF nas URLs customizadas (somente HTTPS, bloqueando localhost, IPs privados e endpoints de metadados de nuvem) e redação de chaves em mensagens de erro.
 - **Teste de Conexão (Ping) antes de salvar**:
   - Toggle *"Validar (ping) antes de salvar"* ativado por padrão.

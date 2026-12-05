@@ -321,13 +321,13 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
   };
 
   return (
-    <div className="jarvis-settings-container is-wide" style={{ paddingBottom: '36px' }}>
+    <div className="calmon-settings-container is-wide" style={{ paddingBottom: '36px' }}>
       <PageHeader
         icon={<Package size={18} />}
         title="Estúdio de Pacotes & Módulos"
         subtitle="Monte pacotes completos sob medida combinando telas da navegação lateral, agentes especialistas com núcleo próprio, habilidades, presets MCP e trilhas de estudo. Tudo publicado aqui aparece imediatamente na Loja de Pacotes."
         meta={[
-          <span key="published-count" className="jarvis-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
+          <span key="published-count" className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
             {customPacks.length} publicado(s)
           </span>,
         ]}
@@ -359,33 +359,33 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
       />
 
       {error && (
-        <div className="jarvis-inline-alert is-error" role="alert">
+        <div className="calmon-inline-alert is-error" role="alert">
           <span>{error}</span>
         </div>
       )}
 
       {feedback && (
-        <div className="jarvis-inline-alert is-success" role="status">
+        <div className="calmon-inline-alert is-success" role="status">
           <Check size={16} />
           <span>{feedback}</span>
         </div>
       )}
 
-      <div className="jarvis-filter-bar">
-        <div className="jarvis-segmented" role="tablist" aria-label="Etapas do Estúdio de Pacotes" style={{ flexWrap: 'wrap' }}>
-          <button type="button" role="tab" aria-selected={studioTab === 'identity'} onClick={() => setStudioTab('identity')} className={`jarvis-segmented-btn ${studioTab === 'identity' ? 'is-active' : ''}`}>
+      <div className="calmon-filter-bar">
+        <div className="calmon-segmented" role="tablist" aria-label="Etapas do Estúdio de Pacotes" style={{ flexWrap: 'wrap' }}>
+          <button type="button" role="tab" aria-selected={studioTab === 'identity'} onClick={() => setStudioTab('identity')} className={`calmon-segmented-btn ${studioTab === 'identity' ? 'is-active' : ''}`}>
             1. Identidade
           </button>
-          <button type="button" role="tab" aria-selected={studioTab === 'modules'} onClick={() => setStudioTab('modules')} className={`jarvis-segmented-btn ${studioTab === 'modules' ? 'is-active' : ''}`}>
+          <button type="button" role="tab" aria-selected={studioTab === 'modules'} onClick={() => setStudioTab('modules')} className={`calmon-segmented-btn ${studioTab === 'modules' ? 'is-active' : ''}`}>
             2. Módulos ({selectedTabs.length})
           </button>
-          <button type="button" role="tab" aria-selected={studioTab === 'agents'} onClick={() => setStudioTab('agents')} className={`jarvis-segmented-btn ${studioTab === 'agents' ? 'is-active' : ''}`}>
+          <button type="button" role="tab" aria-selected={studioTab === 'agents'} onClick={() => setStudioTab('agents')} className={`calmon-segmented-btn ${studioTab === 'agents' ? 'is-active' : ''}`}>
             3. Agentes ({agents.length})
           </button>
-          <button type="button" role="tab" aria-selected={studioTab === 'skills'} onClick={() => setStudioTab('skills')} className={`jarvis-segmented-btn ${studioTab === 'skills' ? 'is-active' : ''}`}>
+          <button type="button" role="tab" aria-selected={studioTab === 'skills'} onClick={() => setStudioTab('skills')} className={`calmon-segmented-btn ${studioTab === 'skills' ? 'is-active' : ''}`}>
             4. Skills &amp; Trilhas
           </button>
-          <button type="button" role="tab" aria-selected={studioTab === 'updates'} onClick={() => setStudioTab('updates')} className={`jarvis-segmented-btn ${studioTab === 'updates' ? 'is-active' : ''}`}>
+          <button type="button" role="tab" aria-selected={studioTab === 'updates'} onClick={() => setStudioTab('updates')} className={`calmon-segmented-btn ${studioTab === 'updates' ? 'is-active' : ''}`}>
             Atualizações
           </button>
         </div>
@@ -405,36 +405,36 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
       )}
 
       {studioTab !== 'updates' && (
-      <div className="jarvis-studio-layout">
+      <div className="calmon-studio-layout">
         {/* Coluna Principal: Formulário Construtor */}
-        <form className="jarvis-studio-form" onSubmit={handleSubmit}>
+        <form className="calmon-studio-form" onSubmit={handleSubmit}>
           {studioTab === 'identity' && (
-          <section className="jarvis-arch-panel">
-            <h2 className="jarvis-arch-panel-title">
+          <section className="calmon-arch-panel">
+            <h2 className="calmon-arch-panel-title">
               <Wrench size={16} />
               <span>1. Identidade & Metadados do Pacote</span>
             </h2>
 
-            <div className="jarvis-studio-grid-2">
-              <div className="jarvis-schema-field">
+            <div className="calmon-studio-grid-2">
+              <div className="calmon-schema-field">
                 <label htmlFor="pack-studio-name">Nome do Pacote *</label>
                 <input
                   id="pack-studio-name"
                   type="text"
                   required
-                  className="jarvis-input"
+                  className="calmon-input"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Ex.: Pacote Dados & Analytics"
                 />
               </div>
 
-              <div className="jarvis-schema-field">
+              <div className="calmon-schema-field">
                 <label htmlFor="pack-studio-id">Identificador (Slug)</label>
                 <input
                   id="pack-studio-id"
                   type="text"
-                  className="jarvis-input mono"
+                  className="calmon-input mono"
                   disabled={Boolean(editingPackId)}
                   value={packId}
                   onChange={(e) => setPackId(e.target.value)}
@@ -442,11 +442,11 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                 />
               </div>
 
-              <div className="jarvis-schema-field">
+              <div className="calmon-schema-field">
                 <label htmlFor="pack-studio-category">Categoria</label>
                 <select
                   id="pack-studio-category"
-                  className="jarvis-input"
+                  className="calmon-input"
                   value={category}
                   onChange={(e) => setCategory(e.target.value as ModulePackCategory)}
                 >
@@ -458,12 +458,12 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                 </select>
               </div>
 
-              <div className="jarvis-schema-field">
+              <div className="calmon-schema-field">
                 <label htmlFor="pack-studio-version">Versão</label>
                 <input
                   id="pack-studio-version"
                   type="text"
-                  className="jarvis-input mono"
+                  className="calmon-input mono"
                   value={version}
                   onChange={(e) => setVersion(e.target.value)}
                   placeholder="1.0.0"
@@ -471,24 +471,24 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
               </div>
             </div>
 
-            <div className="jarvis-schema-field">
+            <div className="calmon-schema-field">
               <label htmlFor="pack-studio-tagline">Resumo curto (Tagline)</label>
               <input
                 id="pack-studio-tagline"
                 type="text"
-                className="jarvis-input"
+                className="calmon-input"
                 value={tagline}
                 onChange={(e) => setTagline(e.target.value)}
                 placeholder="Ex.: Agentes de SQL, modelagem de dados e relatórios executivos."
               />
             </div>
 
-            <div className="jarvis-schema-field">
+            <div className="calmon-schema-field">
               <label htmlFor="pack-studio-desc">Descrição completa</label>
               <textarea
                 id="pack-studio-desc"
                 rows={3}
-                className="jarvis-input"
+                className="calmon-input"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Descreva o que este pacote desbloqueia, para quem é indicado e quais fluxos automatiza."
@@ -498,19 +498,19 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
           )}
 
           {studioTab === 'modules' && (
-          <section className="jarvis-arch-panel">
-            <h2 className="jarvis-arch-panel-title">
+          <section className="calmon-arch-panel">
+            <h2 className="calmon-arch-panel-title">
               <Layers size={16} />
               <span>2. Módulos Desbloqueados na Barra Lateral ({selectedTabs.length})</span>
             </h2>
 
-            <div className="jarvis-studio-tab-groups">
+            <div className="calmon-studio-tab-groups">
               {groupedTabs.map(([groupName, items]) => (
-                <div key={groupName} className="jarvis-studio-tab-group">
-                  <span className="jarvis-pack-spec-label">{groupName}</span>
-                  <div className="jarvis-studio-check-list">
+                <div key={groupName} className="calmon-studio-tab-group">
+                  <span className="calmon-pack-spec-label">{groupName}</span>
+                  <div className="calmon-studio-check-list">
                     {items.map((tab) => (
-                      <label key={tab.id} className="jarvis-schema-check-row">
+                      <label key={tab.id} className="calmon-schema-check-row">
                         <input
                           type="checkbox"
                           checked={selectedTabs.includes(tab.id)}
@@ -527,9 +527,9 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
           )}
 
           {studioTab === 'agents' && (
-          <section className="jarvis-arch-panel">
-            <div className="jarvis-arch-panel-head jarvis-arch-panel-head-row">
-              <h2 className="jarvis-arch-panel-title">
+          <section className="calmon-arch-panel">
+            <div className="calmon-arch-panel-head calmon-arch-panel-head-row">
+              <h2 className="calmon-arch-panel-title">
                 <Cpu size={16} />
                 <span>3. Agentes Inclusos com Núcleo Próprio ({agents.length})</span>
               </h2>
@@ -543,15 +543,15 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
               </button>
             </div>
 
-            <div className="jarvis-studio-repeaters">
+            <div className="calmon-studio-repeaters">
               {agents.map((ag, idx) => (
-                <div key={idx} className="jarvis-studio-repeater-card">
-                  <div className="jarvis-studio-repeater-head">
+                <div key={idx} className="calmon-studio-repeater-card">
+                  <div className="calmon-studio-repeater-head">
                     <strong>Agente #{idx + 1}</strong>
                     {agents.length > 1 && (
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm jarvis-danger-text-btn"
+                        className="btn btn-ghost btn-sm calmon-danger-text-btn"
                         aria-label={`Remover agente ${idx + 1}`}
                         onClick={() => setAgents((prev) => prev.filter((_, i) => i !== idx))}
                       >
@@ -561,46 +561,46 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                     )}
                   </div>
 
-                  <div className="jarvis-studio-grid-2">
-                    <div className="jarvis-schema-field">
+                  <div className="calmon-studio-grid-2">
+                    <div className="calmon-schema-field">
                       <label htmlFor={`studio-ag-proper-${idx}`}>Nome próprio</label>
                       <input
                         id={`studio-ag-proper-${idx}`}
                         type="text"
-                        className="jarvis-input"
+                        className="calmon-input"
                         value={ag.proper_name}
                         onChange={(e) => updateAgentRow(idx, { proper_name: e.target.value })}
                         placeholder="Ex.: Lumen"
                       />
                     </div>
-                    <div className="jarvis-schema-field">
+                    <div className="calmon-schema-field">
                       <label htmlFor={`studio-ag-handle-${idx}`}>@Handle</label>
                       <input
                         id={`studio-ag-handle-${idx}`}
                         type="text"
-                        className="jarvis-input mono"
+                        className="calmon-input mono"
                         value={ag.handle}
                         onChange={(e) => updateAgentRow(idx, { handle: e.target.value })}
                         placeholder="@lumen"
                       />
                     </div>
-                    <div className="jarvis-schema-field">
+                    <div className="calmon-schema-field">
                       <label htmlFor={`studio-ag-title-${idx}`}>Especialidade / Cargo</label>
                       <input
                         id={`studio-ag-title-${idx}`}
                         type="text"
-                        className="jarvis-input"
+                        className="calmon-input"
                         value={ag.name}
                         onChange={(e) => updateAgentRow(idx, { name: e.target.value })}
                         placeholder="Ex.: Analista de Dados & SQL"
                       />
                     </div>
-                    <div className="jarvis-schema-field">
+                    <div className="calmon-schema-field">
                       <label htmlFor={`studio-ag-model-${idx}`}>Modelo Preferido</label>
                       <input
                         id={`studio-ag-model-${idx}`}
                         type="text"
-                        className="jarvis-input mono"
+                        className="calmon-input mono"
                         value={ag.preferred_model}
                         onChange={(e) => updateAgentRow(idx, { preferred_model: e.target.value })}
                         placeholder="gemini-2.5-flash"
@@ -608,12 +608,12 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                     </div>
                   </div>
 
-                  <div className="jarvis-schema-field">
+                  <div className="calmon-schema-field">
                     <label htmlFor={`studio-ag-mission-${idx}`}>Missão do Agente</label>
                     <input
                       id={`studio-ag-mission-${idx}`}
                       type="text"
-                      className="jarvis-input"
+                      className="calmon-input"
                       value={ag.mission}
                       onChange={(e) => updateAgentRow(idx, { mission: e.target.value })}
                       placeholder="Descreva o foco e responsabilidade deste especialista."
@@ -626,42 +626,42 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
           )}
 
           {studioTab === 'skills' && (
-          <section className="jarvis-arch-panel">
-            <h2 className="jarvis-arch-panel-title">
+          <section className="calmon-arch-panel">
+            <h2 className="calmon-arch-panel-title">
               <BookOpen size={16} />
               <span>4. Habilidades, MCPs & Trilhas de Estudo</span>
             </h2>
 
-            <div className="jarvis-studio-grid-2">
-              <div className="jarvis-schema-field">
+            <div className="calmon-studio-grid-2">
+              <div className="calmon-schema-field">
                 <label htmlFor="pack-studio-skills">Skills do Pacote (separadas por vírgula)</label>
                 <input
                   id="pack-studio-skills"
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   value={skillsCsv}
                   onChange={(e) => setSkillsCsv(e.target.value)}
                 />
               </div>
-              <div className="jarvis-schema-field">
+              <div className="calmon-schema-field">
                 <label htmlFor="pack-studio-workflows">
                   Fluxos Sugeridos (separados por vírgula)
                 </label>
                 <input
                   id="pack-studio-workflows"
                   type="text"
-                  className="jarvis-input"
+                  className="calmon-input"
                   value={workflowsCsv}
                   onChange={(e) => setWorkflowsCsv(e.target.value)}
                 />
               </div>
             </div>
 
-            <div className="jarvis-schema-mcp-block">
-              <span className="jarvis-pack-spec-label">Presets MCP habilitados</span>
-              <div className="jarvis-schema-mcp-grid">
+            <div className="calmon-schema-mcp-block">
+              <span className="calmon-pack-spec-label">Presets MCP habilitados</span>
+              <div className="calmon-schema-mcp-grid">
                 {KNOWN_MCP_SERVERS.map((srv) => (
-                  <label key={srv.id} className="jarvis-schema-check-row">
+                  <label key={srv.id} className="calmon-schema-check-row">
                     <input
                       type="checkbox"
                       checked={selectedMcp.includes(srv.id)}
@@ -673,8 +673,8 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
               </div>
             </div>
 
-            <div className="jarvis-arch-panel-head jarvis-arch-panel-head-row">
-              <span className="jarvis-pack-spec-label">
+            <div className="calmon-arch-panel-head calmon-arch-panel-head-row">
+              <span className="calmon-pack-spec-label">
                 Trilhas de Estudo enviadas para Conhecimento ({studyTracks.length})
               </span>
               <button
@@ -688,37 +688,37 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
             </div>
 
             {studyTracks.length > 0 && (
-              <div className="jarvis-studio-repeaters">
+              <div className="calmon-studio-repeaters">
                 {studyTracks.map((tr, idx) => (
-                  <div key={idx} className="jarvis-studio-repeater-card">
-                    <div className="jarvis-studio-repeater-head">
+                  <div key={idx} className="calmon-studio-repeater-card">
+                    <div className="calmon-studio-repeater-head">
                       <strong>Trilha #{idx + 1}</strong>
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm jarvis-danger-text-btn"
+                        className="btn btn-ghost btn-sm calmon-danger-text-btn"
                         onClick={() => setStudyTracks((prev) => prev.filter((_, i) => i !== idx))}
                       >
                         <Trash2 size={14} />
                         <span>Remover</span>
                       </button>
                     </div>
-                    <div className="jarvis-studio-grid-2">
-                      <div className="jarvis-schema-field">
+                    <div className="calmon-studio-grid-2">
+                      <div className="calmon-schema-field">
                         <label htmlFor={`studio-tr-title-${idx}`}>Título da Trilha</label>
                         <input
                           id={`studio-tr-title-${idx}`}
                           type="text"
-                          className="jarvis-input"
+                          className="calmon-input"
                           value={tr.title}
                           onChange={(e) => updateTrackRow(idx, { title: e.target.value })}
                           placeholder="Ex.: Guia Prático de Modelagem Dimensional"
                         />
                       </div>
-                      <div className="jarvis-schema-field">
+                      <div className="calmon-schema-field">
                         <label htmlFor={`studio-tr-level-${idx}`}>Nível</label>
                         <select
                           id={`studio-tr-level-${idx}`}
-                          className="jarvis-input"
+                          className="calmon-input"
                           value={tr.level}
                           onChange={(e) =>
                             updateTrackRow(idx, {
@@ -732,23 +732,23 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                         </select>
                       </div>
                     </div>
-                    <div className="jarvis-schema-field">
+                    <div className="calmon-schema-field">
                       <label htmlFor={`studio-tr-summary-${idx}`}>Resumo</label>
                       <input
                         id={`studio-tr-summary-${idx}`}
                         type="text"
-                        className="jarvis-input"
+                        className="calmon-input"
                         value={tr.summary}
                         onChange={(e) => updateTrackRow(idx, { summary: e.target.value })}
                         placeholder="Resumo objetivo do conteúdo desta trilha."
                       />
                     </div>
-                    <div className="jarvis-schema-field">
+                    <div className="calmon-schema-field">
                       <label htmlFor={`studio-tr-md-${idx}`}>Conteúdo Markdown</label>
                       <textarea
                         id={`studio-tr-md-${idx}`}
                         rows={3}
-                        className="jarvis-input mono"
+                        className="calmon-input mono"
                         value={tr.markdown_content}
                         onChange={(e) => updateTrackRow(idx, { markdown_content: e.target.value })}
                         placeholder="# Título&#10;- Ponto 1&#10;- Ponto 2"
@@ -761,7 +761,7 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
           </section>
           )}
 
-          <div className="jarvis-studio-submit-bar">
+          <div className="calmon-studio-submit-bar">
             <button type="button" className="btn btn-ghost" onClick={resetForm}>
               Limpar rascunho
             </button>
@@ -779,23 +779,23 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
         </form>
 
         {/* Coluna Direita: Pré-visualização + Lista Publicada */}
-        <aside className="jarvis-studio-sidebar" aria-label="Pré-visualização e pacotes publicados">
-          <section className="jarvis-arch-panel">
-            <span className="jarvis-pack-spec-label">Pré-visualização na Loja</span>
-            <div className="jarvis-studio-preview-card">
-              <div className="jarvis-kicker-text">
+        <aside className="calmon-studio-sidebar" aria-label="Pré-visualização e pacotes publicados">
+          <section className="calmon-arch-panel">
+            <span className="calmon-pack-spec-label">Pré-visualização na Loja</span>
+            <div className="calmon-studio-preview-card">
+              <div className="calmon-kicker-text">
                 <span>{MODULE_PACK_CATEGORY_LABELS[category]}</span>
                 <span aria-hidden="true"> · </span>
                 <span className="mono">v{version || '1.0.0'}</span>
                 <span aria-hidden="true"> · </span>
-                <span className="jarvis-text-accent">Personalizado</span>
+                <span className="calmon-text-accent">Personalizado</span>
               </div>
-              <h3 className="jarvis-pack-card-title">{name.trim() || 'Nome do Novo Pacote'}</h3>
-              <p className="jarvis-pack-card-tagline">
+              <h3 className="calmon-pack-card-title">{name.trim() || 'Nome do Novo Pacote'}</h3>
+              <p className="calmon-pack-card-tagline">
                 {tagline.trim() ||
                   `Pacote sob medida com ${selectedTabs.length} módulo(s) e ${agents.length} agente(s).`}
               </p>
-              <div className="jarvis-studio-preview-meta">
+              <div className="calmon-studio-preview-meta">
                 <span>
                   <strong>Módulos:</strong>{' '}
                   {selectedTabs.length > 0
@@ -813,43 +813,43 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
             </div>
           </section>
 
-          <section className="jarvis-arch-panel">
-            <div className="jarvis-arch-panel-head">
-              <h2 className="jarvis-arch-panel-title">
+          <section className="calmon-arch-panel">
+            <div className="calmon-arch-panel-head">
+              <h2 className="calmon-arch-panel-title">
                 <Package size={16} />
                 <span>Pacotes Criados ({customPacks.length})</span>
               </h2>
             </div>
 
             {loading ? (
-              <div className="jarvis-pack-loading">
+              <div className="calmon-pack-loading">
                 <Loader2 size={16} className="spin" />
                 <span>Carregando pacotes...</span>
               </div>
             ) : customPacks.length === 0 ? (
-              <p className="jarvis-arch-panel-sub">
+              <p className="calmon-arch-panel-sub">
                 Nenhum pacote personalizado publicado ainda. Preencha o construtor ao lado e clique
                 em <strong>Publicar Pacote na Loja</strong>.
               </p>
             ) : (
-              <div className="jarvis-studio-saved-list">
+              <div className="calmon-studio-saved-list">
                 {customPacks.map((pack) => {
                   const isConfirming = confirmDeleteId === pack.id;
                   const isDeleting = deletingId === pack.id;
                   return (
-                    <article key={pack.id} className="jarvis-studio-saved-item">
-                      <div className="jarvis-kicker-text">
+                    <article key={pack.id} className="calmon-studio-saved-item">
+                      <div className="calmon-kicker-text">
                         <span className="mono">{pack.id}</span>
                         <span aria-hidden="true"> · </span>
                         <span className="mono">v{pack.version}</span>
                       </div>
-                      <h3 className="jarvis-studio-saved-name">{pack.name}</h3>
-                      <p className="jarvis-studio-saved-meta">
+                      <h3 className="calmon-studio-saved-name">{pack.name}</h3>
+                      <p className="calmon-studio-saved-meta">
                         {pack.tabs.length} módulo(s) · {pack.agents.length} agente(s) ·{' '}
                         {pack.study_tracks.length} trilha(s)
                       </p>
 
-                      <div className="jarvis-studio-saved-actions">
+                      <div className="calmon-studio-saved-actions">
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
@@ -885,7 +885,7 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                         ) : (
                           <button
                             type="button"
-                            className="btn btn-ghost btn-sm jarvis-danger-text-btn"
+                            className="btn btn-ghost btn-sm calmon-danger-text-btn"
                             aria-label={`Excluir pacote ${pack.name}`}
                             onClick={() => setConfirmDeleteId(pack.id)}
                           >

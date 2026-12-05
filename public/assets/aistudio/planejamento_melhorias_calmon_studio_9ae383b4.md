@@ -6,7 +6,7 @@
 ---
 
 ## Fase 1 — Resiliência de IA, Orquestração & Contexto (`Backend`)
-**Arquivos-alvo:** [providerEngine.ts](file:///c:/Users/Administrator/Frontend_JarvisHub/server/providerEngine.ts), [hybridAiEngine.ts](file:///c:/Users/Administrator/Frontend_JarvisHub/server/hybridAiEngine.ts), `server/providerHttpHelpers.ts`, [server.ts](file:///c:/Users/Administrator/Frontend_JarvisHub/server.ts)
+**Arquivos-alvo:** [providerEngine.ts](file:///c:/Users/Administrator/Frontend_calmonHub/server/providerEngine.ts), [hybridAiEngine.ts](file:///c:/Users/Administrator/Frontend_calmonHub/server/hybridAiEngine.ts), `server/providerHttpHelpers.ts`, [server.ts](file:///c:/Users/Administrator/Frontend_calmonHub/server.ts)
 
 1. **Arquitetura defensiva empilhada (`Circuit Breaker → Retry → AbortController`):**
    - **Circuit Breaker leve por provedor (`CLOSED` / `OPEN` / `HALF-OPEN`):** Se um provedor externo falhar repetidamente em uma janela curta, abrir o circuito e falhar rápido (*fast-fail*) para o próximo provedor saudável sem travar o event loop ou acumular sockets.
@@ -36,7 +36,7 @@
 ---
 
 ## Fase 2 — Hardening SQLite WAL, Backups & Graceful Shutdown (`Banco de Dados & Servidor`)
-**Arquivos-alvo:** [sqliteBrainStore.ts](file:///c:/Users/Administrator/Frontend_JarvisHub/server/brain/sqliteBrainStore.ts), [server.ts](file:///c:/Users/Administrator/Frontend_JarvisHub/server.ts)
+**Arquivos-alvo:** [sqliteBrainStore.ts](file:///c:/Users/Administrator/Frontend_calmonHub/server/brain/sqliteBrainStore.ts), [server.ts](file:///c:/Users/Administrator/Frontend_calmonHub/server.ts)
 
 1. **Pragmas completos de produção na inicialização:**
    - Garantir em toda conexão: `PRAGMA journal_mode = WAL;`, `PRAGMA synchronous = NORMAL;`, `PRAGMA busy_timeout = 5000;`, `PRAGMA foreign_keys = ON;` e `PRAGMA cache_size = -64000;` (~64 MB de cache em RAM para acelerar consultas de sessões e memória).
@@ -57,7 +57,7 @@
 ---
 
 ## Fase 3 — Performance Frontend, Streaming & Electron (`Desktop`)
-**Arquivos-alvo:** [vite.config.ts](file:///c:/Users/Administrator/Frontend_JarvisHub/vite.config.ts), [main.mjs](file:///c:/Users/Administrator/Frontend_JarvisHub/electron/main.mjs), [ServerLogsView.tsx](file:///c:/Users/Administrator/Frontend_JarvisHub/src/features/logs/ServerLogsView.tsx), [ChatHistoryDrawer.tsx](file:///c:/Users/Administrator/Frontend_JarvisHub/src/features/chat/ChatHistoryDrawer.tsx)
+**Arquivos-alvo:** [vite.config.ts](file:///c:/Users/Administrator/Frontend_calmonHub/vite.config.ts), [main.mjs](file:///c:/Users/Administrator/Frontend_calmonHub/electron/main.mjs), [ServerLogsView.tsx](file:///c:/Users/Administrator/Frontend_calmonHub/src/features/logs/ServerLogsView.tsx), [ChatHistoryDrawer.tsx](file:///c:/Users/Administrator/Frontend_calmonHub/src/features/chat/ChatHistoryDrawer.tsx)
 
 1. **Bundle Splitting & Build Vite (`vite.config.ts`):**
    - Configurar `manualChunks` separando `react`/`react-dom` e bibliotecas pesadas (`recharts`, `exceljs`, `jspdf`, `pptxgenjs`) em chunks dedicados.
@@ -80,7 +80,7 @@
 ---
 
 ## Fase 4 — Polimento UX/UI, Acessibilidade & Desktop Nativo (`Frontend`)
-**Arquivos-alvo:** [tokens.css](file:///c:/Users/Administrator/Frontend_JarvisHub/src/styles/tokens.css), [features.css](file:///c:/Users/Administrator/Frontend_JarvisHub/src/styles/features.css), [StateFeedback.tsx](file:///c:/Users/Administrator/Frontend_JarvisHub/src/shared/layout/StateFeedback.tsx)
+**Arquivos-alvo:** [tokens.css](file:///c:/Users/Administrator/Frontend_calmonHub/src/styles/tokens.css), [features.css](file:///c:/Users/Administrator/Frontend_calmonHub/src/styles/features.css), [StateFeedback.tsx](file:///c:/Users/Administrator/Frontend_calmonHub/src/shared/layout/StateFeedback.tsx)
 
 1. **Limpeza de cores hardcoded no tema claro (`friendly_light`):**
    - Substituir valores escuros/laranjas hardcoded em `features.css` por tokens semânticos de `tokens.css`.
@@ -105,7 +105,7 @@
 ---
 
 ## Fase 5 — Segurança Electron/Web, Agentes, Docker & Limpeza (`Infra`)
-**Arquivos-alvo:** [main.mjs](file:///c:/Users/Administrator/Frontend_JarvisHub/electron/main.mjs), [index.html](file:///c:/Users/Administrator/Frontend_JarvisHub/index.html), [.env.example](file:///c:/Users/Administrator/Frontend_JarvisHub/.env.example), `Dockerfile`, `public/`
+**Arquivos-alvo:** [main.mjs](file:///c:/Users/Administrator/Frontend_calmonHub/electron/main.mjs), [index.html](file:///c:/Users/Administrator/Frontend_calmonHub/index.html), [.env.example](file:///c:/Users/Administrator/Frontend_calmonHub/.env.example), `Dockerfile`, `public/`
 
 1. **Hardening do `BrowserWindow`, Preload e IPC (`electron/main.mjs`):**
    - Garantir explicitamente `nodeIntegration: false`, `contextIsolation: true` e `sandbox: true` no `webPreferences`.

@@ -45,7 +45,7 @@ const QUICK_GUIDES: GuideItem[] = [
     duration: '3 min',
     category: 'Mobile & Remoto',
     steps: [
-      'No PC, inicie o servidor com JARVIS_ALLOW_LAN=1 ou abra o app Desktop.',
+      'No PC, inicie o servidor com calmon_ALLOW_LAN=1 ou abra o app Desktop.',
       'Instale o APK do Calmon Studio no Android e abra a aba Controle (/remote).',
       'Toque em "Buscar no Wi-Fi" para localizar o PC via UDP ou informe a URL Tailscale.',
       'Use o Trackpad com 1 dedo para cursor e 2 dedos para scroll, ou aprove ações Nível 2 por biometria.',
@@ -264,7 +264,7 @@ export const LearningCenterView: React.FC<Props> = ({
         .catch(() => {});
     };
     loadAgents();
-    const unsubAgents = subscribeAppEvent("jarvis:agents-updated", loadAgents);
+    const unsubAgents = subscribeAppEvent("calmon:agents-updated", loadAgents);
     return () => {
       active = false;
       unsubAgents();
@@ -275,7 +275,7 @@ export const LearningCenterView: React.FC<Props> = ({
     let cancelled = false;
     const localLoad = () => {
       try {
-        const raw = localStorage.getItem(getAccountStorageKey('jarvis_learning_progress_v2'));
+        const raw = localStorage.getItem(getAccountStorageKey('calmon_learning_progress_v2'));
         const parsed = raw ? JSON.parse(raw) : [];
         return Array.isArray(parsed) ? parsed.filter((id) => QUICK_GUIDES.some((g) => g.id === id)) : [];
       } catch {
@@ -299,7 +299,7 @@ export const LearningCenterView: React.FC<Props> = ({
         const merged = Array.from(new Set([...remote, ...local]));
         setCompleted(merged);
         try {
-          localStorage.setItem(getAccountStorageKey('jarvis_learning_progress_v2'), JSON.stringify(merged));
+          localStorage.setItem(getAccountStorageKey('calmon_learning_progress_v2'), JSON.stringify(merged));
         } catch {}
         setSyncState('synced');
       })
@@ -316,7 +316,7 @@ export const LearningCenterView: React.FC<Props> = ({
     const next = completed.includes(id) ? completed.filter((x) => x !== id) : [...completed, id];
     setCompleted(next);
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_learning_progress_v2'), JSON.stringify(next));
+      localStorage.setItem(getAccountStorageKey('calmon_learning_progress_v2'), JSON.stringify(next));
     } catch {}
     setSyncState('loading');
     saveQueue.current = saveQueue.current
@@ -362,7 +362,7 @@ export const LearningCenterView: React.FC<Props> = ({
   const startChatWithAgent = (agent: AgentInfo) => {
     try {
       localStorage.setItem(
-        'jarvis_active_chat_prompt',
+        'calmon_active_chat_prompt',
         `Olá @${agent.name || agent.role}, pode me ajudar agora?`
       );
     } catch {}
@@ -370,13 +370,13 @@ export const LearningCenterView: React.FC<Props> = ({
   };
 
   return (
-    <div className="jarvis-settings-layout">
+    <div className="calmon-settings-layout">
       {/* Sub-painel Esquerdo: Navegação de Ajuda & Guias */}
-      <aside className="jarvis-settings-nav" aria-label="Menu de ajuda e guias">
-        <div className="jarvis-settings-nav__header">
-          <h2 className="jarvis-settings-nav__title">Ajuda &amp; Guias</h2>
+      <aside className="calmon-settings-nav" aria-label="Menu de ajuda e guias">
+        <div className="calmon-settings-nav__header">
+          <h2 className="calmon-settings-nav__title">Ajuda &amp; Guias</h2>
 
-          <div className="jarvis-search-box">
+          <div className="calmon-search-box">
             <Search size={13} />
             <input
               type="text"
@@ -384,7 +384,7 @@ export const LearningCenterView: React.FC<Props> = ({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar guia ou dúvida..."
               aria-label="Pesquisar ajuda e guias"
-              className="jarvis-search-box__input"
+              className="calmon-search-box__input"
               style={{ fontSize: '0.8rem', padding: '5px 0' }}
             />
             {query && (
@@ -401,9 +401,9 @@ export const LearningCenterView: React.FC<Props> = ({
           </div>
         </div>
 
-        <nav className="jarvis-settings-nav__list">
-          <div className="jarvis-settings-nav__group">
-            <div className="jarvis-settings-nav__group-title">Explorar</div>
+        <nav className="calmon-settings-nav__list">
+          <div className="calmon-settings-nav__group">
+            <div className="calmon-settings-nav__group-title">Explorar</div>
 
             <button
               type="button"
@@ -412,7 +412,7 @@ export const LearningCenterView: React.FC<Props> = ({
                 setSelectedGuideId(null);
               }}
               aria-current={currentSubTab === 'news' ? 'page' : undefined}
-              className={`jarvis-subnav-btn ${currentSubTab === 'news' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${currentSubTab === 'news' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
                 <Sparkles size={15} color={currentSubTab === 'news' ? 'var(--accent-light)' : 'var(--text-muted)'} />
@@ -427,20 +427,20 @@ export const LearningCenterView: React.FC<Props> = ({
                 setSelectedGuideId(null);
               }}
               aria-current={currentSubTab === 'guides' ? 'page' : undefined}
-              className={`jarvis-subnav-btn ${currentSubTab === 'guides' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${currentSubTab === 'guides' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
                 <BookOpen size={15} color={currentSubTab === 'guides' ? 'var(--accent-light)' : 'var(--text-muted)'} />
                 <span>Guias Rápidos</span>
               </span>
-              <span className="jarvis-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+              <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                 {completed.length}/{QUICK_GUIDES.length}
               </span>
             </button>
           </div>
 
-          <div className="jarvis-settings-nav__group">
-            <div className="jarvis-settings-nav__group-title">Referência</div>
+          <div className="calmon-settings-nav__group">
+            <div className="calmon-settings-nav__group-title">Referência</div>
 
             <button
               type="button"
@@ -449,13 +449,13 @@ export const LearningCenterView: React.FC<Props> = ({
                 setSelectedGuideId(null);
               }}
               aria-current={currentSubTab === 'agents_guide' ? 'page' : undefined}
-              className={`jarvis-subnav-btn ${currentSubTab === 'agents_guide' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${currentSubTab === 'agents_guide' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
                 <Bot size={15} color={currentSubTab === 'agents_guide' ? 'var(--accent-light)' : 'var(--text-muted)'} />
                 <span>Meus Agentes</span>
               </span>
-              <span className="jarvis-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+              <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                 {installedAgents.length}
               </span>
             </button>
@@ -467,7 +467,7 @@ export const LearningCenterView: React.FC<Props> = ({
                 setSelectedGuideId(null);
               }}
               aria-current={currentSubTab === 'faq' ? 'page' : undefined}
-              className={`jarvis-subnav-btn ${currentSubTab === 'faq' ? 'is-active' : ''}`}
+              className={`calmon-subnav-btn ${currentSubTab === 'faq' ? 'is-active' : ''}`}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
                 <HelpCircle size={15} color={currentSubTab === 'faq' ? 'var(--accent-light)' : 'var(--text-muted)'} />
@@ -477,7 +477,7 @@ export const LearningCenterView: React.FC<Props> = ({
           </div>
         </nav>
 
-        <div className="jarvis-settings-nav__footer">
+        <div className="calmon-settings-nav__footer">
           <button
             type="button"
             onClick={onStartTour}
@@ -490,8 +490,8 @@ export const LearningCenterView: React.FC<Props> = ({
       </aside>
 
       {/* Área Principal */}
-      <main className="jarvis-settings-content">
-        <div className="jarvis-settings-container">
+      <main className="calmon-settings-content">
+        <div className="calmon-settings-container">
           {/* Sub-aba: Novidades */}
           {currentSubTab === 'news' && (
             <>
@@ -501,10 +501,10 @@ export const LearningCenterView: React.FC<Props> = ({
                 subtitle="Tudo em português simples para você aproveitar voz mãos-livres, agentes prontos em 1 clique, habilidades conectadas e fluxos automáticos no seu dia a dia."
               />
 
-              <section className="jarvis-settings-section">
-                <h3 className="jarvis-settings-section__title">Destaques da Plataforma</h3>
+              <section className="calmon-settings-section">
+                <h3 className="calmon-settings-section__title">Destaques da Plataforma</h3>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
-                  <div className="jarvis-settings-card" style={{ gap: '8px' }}>
+                  <div className="calmon-settings-card" style={{ gap: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-light)' }}>
                       <Mic size={16} />
                       <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Voz &ldquo;Ei {assistantName}&rdquo;</strong>
@@ -514,7 +514,7 @@ export const LearningCenterView: React.FC<Props> = ({
                     </p>
                   </div>
 
-                  <div className="jarvis-settings-card" style={{ gap: '8px' }}>
+                  <div className="calmon-settings-card" style={{ gap: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-light)' }}>
                       <Store size={16} />
                       <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Loja Unificada de Agentes</strong>
@@ -524,7 +524,7 @@ export const LearningCenterView: React.FC<Props> = ({
                     </p>
                   </div>
 
-                  <div className="jarvis-settings-card" style={{ gap: '8px' }}>
+                  <div className="calmon-settings-card" style={{ gap: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--status-ok, #34d399)' }}>
                       <Wrench size={16} />
                       <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Habilidades Conectadas</strong>
@@ -546,9 +546,9 @@ export const LearningCenterView: React.FC<Props> = ({
                 </div>
               </section>
 
-              <section className="jarvis-settings-section">
-                <h3 className="jarvis-settings-section__title">Acesso Rápido</h3>
-                <div className="jarvis-settings-card" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: '10px' }}>
+              <section className="calmon-settings-section">
+                <h3 className="calmon-settings-section__title">Acesso Rápido</h3>
+                <div className="calmon-settings-card" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: '10px' }}>
                   <button type="button" onClick={() => setCurrentSubTab('guides')} className="btn btn-primary btn-sm">
                     <BookOpen size={14} />
                     <span>Ver Guias Rápidos</span>
@@ -582,7 +582,7 @@ export const LearningCenterView: React.FC<Props> = ({
               />
 
               {filteredAgents.length === 0 ? (
-                <div className="jarvis-settings-card" style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                <div className="calmon-settings-card" style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                   Nenhum agente encontrado para &ldquo;{query}&rdquo;.
                 </div>
               ) : (
@@ -590,7 +590,7 @@ export const LearningCenterView: React.FC<Props> = ({
                   {filteredAgents.map((agent) => (
                     <div
                       key={agent.role}
-                      className="jarvis-settings-card"
+                      className="calmon-settings-card"
                       style={{ padding: '14px 16px', gap: '10px' }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
@@ -637,7 +637,7 @@ export const LearningCenterView: React.FC<Props> = ({
                 subtitle="Respostas diretas sobre voz, agentes, habilidades, conversas e privacidade."
               />
 
-              <div className="jarvis-settings-subcard" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+              <div className="calmon-settings-subcard" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
                 <strong style={{ color: 'var(--text-primary)' }}>Atalhos úteis:</strong>
                 <span>Ctrl + K (Busca rápida)</span>
                 <span>·</span>
@@ -648,7 +648,7 @@ export const LearningCenterView: React.FC<Props> = ({
                 <span>Shift + Enter (Nova linha)</span>
               </div>
 
-              <div className="jarvis-settings-card" style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
+              <div className="calmon-settings-card" style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
                 {filteredFaqs.map((faq, idx) => {
                   const isExpanded = expandedFaqId === faq.id;
                   return (
@@ -661,7 +661,7 @@ export const LearningCenterView: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setExpandedFaqId(isExpanded ? null : faq.id)}
-                        className="jarvis-accordion-trigger"
+                        className="calmon-accordion-trigger"
                         aria-expanded={isExpanded}
                       >
                         <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>{faq.question}</span>
@@ -689,17 +689,17 @@ export const LearningCenterView: React.FC<Props> = ({
                 meta={[
                   <span
                     key="guides-progress"
-                    className={`jarvis-status-pill ${syncState === 'synced' ? 'is-ok' : ''}`}
+                    className={`calmon-status-pill ${syncState === 'synced' ? 'is-ok' : ''}`}
                     style={{ color: syncState === 'synced' ? undefined : 'var(--text-secondary)' }}
                   >
                     {syncState === 'synced' ? <CloudUpload size={13} /> : <CloudDownload size={13} />}
-                    <span className="jarvis-tabular">{completed.length} de {QUICK_GUIDES.length} concluídos</span>
+                    <span className="calmon-tabular">{completed.length} de {QUICK_GUIDES.length} concluídos</span>
                   </span>,
                 ]}
               />
 
               {activeGuide ? (
-                <div className="jarvis-settings-card" style={{ gap: '16px' }}>
+                <div className="calmon-settings-card" style={{ gap: '16px' }}>
                   <div>
                     <button type="button" onClick={() => setSelectedGuideId(null)} className="btn btn-ghost btn-xs">
                       ← Todos os guias
@@ -716,7 +716,7 @@ export const LearningCenterView: React.FC<Props> = ({
                       {activeGuide.description}
                     </p>
                   </div>
-                  <div className="jarvis-settings-subcard">
+                  <div className="calmon-settings-subcard">
                     <ol style={{ margin: 0, paddingLeft: '18px', color: 'var(--text-primary)', fontSize: '0.83rem', lineHeight: 1.75 }}>
                       {activeGuide.steps.map((st, idx) => (
                         <li key={idx}>{st}</li>
@@ -746,7 +746,7 @@ export const LearningCenterView: React.FC<Props> = ({
                       onClick={() => {
                         try {
                           localStorage.setItem(
-                            'jarvis_active_chat_prompt',
+                            'calmon_active_chat_prompt',
                             `Oi ${assistantName}, estou lendo o guia "${activeGuide.title}" e quero tirar uma dúvida rápida.`
                           );
                         } catch {}
@@ -766,7 +766,7 @@ export const LearningCenterView: React.FC<Props> = ({
                     return (
                       <div
                         key={guide.id}
-                        className="jarvis-settings-card"
+                        className="calmon-settings-card"
                         style={{
                           padding: '16px',
                           gap: '8px',

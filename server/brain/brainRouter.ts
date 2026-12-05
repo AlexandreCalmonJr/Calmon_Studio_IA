@@ -23,7 +23,7 @@ import {
   type MemoryFilename,
   type MemoryScope,
 } from './models.ts';
-import type { JarvisBrainPack } from '../../src/services/brain/brainArchitectureEngine.ts';
+import type { calmonBrainPack } from '../../src/services/brain/brainArchitectureEngine.ts';
 import { createHubRepositoryAdapter } from '../infra/databaseAdapter.ts';
 import { createArtifactStorageAdapter } from '../infra/storageAdapter.ts';
 import { createDurableQueueAdapter } from '../infra/queueAdapter.ts';
@@ -51,7 +51,7 @@ export interface BrainRouterDeps {
     paired_devices: number;
   };
   syncSnapshotBeforeExport: () => void;
-  onPackImported?: (pack: JarvisBrainPack) => void;
+  onPackImported?: (pack: calmonBrainPack) => void;
   onActiveBrainChanged?: (profile: { name: string; baseUrl: string }) => void;
   laneQueue?: SessionLaneQueue;
   pythonWorker?: PythonWorkerBridge;
@@ -145,14 +145,14 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
         };
       }
       return {
-        reply: `[JARVIS @${binding.agent_role}] Mensagem de ${senderName} registrada no workspace "${binding.workspace_slug}". Configure um provedor de IA para respostas automáticas completas.`,
+        reply: `[calmon @${binding.agent_role}] Mensagem de ${senderName} registrada no workspace "${binding.workspace_slug}". Configure um provedor de IA para respostas automáticas completas.`,
         modelUsed: 'channel_local_fallback',
       };
     },
   });
 
   const getUserIdFromReq = (req: express.Request): string => {
-    const user = (req as express.Request & { jarvisUser?: { username?: string } }).jarvisUser;
+    const user = (req as express.Request & { calmonUser?: { username?: string } }).calmonUser;
     return user?.username || 'admin';
   };
 
@@ -199,7 +199,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
         active?.databaseEngine ||
         (isDocker ? 'PostgreSQL 16 + pgvector + Redis' : `SQLite ${dbHealth.journalMode.toUpperCase()} + FTS5 + Vetores`),
       storage_path: isDocker
-        ? 'Volume Docker (jarvis_pg_data + jarvis_brain_storage)'
+        ? 'Volume Docker (calmon_pg_data + calmon_brain_storage)'
         : store.dbPath,
       db_size_bytes: dbHealth.dbSizeBytes,
       journal_mode: dbHealth.journalMode,
@@ -928,10 +928,10 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
   router.post('/export', requireAuth, (_req, res) => {
     try {
       deps.syncSnapshotBeforeExport();
-      const pack = store.exportJarvisPack();
+      const pack = store.exportcalmonPack();
       res.json(pack);
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'Falha ao exportar pacote .jarvis-pack.' });
+      res.status(500).json({ error: err?.message || 'Falha ao exportar pacote .calmon-pack.' });
     }
   });
 
@@ -944,7 +944,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
         jobType: 'brain.pack_import',
         task: () => {
           deps.syncSnapshotBeforeExport();
-          const importedRes = store.importJarvisPack(req.body);
+          const importedRes = store.importcalmonPack(req.body);
           deps.onPackImported?.(importedRes.pack);
           return importedRes;
         },
@@ -955,7 +955,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
         message: `Migração de "${result.pack.sourceBrain.name}" gravada no SQLite local: +${result.imported.agents} agentes, +${result.imported.skills} habilidades, +${result.imported.workflows} fluxos e +${result.imported.knowledge} documentos.`,
       });
     } catch (err: any) {
-      res.status(400).json({ error: err?.message || 'Falha ao importar pacote .jarvis-pack.' });
+      res.status(400).json({ error: err?.message || 'Falha ao importar pacote .calmon-pack.' });
     }
   });
 
@@ -1160,7 +1160,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
         provider: String(req.body?.provider || ''),
         label: String(req.body?.label || ''),
         external_chat_id: String(req.body?.external_chat_id || ''),
-        agent_role: req.body?.agent_role ? String(req.body.agent_role) : 'jarvis_master',
+        agent_role: req.body?.agent_role ? String(req.body.agent_role) : 'calmon_master',
         workspace_slug: req.body?.workspace_slug ? String(req.body.workspace_slug) : 'default',
         enabled: req.body?.enabled !== false,
       });
@@ -1194,7 +1194,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
       return;
     }
     const secretEnvKey = `CHANNEL_${providerRaw.toUpperCase()}_WEBHOOK_SECRET`;
-    const providedToken = String(req.headers['x-jarvis-channel-secret'] || '');
+    const providedToken = String(req.headers['x-calmon-channel-secret'] || '');
     if (!verifyChannelWebhookToken(providedToken, process.env[secretEnvKey])) {
       res.status(401).json({ error: `Assinatura de webhook ausente ou inválida (${secretEnvKey}).` });
       return;

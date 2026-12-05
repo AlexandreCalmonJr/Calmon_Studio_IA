@@ -57,7 +57,7 @@ export const TaskManagerView: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 15;
   const [viewMode, setViewMode] = useState<'hub' | 'list' | 'kanban' | 'table'>('hub');
-  const [selectedAgentRole, setSelectedAgentRole] = useState('jarvis_master');
+  const [selectedAgentRole, setSelectedAgentRole] = useState('calmon_master');
   const [agentDropdownOpen, setAgentDropdownOpen] = useState(false);
   const [delegationPrompt, setDelegationPrompt] = useState('');
   const [delegating, setDelegating] = useState(false);
@@ -294,7 +294,7 @@ export const TaskManagerView: React.FC = () => {
 
     return (
       <aside
-        className="jarvis-settings-card"
+        className="calmon-settings-card"
         aria-label="Detalhes da tarefa selecionada"
         style={{
           width: 'min(100%, 360px)',
@@ -323,7 +323,7 @@ export const TaskManagerView: React.FC = () => {
               Detalhes da Tarefa
             </span>
             <span
-              className="jarvis-tabular"
+              className="calmon-tabular"
               style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
             >
               #{String(selectedTask.id || '').slice(0, 8)}
@@ -397,7 +397,7 @@ export const TaskManagerView: React.FC = () => {
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
             <span style={{ color: 'var(--text-muted)' }}>Registrado em</span>
-            <span className="jarvis-tabular" style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+            <span className="calmon-tabular" style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
               {formatDate(selectedTask.created_at)}
             </span>
           </div>
@@ -443,7 +443,7 @@ export const TaskManagerView: React.FC = () => {
               Sessão de Conversa
             </span>
             <div
-              className="jarvis-settings-subcard"
+              className="calmon-settings-subcard"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -510,31 +510,31 @@ export const TaskManagerView: React.FC = () => {
   };
 
   return (
-    <div className="jarvis-page-shell" style={{ minHeight: '100%' }}>
+    <div className="calmon-page-shell" style={{ minHeight: '100%' }}>
       <PageHeader
         title="Tarefas"
         subtitle="Delegue objetivos em paralelo aos especialistas e acompanhe a execução em tempo real."
         icon={<ListTodo size={16} />}
         meta={[
-          <span key="total" className="jarvis-tabular">
+          <span key="total" className="calmon-tabular">
             {totalCount} total
           </span>,
-          <span key="pending" className="jarvis-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+          <span key="pending" className="calmon-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             <RefreshCw size={11} className={pendingCount > 0 ? 'spin' : ''} color="var(--warning-color)" />
             <strong style={{ color: 'var(--text-primary)' }}>{pendingCount}</strong> em andamento
           </span>,
-          <span key="done" className="jarvis-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+          <span key="done" className="calmon-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             <CheckCircle2 size={11} color="var(--success-color)" />
             <strong style={{ color: 'var(--text-primary)' }}>{completedCount}</strong> concluídas
           </span>,
-          <span key="rate" className="jarvis-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+          <span key="rate" className="calmon-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             <Sparkles size={11} color="var(--accent-light)" />
             Taxa: <strong style={{ color: 'var(--accent-light)' }}>{completionRate === null ? '—' : `${completionRate}%`}</strong>
           </span>,
         ]}
         actions={
           <>
-            <div className="jarvis-segmented" role="tablist" aria-label="Modo de visualização de tarefas">
+            <div className="calmon-segmented" role="tablist" aria-label="Modo de visualização de tarefas">
               <button
                 type="button"
                 role="tab"
@@ -544,7 +544,7 @@ export const TaskManagerView: React.FC = () => {
                   setSelectedTask(null);
                 }}
                 title="Hub de Delegação"
-                className={`jarvis-segmented-btn ${viewMode === 'hub' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${viewMode === 'hub' ? 'is-active' : ''}`}
               >
                 <Bot size={13} />
                 <span>Hub</span>
@@ -555,7 +555,7 @@ export const TaskManagerView: React.FC = () => {
                 aria-selected={viewMode === 'list'}
                 onClick={() => setViewMode('list')}
                 title="Lista Densa"
-                className={`jarvis-segmented-btn ${viewMode === 'list' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${viewMode === 'list' ? 'is-active' : ''}`}
               >
                 <AlignLeft size={13} />
                 <span>Lista</span>
@@ -566,7 +566,7 @@ export const TaskManagerView: React.FC = () => {
                 aria-selected={viewMode === 'kanban'}
                 onClick={() => setViewMode('kanban')}
                 title="Quadro Kanban"
-                className={`jarvis-segmented-btn ${viewMode === 'kanban' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${viewMode === 'kanban' ? 'is-active' : ''}`}
               >
                 <Kanban size={13} />
                 <span>Quadro</span>
@@ -577,7 +577,7 @@ export const TaskManagerView: React.FC = () => {
                 aria-selected={viewMode === 'table'}
                 onClick={() => setViewMode('table')}
                 title="Tabela de Auditoria"
-                className={`jarvis-segmented-btn ${viewMode === 'table' ? 'is-active' : ''}`}
+                className={`calmon-segmented-btn ${viewMode === 'table' ? 'is-active' : ''}`}
               >
                 <TableProperties size={13} />
                 <span>Tabela</span>
@@ -610,17 +610,17 @@ export const TaskManagerView: React.FC = () => {
       />
 
       {!roleLoaded && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           A verificar permissões de gestão de tarefas…
         </div>
       )}
       {roleLoaded && !canManageTasks && (
-        <div className="jarvis-callout">
+        <div className="calmon-callout">
           Modo de consulta: a remoção e a limpeza de tarefas exigem <code>tasks:write</code>.
         </div>
       )}
       {loadError && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           Não foi possível carregar as tarefas: {loadError}
         </div>
       )}
@@ -671,7 +671,7 @@ export const TaskManagerView: React.FC = () => {
 
                 {agentDropdownOpen && (
                   <div
-                    className="jarvis-popover"
+                    className="calmon-popover"
                     style={{
                       position: 'absolute',
                       top: '36px',
@@ -718,7 +718,7 @@ export const TaskManagerView: React.FC = () => {
                 onChange={(e) => setDelegationPrompt(e.target.value)}
                 placeholder="O que você quer que seja feito?"
                 aria-label="Descrição da tarefa a delegar"
-                className="jarvis-search-box__input"
+                className="calmon-search-box__input"
                 style={{ fontSize: '0.88rem' }}
               />
 
@@ -752,7 +752,7 @@ export const TaskManagerView: React.FC = () => {
               }}
             >
               {/* Coluna 1: Em andamento */}
-              <div className="jarvis-settings-card" style={{ gap: '12px' }}>
+              <div className="calmon-settings-card" style={{ gap: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <RefreshCw size={14} className={pendingTasks.length > 0 ? 'spin' : ''} color="var(--warning-color)" />
@@ -760,7 +760,7 @@ export const TaskManagerView: React.FC = () => {
                       Em andamento
                     </span>
                   </div>
-                  <span className="jarvis-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--warning-color)' }}>
+                  <span className="calmon-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--warning-color)' }}>
                     {pendingTasks.length}
                   </span>
                 </div>
@@ -780,7 +780,7 @@ export const TaskManagerView: React.FC = () => {
                           key={taskKey}
                           type="button"
                           onClick={() => setSelectedTask(task)}
-                          className={`jarvis-choice-card ${isSelected ? 'is-active' : ''}`}
+                          className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
                           style={{
                             flexDirection: 'row',
                             alignItems: 'center',
@@ -814,7 +814,7 @@ export const TaskManagerView: React.FC = () => {
               </div>
 
               {/* Coluna 2: Concluídas */}
-              <div className="jarvis-settings-card" style={{ gap: '12px' }}>
+              <div className="calmon-settings-card" style={{ gap: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <CheckCircle2 size={14} color="var(--success-color)" />
@@ -822,7 +822,7 @@ export const TaskManagerView: React.FC = () => {
                       Concluídas
                     </span>
                   </div>
-                  <span className="jarvis-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--success-color)' }}>
+                  <span className="calmon-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--success-color)' }}>
                     {completedTasks.length}
                   </span>
                 </div>
@@ -842,7 +842,7 @@ export const TaskManagerView: React.FC = () => {
                           key={taskKey}
                           type="button"
                           onClick={() => setSelectedTask(task)}
-                          className={`jarvis-choice-card ${isSelected ? 'is-active' : ''}`}
+                          className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
                           style={{
                             flexDirection: 'row',
                             alignItems: 'center',
@@ -885,8 +885,8 @@ export const TaskManagerView: React.FC = () => {
       {viewMode !== 'hub' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%' }}>
           {/* Barra de Filtros e Busca */}
-          <div className="jarvis-filter-bar">
-            <div className="jarvis-search-box" style={{ flex: 1, minWidth: 'min(100%, 240px)' }}>
+          <div className="calmon-filter-bar">
+            <div className="calmon-search-box" style={{ flex: 1, minWidth: 'min(100%, 240px)' }}>
               <Search size={15} />
               <input
                 type="text"
@@ -894,7 +894,7 @@ export const TaskManagerView: React.FC = () => {
                 aria-label="Buscar tarefas"
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
-                className="jarvis-search-box__input"
+                className="calmon-search-box__input"
               />
               {searchFilter && (
                 <button
@@ -910,7 +910,7 @@ export const TaskManagerView: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <div className="jarvis-segmented" role="tablist" aria-label="Filtrar tarefas por status">
+              <div className="calmon-segmented" role="tablist" aria-label="Filtrar tarefas por status">
                 {(
                   [
                     { id: 'ALL', label: 'Todas' },
@@ -924,7 +924,7 @@ export const TaskManagerView: React.FC = () => {
                     role="tab"
                     aria-selected={statusFilter === item.id}
                     onClick={() => setStatusFilter(item.id)}
-                    className={`jarvis-segmented-btn ${statusFilter === item.id ? 'is-active' : ''}`}
+                    className={`calmon-segmented-btn ${statusFilter === item.id ? 'is-active' : ''}`}
                     style={{ fontSize: '0.75rem', padding: '5px 9px' }}
                   >
                     {item.label}
@@ -937,7 +937,7 @@ export const TaskManagerView: React.FC = () => {
                   value={intentFilter}
                   onChange={(e) => setIntentFilter(e.target.value)}
                   aria-label="Filtrar por intenção"
-                  className="jarvis-select"
+                  className="calmon-select"
                   style={{ width: 'auto', minWidth: '160px', fontSize: '0.78rem', padding: '6px 10px' }}
                 >
                   <option value="ALL">Todas as Intenções</option>
@@ -955,18 +955,18 @@ export const TaskManagerView: React.FC = () => {
           <div style={{ display: 'flex', gap: '16px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <div style={{ flex: '999 1 480px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {loading ? (
-                <div className="jarvis-empty-state">
+                <div className="calmon-empty-state">
                   <RefreshCw size={22} className="spin" color="var(--text-muted)" />
                   <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                     Carregando tarefas do banco de dados...
                   </span>
                 </div>
               ) : loadError && tasks.length === 0 ? (
-                <div role="status" className="jarvis-error-banner">
+                <div role="status" className="calmon-error-banner">
                   A lista não está disponível. Tente atualizar após verificar a comunicação com o servidor.
                 </div>
               ) : filteredTasks.length === 0 ? (
-                <div className="jarvis-empty-state">
+                <div className="calmon-empty-state">
                   <ListTodo size={28} color="var(--text-muted)" />
                   <div style={{ fontSize: '0.94rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                     Nenhuma tarefa encontrada
@@ -985,7 +985,7 @@ export const TaskManagerView: React.FC = () => {
                   }}
                 >
                   {/* Coluna Em andamento */}
-                  <div className="jarvis-settings-card" style={{ gap: '12px' }}>
+                  <div className="calmon-settings-card" style={{ gap: '12px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <RefreshCw size={13} className={filteredPendingTasks.length > 0 ? 'spin' : ''} color="var(--warning-color)" />
@@ -993,7 +993,7 @@ export const TaskManagerView: React.FC = () => {
                           Em andamento
                         </span>
                       </div>
-                      <span className="jarvis-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--warning-color)' }}>
+                      <span className="calmon-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--warning-color)' }}>
                         {filteredPendingTasks.length}
                       </span>
                     </div>
@@ -1012,7 +1012,7 @@ export const TaskManagerView: React.FC = () => {
                             <button
                               key={task.id}
                               type="button"
-                              className={`jarvis-choice-card ${isSelected ? 'is-active' : ''}`}
+                              className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
                               onClick={() => setSelectedTask(task)}
                               style={{ gap: '8px', textAlign: 'left' }}
                             >
@@ -1021,7 +1021,7 @@ export const TaskManagerView: React.FC = () => {
                                   {intentInfo.label}
                                 </span>
                                 <span
-                                  className="jarvis-tabular"
+                                  className="calmon-tabular"
                                   style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
                                 >
                                   #{String(task.id || '').slice(0, 8)}
@@ -1048,7 +1048,7 @@ export const TaskManagerView: React.FC = () => {
                                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: agent.color }} />
                                   <span>{agent.name}</span>
                                 </div>
-                                <span className="jarvis-tabular" style={{ color: 'var(--text-muted)' }}>
+                                <span className="calmon-tabular" style={{ color: 'var(--text-muted)' }}>
                                   {formatDate(task.created_at)}
                                 </span>
                               </div>
@@ -1060,7 +1060,7 @@ export const TaskManagerView: React.FC = () => {
                   </div>
 
                   {/* Coluna Concluídas */}
-                  <div className="jarvis-settings-card" style={{ gap: '12px' }}>
+                  <div className="calmon-settings-card" style={{ gap: '12px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <CheckCircle2 size={13} color="var(--success-color)" />
@@ -1068,7 +1068,7 @@ export const TaskManagerView: React.FC = () => {
                           Concluídas
                         </span>
                       </div>
-                      <span className="jarvis-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--success-color)' }}>
+                      <span className="calmon-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--success-color)' }}>
                         {filteredCompletedTasks.length}
                       </span>
                     </div>
@@ -1087,7 +1087,7 @@ export const TaskManagerView: React.FC = () => {
                             <button
                               key={task.id}
                               type="button"
-                              className={`jarvis-choice-card ${isSelected ? 'is-active' : ''}`}
+                              className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
                               onClick={() => setSelectedTask(task)}
                               style={{ gap: '8px', textAlign: 'left' }}
                             >
@@ -1096,7 +1096,7 @@ export const TaskManagerView: React.FC = () => {
                                   {intentInfo.label}
                                 </span>
                                 <span
-                                  className="jarvis-tabular"
+                                  className="calmon-tabular"
                                   style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
                                 >
                                   #{String(task.id || '').slice(0, 8)}
@@ -1123,7 +1123,7 @@ export const TaskManagerView: React.FC = () => {
                                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: agent.color }} />
                                   <span>{agent.name}</span>
                                 </div>
-                                <span className="jarvis-tabular" style={{ color: 'var(--text-muted)' }}>
+                                <span className="calmon-tabular" style={{ color: 'var(--text-muted)' }}>
                                   {formatDate(task.created_at)}
                                 </span>
                               </div>
@@ -1136,8 +1136,8 @@ export const TaskManagerView: React.FC = () => {
                 </div>
               ) : viewMode === 'table' ? (
                 /* Tabela de Auditoria */
-                <div className="jarvis-table-wrap">
-                  <table className="jarvis-table">
+                <div className="calmon-table-wrap">
+                  <table className="calmon-table">
                     <thead>
                       <tr>
                         <th style={{ width: '40px' }}>Status</th>
@@ -1185,7 +1185,7 @@ export const TaskManagerView: React.FC = () => {
                             <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', fontSize: '0.76rem' }}>
                               {task.session_id ? `${String(task.session_id).slice(0, 10)}…` : '—'}
                             </td>
-                            <td className="jarvis-tabular" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
+                            <td className="calmon-tabular" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
                               {formatDate(task.created_at)}
                             </td>
                             <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
@@ -1268,7 +1268,7 @@ export const TaskManagerView: React.FC = () => {
                                 </>
                               )}
                               <span aria-hidden="true">·</span>
-                              <span className="jarvis-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
+                              <span className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
                                 #{String(task.id || '').slice(0, 10)}
                               </span>
                             </div>
@@ -1296,7 +1296,7 @@ export const TaskManagerView: React.FC = () => {
                             <span>{agent.name}</span>
                           </div>
 
-                          <span className="jarvis-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          <span className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                             {formatDate(task.created_at)}
                           </span>
 
@@ -1335,7 +1335,7 @@ export const TaskManagerView: React.FC = () => {
                     marginTop: '4px',
                   }}
                 >
-                  <span className="jarvis-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  <span className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                     Mostrando {(currentPage - 1) * PAGE_SIZE + 1}–
                     {Math.min(currentPage * PAGE_SIZE, filteredTasks.length)} de {filteredTasks.length} tarefas
                   </span>
@@ -1348,7 +1348,7 @@ export const TaskManagerView: React.FC = () => {
                     >
                       Anterior
                     </button>
-                    <span className="jarvis-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                    <span className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                       {currentPage} / {totalPages}
                     </span>
                     <button
