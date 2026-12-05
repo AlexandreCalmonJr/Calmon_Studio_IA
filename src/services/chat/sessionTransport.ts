@@ -1,4 +1,4 @@
-const SESSION_STORAGE_KEY = 'jarvis_client_session_token';
+const SESSION_STORAGE_KEY = 'calmon_client_session_token';
 
 let memorySessionToken: string | null = null;
 let transportInstalled = false;
@@ -90,11 +90,11 @@ function withSessionHeaders(
   const headers = new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
-  if (token && !headers.has('X-Jarvis-Session')) {
-    headers.set('X-Jarvis-Session', token);
+  if (token && !headers.has('X-calmon-Session')) {
+    headers.set('X-calmon-Session', token);
   }
   if (typeof document !== 'undefined' && !headers.has('X-CSRF-Token')) {
-    const csrfMatch = document.cookie.match(/(?:^|;\s*)jarvis_csrf=([^;]+)/);
+    const csrfMatch = document.cookie.match(/(?:^|;\s*)calmon_csrf=([^;]+)/);
     if (csrfMatch?.[1]) {
       try {
         headers.set('X-CSRF-Token', decodeURIComponent(csrfMatch[1]));

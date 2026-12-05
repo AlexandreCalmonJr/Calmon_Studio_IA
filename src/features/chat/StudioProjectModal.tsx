@@ -351,7 +351,7 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ex.: Arquitetura SaaS Q3"
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ fontSize: '0.84rem', padding: '8px 10px' }}
               />
             </label>
@@ -387,7 +387,7 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Objetivo ou domínio das conversas"
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ fontSize: '0.82rem', padding: '8px 10px' }}
               />
             </label>
@@ -397,7 +397,7 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
               <select
                 value={defaultModel}
                 onChange={(e) => setDefaultModel(e.target.value)}
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ fontSize: '0.82rem', padding: '8px 10px' }}
               >
                 <option value="auto">Automático (Agente)</option>
@@ -417,7 +417,7 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
               value={systemInstructions}
               onChange={(e) => setSystemInstructions(e.target.value)}
               placeholder="Ex.: Responda sempre em português objetivo, priorize padrões OWASP e cite os documentos anexados usando [1], [2]."
-              className="jarvis-input"
+              className="calmon-input"
               style={{ fontSize: '0.82rem', padding: '8px 10px', resize: 'vertical', lineHeight: 1.5 }}
             />
           </label>
@@ -462,7 +462,7 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
                 onChange={(e) => setDocTitle(e.target.value)}
                 placeholder="Título do documento ou nota de contexto"
                 aria-label="Título do documento do projeto"
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ fontSize: '0.8rem', padding: '7px 9px' }}
               />
               <textarea
@@ -471,7 +471,7 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
                 onChange={(e) => setDocContent(e.target.value)}
                 placeholder="Cole especificações, requisitos, trechos de código ou políticas que o chat deve citar automaticamente..."
                 aria-label="Conteúdo do documento do projeto"
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ fontSize: '0.78rem', padding: '7px 9px', resize: 'vertical' }}
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

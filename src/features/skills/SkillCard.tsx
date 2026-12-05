@@ -85,12 +85,12 @@ export const SkillCard: React.FC<SkillCardProps> = ({
   const remainingCount = Math.max(0, assigned.length - 3);
 
   return (
-    <article className={`jarvis-store-card ${isApproved ? 'is-installed' : ''}`}>
+    <article className={`calmon-store-card ${isApproved ? 'is-installed' : ''}`}>
       {/* Header: Icon Badge + Name/Subtitle + Uppercase Status */}
-      <div className="jarvis-store-card__header">
-        <div className="jarvis-store-card__identity">
+      <div className="calmon-store-card__header">
+        <div className="calmon-store-card__identity">
           <div
-            className="jarvis-store-icon-badge"
+            className="calmon-store-icon-badge"
             style={{
               backgroundColor: iconTone.bg,
               borderColor: iconTone.border,
@@ -100,25 +100,25 @@ export const SkillCard: React.FC<SkillCardProps> = ({
           >
             <DomainIcon size={18} />
           </div>
-          <div className="jarvis-store-card__titles">
-            <h3 className="jarvis-store-card__title">{skill.name}</h3>
-            <div className="jarvis-store-card__subtitle">
+          <div className="calmon-store-card__titles">
+            <h3 className="calmon-store-card__title">{skill.name}</h3>
+            <div className="calmon-store-card__subtitle">
               {domainLabel} · v{skill.version}
               {originLabel ? ` · ${originLabel}` : ''}
             </div>
           </div>
         </div>
 
-        <span className={`jarvis-store-card__badge ${isApproved ? 'is-active' : ''}`}>
+        <span className={`calmon-store-card__badge ${isApproved ? 'is-active' : ''}`}>
           {isApproved ? 'ATIVA' : 'INATIVA'}
         </span>
       </div>
 
       {/* Description */}
-      <p className="jarvis-store-card__desc">{skill.description}</p>
+      <p className="calmon-store-card__desc">{skill.description}</p>
 
       {/* Compact Meta Strip (Specialists + Tools) */}
-      <div className="jarvis-store-card__meta-line">
+      <div className="calmon-store-card__meta-line">
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
           {visibleAvatars.length > 0 && (
             <div style={{ display: 'inline-flex', alignItems: 'center' }}>
@@ -146,7 +146,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({
               ))}
               {remainingCount > 0 && (
                 <span
-                  className="jarvis-tabular"
+                  className="calmon-tabular"
                   style={{
                     width: '20px',
                     height: '20px',
@@ -167,14 +167,14 @@ export const SkillCard: React.FC<SkillCardProps> = ({
               )}
             </div>
           )}
-          <span className="jarvis-tabular">
+          <span className="calmon-tabular">
             {assigned.length} {assigned.length === 1 ? 'especialista' : 'especialistas'}
           </span>
         </div>
 
         {skill.allowed_tools && skill.allowed_tools.length > 0 && (
           <span
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -191,13 +191,13 @@ export const SkillCard: React.FC<SkillCardProps> = ({
       </div>
 
       {/* Footer Actions */}
-      <div className="jarvis-store-card__footer">
+      <div className="calmon-store-card__footer">
         {canManageThisSkill ? (
           <button
             type="button"
             onClick={() => onToggle(skill.id)}
             aria-pressed={isApproved}
-            className="btn btn-secondary btn-sm jarvis-store-card__primary-btn"
+            className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
             title={isApproved ? 'Habilidade ativa — clique para desativar' : 'Habilidade inativa — clique para ativar'}
           >
             {isApproved ? <CheckCircle size={13} color="var(--success-color)" /> : <XCircle size={13} />}
@@ -207,7 +207,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({
           <button
             type="button"
             onClick={() => onViewInstructions(skill)}
-            className="btn btn-secondary btn-sm jarvis-store-card__primary-btn"
+            className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
           >
             <BookOpen size={13} />
             <span>Ver diretrizes</span>
@@ -218,7 +218,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({
           <button
             type="button"
             onClick={() => onViewInstructions(skill)}
-            className="btn btn-ghost btn-sm jarvis-store-card__secondary-btn"
+            className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
             title="Ver diretrizes e instruções de prompt"
           >
             <span>Diretrizes</span>
@@ -229,7 +229,7 @@ export const SkillCard: React.FC<SkillCardProps> = ({
           <button
             type="button"
             onClick={() => onEditAgents(skill)}
-            className="btn btn-ghost btn-sm jarvis-store-card__secondary-btn"
+            className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
             title="Vincular agentes especialistas"
           >
             <Users size={13} />

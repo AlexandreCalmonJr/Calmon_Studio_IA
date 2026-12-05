@@ -115,7 +115,7 @@ export const GovernancePrivacyPanel: React.FC = () => {
   };
 
   return (
-    <section className="jarvis-settings-card" style={{ gap: '14px' }}>
+    <section className="calmon-settings-card" style={{ gap: '14px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
           <Shield size={16} />
@@ -150,7 +150,7 @@ export const GovernancePrivacyPanel: React.FC = () => {
           </label>
           <select
             id="calmon-autonomy-dial"
-            className="jarvis-select"
+            className="calmon-select"
             value={autonomyLevel}
             onChange={(e) => void savePrefs(e.target.value as AutonomyLevel, privacyMode)}
           >
@@ -166,7 +166,7 @@ export const GovernancePrivacyPanel: React.FC = () => {
           </label>
           <select
             id="calmon-privacy-mode"
-            className="jarvis-select"
+            className="calmon-select"
             value={privacyMode}
             onChange={(e) => void savePrefs(autonomyLevel, e.target.value as PrivacyMode)}
           >

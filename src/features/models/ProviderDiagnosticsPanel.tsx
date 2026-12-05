@@ -38,7 +38,7 @@ export const ProviderDiagnosticsPanel: React.FC = () => {
 
   return (
     <section
-      className="jarvis-settings-card"
+      className="calmon-settings-card"
       aria-label="Diagnóstico ao Vivo de Provedores"
       data-testid="provider-diagnostics-panel"
       style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
@@ -76,7 +76,7 @@ export const ProviderDiagnosticsPanel: React.FC = () => {
       </div>
 
       {error && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {error}
         </div>
       )}
@@ -141,7 +141,7 @@ export const ProviderDiagnosticsPanel: React.FC = () => {
                       <td style={{ padding: '9px 10px', fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                         {item.model}
                       </td>
-                      <td className="jarvis-tabular" style={{ padding: '9px 10px', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+                      <td className="calmon-tabular" style={{ padding: '9px 10px', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
                         {typeof item.latency_ms === 'number' ? `${item.latency_ms} ms` : '—'}
                       </td>
                       <td style={{ padding: '9px 0 9px 10px', color: 'var(--text-secondary)', lineHeight: 1.45, whiteSpace: 'normal', wordBreak: 'break-word', minWidth: '220px' }}>
@@ -155,7 +155,7 @@ export const ProviderDiagnosticsPanel: React.FC = () => {
           </div>
 
           <div
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{
               display: 'flex',
               alignItems: 'center',

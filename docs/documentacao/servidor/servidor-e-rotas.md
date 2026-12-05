@@ -5,7 +5,7 @@
 | Arquivo | Responsabilidade |
 | :--- | :--- |
 | `server.ts` | Entrypoint Express 5 + WebSocket `/ws` + Vite middleware (dev) / `dist/` (prod); monta 22 roteadores em `/api/v1/*`, probes `/livez` e `/readyz`, discovery UDP e supervisor do sidecar Python. |
-| `package.json` | Manifest (`jarvis-dashboard` v3.2.0), scripts de dev/build/test, dependências e config `electron-builder`. |
+| `package.json` | Manifest (`calmon-dashboard` v3.2.0), scripts de dev/build/test, dependências e config `electron-builder`. |
 | `tsconfig.server.json` | Config TypeScript do backend (`include: ["server.ts", "server/**/*.ts"]`, `exclude: ["server/**/*.test.ts"]`). |
 | `Dockerfile` | Build multi-stage Node 22 Alpine para produção com usuário não-root e healthcheck. |
 | `docker-compose.yml` | Stack completa: `brain`, `postgres` (`pgvector`), `redis`, `ollama`, `python-worker`, `go-gateway`. |

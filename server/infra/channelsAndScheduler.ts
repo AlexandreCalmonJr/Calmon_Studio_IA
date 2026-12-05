@@ -317,7 +317,7 @@ export class PersistentSchedulerService {
     const run = this.store.createAgentRun({
       session_id: `sched_${job.id}`,
       user_id: job.user_id,
-      agent_role: 'jarvis_master',
+      agent_role: 'calmon_master',
       agent_name: 'Agendador 24/7',
       prompt: `[Agendado: ${job.name}] ${job.target_ref}`,
       status: 'running',
@@ -727,7 +727,7 @@ export class ChannelGatewayService {
     }
     const text =
       String(sampleText || '').trim() ||
-      `[JARVIS Hub] Verificação de canal ativo para "${binding.label}" (@${binding.agent_role}).`;
+      `[calmon Hub] Verificação de canal ativo para "${binding.label}" (@${binding.agent_role}).`;
     const delivery = await sendChannelOutboundReply({
       provider: binding.provider,
       externalChatId: binding.external_chat_id,

@@ -287,7 +287,7 @@ export const BrainPythonLanesPanel: React.FC<BrainPythonLanesPanelProps> = ({
             rows={3}
             value={transcriptInput}
             onChange={(e) => setTranscriptInput(e.target.value)}
-            className="jarvis-textarea"
+            className="calmon-textarea"
           />
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -365,7 +365,7 @@ export const BrainPythonLanesPanel: React.FC<BrainPythonLanesPanelProps> = ({
                   value={newWsName}
                   onChange={(e) => setNewWsName(e.target.value)}
                   placeholder="Ex.: Engenharia ou Pesquisa"
-                  className="jarvis-input"
+                  className="calmon-input"
                 />
               </div>
               <div>
@@ -378,7 +378,7 @@ export const BrainPythonLanesPanel: React.FC<BrainPythonLanesPanelProps> = ({
                   value={newWsDesc}
                   onChange={(e) => setNewWsDesc(e.target.value)}
                   placeholder="Descrição opcional..."
-                  className="jarvis-input"
+                  className="calmon-input"
                 />
               </div>
             </div>

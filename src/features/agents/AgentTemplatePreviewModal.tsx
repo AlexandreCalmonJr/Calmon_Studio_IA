@@ -74,7 +74,7 @@ export const AgentTemplatePreviewModal: React.FC<AgentTemplatePreviewModalProps>
         `${template.proper_name} instalado com ${selectedSkillIds.length} habilidades prontas!`,
         'success'
       );
-      emitAppEvent("jarvis:agents-updated");
+      emitAppEvent("calmon:agents-updated");
       await onChanged();
       onClose();
       if (onOpenChat && created) {
@@ -96,7 +96,7 @@ export const AgentTemplatePreviewModal: React.FC<AgentTemplatePreviewModalProps>
         `${installedAgent.proper_name || template.proper_name} foi desinstalado da sua equipe.`,
         'info'
       );
-      emitAppEvent("jarvis:agents-updated");
+      emitAppEvent("calmon:agents-updated");
       await onChanged();
       onClose();
     } catch (err: any) {

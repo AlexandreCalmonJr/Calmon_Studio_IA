@@ -5,7 +5,7 @@ import { resolveDockAgents, resolveQuickChatAgents } from './agentSync';
 
 const sampleAgents: AgentInfo[] = [
   {
-    role: 'jarvis_master',
+    role: 'calmon_master',
     name: 'Maestro Orquestrador',
     proper_name: 'Maestro',
     handle: '@maestro',
@@ -58,7 +58,7 @@ test('resolveDockAgents lists all installed user agents with custom agents first
   assert.equal(dock[0].role, 'advogado_tributario');
   assert.equal(dock[0].canUninstall, true);
 
-  const maestro = dock.find((d) => d.role === 'jarvis_master');
+  const maestro = dock.find((d) => d.role === 'calmon_master');
   assert.ok(maestro);
   assert.equal(maestro.canUninstall, false);
 

@@ -265,8 +265,8 @@ export class DurableQueueAdapter {
   ): Promise<void> {
     if (!this.redisMeta) return;
     const cmds: string[][] = [
-      ['LPUSH', 'jarvis:lane:history', JSON.stringify(job)],
-      ['LTRIM', 'jarvis:lane:history', '0', '199'],
+      ['LPUSH', 'calmon:lane:history', JSON.stringify(job)],
+      ['LTRIM', 'calmon:lane:history', '0', '199'],
     ];
     if (lockAcquired) {
       cmds.push(['DEL', lockKey]);
@@ -299,7 +299,7 @@ export class DurableQueueAdapter {
       .catch(() => undefined)
       .then(async () => {
         const startedAt = Date.now();
-        const lockKey = `jarvis:lock:lane:${sessionKey}`;
+        const lockKey = `calmon:lock:lane:${sessionKey}`;
         const lockAcquired = this.redisMeta
           ? await this.acquireDistributedLock(lockKey, jobId, 30_000)
           : false;

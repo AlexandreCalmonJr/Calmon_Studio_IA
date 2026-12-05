@@ -146,7 +146,7 @@ export const SkillDetailsModal: React.FC<SkillDetailsModalProps> = ({
             gap: '12px',
           }}
         >
-          <div className="jarvis-settings-subcard">
+          <div className="calmon-settings-subcard">
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
               <Wrench size={14} color="var(--accent-light)" />
               <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -179,7 +179,7 @@ export const SkillDetailsModal: React.FC<SkillDetailsModalProps> = ({
             </div>
           </div>
 
-          <div className="jarvis-settings-subcard">
+          <div className="calmon-settings-subcard">
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
               <Shield size={14} color="var(--accent-light)" />
               <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -217,13 +217,13 @@ export const SkillDetailsModal: React.FC<SkillDetailsModalProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <Users size={14} color="var(--text-secondary)" />
-            <span className="jarvis-tabular" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+            <span className="calmon-tabular" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
               Agentes que possuem esta Habilidade ({assignedAgentsList.length})
             </span>
           </div>
 
           {assignedAgentsList.length === 0 ? (
-            <div className="jarvis-settings-subcard" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            <div className="calmon-settings-subcard" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
               Nenhum especialista vinculado no momento.
             </div>
           ) : (
@@ -240,7 +240,7 @@ export const SkillDetailsModal: React.FC<SkillDetailsModalProps> = ({
               {assignedAgentsList.map((agent) => (
                 <div
                   key={agent.role}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{
                     display: 'flex',
                     alignItems: 'center',

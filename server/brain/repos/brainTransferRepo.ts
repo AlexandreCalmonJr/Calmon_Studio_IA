@@ -2,7 +2,7 @@
  * Repositório SQLite para transferência e manutenção do Cérebro.
  *
  * Cobre sincronização de agentes/skills/fluxos/conhecimento, exportação e
- * importação de `.jarvis-pack`, backups consistentes (`VACUUM INTO`) e
+ * importação de `.calmon-pack`, backups consistentes (`VACUUM INTO`) e
  * leitura da trilha de auditoria. Extraído de `sqliteBrainStore.ts`.
  */
 import crypto from 'node:crypto';
@@ -10,9 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  validateJarvisBrainPack,
+  validatecalmonBrainPack,
   type BrainConnectionProfile,
-  type JarvisBrainPack,
+  type calmonBrainPack,
 } from '../../../src/services/brain/brainArchitectureEngine.ts';
 import type { AuditLogModel, BrainBackupRecord, BrainIdentityModel } from '../models.ts';
 import { vacuumIntoAsync } from '../sqliteAsyncWorker.ts';
@@ -242,7 +242,7 @@ export class BrainTransferRepository {
     }
   }
 
-  // ==================== EXPORTAÇÃO & IMPORTAÇÃO .jarvis-pack ====================
+  // ==================== EXPORTAÇÃO & IMPORTAÇÃO .calmon-pack ====================
   public listKnowledgeDocuments(
     limit = 50,
     offset = 0,
@@ -271,7 +271,7 @@ export class BrainTransferRepository {
     }>;
   }
 
-  public exportJarvisPack(): JarvisBrainPack {
+  public exportcalmonPack(): calmonBrainPack {
     const active = this.getActiveBrainProfile();
     const identity = this.getIdentity();
 
@@ -301,7 +301,7 @@ export class BrainTransferRepository {
 
     return {
       schemaVersion: '1.0',
-      format: 'jarvis-brain-pack',
+      format: 'calmon-brain-pack',
       exportedAt: nowIso(),
       sourceBrain: {
         name: active?.name || identity.name,
@@ -344,13 +344,13 @@ export class BrainTransferRepository {
     };
   }
 
-  public importJarvisPack(rawPack: unknown): {
-    pack: JarvisBrainPack;
+  public importcalmonPack(rawPack: unknown): {
+    pack: calmonBrainPack;
     imported: { agents: number; skills: number; workflows: number; knowledge: number };
   } {
-    const check = validateJarvisBrainPack(rawPack);
+    const check = validatecalmonBrainPack(rawPack);
     if (!check.valid || !check.pack) {
-      throw new Error(check.error || 'Pacote .jarvis-pack inválido.');
+      throw new Error(check.error || 'Pacote .calmon-pack inválido.');
     }
 
     const pack = check.pack;
@@ -397,7 +397,7 @@ export class BrainTransferRepository {
             a.role,
             a.name,
             a.handle || `@${a.role}`,
-            a.description || 'Agente migrado via .jarvis-pack.',
+            a.description || 'Agente migrado via .calmon-pack.',
             a.system_prompt || 'Responda sempre em português do Brasil.',
             JSON.stringify(a.installed_skills || []),
             now
@@ -413,7 +413,7 @@ export class BrainTransferRepository {
             skillId,
             s.name,
             s.domain || 'geral',
-            s.description || 'Habilidade migrada via .jarvis-pack.',
+            s.description || 'Habilidade migrada via .calmon-pack.',
             s.instructions || '',
             now
           );
@@ -432,7 +432,7 @@ export class BrainTransferRepository {
           insertWorkflow.run(
             wfId,
             w.title,
-            w.description || 'Fluxo migrado via .jarvis-pack.',
+            w.description || 'Fluxo migrado via .calmon-pack.',
             w.schedule_cron || '0 8 * * *',
             w.schedule_enabled ? 1 : 0,
             JSON.stringify(w.nodes || []),

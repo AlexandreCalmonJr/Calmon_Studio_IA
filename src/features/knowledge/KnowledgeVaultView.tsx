@@ -156,7 +156,7 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
     if (!folderPath.trim()) return;
 
     setFolderIndexing(true);
-    notify(`Varrendo e indexando diretório no servidor JARVIS...`, 'info');
+    notify(`Varrendo e indexando diretório no servidor calmon...`, 'info');
     try {
       const res = await indexKnowledgeFolder(folderPath.trim(), folderCategory);
       notify(`Varredura concluída: ${res.indexed_count} arquivos indexados com sucesso!`, 'success');
@@ -218,14 +218,14 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
   const totalChunks = documents.reduce((acc, d) => acc + (d.total_chunks || 0), 0);
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         title="Habilidades & Conhecimentos"
         subtitle="Gerencie as habilidades (Skills) dos seus agentes, o Segundo Cérebro em 3 camadas e a base de documentos RAG em um só espaço."
         meta={[
-          skillsCount !== null ? <span key="skills" className="jarvis-tabular">{skillsCount} habilidades</span> : null,
-          <span key="docs" className="jarvis-tabular">{documents.length} documento{documents.length === 1 ? '' : 's'}</span>,
-          <span key="chunks" className="jarvis-tabular">{totalChunks} trechos RAG</span>,
+          skillsCount !== null ? <span key="skills" className="calmon-tabular">{skillsCount} habilidades</span> : null,
+          <span key="docs" className="calmon-tabular">{documents.length} documento{documents.length === 1 ? '' : 's'}</span>,
+          <span key="chunks" className="calmon-tabular">{totalChunks} trechos RAG</span>,
         ]}
         actions={
           activeTab === 'documents' ? (
@@ -293,7 +293,7 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
       <div
         role="tablist"
         aria-label="Seções de Habilidades e Conhecimentos"
-        className="jarvis-segmented"
+        className="calmon-segmented"
         style={{ alignSelf: 'flex-start', flexWrap: 'wrap' }}
       >
         <button
@@ -301,7 +301,7 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
           role="tab"
           aria-selected={activeTab === 'skills'}
           onClick={() => setActiveTab('skills')}
-          className={`jarvis-segmented-btn ${activeTab === 'skills' ? 'is-active' : ''}`}
+          className={`calmon-segmented-btn ${activeTab === 'skills' ? 'is-active' : ''}`}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
           <Layers size={14} />
@@ -313,7 +313,7 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
           role="tab"
           aria-selected={activeTab === 'brain'}
           onClick={() => setActiveTab('brain')}
-          className={`jarvis-segmented-btn ${activeTab === 'brain' ? 'is-active' : ''}`}
+          className={`calmon-segmented-btn ${activeTab === 'brain' ? 'is-active' : ''}`}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
           <Brain size={14} />
@@ -325,7 +325,7 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
           role="tab"
           aria-selected={activeTab === 'documents'}
           onClick={() => setActiveTab('documents')}
-          className={`jarvis-segmented-btn ${activeTab === 'documents' ? 'is-active' : ''}`}
+          className={`calmon-segmented-btn ${activeTab === 'documents' ? 'is-active' : ''}`}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
           <FileText size={14} />
@@ -337,7 +337,7 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
           role="tab"
           aria-selected={activeTab === 'notebooks'}
           onClick={() => setActiveTab('notebooks')}
-          className={`jarvis-segmented-btn ${activeTab === 'notebooks' ? 'is-active' : ''}`}
+          className={`calmon-segmented-btn ${activeTab === 'notebooks' ? 'is-active' : ''}`}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
           <FolderPlus size={14} />
@@ -349,7 +349,7 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
           role="tab"
           aria-selected={activeTab === 'assistants'}
           onClick={() => setActiveTab('assistants')}
-          className={`jarvis-segmented-btn ${activeTab === 'assistants' ? 'is-active' : ''}`}
+          className={`calmon-segmented-btn ${activeTab === 'assistants' ? 'is-active' : ''}`}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
           <Users size={14} />
@@ -374,7 +374,7 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
       {activeTab === 'documents' && (
         <>
           {!roleLoaded && (
-            <div role="status" className="jarvis-callout jarvis-callout--info">
+            <div role="status" className="calmon-callout calmon-callout--info">
               Verificando permissões de gerenciamento do Knowledge Vault…
             </div>
           )}

@@ -161,9 +161,9 @@ export const QualityStudioView: React.FC = () => {
   };
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       {!roleLoaded && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           A verificar permissões do Quality Studio…
         </div>
       )}
@@ -176,10 +176,10 @@ export const QualityStudioView: React.FC = () => {
           <span key="fw" style={{ textTransform: 'uppercase' }}>
             {discovered?.test_framework || 'Pytest'}
           </span>,
-          <span key="files" className="jarvis-tabular">
+          <span key="files" className="calmon-tabular">
             {discovered?.total_files || 0} arquivos de teste
           </span>,
-          <span key="chaos" className="jarvis-tabular">
+          <span key="chaos" className="calmon-tabular">
             {chaosCases.length} casos de borda
           </span>,
         ]}
@@ -202,7 +202,7 @@ export const QualityStudioView: React.FC = () => {
               disabled={projectsLoading || projects.length === 0}
               value={selectedProjectId}
               onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="jarvis-select"
+              className="calmon-select"
               style={{ width: 'auto', minWidth: '180px' }}
             >
               {projects.map((p) => (
@@ -218,7 +218,7 @@ export const QualityStudioView: React.FC = () => {
       {(projectsError || discoveryError || chaosError || playwrightError) && (
         <div
           role="alert"
-          className="jarvis-error-banner"
+          className="calmon-error-banner"
           style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
         >
           <AlertCircle size={16} color="var(--danger-color)" style={{ flexShrink: 0 }} />
@@ -239,7 +239,7 @@ export const QualityStudioView: React.FC = () => {
       )}
 
       {/* Painel Principal de Testes */}
-      <div className="jarvis-settings-card" style={{ gap: '16px' }}>
+      <div className="calmon-settings-card" style={{ gap: '16px' }}>
         <div
           style={{
             display: 'flex',
@@ -263,7 +263,7 @@ export const QualityStudioView: React.FC = () => {
               Framework: {discovered?.test_framework || 'Pytest'}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="jarvis-tabular">
+            <span className="calmon-tabular">
               Arquivos detectados: <strong style={{ color: 'var(--text-primary)' }}>{discovered?.total_files || 0}</strong>
             </span>
           </div>
@@ -294,7 +294,7 @@ export const QualityStudioView: React.FC = () => {
         </div>
 
         {!canRunTests && (
-          <div className="jarvis-callout">
+          <div className="calmon-callout">
             A execução de código está reservada a administradores até existir isolamento de processo por conta.
           </div>
         )}
@@ -338,7 +338,7 @@ export const QualityStudioView: React.FC = () => {
         {/* Semáforo de Resultados */}
         {testResult && (
           <div
-            className={`jarvis-callout ${testResult.is_success ? 'jarvis-callout--success' : 'jarvis-callout--danger'}`}
+            className={`calmon-callout ${testResult.is_success ? 'calmon-callout--success' : 'calmon-callout--danger'}`}
             style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px 18px' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
@@ -365,7 +365,7 @@ export const QualityStudioView: React.FC = () => {
                           : 'Falha Detectada nos Testes'}
                   </div>
                   <div
-                    className="jarvis-tabular"
+                    className="calmon-tabular"
                     style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '5px' }}
                   >
                     <Clock size={12} /> Duração: {testResult.duration_seconds} segundos
@@ -373,7 +373,7 @@ export const QualityStudioView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="jarvis-tabular" style={{ display: 'flex', gap: '12px', fontSize: '0.78rem', fontWeight: 600 }}>
+              <div className="calmon-tabular" style={{ display: 'flex', gap: '12px', fontSize: '0.78rem', fontWeight: 600 }}>
                 <span style={{ color: 'var(--success-color)' }}>✓ {testResult.summary?.passed || 0} Aprovados</span>
                 {testResult.summary?.failed > 0 && (
                   <span style={{ color: 'var(--danger-color)' }}>✕ {testResult.summary?.failed} Reprovados</span>
@@ -407,7 +407,7 @@ export const QualityStudioView: React.FC = () => {
       {/* Grid: Playwright E2E e Chaos Testing */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '16px' }}>
         {/* Card Gerador Playwright */}
-        <div className="jarvis-settings-card" style={{ gap: '14px' }}>
+        <div className="calmon-settings-card" style={{ gap: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <FileCode size={17} color="var(--accent-light)" />
             <h3 style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
@@ -433,7 +433,7 @@ export const QualityStudioView: React.FC = () => {
                     type="text"
                     value={targetUrl}
                     onChange={(e) => setTargetUrl(e.target.value)}
-                    className="jarvis-input"
+                    className="calmon-input"
                     style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
                   />
                 </div>
@@ -446,7 +446,7 @@ export const QualityStudioView: React.FC = () => {
                     type="text"
                     value={scenarioName}
                     onChange={(e) => setScenarioName(e.target.value)}
-                    className="jarvis-input"
+                    className="calmon-input"
                   />
                 </div>
               </div>
@@ -464,7 +464,7 @@ export const QualityStudioView: React.FC = () => {
               </div>
             </>
           ) : (
-            <div className="jarvis-callout">
+            <div className="calmon-callout">
               A geração de scripts Playwright está reservada a perfis admin e developer.
             </div>
           )}
@@ -514,7 +514,7 @@ export const QualityStudioView: React.FC = () => {
         </div>
 
         {/* Card Chaos Testing / Casos de Borda */}
-        <div className="jarvis-settings-card" style={{ gap: '14px' }}>
+        <div className="calmon-settings-card" style={{ gap: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Flame size={17} color="var(--warning-color)" />
             <h3 style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
@@ -523,7 +523,7 @@ export const QualityStudioView: React.FC = () => {
           </div>
 
           {chaosError ? (
-            <div role="alert" className="jarvis-error-banner">
+            <div role="alert" className="calmon-error-banner">
               {chaosError}
             </div>
           ) : chaosCases.length === 0 ? (
@@ -535,7 +535,7 @@ export const QualityStudioView: React.FC = () => {
               {chaosCases.map((c, idx) => (
                 <div
                   key={idx}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>

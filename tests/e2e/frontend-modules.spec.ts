@@ -70,7 +70,7 @@ async function login(request: APIRequestContext) {
   const res = await request.post('/api/v1/auth/password-login', { data: ADMIN });
   expect(res.status(), 'login admin').toBe(200);
   const state = await request.storageState();
-  const csrf = state.cookies.find((c) => c.name === 'jarvis_csrf')?.value ?? '';
+  const csrf = state.cookies.find((c) => c.name === 'calmon_csrf')?.value ?? '';
   return { state, headers: { Origin: 'http://127.0.0.1:3099', 'x-csrf-token': csrf } };
 }
 
@@ -203,7 +203,7 @@ test.describe('Módulos por módulo (admin, pacotes instalados)', () => {
       const tabResults: TabResult[] = [];
       const seen = new Set<string>();
       for (let guard = 0; guard < 25; guard += 1) {
-        const visibleTabs = page.locator('[role="tab"]:visible, .jarvis-subnav-btn:visible');
+        const visibleTabs = page.locator('[role="tab"]:visible, .calmon-subnav-btn:visible');
         const countNow = await visibleTabs.count();
         let index = -1;
         let label = '';

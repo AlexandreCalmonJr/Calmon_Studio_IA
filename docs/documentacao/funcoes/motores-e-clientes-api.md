@@ -7,7 +7,7 @@
 
 ## 2. `src/services/agents/` — Motores de Agentes
 - `agentCoreEngine.ts` (+ `.test.ts`) — Schema do núcleo individual de agentes (`buildDefaultAgentCore`, `sanitizeAgentCorePatch`, `evaluateAgentCoreReadiness`).
-- `agentRules.ts` — `canUninstallAgent` (protege `jarvis_master`).
+- `agentRules.ts` — `canUninstallAgent` (protege `calmon_master`).
 - `agentSync.ts` (+ `.test.ts`) — `resolveDockAgents`, `resolveQuickChatAgents`, `sortAgentsCustomFirst`.
 - `agentTemplates.ts` (+ `.test.ts`) — Biblioteca `AGENT_TEMPLATE_LIBRARY` (30 templates), filtros e payloads de instalação.
 - `multiOrchestrator.ts` (+ `.test.ts`) — `planMultiAgentExecution`, `detectInvokedAgents`, `detectDeliverableKind`, `parseWorkflowPromptToGraph`.
@@ -19,7 +19,7 @@
 - `musicIntent.ts` (+ `.test.ts`) — `extractMusicQuery`, `isMusicStopCommand`, `buildYouTubeEmbedUrl`, `extractYouTubeVideoId`.
 
 ## 4. `src/services/brain/` — Arquitetura e Segundo Cérebro
-- `brainArchitectureEngine.ts` (+ `.test.ts`) — Perfis de Cérebro, validação de URL, `.jarvis-pack` e gerador de artefatos dual-mode (`buildDualModeServerArtifacts`).
+- `brainArchitectureEngine.ts` (+ `.test.ts`) — Perfis de Cérebro, validação de URL, `.calmon-pack` e gerador de artefatos dual-mode (`buildDualModeServerArtifacts`).
 - `secondBrain.ts` (+ `.test.ts`) — Embeddings locais no cliente, `searchBrainMemories` e `distillConversationToMemory`.
 
 ## 5. `src/services/chat/` — Sessão, Modelos e Transporte

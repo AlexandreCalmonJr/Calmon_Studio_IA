@@ -95,10 +95,10 @@ export const PythonSidecarCard: React.FC = () => {
   const canStop = !busy && (state === 'running' || state === 'starting');
 
   return (
-    <div className="jarvis-settings-card">
-      <div className="jarvis-setting-row">
-        <div className="jarvis-setting-row__info">
-          <div className="jarvis-setting-row__title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <div className="calmon-settings-card">
+      <div className="calmon-setting-row">
+        <div className="calmon-setting-row__info">
+          <div className="calmon-setting-row__title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Terminal size={14} />
             Servidor Python (sidecar)
             <span
@@ -114,12 +114,12 @@ export const PythonSidecarCard: React.FC = () => {
               {STATE_LABELS[state]}
             </span>
           </div>
-          <div className="jarvis-setting-row__desc">
+          <div className="calmon-setting-row__desc">
             {describeStatus(status)}
             {status?.restarts ? ` · reinícios: ${status.restarts}` : ''}
           </div>
           {error && (
-            <div className="jarvis-setting-row__desc" style={{ color: 'var(--danger, #ef4444)' }}>
+            <div className="calmon-setting-row__desc" style={{ color: 'var(--danger, #ef4444)' }}>
               {error}
             </div>
           )}
@@ -154,8 +154,8 @@ export const PythonSidecarCard: React.FC = () => {
           </button>
         </div>
       </div>
-      <div className="jarvis-setting-row">
-        <div className="jarvis-setting-row__desc">
+      <div className="calmon-setting-row">
+        <div className="calmon-setting-row__desc">
           Roda junto com o Node ao iniciar o app. Habilita TTS local (Kokoro/Piper), embeddings ONNX
           (all-MiniLM-L6-v2), transcrição e ferramentas de hardware. Sem ele, o app continua funcionando
           com Edge Neural e voz nativa.

@@ -19,7 +19,7 @@ const PROVIDER_ENV_KEYS = EXTERNAL_PROVIDER_IDS.map((id) => EXTERNAL_PROVIDERS[i
 const MANAGED_ENV_KEYS = ['GEMINI_API_KEY', ...PROVIDER_ENV_KEYS] as const;
 
 function createTempStore(t: { after: (fn: () => void) => void }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-assistant-llm-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-assistant-llm-'));
   const store = createLocalSqliteBrainStore({ dataDir: dir });
   t.after(() => {
     try {

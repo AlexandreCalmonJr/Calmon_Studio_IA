@@ -31,15 +31,15 @@ export const OllamaPerformancePanel: React.FC<OllamaPerformancePanelProps> = ({
   const hasPercent = typeof perfProfile?.power?.percent === 'number';
 
   return (
-    <section className="jarvis-settings-card" style={{ borderColor: 'var(--border-accent)' }}>
-      <div className="jarvis-settings-card-header">
+    <section className="calmon-settings-card" style={{ borderColor: 'var(--border-accent)' }}>
+      <div className="calmon-settings-card-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <Sliders size={18} color="var(--accent-light)" />
           <div>
-            <h4 className="jarvis-settings-card-title">
+            <h4 className="calmon-settings-card-title">
               Aceleração de Hardware & Controle de Threads do Ollama
             </h4>
-            <p className="jarvis-settings-card-desc">
+            <p className="calmon-settings-card-desc">
               {perfProfile?.status_message ||
                 'Ajuste dinâmico de consumo térmico, threads e economia de bateria.'}
             </p>
@@ -47,7 +47,7 @@ export const OllamaPerformancePanel: React.FC<OllamaPerformancePanelProps> = ({
         </div>
 
         <div
-          className="jarvis-tabular"
+          className="calmon-tabular"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -98,7 +98,7 @@ export const OllamaPerformancePanel: React.FC<OllamaPerformancePanelProps> = ({
                 type="button"
                 onClick={() => setSelectedMode(m.id)}
                 aria-pressed={isSelected}
-                className={`jarvis-choice-card ${isSelected ? 'is-active' : ''}`}
+                className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
               >
                 <div
                   style={{
@@ -124,7 +124,7 @@ export const OllamaPerformancePanel: React.FC<OllamaPerformancePanelProps> = ({
       </div>
 
       {/* Slider de Threads do Ollama */}
-      <div className="jarvis-settings-subcard" style={{ gap: '10px' }}>
+      <div className="calmon-settings-subcard" style={{ gap: '10px' }}>
         <div
           style={{
             display: 'flex',
@@ -141,7 +141,7 @@ export const OllamaPerformancePanel: React.FC<OllamaPerformancePanelProps> = ({
             Limite de threads de CPU para o Ollama
           </label>
           <span
-            className="jarvis-tabular"
+            className="calmon-tabular"
             style={{
               fontSize: '0.78rem',
               fontWeight: 600,
@@ -170,7 +170,7 @@ export const OllamaPerformancePanel: React.FC<OllamaPerformancePanelProps> = ({
         />
 
         <div
-          className="jarvis-tabular"
+          className="calmon-tabular"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
@@ -183,7 +183,7 @@ export const OllamaPerformancePanel: React.FC<OllamaPerformancePanelProps> = ({
           <span>{perfProfile?.logical_cores || '—'} threads disponíveis</span>
         </div>
 
-        <div className="jarvis-callout jarvis-callout--info" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+        <div className="calmon-callout calmon-callout--info" style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
           <Info size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>
             <strong>Recomendação:</strong> ajuste o limite de threads de acordo com a carga de trabalho e reserve capacidade para o sistema operativo e as restantes aplicações.

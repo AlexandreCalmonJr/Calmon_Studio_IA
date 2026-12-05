@@ -64,7 +64,7 @@ export const ModelMetricsCards: React.FC<ModelMetricsCardsProps> = ({ metrics })
       {cards.map((card) => (
         <div
           key={card.label}
-          className="jarvis-settings-card"
+          className="calmon-settings-card"
           style={{
             padding: '16px',
             flexDirection: 'row',
@@ -90,7 +90,7 @@ export const ModelMetricsCards: React.FC<ModelMetricsCardsProps> = ({ metrics })
           <div style={{ minWidth: 0 }}>
             <div className="user-profile-field-label">{card.label}</div>
             <div
-              className="jarvis-tabular"
+              className="calmon-tabular"
               style={{
                 fontSize: card.compact ? '1.05rem' : '1.28rem',
                 fontWeight: 600,

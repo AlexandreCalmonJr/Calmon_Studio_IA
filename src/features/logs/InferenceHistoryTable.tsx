@@ -16,11 +16,11 @@ export const InferenceHistoryTable: React.FC<InferenceHistoryTableProps> = ({
   if (!recentInferences || recentInferences.length === 0) return null;
 
   return (
-    <section className="jarvis-settings-card" style={{ gap: showTable ? '14px' : '0' }}>
-      <div className="jarvis-settings-card-header">
+    <section className="calmon-settings-card" style={{ gap: showTable ? '14px' : '0' }}>
+      <div className="calmon-settings-card-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Layers size={16} color="var(--accent-light)" />
-          <h3 className="jarvis-settings-card-title">
+          <h3 className="calmon-settings-card-title">
             Últimas chamadas a modelos LLM ({recentInferences.length})
           </h3>
         </div>
@@ -36,8 +36,8 @@ export const InferenceHistoryTable: React.FC<InferenceHistoryTableProps> = ({
       </div>
 
       {showTable && (
-        <div className="jarvis-table-wrap">
-          <table className="jarvis-table jarvis-tabular">
+        <div className="calmon-table-wrap">
+          <table className="calmon-table calmon-tabular">
             <thead>
               <tr>
                 <th>Horário</th>

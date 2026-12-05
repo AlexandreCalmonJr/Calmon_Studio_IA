@@ -122,7 +122,7 @@ const VALID_PERSONALITIES = new Set<CalmonAvatarPersonality>([
   'formal',
 ]);
 
-export const CALMON_AVATAR_STORAGE_KEY = 'jarvis_calmon_avatar_v1';
+export const CALMON_AVATAR_STORAGE_KEY = 'calmon_calmon_avatar_v1';
 
 /**
  * Normaliza e valida qualquer objeto de configuração visual do Calmon Core.

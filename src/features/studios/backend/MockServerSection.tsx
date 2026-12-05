@@ -171,7 +171,7 @@ export const MockServerSection: React.FC = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       {!roleLoaded && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           A verificar permissões do Mock Server…
         </div>
       )}
@@ -233,7 +233,7 @@ export const MockServerSection: React.FC = () => {
       {mockError && (
         <div
           role="alert"
-          className="jarvis-error-banner"
+          className="calmon-error-banner"
           style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
         >
           <AlertCircle size={16} color="var(--danger-color)" style={{ flexShrink: 0 }} />
@@ -250,14 +250,14 @@ export const MockServerSection: React.FC = () => {
       )}
 
       {/* Lista de Mock Endpoints */}
-      <div className="jarvis-settings-card" style={{ padding: 0, overflow: 'hidden', gap: 0 }}>
+      <div className="calmon-settings-card" style={{ padding: 0, overflow: 'hidden', gap: 0 }}>
         {mockLoading && mockEndpoints.length === 0 ? (
-          <div className="jarvis-empty-state" style={{ border: 'none', borderRadius: 0 }}>
+          <div className="calmon-empty-state" style={{ border: 'none', borderRadius: 0 }}>
             <RefreshCw size={20} className="spin" color="var(--text-muted)" />
             <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Carregando endpoints...</span>
           </div>
         ) : mockEndpoints.length === 0 && !mockError ? (
-          <div className="jarvis-empty-state" style={{ border: 'none', borderRadius: 0 }}>
+          <div className="calmon-empty-state" style={{ border: 'none', borderRadius: 0 }}>
             <Server size={28} color="var(--text-muted)" />
             <div style={{ fontWeight: 600, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
               Nenhum mock cadastrado
@@ -320,14 +320,14 @@ export const MockServerSection: React.FC = () => {
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                     <span
-                      className="jarvis-tabular"
+                      className="calmon-tabular"
                       style={{ fontSize: '0.76rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}
                     >
                       HTTP {ep.status_code}
                     </span>
                     {ep.latency_ms > 0 && (
                       <span
-                        className="jarvis-tabular"
+                        className="calmon-tabular"
                         style={{
                           fontSize: '0.76rem',
                           color: 'var(--text-muted)',
@@ -389,7 +389,7 @@ export const MockServerSection: React.FC = () => {
       {/* Painel de Resultado do Teste */}
       {testResult && (
         <div
-          className="jarvis-settings-card"
+          className="calmon-settings-card"
           style={{ borderColor: 'var(--border-accent)', gap: '12px' }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
@@ -403,12 +403,12 @@ export const MockServerSection: React.FC = () => {
                 Resposta ao Vivo da Rota Simulada
               </span>
               <span
-                className="jarvis-tabular"
+                className="calmon-tabular"
                 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--accent-light)' }}
               >
                 HTTP {testResult.status}
               </span>
-              <span className="jarvis-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+              <span className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
                 · {testResult.durationMs} ms
               </span>
             </div>
@@ -456,7 +456,7 @@ export const MockServerSection: React.FC = () => {
               placeholder="Ex: Consulta de Usuários"
               value={newMockName}
               onChange={(e) => setNewMockName(e.target.value)}
-              className="jarvis-input"
+              className="calmon-input"
             />
           </div>
 
@@ -475,7 +475,7 @@ export const MockServerSection: React.FC = () => {
                 id="mock-method-select"
                 value={newMockMethod}
                 onChange={(e) => setNewMockMethod(e.target.value)}
-                className="jarvis-select"
+                className="calmon-select"
               >
                 <option value="GET">GET</option>
                 <option value="POST">POST</option>
@@ -495,7 +495,7 @@ export const MockServerSection: React.FC = () => {
                 placeholder="/api/usuarios"
                 value={newMockPath}
                 onChange={(e) => setNewMockPath(e.target.value)}
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ fontFamily: 'var(--font-mono)' }}
                 required
               />
@@ -520,12 +520,12 @@ export const MockServerSection: React.FC = () => {
                 max={599}
                 value={newMockStatus}
                 onChange={(e) => setNewMockStatus(Number(e.target.value))}
-                className="jarvis-input jarvis-tabular"
+                className="calmon-input calmon-tabular"
               />
             </div>
 
             <div>
-              <label htmlFor="mock-latency-range" className="user-profile-field-label jarvis-tabular">
+              <label htmlFor="mock-latency-range" className="user-profile-field-label calmon-tabular">
                 Latência Artificial ({newMockLatency} ms)
               </label>
               <input
@@ -550,7 +550,7 @@ export const MockServerSection: React.FC = () => {
               rows={6}
               value={newMockBody}
               onChange={(e) => setNewMockBody(e.target.value)}
-              className="jarvis-textarea"
+              className="calmon-textarea"
               style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
             />
           </div>

@@ -35,11 +35,11 @@ sequenceDiagram
 
     UI->>Auth: POST /api/v1/auth/login (ou /auth/bootstrap)
     Auth->>DB: Valida PBKDF2/scrypt e grava sessão em auth_sessions
-    Auth-->>UI: Cookie HttpOnly (jarvis_session) + token de sessão
+    Auth-->>UI: Cookie HttpOnly (calmon_session) + token de sessão
     UI->>Vault: POST /api/v1/models/vault (chave de API externa)
     Vault->>Vault: Cifra com AES-256-GCM (encryptProviderSecret)
     Vault->>DB: Persiste envelope em provider_vault_keys
-    Vault-->>UI: Cookie HttpOnly jarvis_provider_vault sincronizado
+    Vault-->>UI: Cookie HttpOnly calmon_provider_vault sincronizado
 ```
 
 - **Camadas de proteção**: `serverHardening.ts` (cookies `HttpOnly`, CSRF, `verifyWebSocketUpgrade`), `rateLimiter.ts` (janela deslizante por IP + rota), `redaction.ts` (mascaramento de segredos em logs/erros) e `requireAuth` / `requirePackStudioRole`.

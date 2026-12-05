@@ -158,8 +158,8 @@ export const AgentRouteModal: React.FC<AgentRouteModalProps> = ({
         {feedback && (
           <div
             role={feedback.type === 'error' ? 'alert' : 'status'}
-            className={`jarvis-callout ${
-              feedback.type === 'success' ? 'jarvis-callout--success' : 'jarvis-callout--danger'
+            className={`calmon-callout ${
+              feedback.type === 'success' ? 'calmon-callout--success' : 'calmon-callout--danger'
             }`}
             style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
           >
@@ -174,7 +174,7 @@ export const AgentRouteModal: React.FC<AgentRouteModalProps> = ({
         </p>
 
         {staleRoute && (
-          <div role="status" className="jarvis-callout jarvis-callout--warning">
+          <div role="status" className="calmon-callout calmon-callout--warning">
             A chave associada a esta rota já não está disponível. Escolha outra chave ou remova-a com “Usar perfil
             global”.
           </div>
@@ -185,7 +185,7 @@ export const AgentRouteModal: React.FC<AgentRouteModalProps> = ({
             Carregando chaves e rota atual…
           </div>
         ) : keys.length === 0 ? (
-          <div role="status" className="jarvis-callout jarvis-callout--warning">
+          <div role="status" className="calmon-callout calmon-callout--warning">
             Não há chaves ativas na sua conta. Adicione uma chave em Modelos → Cofre de Chaves e volte a esta
             configuração.
           </div>
@@ -199,7 +199,7 @@ export const AgentRouteModal: React.FC<AgentRouteModalProps> = ({
                 id="agent-route-key"
                 value={selectedKeyId}
                 onChange={(event) => handleKeyChange(event.target.value)}
-                className="jarvis-select"
+                className="calmon-select"
               >
                 {keys.map((key) => (
                   <option key={key.key_id} value={key.key_id}>
@@ -226,7 +226,7 @@ export const AgentRouteModal: React.FC<AgentRouteModalProps> = ({
                 value={model}
                 onChange={(event) => setModel(event.target.value)}
                 placeholder="ex.: openai/gpt-oss-120b"
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
               />
               <div style={{ marginTop: '6px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>

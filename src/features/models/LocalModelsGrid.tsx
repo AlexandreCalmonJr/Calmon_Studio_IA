@@ -6,24 +6,24 @@ interface Props {
 }
 
 export const LocalModelsGrid: React.FC<Props> = ({ models = [] }) => (
-  <section className="jarvis-settings-card">
-    <div className="jarvis-settings-card-header">
+  <section className="calmon-settings-card">
+    <div className="calmon-settings-card-header">
       <div>
-        <h3 className="jarvis-settings-card-title">Modelos instalados</h3>
-        <p className="jarvis-settings-card-desc">
+        <h3 className="calmon-settings-card-title">Modelos instalados</h3>
+        <p className="calmon-settings-card-desc">
           Inventário local disponível no runtime Ollama.
         </p>
       </div>
-      <span className="jarvis-tabular" style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+      <span className="calmon-tabular" style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
         {models.length} modelo{models.length === 1 ? '' : 's'}
       </span>
     </div>
 
     {models.length === 0 ? (
-      <div className="jarvis-empty-state">
+      <div className="calmon-empty-state">
         <Cpu size={26} />
-        <div className="jarvis-empty-state-title">Nenhum modelo local encontrado</div>
-        <div className="jarvis-empty-state-desc">
+        <div className="calmon-empty-state-title">Nenhum modelo local encontrado</div>
+        <div className="calmon-empty-state-desc">
           Inicie o Ollama ou utilize o Hugging Face Hub para instalar modelos compatíveis.
         </div>
       </div>
@@ -36,7 +36,7 @@ export const LocalModelsGrid: React.FC<Props> = ({ models = [] }) => (
           return (
             <article
               key={model.digest || model.id || name}
-              className="jarvis-settings-subcard"
+              className="calmon-settings-subcard"
               style={{ gap: '8px', minWidth: 0 }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
@@ -56,7 +56,7 @@ export const LocalModelsGrid: React.FC<Props> = ({ models = [] }) => (
               </div>
               {specs.length > 0 && (
                 <div
-                  className="jarvis-tabular"
+                  className="calmon-tabular"
                   style={{
                     color: 'var(--text-muted)',
                     fontSize: '0.74rem',

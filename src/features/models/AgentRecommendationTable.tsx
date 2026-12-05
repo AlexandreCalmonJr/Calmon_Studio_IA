@@ -33,15 +33,15 @@ export const AgentRecommendationTable: React.FC<AgentRecommendationTableProps> =
       </div>
 
       {showRecommendations && (
-        <section className="jarvis-settings-card">
-          <div className="jarvis-settings-card-header">
+        <section className="calmon-settings-card">
+          <div className="calmon-settings-card-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Layers size={16} color="var(--accent-light)" />
               <div>
-                <h4 className="jarvis-settings-card-title">
+                <h4 className="calmon-settings-card-title">
                   Mapeamento de modelos por especialista
                 </h4>
-                <p className="jarvis-settings-card-desc">
+                <p className="calmon-settings-card-desc">
                   Sugestões calibradas para execução local eficiente por função.
                 </p>
               </div>
@@ -63,7 +63,7 @@ export const AgentRecommendationTable: React.FC<AgentRecommendationTableProps> =
               const agentNameDisplay = formatFriendlyText(agentKey);
 
               return (
-                <div key={agentKey} className="jarvis-settings-subcard" style={{ gap: '6px' }}>
+                <div key={agentKey} className="calmon-settings-subcard" style={{ gap: '6px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                     <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                       {agentNameDisplay}

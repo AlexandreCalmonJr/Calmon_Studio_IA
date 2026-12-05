@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"jarvis-go-gateway/internal/config"
-	"jarvis-go-gateway/internal/crawler"
-	"jarvis-go-gateway/internal/middleware"
+	"calmon-go-gateway/internal/config"
+	"calmon-go-gateway/internal/crawler"
+	"calmon-go-gateway/internal/middleware"
 )
 
 type crawlPayload struct {
@@ -68,7 +68,7 @@ func NewRouter(cfg *config.Config, startedAt time.Time) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status":         "online",
-			"service":        "jarvis-go-gateway",
+			"service":        "calmon-go-gateway",
 			"brain_upstream": cfg.UpstreamBrainURL.String(),
 			"python_worker":  cfg.PythonWorkerURL.String(),
 			"uptime_seconds": int(time.Since(startedAt).Seconds()),
@@ -89,11 +89,11 @@ func NewRouter(cfg *config.Config, startedAt time.Time) http.Handler {
 
 		go func() {
 			defer wg.Done()
-			checks[0] = probeHTTP(ctx, "jarvis-brain-api", strings.TrimRight(cfg.UpstreamBrainURL.String(), "/")+"/api/v1/brain/health")
+			checks[0] = probeHTTP(ctx, "calmon-brain-api", strings.TrimRight(cfg.UpstreamBrainURL.String(), "/")+"/api/v1/brain/health")
 		}()
 		go func() {
 			defer wg.Done()
-			checks[1] = probeHTTP(ctx, "jarvis-python-worker", strings.TrimRight(cfg.PythonWorkerURL.String(), "/")+"/health")
+			checks[1] = probeHTTP(ctx, "calmon-python-worker", strings.TrimRight(cfg.PythonWorkerURL.String(), "/")+"/health")
 		}()
 		wg.Wait()
 
@@ -107,7 +107,7 @@ func NewRouter(cfg *config.Config, startedAt time.Time) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status":         overall,
-			"service":        "jarvis-go-gateway",
+			"service":        "calmon-go-gateway",
 			"uptime_seconds": int(time.Since(startedAt).Seconds()),
 			"upstreams":      checks,
 		})

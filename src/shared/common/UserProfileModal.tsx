@@ -130,8 +130,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       setWakeWordEnabled(getWakeWordEnabledPref());
       setAutoSpeakEnabled(getVoiceAutoSpeakPref());
     };
-    window.addEventListener('jarvis_voice_prefs_changed', syncVoice);
-    return () => window.removeEventListener('jarvis_voice_prefs_changed', syncVoice);
+    window.addEventListener('calmon_voice_prefs_changed', syncVoice);
+    return () => window.removeEventListener('calmon_voice_prefs_changed', syncVoice);
   }, []);
 
   useEffect(() => {
@@ -245,13 +245,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     try {
       const accountSuffix = getAccountStorageKey('__scope_probe__').slice('__scope_probe__'.length);
       const fixedKeys = new Set([
-        getAccountStorageKey('jarvis_chat_messages_v1'),
-        getAccountStorageKey('jarvis_chat_session_id_v1'),
-        getAccountStorageKey('jarvis_sessions_catalog_v1'),
+        getAccountStorageKey('calmon_chat_messages_v1'),
+        getAccountStorageKey('calmon_chat_session_id_v1'),
+        getAccountStorageKey('calmon_sessions_catalog_v1'),
       ]);
       for (let index = localStorage.length - 1; index >= 0; index -= 1) {
         const key = localStorage.key(index);
-        if (key && (fixedKeys.has(key) || (key.startsWith('jarvis_session_messages_') && key.endsWith(accountSuffix)))) {
+        if (key && (fixedKeys.has(key) || (key.startsWith('calmon_session_messages_') && key.endsWith(accountSuffix)))) {
           localStorage.removeItem(key);
         }
       }
@@ -260,18 +260,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       return;
     }
     setConfirmClearOpen(false);
-    emitAppEvent('jarvis_ui_preferences_changed');
+    emitAppEvent('calmon_ui_preferences_changed');
     notify('Histórico local desta conta limpo com sucesso.', 'info');
   };
 
   const handleExportData = () => {
     try {
-      const messages = localStorage.getItem(getAccountStorageKey('jarvis_chat_messages_v1')) || '[]';
+      const messages = localStorage.getItem(getAccountStorageKey('calmon_chat_messages_v1')) || '[]';
       const blob = new Blob([messages], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `jarvis_conversas_${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `calmon_conversas_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       notify('Conversas exportadas com sucesso.', 'success');
@@ -344,7 +344,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       </div>
 
       {/* Navegação Limpa em 4 Abas */}
-      <div className="jarvis-profile-tabs" role="tablist" aria-label="Seções do perfil">
+      <div className="calmon-profile-tabs" role="tablist" aria-label="Seções do perfil">
         {PROFILE_TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -355,7 +355,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
-              className={`jarvis-segmented-btn ${isActive ? 'is-active' : ''}`}
+              className={`calmon-segmented-btn ${isActive ? 'is-active' : ''}`}
             >
               <Icon size={14} />
               <span>{tab.label}</span>
@@ -365,7 +365,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       </div>
 
       {savedSuccess && (
-        <div className="jarvis-callout jarvis-callout--success" style={{ marginBottom: '14px' }} role="status">
+        <div className="calmon-callout calmon-callout--success" style={{ marginBottom: '14px' }} role="status">
           <Check size={14} style={{ display: 'inline', marginRight: '6px' }} />
           Alterações salvas e sincronizadas com {previewName}.
         </div>
@@ -374,7 +374,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       {/* Aba 1: Identidade & Modo de Uso */}
       {activeTab === 'identity' && (
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div className="jarvis-settings-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div className="calmon-settings-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
               <label
                 htmlFor="profile-assistant-name"
@@ -383,7 +383,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 Como você quer chamar seu assistente?
               </label>
               <p style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', margin: '0 0 10px', lineHeight: 1.45 }}>
-                Você pode usar JARVIS ou dar qualquer nome que preferir (ex.: Luna, Maria, João). Esse nome funciona no chat e na chamada por voz.
+                Você pode usar calmon ou dar qualquer nome que preferir (ex.: Luna, Maria, João). Esse nome funciona no chat e na chamada por voz.
               </p>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
                 {ASSISTANT_NAME_PRESETS.map((preset) => {
@@ -406,8 +406,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 maxLength={40}
                 value={profile.assistantName || DEFAULT_ASSISTANT_NAME}
                 onChange={(e) => setProfile({ ...profile, assistantName: e.target.value })}
-                className="jarvis-input"
-                placeholder="Ex: JARVIS, Luna, João ou Maria"
+                className="calmon-input"
+                placeholder="Ex: calmon, Luna, João ou Maria"
               />
             </div>
 
@@ -440,7 +440,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       setProfile((prev) => ({ ...prev, experienceMode: mode.id }));
                       void identity.setExperienceMode(mode.id);
                     }}
-                    className={`jarvis-choice-card ${experienceMode === mode.id ? 'is-active' : ''}`}
+                    className={`calmon-choice-card ${experienceMode === mode.id ? 'is-active' : ''}`}
                   >
                     <div style={{ fontSize: '0.83rem', fontWeight: 600, color: 'var(--text-primary)' }}>{mode.label}</div>
                     <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{mode.desc}</div>
@@ -482,7 +482,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   type="text"
                   value={profile.displayName}
                   onChange={(e) => setProfile({ ...profile, displayName: e.target.value })}
-                  className="jarvis-input"
+                  className="calmon-input"
                   placeholder="Ex: Ana Souza"
                   required
                 />
@@ -497,7 +497,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   type="text"
                   value={profile.roleTitle}
                   onChange={(e) => setProfile({ ...profile, roleTitle: e.target.value })}
-                  className="jarvis-input"
+                  className="calmon-input"
                   placeholder="Ex: Estudos, Negócios, Casa ou Tecnologia"
                 />
               </div>
@@ -518,17 +518,17 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       {/* Aba 2: Voz & Preferências de Resposta */}
       {activeTab === 'voice' && (
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div className="jarvis-settings-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">
+          <div className="calmon-settings-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">
                   Escuta contínua por nome (&ldquo;Ei {previewName}&rdquo;)
                 </div>
-                <div className="jarvis-setting-row__desc">
+                <div className="calmon-setting-row__desc">
                   Mantém o navegador atento ao nome escolhido. Ao chamar &ldquo;Ei {previewName}&rdquo;, o painel de voz abre sozinho sem precisar clicar.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 <button
                   type="button"
                   role="switch"
@@ -545,21 +545,21 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       'info'
                     );
                   }}
-                  className={`jarvis-switch ${wakeWordEnabled ? 'is-checked' : ''}`}
+                  className={`calmon-switch ${wakeWordEnabled ? 'is-checked' : ''}`}
                 >
-                  <span className="jarvis-switch__thumb" />
+                  <span className="calmon-switch__thumb" />
                 </button>
               </div>
             </div>
 
-            <div className="jarvis-setting-row" style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '12px' }}>
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Responder falando em voz alta</div>
-                <div className="jarvis-setting-row__desc">
+            <div className="calmon-setting-row" style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '12px' }}>
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Responder falando em voz alta</div>
+                <div className="calmon-setting-row__desc">
                   Quando você usa o microfone ou chama &ldquo;Ei {previewName}&rdquo;, o assistente lê a resposta em voz alta automaticamente.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 <button
                   type="button"
                   role="switch"
@@ -570,15 +570,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     setAutoSpeakEnabled(next);
                     setVoiceAutoSpeakPref(next);
                   }}
-                  className={`jarvis-switch ${autoSpeakEnabled ? 'is-checked' : ''}`}
+                  className={`calmon-switch ${autoSpeakEnabled ? 'is-checked' : ''}`}
                 >
-                  <span className="jarvis-switch__thumb" />
+                  <span className="calmon-switch__thumb" />
                 </button>
               </div>
             </div>
           </div>
 
-          <div className="jarvis-settings-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div className="calmon-settings-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <label style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
               Como {previewName} deve responder?
             </label>
@@ -589,7 +589,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   type="button"
                   aria-pressed={profile.responseStyle === opt.id}
                   onClick={() => setProfile((prev) => ({ ...prev, responseStyle: opt.id }))}
-                  className={`jarvis-choice-card ${profile.responseStyle === opt.id ? 'is-active' : ''}`}
+                  className={`calmon-choice-card ${profile.responseStyle === opt.id ? 'is-active' : ''}`}
                 >
                   <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>{opt.label}</div>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', lineHeight: 1.38 }}>{opt.desc}</div>
@@ -611,7 +611,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 rows={2}
                 value={profile.userBackground}
                 onChange={(e) => setProfile({ ...profile, userBackground: e.target.value })}
-                className="jarvis-textarea"
+                className="calmon-textarea"
                 style={{ resize: 'vertical' }}
                 placeholder="Ex: Sou empreendedor(a), estudo inglês toda manhã e gosto de listas práticas."
               />
@@ -626,7 +626,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 rows={2}
                 value={profile.responseGuidelines}
                 onChange={(e) => setProfile({ ...profile, responseGuidelines: e.target.value })}
-                className="jarvis-textarea"
+                className="calmon-textarea"
                 style={{ resize: 'vertical' }}
                 placeholder="Ex: Prefiro explicações sem jargão técnico e com resumo no final."
               />
@@ -648,15 +648,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       {activeTab === 'data' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {isAdmin && (
-            <div className="jarvis-settings-subcard">
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
-                  <div className="jarvis-setting-row__title">Backup completo do Hub</div>
-                  <div className="jarvis-setting-row__desc">
+            <div className="calmon-settings-subcard">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
+                  <div className="calmon-setting-row__title">Backup completo do Hub</div>
+                  <div className="calmon-setting-row__desc">
                     Cria uma cópia de segurança dos seus agentes, habilidades, fluxos e histórico no servidor.
                   </div>
                 </div>
-                <div className="jarvis-setting-row__control">
+                <div className="calmon-setting-row__control">
                   <button
                     type="button"
                     onClick={handleBackupDatabase}
@@ -671,15 +671,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </div>
           )}
 
-          <div className="jarvis-settings-subcard">
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Exportar minhas conversas</div>
-                <div className="jarvis-setting-row__desc">
+          <div className="calmon-settings-subcard">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Exportar minhas conversas</div>
+                <div className="calmon-setting-row__desc">
                   Baixa um arquivo JSON com as mensagens salvas neste navegador.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 <button type="button" onClick={handleExportData} className="btn btn-secondary btn-sm">
                   <Download size={14} />
                   <span>Exportar JSON</span>
@@ -689,15 +689,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           </div>
 
           {onOpenSetupWizard && (
-            <div className="jarvis-settings-subcard">
-              <div className="jarvis-setting-row">
-                <div className="jarvis-setting-row__info">
-                  <div className="jarvis-setting-row__title">Assistente de Configuração Inicial</div>
-                  <div className="jarvis-setting-row__desc">
+            <div className="calmon-settings-subcard">
+              <div className="calmon-setting-row">
+                <div className="calmon-setting-row__info">
+                  <div className="calmon-setting-row__title">Assistente de Configuração Inicial</div>
+                  <div className="calmon-setting-row__desc">
                     Reabra o passo a passo guiado para revisar provedores e preferências iniciais.
                   </div>
                 </div>
-                <div className="jarvis-setting-row__control">
+                <div className="calmon-setting-row__control">
                   <button
                     type="button"
                     onClick={() => {
@@ -714,9 +714,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </div>
           )}
 
-          <div className="jarvis-callout jarvis-callout--danger">
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
+          <div className="calmon-callout calmon-callout--danger">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
                 <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#f87171' }}>
                   Limpar Histórico Local
                 </div>
@@ -724,7 +724,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   Remove as conversas guardadas localmente neste navegador para a sua conta.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 <button type="button" onClick={() => setConfirmClearOpen(true)} className="btn btn-danger btn-sm">
                   <Trash2 size={14} />
                   <span>Limpar Dados</span>
@@ -738,19 +738,19 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       {/* Aba 4: Dispositivos & Celular */}
       {activeTab === 'devices' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div className="jarvis-settings-subcard">
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Conectar Celular Android</div>
-                <div className="jarvis-setting-row__desc">
+          <div className="calmon-settings-subcard">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Conectar Celular Android</div>
+                <div className="calmon-setting-row__desc">
                   Pareie seu smartphone com QR Code para falar com {previewName} de qualquer lugar com acesso exclusivo à sua conta.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 <button
                   type="button"
                   onClick={() => {
-                    emitAppEvent("jarvis:open-android-pairing");
+                    emitAppEvent("calmon:open-android-pairing");
                     onClose();
                   }}
                   className="btn btn-primary btn-sm"
@@ -762,19 +762,19 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </div>
           </div>
 
-          <div className="jarvis-settings-subcard">
-            <div className="jarvis-setting-row">
-              <div className="jarvis-setting-row__info">
-                <div className="jarvis-setting-row__title">Contas e Permissões</div>
-                <div className="jarvis-setting-row__desc">
+          <div className="calmon-settings-subcard">
+            <div className="calmon-setting-row">
+              <div className="calmon-setting-row__info">
+                <div className="calmon-setting-row__title">Contas e Permissões</div>
+                <div className="calmon-setting-row__desc">
                   Gerencie quem tem acesso ao servidor e revogue dispositivos conectados quando precisar.
                 </div>
               </div>
-              <div className="jarvis-setting-row__control">
+              <div className="calmon-setting-row__control">
                 <button
                   type="button"
                   onClick={() => {
-                    emitAppEvent("jarvis:open-access-management");
+                    emitAppEvent("calmon:open-access-management");
                     onClose();
                   }}
                   className="btn btn-secondary btn-sm"

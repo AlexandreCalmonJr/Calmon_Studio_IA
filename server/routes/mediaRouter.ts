@@ -277,7 +277,7 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
       return;
     }
     res.setHeader('Content-Type', entry.job.mimeType || 'video/mp4');
-    res.setHeader('Content-Disposition', `inline; filename="jarvis-video-${jobId}.mp4"`);
+    res.setHeader('Content-Disposition', `inline; filename="calmon-video-${jobId}.mp4"`);
     res.send(entry.buffer);
   });
 

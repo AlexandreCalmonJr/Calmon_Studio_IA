@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-process.env.JARVIS_BOOTSTRAP_TOKEN = 'unit-test-bootstrap-token';
+process.env.calmon_BOOTSTRAP_TOKEN = 'unit-test-bootstrap-token';
 process.env.ADMIN_PASSWORD = 'UnitTest@Admin#2026';
 process.env.DEV_PASSWORD = 'UnitTest@Dev#2026';
 
@@ -25,15 +25,15 @@ test('hidratação invalida hashes legados de admin e dev e revoga sessões anti
   const { makeAccount, sessions, users, verifyPassword } = await import('./authSessionManager.ts');
   const { hydrateStateFromSqlite } = await import('./statePersistence.ts');
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-legacy-auth-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-legacy-auth-'));
   const store = createLocalSqliteBrainStore({ dataDir: dir });
 
   try {
     store.upsertAuthUser(
-      makeAccount('admin', 'Administrador', 'Jarvis@2026!Admin', 'admin', false)
+      makeAccount('admin', 'Administrador', 'calmon@2026!Admin', 'admin', false)
     );
     store.upsertAuthUser(
-      makeAccount('dev', 'Desenvolvedor', 'Jarvis@2026!Dev', 'developer', false)
+      makeAccount('dev', 'Desenvolvedor', 'calmon@2026!Dev', 'developer', false)
     );
 
     const legacySession = {
@@ -56,12 +56,12 @@ test('hidratação invalida hashes legados de admin e dev e revoga sessões anti
     const persistedAdmin = store.getAuthUserCredentials('admin')!;
     const persistedDev = store.getAuthUserCredentials('dev')!;
     assert.equal(
-      verifyPassword('Jarvis@2026!Admin', persistedAdmin.salt, persistedAdmin.password_hash),
+      verifyPassword('calmon@2026!Admin', persistedAdmin.salt, persistedAdmin.password_hash),
       false,
       'senha padrão legada do admin não deve continuar válida'
     );
     assert.equal(
-      verifyPassword('Jarvis@2026!Dev', persistedDev.salt, persistedDev.password_hash),
+      verifyPassword('calmon@2026!Dev', persistedDev.salt, persistedDev.password_hash),
       false,
       'senha padrão legada do dev não deve continuar válida'
     );
@@ -87,12 +87,12 @@ test('hidratação invalida senha legada mesmo quando must_change_password já �
   const { makeAccount, users, verifyPassword } = await import('./authSessionManager.ts');
   const { hydrateStateFromSqlite } = await import('./statePersistence.ts');
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-legacy-flag-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-legacy-flag-'));
   const store = createLocalSqliteBrainStore({ dataDir: dir });
 
   try {
     store.upsertAuthUser(
-      makeAccount('admin', 'Administrador', 'Jarvis@2026!Admin', 'admin', true)
+      makeAccount('admin', 'Administrador', 'calmon@2026!Admin', 'admin', true)
     );
 
     hydrateStateFromSqlite(store, makeState(), () => {});
@@ -100,7 +100,7 @@ test('hidratação invalida senha legada mesmo quando must_change_password já �
     assert.equal(users.get('admin')?.must_change_password, true);
     const persisted = store.getAuthUserCredentials('admin')!;
     assert.equal(
-      verifyPassword('Jarvis@2026!Admin', persisted.salt, persisted.password_hash),
+      verifyPassword('calmon@2026!Admin', persisted.salt, persisted.password_hash),
       false,
       'a flag must_change_password sozinha não pode manter a senha padrão válida'
     );
@@ -115,7 +115,7 @@ test('hidratação repara linha auth_users sem credenciais usando a senha do boo
   const { makeAccount, users, verifyPassword } = await import('./authSessionManager.ts');
   const { hydrateStateFromSqlite } = await import('./statePersistence.ts');
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-empty-auth-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-empty-auth-'));
   const store = createLocalSqliteBrainStore({ dataDir: dir });
 
   try {
@@ -150,7 +150,7 @@ test('hidratação preserva credenciais e não força troca para senha não lega
   const { makeAccount, users, verifyPassword } = await import('./authSessionManager.ts');
   const { hydrateStateFromSqlite } = await import('./statePersistence.ts');
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-current-auth-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-current-auth-'));
   const store = createLocalSqliteBrainStore({ dataDir: dir });
 
   try {

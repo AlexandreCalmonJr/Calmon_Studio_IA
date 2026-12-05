@@ -17,11 +17,11 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY app /app/app
 
-RUN useradd -m -u 10001 jarvis && \
+RUN useradd -m -u 10001 calmon && \
     mkdir -p /app/storage/chroma /app/storage/workspaces && \
-    chown -R jarvis:jarvis /app
+    chown -R calmon:calmon /app
 
-USER jarvis
+USER calmon
 
 EXPOSE 8001
 

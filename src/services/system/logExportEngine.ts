@@ -163,7 +163,7 @@ export function buildLogExportFilename(format: LogExportFormat, now: Date = new 
     pad(now.getMonth() + 1),
     pad(now.getDate()),
   ].join('-') + '_' + [pad(now.getHours()), pad(now.getMinutes()), pad(now.getSeconds())].join('-');
-  return `jarvis-server-logs-${stamp}.${format}`;
+  return `calmon-server-logs-${stamp}.${format}`;
 }
 
 export function triggerTextFileDownload(

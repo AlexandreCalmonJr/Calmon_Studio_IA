@@ -84,7 +84,7 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
     try {
       await assignSkillAgents(skill.id, selectedAgents);
       notify(`Agentes vinculados com sucesso à habilidade "${skill.name}"!`, 'success');
-      emitAppEvent("jarvis:agents-updated");
+      emitAppEvent("calmon:agents-updated");
       onSaved();
       onClose();
     } catch (e: any) {
@@ -113,7 +113,7 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
             flexWrap: 'wrap',
           }}
         >
-          <span className="jarvis-tabular" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+          <span className="calmon-tabular" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
             Selecionados:{' '}
             <strong style={{ color: 'var(--accent-light)' }}>{selectedAgents.length}</strong> de{' '}
             {normalizedAgents.length} especialistas
@@ -130,7 +130,7 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
               className="btn btn-primary btn-sm"
             >
               {saving ? <RefreshCw size={14} className="spin" /> : <Check size={14} />}
-              <span className="jarvis-tabular">Salvar Vinculação ({selectedAgents.length})</span>
+              <span className="calmon-tabular">Salvar Vinculação ({selectedAgents.length})</span>
             </button>
           </div>
         </div>
@@ -139,7 +139,7 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {/* Busca e Filtros de Categoria */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <div className="jarvis-search-box" style={{ width: '100%' }}>
+          <div className="calmon-search-box" style={{ width: '100%' }}>
             <Search size={15} />
             <input
               type="text"
@@ -147,7 +147,7 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
               aria-label="Buscar especialistas"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="jarvis-search-box__input"
+              className="calmon-search-box__input"
             />
             {search && (
               <button
@@ -171,7 +171,7 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
               gap: '8px',
             }}
           >
-            <div className="jarvis-segmented" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Filtrar especialistas por categoria">
+            <div className="calmon-segmented" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Filtrar especialistas por categoria">
               {categoryTabs.map((cat) => (
                 <button
                   key={cat.id}
@@ -179,7 +179,7 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
                   role="tab"
                   aria-selected={categoryFilter === cat.id}
                   onClick={() => setCategoryFilter(cat.id)}
-                  className={`jarvis-segmented-btn ${categoryFilter === cat.id ? 'is-active' : ''}`}
+                  className={`calmon-segmented-btn ${categoryFilter === cat.id ? 'is-active' : ''}`}
                   style={{ fontSize: '0.74rem', padding: '5px 9px' }}
                 >
                   {cat.label}
@@ -210,7 +210,7 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
 
         {/* Grid dos 26 Agentes Especialistas */}
         {filteredAgents.length === 0 ? (
-          <div className="jarvis-empty-state" style={{ padding: '28px 16px' }}>
+          <div className="calmon-empty-state" style={{ padding: '28px 16px' }}>
             <Users size={22} color="var(--text-muted)" />
             <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
               Nenhum especialista corresponde aos filtros atuais.
@@ -235,7 +235,7 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
                   key={ag.role}
                   aria-pressed={isSelected}
                   onClick={() => toggleAgent(ag.role)}
-                  className={`jarvis-choice-card ${isSelected ? 'is-active' : ''}`}
+                  className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
                     <div

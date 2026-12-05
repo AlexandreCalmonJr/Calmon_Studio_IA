@@ -141,7 +141,7 @@ export function createSkillsRouter(deps?: SkillsRouterDeps): Router {
       domain: (meta.domain || 'general').slice(0, 48),
       allowed_tools: ['read_file'],
       required_permissions: ['skills:read'],
-      assigned_agents: ['jarvis_master'],
+      assigned_agents: ['calmon_master'],
       content_hash: `sha256:${crypto.randomBytes(6).toString('hex')}`,
       is_approved: true,
       is_revoked: false,

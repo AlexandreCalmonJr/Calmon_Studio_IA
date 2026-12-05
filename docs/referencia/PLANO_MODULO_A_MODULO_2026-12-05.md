@@ -380,7 +380,7 @@ Legenda de fase: **F1..F9**; prioridade: **P0/P1/P2/P3**.
 
 ### Ficha E — Tarefas
 
-- **Repro:** `POST /agents/jarvis_master/task` → 502 (sem LLM).
+- **Repro:** `POST /agents/calmon_master/task` → 502 (sem LLM).
 - **Correção:** fallback local com mensagem e status 200/422 previsível, como
   `/assistant/command`.
 - **Teste:** delegar com provedor offline e com provedor mockado.

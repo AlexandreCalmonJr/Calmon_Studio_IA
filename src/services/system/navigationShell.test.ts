@@ -116,7 +116,7 @@ test('navigationShell storage helpers safely fall back in SSR and persist + disp
     assert.deepEqual(loadDockFavorites(), []);
 
     // Corrupted JSON recovers cleanly
-    storageMap.set('jarvis_dock_favorites_v1:anonymous', '{corrupted');
+    storageMap.set('calmon_dock_favorites_v1:anonymous', '{corrupted');
     assert.deepEqual(loadDockFavorites(), [...DEFAULT_DOCK_FAVORITES]);
 
     assert.equal(saveSidebarHidden(true), true);
@@ -207,7 +207,7 @@ test('PrimaryRail, AgentDock, and LaunchpadOverlay render cleanly via SSR across
       canAccessTab: (tab) => tab !== 'tasks',
     })
   );
-  assert.ok(railHtml.includes('jarvis-sidebar'));
+  assert.ok(railHtml.includes('calmon-sidebar'));
   assert.ok(railHtml.includes('Ocultar barra lateral'));
   assert.ok(!railHtml.includes('>Tarefas<'));
   assert.ok(!railHtml.includes('<main'));
@@ -239,10 +239,10 @@ test('PrimaryRail, AgentDock, and LaunchpadOverlay render cleanly via SSR across
       onToggleMinimized: () => {},
     })
   );
-  assert.ok(dockHtml.includes('jarvis-macos-dock'));
-  assert.ok(dockHtml.includes('jarvis-macos-dock-divider'));
+  assert.ok(dockHtml.includes('calmon-macos-dock'));
+  assert.ok(dockHtml.includes('calmon-macos-dock-divider'));
   assert.ok(dockHtml.includes('Abrir Launchpad de Módulos'));
-  assert.ok(dockHtml.includes('jarvis-macos-dock-dot is-visible'));
+  assert.ok(dockHtml.includes('calmon-macos-dock-dot is-visible'));
   assert.ok(!dockHtml.includes('<main'));
 
   const miniDockHtml = renderToStaticMarkup(
@@ -253,7 +253,7 @@ test('PrimaryRail, AgentDock, and LaunchpadOverlay render cleanly via SSR across
       onToggleMinimized: () => {},
     })
   );
-  assert.ok(miniDockHtml.includes('jarvis-macos-dock-mini'));
+  assert.ok(miniDockHtml.includes('calmon-macos-dock-mini'));
   assert.ok(miniDockHtml.includes('Mostrar Dock'));
 
   const closedLaunchpadHtml = renderToStaticMarkup(
@@ -285,7 +285,7 @@ test('PrimaryRail, AgentDock, and LaunchpadOverlay render cleanly via SSR across
       pendingApprovalsCount: 3,
     })
   );
-  assert.ok(openLaunchpadHtml.includes('jarvis-launchpad-overlay'));
+  assert.ok(openLaunchpadHtml.includes('calmon-launchpad-overlay'));
   assert.ok(openLaunchpadHtml.includes('Mostrar Sidebar'));
   assert.ok(openLaunchpadHtml.includes('Remover Chat e Conversas dos favoritos do Dock'));
   assert.ok(!openLaunchpadHtml.includes('<main'));

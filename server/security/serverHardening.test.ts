@@ -78,18 +78,18 @@ test('parseCookies handles various header formats, RFC 6265 quotes, and malforme
   assert.deepEqual(parseCookies(), {});
   assert.deepEqual(parseCookies(''), {});
 
-  const parsed = parseCookies('jarvis_session=abc123xyz; other_cookie=val%20space; empty=');
-  assert.equal(parsed.jarvis_session, 'abc123xyz');
+  const parsed = parseCookies('calmon_session=abc123xyz; other_cookie=val%20space; empty=');
+  assert.equal(parsed.calmon_session, 'abc123xyz');
   assert.equal(parsed.other_cookie, 'val space');
   assert.equal(parsed.empty, '');
 
   // RFC 6265 double-quoted cookies
-  const quoted = parseCookies('jarvis_session="quoted_session_token_123"; path=/');
-  assert.equal(quoted.jarvis_session, 'quoted_session_token_123');
+  const quoted = parseCookies('calmon_session="quoted_session_token_123"; path=/');
+  assert.equal(quoted.calmon_session, 'quoted_session_token_123');
 
   // Resilient against malformed percent-encoding without throwing URIError
-  const malformed = parseCookies('jarvis_session=%; bad=%E0%A4%A; trailing=ok');
-  assert.equal(malformed.jarvis_session, '%');
+  const malformed = parseCookies('calmon_session=%; bad=%E0%A4%A; trailing=ok');
+  assert.equal(malformed.calmon_session, '%');
   assert.equal(malformed.bad, '%E0%A4%A');
   assert.equal(malformed.trailing, 'ok');
 });
@@ -245,7 +245,7 @@ test('verifyWebSocketUpgrade enforces session authentication in production and a
   assert.equal(prodInactive.authorized, false);
   assert.equal(prodInactive.statusCode, 401);
 
-  // 4. Production with valid jarvis_session cookie -> Authorized
+  // 4. Production with valid calmon_session cookie -> Authorized
   const reqValidCookie = {
     headers: { cookie: `${SESSION_COOKIE}=sess_active_123; tracking=ok` },
     url: '/ws',

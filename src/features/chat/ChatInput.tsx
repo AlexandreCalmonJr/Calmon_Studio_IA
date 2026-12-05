@@ -246,7 +246,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     const targetId =
       selectedModelId !== undefined
         ? selectedModelId
-        : localStorage.getItem(getAccountStorageKey('jarvis_selected_model'));
+        : localStorage.getItem(getAccountStorageKey('calmon_selected_model'));
 
     if (!targetId || targetId === 'auto') {
       setSelectedModel(null);
@@ -291,7 +291,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         .catch(() => {});
     };
     syncAgents();
-    const unsub = subscribeAppEvent('jarvis:agents-updated', syncAgents);
+    const unsub = subscribeAppEvent('calmon:agents-updated', syncAgents);
     return () => {
       mounted = false;
       unsub();
@@ -613,7 +613,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           ref={inlinePopoverRef}
           role="listbox"
           aria-label={trigger.type === 'mention' ? 'Selecionar especialista' : 'Selecionar comando rápido'}
-          className="jarvis-popover"
+          className="calmon-popover"
           style={{
             position: 'absolute',
             ...(isFloatingCenter
@@ -625,13 +625,13 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             zIndex: 220,
           }}
         >
-          <div className="jarvis-popover__label">
+          <div className="calmon-popover__label">
             <span>{trigger.type === 'mention' ? 'Chamar especialista (@)' : 'Comandos rápidos (/)'}</span>
             <span className="tabular-nums" style={{ fontWeight: 500 }}>↑↓ · Enter</span>
           </div>
-          <div className="jarvis-popover__divider" />
+          <div className="calmon-popover__divider" />
 
-          <div ref={inlineListRef} className="jarvis-popover__list">
+          <div ref={inlineListRef} className="calmon-popover__list">
             {trigger.type === 'mention' &&
               filteredMentions.map((agent, idx) => (
                 <button
@@ -1088,7 +1088,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           ref={plusMenuRef}
           role="menu"
           aria-label="Contexto e atalhos do chat"
-          className="jarvis-popover"
+          className="calmon-popover"
           style={{
             position: 'absolute',
             ...(isFloatingCenter
@@ -1099,7 +1099,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             zIndex: 220,
           }}
         >
-          <div className="jarvis-popover__label">
+          <div className="calmon-popover__label">
             <span>Contexto e workspace</span>
           </div>
 
@@ -1220,9 +1220,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             </button>
           )}
 
-          <div className="jarvis-popover__divider" />
+          <div className="calmon-popover__divider" />
 
-          <div className="jarvis-popover__label">
+          <div className="calmon-popover__label">
             <span>Atalhos da conversa</span>
           </div>
 
@@ -1309,7 +1309,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           ref={modelMenuRef}
           role="listbox"
           aria-label="Selecionar modelo de IA"
-          className="jarvis-popover"
+          className="calmon-popover"
           style={{
             position: 'absolute',
             ...(isFloatingCenter
@@ -1320,7 +1320,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             zIndex: 220,
           }}
         >
-          <div className="jarvis-popover__label">
+          <div className="calmon-popover__label">
             <span>Modelos disponíveis</span>
             <span className="tabular-nums">{modelOptions.length + 1} opções</span>
           </div>
@@ -1335,7 +1335,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 onSelectModelId('auto');
               }
               try {
-                localStorage.removeItem(getAccountStorageKey('jarvis_selected_model'));
+                localStorage.removeItem(getAccountStorageKey('calmon_selected_model'));
               } catch {}
               setShowModelMenu(false);
             }}
@@ -1355,9 +1355,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             {selectedModel === null && <Check size={13} color="var(--accent-light)" />}
           </button>
 
-          <div className="jarvis-popover__divider" />
+          <div className="calmon-popover__divider" />
 
-          <div className="jarvis-popover__list" style={{ maxHeight: '250px' }}>
+          <div className="calmon-popover__list" style={{ maxHeight: '250px' }}>
             {modelOptions.length === 0 && (
               <div style={{ padding: '8px', color: 'var(--text-muted)', fontSize: '0.74rem' }}>
                 Nenhum modelo foi confirmado pela API. A seleção automática continua disponível.
@@ -1377,7 +1377,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       onSelectModelId(m.id);
                     }
                     try {
-                      localStorage.setItem(getAccountStorageKey('jarvis_selected_model'), m.id);
+                      localStorage.setItem(getAccountStorageKey('calmon_selected_model'), m.id);
                     } catch {}
                     setShowModelMenu(false);
                   }}

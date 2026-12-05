@@ -19,7 +19,7 @@ export function createSyncRouter(deps?: { store?: LocalSqliteBrainStore }): Rout
    */
   router.get('/sync/delta', requireAuth, (req: Request, res: Response) => {
     const since = String(req.query.since || '').trim();
-    const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
     const ownerUserId = user?.username || 'admin';
 
     const sessions = store

@@ -1,4 +1,4 @@
-const REPO = 'AlexandreCalmonJr/Frontend_JarvisHub';
+const REPO = 'AlexandreCalmonJr/Frontend_calmonHub';
 const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
 const LATEST_RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 

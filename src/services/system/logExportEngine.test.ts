@@ -91,6 +91,6 @@ test('formatServerLogsAsJson wraps entries with audit metadata envelope', () => 
 
 test('buildLogExportFilename generates deterministic safe filenames', () => {
   const date = new Date(2026, 10, 23, 9, 5, 7);
-  assert.equal(buildLogExportFilename('csv', date), 'jarvis-server-logs-2026-11-23_09-05-07.csv');
-  assert.equal(buildLogExportFilename('json', date), 'jarvis-server-logs-2026-11-23_09-05-07.json');
+  assert.equal(buildLogExportFilename('csv', date), 'calmon-server-logs-2026-11-23_09-05-07.csv');
+  assert.equal(buildLogExportFilename('json', date), 'calmon-server-logs-2026-11-23_09-05-07.json');
 });

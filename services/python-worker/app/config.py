@@ -22,7 +22,7 @@ def _default_data_dir() -> Path:
     explicit = os.getenv("PYTHON_WORKER_DATA_DIR", "").strip()
     if explicit:
         return Path(explicit).expanduser().resolve()
-    return _project_root() / ".jarvis-brain" / "python-worker"
+    return _project_root() / ".calmon-brain" / "python-worker"
 
 
 def _resolve_path(value: str | None, default: Path) -> Path:
@@ -84,7 +84,7 @@ def load_or_create_worker_token(data_dir: Path = DATA_DIR) -> str:
 
 @dataclass(frozen=True)
 class WorkerSettings:
-    service_name: str = "jarvis-python-worker"
+    service_name: str = "calmon-python-worker"
     port: int = int(os.getenv("PYTHON_WORKER_PORT", "8001"))
     data_dir: Path = DATA_DIR
     database_url: str = (

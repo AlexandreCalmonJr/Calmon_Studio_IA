@@ -244,8 +244,8 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
         {feedbackMsg && (
           <div
             role={feedbackMsg.type === 'error' ? 'alert' : 'status'}
-            className={`jarvis-callout ${
-              feedbackMsg.type === 'success' ? 'jarvis-callout--success' : 'jarvis-callout--danger'
+            className={`calmon-callout ${
+              feedbackMsg.type === 'success' ? 'calmon-callout--success' : 'calmon-callout--danger'
             }`}
             style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
           >
@@ -254,13 +254,13 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
           </div>
         )}
 
-        <div className="jarvis-segmented" role="tablist" style={{ alignSelf: 'flex-start' }}>
+        <div className="calmon-segmented" role="tablist" style={{ alignSelf: 'flex-start' }}>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'config'}
             onClick={() => setActiveTab('config')}
-            className={`jarvis-segmented-btn ${activeTab === 'config' ? 'is-active' : ''}`}
+            className={`calmon-segmented-btn ${activeTab === 'config' ? 'is-active' : ''}`}
           >
             <Cpu size={14} />
             <span>Configuração & Raciocínio</span>
@@ -270,7 +270,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
             role="tab"
             aria-selected={activeTab === 'memories'}
             onClick={() => setActiveTab('memories')}
-            className={`jarvis-segmented-btn ${activeTab === 'memories' ? 'is-active' : ''}`}
+            className={`calmon-segmented-btn ${activeTab === 'memories' ? 'is-active' : ''}`}
           >
             <BookOpen size={14} />
             <span>Memória Episódica ({memories.length})</span>
@@ -300,7 +300,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                 id="agent-preferred-model"
                 value={preferredModel}
                 onChange={(e) => setPreferredModel(e.target.value)}
-                className="jarvis-select"
+                className="calmon-select"
               >
                 <optgroup label="Modo Híbrido (Recomendado)">
                   <option value="auto_hybrid">Roteamento Híbrido Automático (Padrão do Sistema)</option>
@@ -348,12 +348,12 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
               </select>
 
               <div
-                className={`jarvis-callout ${
+                className={`calmon-callout ${
                   preferredModel === 'auto_hybrid'
-                    ? 'jarvis-callout--info'
+                    ? 'calmon-callout--info'
                     : isCloudModel
                     ? ''
-                    : 'jarvis-callout--success'
+                    : 'calmon-callout--success'
                 }`}
                 style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem' }}
               >
@@ -377,7 +377,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                   type="button"
                   onClick={() => setIsReadOnly(true)}
                   aria-pressed={isReadOnly}
-                  className={`jarvis-choice-card ${isReadOnly ? 'is-active' : ''}`}
+                  className={`calmon-choice-card ${isReadOnly ? 'is-active' : ''}`}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -397,7 +397,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                   type="button"
                   onClick={() => setIsReadOnly(false)}
                   aria-pressed={!isReadOnly}
-                  className={`jarvis-choice-card ${!isReadOnly ? 'is-active' : ''}`}
+                  className={`calmon-choice-card ${!isReadOnly ? 'is-active' : ''}`}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -424,7 +424,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                 value={systemPrompt}
                 onChange={(e) => setSystemPrompt(e.target.value)}
                 rows={8}
-                className="jarvis-textarea"
+                className="calmon-textarea"
                 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem', resize: 'vertical' }}
                 placeholder="Diretrizes do especialista, protocolo cognitivo e regras técnicas..."
               />
@@ -490,7 +490,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
               em seus prompts de raciocínio.
             </p>
 
-            <form onSubmit={handleAddMemory} className="jarvis-settings-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <form onSubmit={handleAddMemory} className="calmon-settings-subcard" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                 Adicionar Nova Diretriz / Aprendizado
               </span>
@@ -499,7 +499,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                   aria-label="Categoria da memória"
                   value={newCat}
                   onChange={(e) => setNewCat(e.target.value)}
-                  className="jarvis-select"
+                  className="calmon-select"
                 >
                   <option value="coding_style">Estilo de Código</option>
                   <option value="test_preference">Padrão de Teste</option>
@@ -513,13 +513,13 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                   placeholder="Chave única (ex: pydantic_v2_models)"
                   value={newKey}
                   onChange={(e) => setNewKey(e.target.value)}
-                  className="jarvis-input"
+                  className="calmon-input"
                 />
                 <select
                   aria-label="Importância"
                   value={newImportance}
                   onChange={(e) => setNewImportance(Number(e.target.value))}
-                  className="jarvis-select"
+                  className="calmon-select"
                 >
                   <option value={5}>Peso 5 (Crítico)</option>
                   <option value={4}>Peso 4 (Alto)</option>
@@ -534,7 +534,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                 placeholder="Conteúdo da diretriz aprendida (ex: Sempre usar ConfigDict em schemas Pydantic)"
                 value={newContent}
                 onChange={(e) => setNewContent(e.target.value)}
-                className="jarvis-input"
+                className="calmon-input"
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <button
@@ -553,7 +553,7 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                 Carregando memórias do agente…
               </div>
             ) : memories.length === 0 ? (
-              <div className="jarvis-empty-state" style={{ padding: '24px' }}>
+              <div className="calmon-empty-state" style={{ padding: '24px' }}>
                 <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                   Nenhuma memória episódica registrada para este especialista ainda.
                 </span>
@@ -563,11 +563,11 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                 {memories.map((m) => (
                   <div
                     key={m.id}
-                    className="jarvis-settings-subcard"
+                    className="calmon-settings-subcard"
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}
                   >
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, minWidth: 0 }}>
-                      <div className="meta-inline jarvis-tabular" style={{ fontSize: '0.76rem' }}>
+                      <div className="meta-inline calmon-tabular" style={{ fontSize: '0.76rem' }}>
                         <span style={{ color: 'var(--accent-light)', fontWeight: 600 }}>
                           {getMemoryCategoryLabel(m.category)}
                         </span>

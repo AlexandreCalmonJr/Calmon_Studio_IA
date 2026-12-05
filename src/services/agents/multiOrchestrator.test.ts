@@ -10,7 +10,7 @@ import {
 } from './multiOrchestrator';
 
 const SAMPLE_CATALOG: OrchestratorAgentRef[] = [
-  { role: 'jarvis_master', name: 'JARVIS Maestro', proper_name: 'JARVIS', handle: '@jarvis' },
+  { role: 'calmon_master', name: 'calmon Maestro', proper_name: 'calmon', handle: '@calmon' },
   { role: 'sentinel_security', name: 'Sentinela & Segurança', proper_name: 'Kira', handle: '@kira' },
   { role: 'presentation_creator', name: 'Slides & Apresentações', proper_name: 'Dante', handle: '@dante' },
   { role: 'research_analyst', name: 'Pesquisador Web', proper_name: 'Atlas', handle: '@atlas' },
@@ -44,7 +44,7 @@ test('planMultiAgentExecution activates roundtable mode with at least 3 speciali
   const plan = planMultiAgentExecution(
     '/debate Mesa redonda sobre arquitetura local vs nuvem',
     SAMPLE_CATALOG,
-    'JARVIS'
+    'calmon'
   );
   assert.equal(plan.mode, 'roundtable');
   assert.ok(plan.invoked_agents.length >= 3);

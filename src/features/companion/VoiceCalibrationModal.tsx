@@ -84,7 +84,7 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
   const measuredLevelsRef = useRef<number[]>([]);
 
   activeStepRef.current = currentStep;
-  assistantNameRef.current = assistantName || 'JARVIS';
+  assistantNameRef.current = assistantName || 'calmon';
   isOpenRef.current = isOpen;
   onCalibrationCompleteRef.current = onCalibrationComplete;
   recordedSamplesRef.current = recordedSamples;
@@ -593,7 +593,7 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Calibração de Voz do JARVIS"
+        aria-label="Calibração de Voz do calmon"
         style={styles.modal}
       >
         {/* Header */}
@@ -821,7 +821,7 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
                   🎉 Calibração Concluída com Sucesso!
                 </h3>
                 <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', maxWidth: '440px', margin: '0 auto' }}>
-                  O JARVIS gravou e reconheceu sua voz 3 vezes. A escuta mãos-livres já está ativada no seu navegador.
+                  O calmon gravou e reconheceu sua voz 3 vezes. A escuta mãos-livres já está ativada no seu navegador.
                 </p>
               </div>
 
@@ -921,7 +921,7 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
                 className="btn btn-primary btn-sm"
                 style={{ fontWeight: 700, padding: '7px 20px' }}
               >
-                Concluir e Usar JARVIS
+                Concluir e Usar calmon
               </button>
             </div>
           )}

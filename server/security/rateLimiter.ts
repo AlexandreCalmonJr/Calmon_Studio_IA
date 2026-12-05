@@ -82,7 +82,7 @@ const TRUSTED_PROXY_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 function isTrustedProxyIp(remoteAddress: string): boolean {
   if (TRUSTED_PROXY_IPS.has(remoteAddress)) return true;
-  const extra = String(process.env.JARVIS_TRUSTED_PROXIES || '').trim();
+  const extra = String(process.env.calmon_TRUSTED_PROXIES || '').trim();
   if (!extra) return false;
   return extra
     .split(',')
@@ -115,7 +115,7 @@ export function getClientIp(req: {
 
 export function expressRateLimit(route: string, limit: number, windowMs = 60_000) {
   return (req: any, res: any, next: () => void) => {
-    const sessionId = typeof req?.jarvisSession?.session_id === 'string' ? req.jarvisSession.session_id : '';
+    const sessionId = typeof req?.calmonSession?.session_id === 'string' ? req.calmonSession.session_id : '';
     const key = sessionId ? `session:${sessionId}` : getClientIp(req);
     const result = serverRateLimit(route, key, limit, windowMs);
     if (!result.allowed) {

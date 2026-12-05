@@ -11,7 +11,7 @@ import {
 export function resolveAndroidMobileConfig(raw: Partial<AndroidMobileConfig>): AndroidMobileConfig {
   const assistantName = String(raw.assistantName || 'Calmon IA').trim().slice(0, 32) || 'Calmon IA';
   const appName = String(raw.appName || `${assistantName} Mobile`).trim().slice(0, 48) || `${assistantName} Mobile`;
-  const packageId = normalizeAndroidAppId(raw.packageId || 'br.jarvis.mobile');
+  const packageId = normalizeAndroidAppId(raw.packageId || 'br.calmon.mobile');
   const serverUrl = validateBrainServerUrl(raw.serverUrl || 'http://192.168.1.50:3000');
   const brainName = String(raw.brainName || 'Cérebro Casa · Local').trim().slice(0, 48) || 'Cérebro Casa · Local';
   const accentColor = /^#[0-9a-fA-F]{6}$/.test(String(raw.accentColor || ''))

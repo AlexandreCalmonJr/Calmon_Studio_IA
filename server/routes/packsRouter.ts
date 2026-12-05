@@ -419,7 +419,7 @@ export function createPacksRouter(deps: PacksRouterDeps): Router {
     store.uninstallPackRecord(ownerUserId, pack.id);
     const packTemplateTag = `pack:${pack.id}`;
     serverState.agentsList = serverState.agentsList.filter(
-      (a) => a.role === 'jarvis_master' || a.template_id !== packTemplateTag
+      (a) => a.role === 'calmon_master' || a.template_id !== packTemplateTag
     );
     persistStateNamespace(store, 'agents_list', serverState.agentsList);
 
@@ -600,7 +600,7 @@ export function createPacksRouter(deps: PacksRouterDeps): Router {
     }
     const packTemplateTag = `pack:${packId}`;
     serverState.agentsList = serverState.agentsList.filter(
-      (a) => a.role === 'jarvis_master' || a.template_id !== packTemplateTag
+      (a) => a.role === 'calmon_master' || a.template_id !== packTemplateTag
     );
     persistStateNamespace(store, 'agents_list', serverState.agentsList);
     res.json({

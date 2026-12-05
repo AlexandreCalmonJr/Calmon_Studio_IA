@@ -15,7 +15,7 @@ def test_project_root_aponta_para_o_repositorio() -> None:
 def test_data_dir_padrao_fica_dentro_do_projeto(monkeypatch) -> None:
     monkeypatch.delenv("PYTHON_WORKER_DATA_DIR", raising=False)
     default = config._default_data_dir()
-    assert default == config._project_root() / ".jarvis-brain" / "python-worker"
+    assert default == config._project_root() / ".calmon-brain" / "python-worker"
 
 
 def test_data_dir_padrao_respeita_variavel_de_ambiente(monkeypatch, tmp_path: Path) -> None:

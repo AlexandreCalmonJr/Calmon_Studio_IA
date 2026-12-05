@@ -1,7 +1,7 @@
 # Arquitetura & Catálogo de APIs — Calmon Studio
 
 ## 1. Servidor Principal (Express + WebSocket `/ws`)
-- **Bind padrão:** `127.0.0.1:3000` (ou `0.0.0.0` quando `JARVIS_ALLOW_LAN=1`).
+- **Bind padrão:** `127.0.0.1:3000` (ou `0.0.0.0` quando `calmon_ALLOW_LAN=1`).
 - **Controle Remoto (KDE Connect):**
   - `GET /api/v1/remote/status` — Status do host e clipboard.
   - `POST /api/v1/remote/input` — Mouse/teclado/scroll (também via WebSocket `type: "remote_input"`).

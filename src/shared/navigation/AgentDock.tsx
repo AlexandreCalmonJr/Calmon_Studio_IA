@@ -110,10 +110,10 @@ export const AgentDock: React.FC<AgentDockProps> = ({
     const handleSync = () => {
       void loadDockAgents();
     };
-    window.addEventListener('jarvis:dock-updated', handleSync);
-    const unsubAgents = subscribeAppEvent('jarvis:agents-updated', handleSync);
+    window.addEventListener('calmon:dock-updated', handleSync);
+    const unsubAgents = subscribeAppEvent('calmon:agents-updated', handleSync);
     return () => {
-      window.removeEventListener('jarvis:dock-updated', handleSync);
+      window.removeEventListener('calmon:dock-updated', handleSync);
       unsubAgents();
     };
   }, [loadDockAgents]);
@@ -164,7 +164,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
       notify(`${pendingUninstall.properName} foi desinstalado da sua equipe.`, 'info');
       setPendingUninstall(null);
       await loadDockAgents();
-      emitAppEvent('jarvis:agents-updated');
+      emitAppEvent('calmon:agents-updated');
     } catch (err: any) {
       notify(err?.message || 'Não foi possível desinstalar este agente.', 'error');
     } finally {
@@ -175,10 +175,10 @@ export const AgentDock: React.FC<AgentDockProps> = ({
   const renderTooltip = (key: string, title: string, subtitle?: string) => {
     if (hoveredKey !== key || stackOpen) return null;
     return (
-      <div className="jarvis-macos-dock-tooltip" role="tooltip">
-        <div className="jarvis-macos-dock-tooltip__title">{title}</div>
+      <div className="calmon-macos-dock-tooltip" role="tooltip">
+        <div className="calmon-macos-dock-tooltip__title">{title}</div>
         {subtitle && (
-          <div className="jarvis-macos-dock-tooltip__sub">{subtitle}</div>
+          <div className="calmon-macos-dock-tooltip__sub">{subtitle}</div>
         )}
       </div>
     );
@@ -188,16 +188,16 @@ export const AgentDock: React.FC<AgentDockProps> = ({
     <>
       <aside
         ref={dockLayerRef}
-        className={`jarvis-macos-dock-layer openbot-agent-dock ${isMinimized ? 'is-minimized' : ''}`}
+        className={`calmon-macos-dock-layer openbot-agent-dock ${isMinimized ? 'is-minimized' : ''}`}
         aria-label="Dock macOS de favoritos e agentes"
       >
         {isMinimized ? (
-          <div className="jarvis-macos-dock-mini">
+          <div className="calmon-macos-dock-mini">
             {onToggleLaunchpad && (
               <button
                 type="button"
                 onClick={onToggleLaunchpad}
-                className="jarvis-macos-dock-mini__btn"
+                className="calmon-macos-dock-mini__btn"
                 title="Abrir Launchpad de Módulos (Ctrl+Shift+L)"
                 aria-label="Abrir Launchpad de Módulos"
               >
@@ -210,14 +210,14 @@ export const AgentDock: React.FC<AgentDockProps> = ({
               <button
                 type="button"
                 onClick={onToggleMinimized}
-                className="jarvis-macos-dock-mini__btn"
+                className="calmon-macos-dock-mini__btn"
                 title="Expandir Dock macOS"
                 aria-label="Expandir Dock macOS"
               >
                 <ChevronUp size={14} />
                 <span>Mostrar Dock</span>
                 {allDockAgents.length > 0 && (
-                  <span className="jarvis-macos-dock-mini__dots" aria-hidden="true">
+                  <span className="calmon-macos-dock-mini__dots" aria-hidden="true">
                     {allDockAgents.slice(0, 3).map((ag) => (
                       <span key={ag.id} style={{ backgroundColor: ag.color }} />
                     ))}
@@ -227,23 +227,23 @@ export const AgentDock: React.FC<AgentDockProps> = ({
             )}
           </div>
         ) : (
-          <div className="jarvis-macos-dock-anchor">
+          <div className="calmon-macos-dock-anchor">
             {/* Popover Stack de Todos os Agentes Instalados */}
             {stackOpen && (
               <div
                 ref={stackRef}
                 tabIndex={-1}
-                className="jarvis-macos-dock-stack"
+                className="calmon-macos-dock-stack"
                 role="dialog"
                 aria-modal="true"
                 aria-label="Meus agentes instalados"
               >
-                <div className="jarvis-macos-dock-stack__header">
+                <div className="calmon-macos-dock-stack__header">
                   <div>
-                    <div className="jarvis-macos-dock-stack__title">
+                    <div className="calmon-macos-dock-stack__title">
                       Meus Agentes ({installedAgents.length})
                     </div>
-                    <div className="jarvis-macos-dock-stack__sub">
+                    <div className="calmon-macos-dock-stack__sub">
                       Clique para conversar ou gerencie sua equipe
                     </div>
                   </div>
@@ -274,7 +274,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                 </div>
 
                 {installedAgents.length > 3 && (
-                  <div className="jarvis-search-box" style={{ margin: '0 2px' }}>
+                  <div className="calmon-search-box" style={{ margin: '0 2px' }}>
                     <Search size={13} />
                     <input
                       type="text"
@@ -282,7 +282,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                       onChange={(e) => setSearchTerm(e.target.value)}
                       placeholder="Filtrar agentes..."
                       aria-label="Filtrar agentes instalados no dock"
-                      className="jarvis-search-box__input"
+                      className="calmon-search-box__input"
                       style={{ fontSize: '0.78rem', padding: '5px 0' }}
                     />
                     {searchTerm && (
@@ -298,7 +298,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                   </div>
                 )}
 
-                <div className="jarvis-macos-dock-stack__list">
+                <div className="calmon-macos-dock-stack__list">
                   {filteredStackAgents.length === 0 ? (
                     <div
                       style={{
@@ -416,7 +416,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                 </div>
 
                 {onHideDock && (
-                  <div className="jarvis-macos-dock-stack__footer">
+                  <div className="calmon-macos-dock-stack__footer">
                     <button
                       type="button"
                       onClick={() => {
@@ -434,11 +434,11 @@ export const AgentDock: React.FC<AgentDockProps> = ({
             )}
 
             {/* Pílula Principal do Dock macOS */}
-            <nav className="jarvis-macos-dock" aria-label="Navegação rápida e agentes">
+            <nav className="calmon-macos-dock" aria-label="Navegação rápida e agentes">
               {/* 1. Launchpad + Favoritos */}
               {onToggleLaunchpad && (
                 <div
-                  className="jarvis-macos-dock-item"
+                  className="calmon-macos-dock-item"
                   onMouseEnter={() => setHoveredKey('launchpad')}
                   onMouseLeave={() => setHoveredKey(null)}
                 >
@@ -453,12 +453,12 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                     onBlur={() => setHoveredKey(null)}
                     aria-label="Abrir Launchpad de Módulos"
                     aria-pressed={isLaunchpadOpen}
-                    className={`jarvis-macos-dock-tile jarvis-macos-dock-tile--launchpad ${isLaunchpadOpen ? 'is-active' : ''}`}
+                    className={`calmon-macos-dock-tile calmon-macos-dock-tile--launchpad ${isLaunchpadOpen ? 'is-active' : ''}`}
                   >
                     <LaunchpadGlyph size={20} />
                   </button>
                   <span
-                    className={`jarvis-macos-dock-dot ${isLaunchpadOpen ? 'is-visible' : ''}`}
+                    className={`calmon-macos-dock-dot ${isLaunchpadOpen ? 'is-visible' : ''}`}
                     style={{ backgroundColor: 'var(--accent-color)' }}
                     aria-hidden="true"
                   />
@@ -475,7 +475,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                 return (
                   <div
                     key={item.id}
-                    className="jarvis-macos-dock-item"
+                    className="calmon-macos-dock-item"
                     onMouseEnter={() => setHoveredKey(key)}
                     onMouseLeave={() => setHoveredKey(null)}
                   >
@@ -490,7 +490,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                       onBlur={() => setHoveredKey(null)}
                       aria-label={item.label}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`jarvis-macos-dock-tile ${isActive ? 'is-active' : ''}`}
+                      className={`calmon-macos-dock-tile ${isActive ? 'is-active' : ''}`}
                       style={{
                         backgroundColor: `${item.color}1e`,
                         borderColor: isActive ? item.color : `${item.color}42`,
@@ -499,13 +499,13 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                     >
                       <NavIcon iconKey={item.iconKey} size={19} color={item.color} />
                       {badge !== undefined && (
-                        <span className="jarvis-macos-dock-badge tabular-nums">
+                        <span className="calmon-macos-dock-badge tabular-nums">
                           {badge}
                         </span>
                       )}
                     </button>
                     <span
-                      className={`jarvis-macos-dock-dot ${isActive ? 'is-visible' : ''}`}
+                      className={`calmon-macos-dock-dot ${isActive ? 'is-visible' : ''}`}
                       style={{ backgroundColor: item.color }}
                       aria-hidden="true"
                     />
@@ -515,7 +515,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
 
               {/* Divisor vertical estilo macOS | */}
               {(onToggleLaunchpad || favoriteItems.length > 0) && (
-                <div className="jarvis-macos-dock-divider" aria-hidden="true" />
+                <div className="calmon-macos-dock-divider" aria-hidden="true" />
               )}
 
               {/* 2. Agentes Instalados */}
@@ -525,7 +525,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                 return (
                   <div
                     key={agent.id}
-                    className={`jarvis-macos-dock-item ${idx >= 4 ? 'jarvis-macos-dock-item--extra' : ''}`}
+                    className={`calmon-macos-dock-item ${idx >= 4 ? 'calmon-macos-dock-item--extra' : ''}`}
                     onMouseEnter={() => setHoveredKey(key)}
                     onMouseLeave={() => setHoveredKey(null)}
                   >
@@ -544,7 +544,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                       onBlur={() => setHoveredKey(null)}
                       aria-label={`Conversar com ${agent.properName} (${agent.subtitle})`}
                       aria-pressed={isActive}
-                      className={`jarvis-macos-dock-tile jarvis-macos-dock-tile--agent ${isActive ? 'is-active' : ''}`}
+                      className={`calmon-macos-dock-tile calmon-macos-dock-tile--agent ${isActive ? 'is-active' : ''}`}
                       style={{
                         backgroundColor: `${agent.color}22`,
                         color: agent.color,
@@ -554,7 +554,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                       {getInitials(agent.properName)}
                     </button>
                     <span
-                      className={`jarvis-macos-dock-dot ${isActive ? 'is-visible' : ''}`}
+                      className={`calmon-macos-dock-dot ${isActive ? 'is-visible' : ''}`}
                       style={{ backgroundColor: agent.color }}
                       aria-hidden="true"
                     />
@@ -564,7 +564,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
 
               {/* Stack / Ver Todos os Agentes ou Botão + */}
               <div
-                className="jarvis-macos-dock-item"
+                className="calmon-macos-dock-item"
                 onMouseEnter={() => setHoveredKey('agents_stack')}
                 onMouseLeave={() => setHoveredKey(null)}
               >
@@ -594,17 +594,17 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                       : 'Gerenciar agentes e habilidades'
                   }
                   aria-expanded={installedAgents.length > 0 ? stackOpen : undefined}
-                  className={`jarvis-macos-dock-tile jarvis-macos-dock-tile--neutral ${stackOpen ? 'is-active' : ''}`}
+                  className={`calmon-macos-dock-tile calmon-macos-dock-tile--neutral ${stackOpen ? 'is-active' : ''}`}
                 >
                   {installedAgents.length > 0 ? <Bot size={18} /> : <Plus size={18} />}
                   {allDockAgents.length > visibleDockAgents.length && (
-                    <span className="jarvis-macos-dock-badge jarvis-macos-dock-badge--neutral tabular-nums">
+                    <span className="calmon-macos-dock-badge calmon-macos-dock-badge--neutral tabular-nums">
                       +{allDockAgents.length - visibleDockAgents.length}
                     </span>
                   )}
                 </button>
                 <span
-                  className={`jarvis-macos-dock-dot ${stackOpen ? 'is-visible' : ''}`}
+                  className={`calmon-macos-dock-dot ${stackOpen ? 'is-visible' : ''}`}
                   style={{ backgroundColor: 'var(--accent-color)' }}
                   aria-hidden="true"
                 />
@@ -612,12 +612,12 @@ export const AgentDock: React.FC<AgentDockProps> = ({
 
               {/* Divisor + Controles de Layout (Sidebar & Minimizar) */}
               {(onToggleSidebarHidden || onToggleMinimized) && (
-                <div className="jarvis-macos-dock-divider" aria-hidden="true" />
+                <div className="calmon-macos-dock-divider" aria-hidden="true" />
               )}
 
               {onToggleSidebarHidden && (
                 <div
-                  className="jarvis-macos-dock-item"
+                  className="calmon-macos-dock-item"
                   onMouseEnter={() => setHoveredKey('sidebar_toggle')}
                   onMouseLeave={() => setHoveredKey(null)}
                 >
@@ -640,12 +640,12 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                         : 'Ocultar barra lateral'
                     }
                     aria-pressed={!isSidebarHidden}
-                    className={`jarvis-macos-dock-tile jarvis-macos-dock-tile--neutral ${!isSidebarHidden ? 'is-active' : ''}`}
+                    className={`calmon-macos-dock-tile calmon-macos-dock-tile--neutral ${!isSidebarHidden ? 'is-active' : ''}`}
                   >
                     <PanelLeft size={17} />
                   </button>
                   <span
-                    className={`jarvis-macos-dock-dot ${!isSidebarHidden ? 'is-visible' : ''}`}
+                    className={`calmon-macos-dock-dot ${!isSidebarHidden ? 'is-visible' : ''}`}
                     style={{ backgroundColor: 'var(--accent-light)' }}
                     aria-hidden="true"
                   />
@@ -654,7 +654,7 @@ export const AgentDock: React.FC<AgentDockProps> = ({
 
               {onToggleMinimized && (
                 <div
-                  className="jarvis-macos-dock-item"
+                  className="calmon-macos-dock-item"
                   onMouseEnter={() => setHoveredKey('dock_minimize')}
                   onMouseLeave={() => setHoveredKey(null)}
                 >
@@ -673,11 +673,11 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                     onFocus={() => setHoveredKey('dock_minimize')}
                     onBlur={() => setHoveredKey(null)}
                     aria-label="Recolher Dock macOS"
-                    className="jarvis-macos-dock-tile jarvis-macos-dock-tile--mini"
+                    className="calmon-macos-dock-tile calmon-macos-dock-tile--mini"
                   >
                     <ChevronDown size={16} />
                   </button>
-                  <span className="jarvis-macos-dock-dot" aria-hidden="true" />
+                  <span className="calmon-macos-dock-dot" aria-hidden="true" />
                 </div>
               )}
             </nav>

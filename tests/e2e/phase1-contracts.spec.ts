@@ -23,7 +23,7 @@ async function adminLogin(request: APIRequestContext) {
   const res = await request.post('/api/v1/auth/password-login', { data: ADMIN });
   expect(res.status(), 'login admin').toBe(200);
   const state = await request.storageState();
-  const csrf = state.cookies.find((cookie) => cookie.name === 'jarvis_csrf')?.value ?? '';
+  const csrf = state.cookies.find((cookie) => cookie.name === 'calmon_csrf')?.value ?? '';
   return {
     cookies: state.cookies,
     headers: { Origin: ORIGIN, 'x-csrf-token': csrf },
@@ -81,7 +81,7 @@ test.describe('Fase 1 — contratos P0/P1', () => {
     // Contrato do backend: POST grava, GET devolve o mesmo formato.
     const marker = `guide_e2e_${Date.now()}`;
     const post = await request.post('/api/v1/learning/progress', {
-      headers: { Origin: ORIGIN, 'x-csrf-token': cookies.find((c) => c.name === 'jarvis_csrf')?.value ?? '' },
+      headers: { Origin: ORIGIN, 'x-csrf-token': cookies.find((c) => c.name === 'calmon_csrf')?.value ?? '' },
       data: { completed_modules: [marker] },
     });
     expect(post.status(), 'POST /learning/progress').toBe(200);
@@ -143,14 +143,14 @@ test.describe('Fase 1 — contratos P0/P1', () => {
     expect(typeof roiBody.total_tasks_completed).toBe('number');
     expect(typeof roiBody.cost_saved_usd).toBe('number');
 
-    const debt = await request.get('/api/v1/intelligence/tech-debt/jarvis-ai-hub');
+    const debt = await request.get('/api/v1/intelligence/tech-debt/calmon-ai-hub');
     expect(debt.status(), 'GET tech-debt').toBe(200);
     const debtBody = await debt.json();
     expect(debtBody.metrics.total_files).toBeGreaterThan(0);
     expect(Array.isArray(debtBody.recommendations)).toBe(true);
     expect(['workspace_files', 'ide_store', 'metadata']).toContain(debtBody.source);
 
-    const report = await request.get('/api/v1/intelligence/executive-report?project_id=jarvis-ai-hub');
+    const report = await request.get('/api/v1/intelligence/executive-report?project_id=calmon-ai-hub');
     expect(report.status(), 'GET executive-report').toBe(200);
     const reportBody = await report.json();
     expect(reportBody.markdown).toContain('# Relatório Executivo');

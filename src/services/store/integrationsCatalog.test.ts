@@ -22,7 +22,7 @@ test('parseGitHubRepoRef handles full URLs and owner/repo shorthand', () => {
 
 test('parseFigmaFileKey extracts key from design/file URLs and raw keys', () => {
   assert.equal(
-    parseFigmaFileKey('https://www.figma.com/design/AbCdEf123456789/JARVIS-UI?node-id=1-2'),
+    parseFigmaFileKey('https://www.figma.com/design/AbCdEf123456789/calmon-UI?node-id=1-2'),
     'AbCdEf123456789'
   );
   assert.equal(parseFigmaFileKey('XyZ9876543210aBc'), 'XyZ9876543210aBc');

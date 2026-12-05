@@ -17,8 +17,8 @@ import {
 import type { UserAccount } from './types.ts';
 
 const LEGACY_PASSWORDS: Record<string, string> = {
-  admin: 'Jarvis@2026!Admin',
-  dev: 'Jarvis@2026!Dev',
+  admin: 'calmon@2026!Admin',
+  dev: 'calmon@2026!Dev',
 };
 
 function resolveLegacyRotationPassword(username: string): { password: string; fromEnv: boolean } {
@@ -29,7 +29,7 @@ function resolveLegacyRotationPassword(username: string): { password: string; fr
 }
 
 /**
- * Instalações antigas ainda podem ter as senhas padrão conhecidas (Jarvis@2026!...).
+ * Instalações antigas ainda podem ter as senhas padrão conhecidas (calmon@2026!...).
  * Apenas marcar `must_change_password` não fecha o vetor: quem conhece a senha padrão
  * consegue autenticar e concluir a troca antes do dono legítimo. Por isso o hash legado
  * é substituído por uma senha temporária nova e as sessões antigas são revogadas.

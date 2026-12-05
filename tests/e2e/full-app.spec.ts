@@ -85,7 +85,7 @@ test.describe('Calmon Studio Full Desktop E2E (Modo Avançado)', () => {
           localStorage.setItem(k, 'engineering');
         }
       }
-      localStorage.setItem('jarvis_models_ui_mode', 'advanced');
+      localStorage.setItem('calmon_models_ui_mode', 'advanced');
     });
 
     const pageErrors: string[] = [];

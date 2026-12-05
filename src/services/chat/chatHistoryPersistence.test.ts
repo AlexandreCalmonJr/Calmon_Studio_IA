@@ -46,13 +46,13 @@ test('clampMessagesForPersistence clamps to latest messages ceiling', () => {
 
   const smallList: ChatMessage[] = [
     { sender: 'user', text: 'Msg 1', timestamp: '10:00' },
-    { sender: 'jarvis', text: 'Msg 2', timestamp: '10:01' },
+    { sender: 'calmon', text: 'Msg 2', timestamp: '10:01' },
   ];
   assert.equal(clampMessagesForPersistence(smallList).length, 2);
 
   // 150 mensagens geradas
   const largeList: ChatMessage[] = Array.from({ length: 150 }, (_, i) => ({
-    sender: i % 2 === 0 ? 'user' : 'jarvis',
+    sender: i % 2 === 0 ? 'user' : 'calmon',
     text: `Mensagem ${i + 1}`,
     timestamp: '10:00',
   }));
@@ -101,18 +101,18 @@ test('pruneOldestLocalSessions preserves active session and removes oldest from 
 
   // Configura dados no storage
   saveLocalSessionsCatalog(sessions);
-  store.set(getAccountStorageKey('jarvis_session_messages_s1'), JSON.stringify([{ text: 's1' }]));
-  store.set(getAccountStorageKey('jarvis_session_messages_s2'), JSON.stringify([{ text: 's2' }]));
-  store.set(getAccountStorageKey('jarvis_session_messages_s3'), JSON.stringify([{ text: 's3' }]));
+  store.set(getAccountStorageKey('calmon_session_messages_s1'), JSON.stringify([{ text: 's1' }]));
+  store.set(getAccountStorageKey('calmon_session_messages_s2'), JSON.stringify([{ text: 's2' }]));
+  store.set(getAccountStorageKey('calmon_session_messages_s3'), JSON.stringify([{ text: 's3' }]));
 
   // Purgar 1 sessão mantendo s1 ativa se passada
   const prunedCount = pruneOldestLocalSessions('s3', 1);
   assert.equal(prunedCount, 1);
 
   // s1 (a mais antiga) deve ter sido removida do storage
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_s1')), false);
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_s2')), true);
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_s3')), true);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_s1')), false);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_s2')), true);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_s3')), true);
 
   // O catálogo deve agora conter apenas s2 e s3
   const catalogAfter = getLocalSessionsCatalog();
@@ -130,8 +130,8 @@ test('saveSessionMessagesLocally handles QuotaExceededError with defensive sessi
     { id: 'old-2', title: 'Antiga 2', createdAt: '2025-02-01T00:00:00Z', updatedAt: '2025-02-01T00:00:00Z', messageCount: 5 },
   ];
   saveLocalSessionsCatalog(existingSessions);
-  store.set(getAccountStorageKey('jarvis_session_messages_old-1'), JSON.stringify([{ text: 'velha 1' }]));
-  store.set(getAccountStorageKey('jarvis_session_messages_old-2'), JSON.stringify([{ text: 'velha 2' }]));
+  store.set(getAccountStorageKey('calmon_session_messages_old-1'), JSON.stringify([{ text: 'velha 1' }]));
+  store.set(getAccountStorageKey('calmon_session_messages_old-2'), JSON.stringify([{ text: 'velha 2' }]));
 
   // Simula erro de Quota na primeira tentativa, mas sucesso após purga
   let failCount = 1;
@@ -156,8 +156,8 @@ test('saveSessionMessagesLocally handles QuotaExceededError with defensive sessi
   assert.equal(result, true);
 
   // Deve ter purgado as sessões antigas
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_old-1')), false);
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_active-session')), true);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_old-1')), false);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_active-session')), true);
 });
 
 test('saveLocalSessionsCatalog clamps catalog items and handles QuotaExceededError gracefully', () => {
@@ -206,31 +206,31 @@ test('saveLocalSessionsCatalog removes message keys for dropped sessions beyond 
 
   // Popula mensagens para todas as 65 sessões
   sessions.forEach((s) => {
-    store.set(getAccountStorageKey(`jarvis_session_messages_${s.id}`), JSON.stringify([{ text: s.id }]));
+    store.set(getAccountStorageKey(`calmon_session_messages_${s.id}`), JSON.stringify([{ text: s.id }]));
   });
 
   saveLocalSessionsCatalog(sessions);
 
   // Sessões dentro do teto (0 a 59) mantêm mensagens
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_sess-drop-0')), true);
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_sess-drop-59')), true);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_sess-drop-0')), true);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_sess-drop-59')), true);
 
   // Sessões cortadas (60 a 64) têm suas mensagens removidas para liberar quota
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_sess-drop-60')), false);
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_sess-drop-64')), false);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_sess-drop-60')), false);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_sess-drop-64')), false);
 });
 
 test('pruneOldestLocalSessions purges orphaned storage keys when catalog is empty or has only active session', () => {
   const { store } = setupMockLocalStorage();
 
   // Simula chaves órfãs no localStorage sem catálogo registrado
-  store.set(getAccountStorageKey('jarvis_session_messages_orphan-1'), '[]');
-  store.set(getAccountStorageKey('jarvis_session_messages_orphan-2'), '[]');
-  store.set(getAccountStorageKey('jarvis_session_messages_active-keep'), '[]');
+  store.set(getAccountStorageKey('calmon_session_messages_orphan-1'), '[]');
+  store.set(getAccountStorageKey('calmon_session_messages_orphan-2'), '[]');
+  store.set(getAccountStorageKey('calmon_session_messages_active-keep'), '[]');
 
   const pruned = pruneOldestLocalSessions('active-keep', 2);
   assert.equal(pruned, 2);
-  assert.equal(store.has(getAccountStorageKey('jarvis_session_messages_active-keep')), true);
+  assert.equal(store.has(getAccountStorageKey('calmon_session_messages_active-keep')), true);
 });
 
 test('saveSessionMessagesLocally engages Level 4 emergency compaction when all prior levels fail quota', () => {
@@ -259,7 +259,7 @@ test('saveSessionMessagesLocally engages Level 4 emergency compaction when all p
   const saved = saveSessionMessagesLocally('active-session', hugeMessages);
   assert.equal(saved, true);
 
-  const raw = store.get(getAccountStorageKey('jarvis_session_messages_active-session'));
+  const raw = store.get(getAccountStorageKey('calmon_session_messages_active-session'));
   assert.ok(raw);
   const parsed = JSON.parse(raw!);
   assert.equal(parsed.length, 8);

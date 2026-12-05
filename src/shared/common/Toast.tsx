@@ -45,7 +45,7 @@ export const ToastContainer: React.FC = () => {
       aria-label="Notificações"
       style={{
         position: 'fixed',
-        bottom: 'calc(20px + var(--jarvis-dock-clearance, 0px))',
+        bottom: 'calc(20px + var(--calmon-dock-clearance, 0px))',
         right: '24px',
         display: 'flex',
         flexDirection: 'column',

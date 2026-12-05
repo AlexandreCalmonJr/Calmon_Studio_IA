@@ -248,7 +248,7 @@ export function distillConversationToMemory(input: {
   ).slice(0, 6);
 
   const layer: BrainLayer =
-    input.layer || (input.agentRole && input.agentRole !== 'jarvis_master' ? 'agent' : 'private');
+    input.layer || (input.agentRole && input.agentRole !== 'calmon_master' ? 'agent' : 'private');
 
   const combinedText = `${title} ${excerpt} ${autoTags.join(' ')}`;
 

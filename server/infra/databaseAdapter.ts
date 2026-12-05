@@ -153,7 +153,7 @@ export function parseMaskedPostgresUrl(rawUrl?: string): {
     if (!host) return null;
     const port = u.port ? Number(u.port) : 5432;
     if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-    const database = (u.pathname || '/jarvis_brain').replace(/^\//, '') || 'jarvis_brain';
+    const database = (u.pathname || '/calmon_brain').replace(/^\//, '') || 'calmon_brain';
     return {
       valid: true,
       raw: trimmed,

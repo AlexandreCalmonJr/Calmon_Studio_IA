@@ -4,14 +4,14 @@ import { canDeleteConversationCard, filterOutDeletedSession } from './sessionHel
 
 test('canDeleteConversationCard allows deleting any saved conversation including /debate and agent_* chats', () => {
   assert.equal(canDeleteConversationCard({ id: 'session-123', isQuickShortcut: false }), true);
-  assert.equal(canDeleteConversationCard({ id: 'agent_jarvis_master', isQuickShortcut: false }), true);
+  assert.equal(canDeleteConversationCard({ id: 'agent_calmon_master', isQuickShortcut: false }), true);
   assert.equal(canDeleteConversationCard({ id: 'agent_sentinel_security', isQuickShortcut: false }), true);
   assert.equal(canDeleteConversationCard({ id: 'debate_1732000', isQuickShortcut: false }), true);
   assert.equal(canDeleteConversationCard({ id: '   ', isQuickShortcut: false }), false);
 });
 
 test('canDeleteConversationCard hides delete action only for quick-launch agent shortcuts', () => {
-  assert.equal(canDeleteConversationCard({ id: 'agent_jarvis_master', isQuickShortcut: true }), false);
+  assert.equal(canDeleteConversationCard({ id: 'agent_calmon_master', isQuickShortcut: true }), false);
   assert.equal(canDeleteConversationCard({ id: 'agent_english_tutor', isQuickShortcut: true }), false);
 });
 

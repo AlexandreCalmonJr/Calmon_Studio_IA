@@ -10,7 +10,7 @@ test('exportArtifactToPdf dynamically imports jspdf and generates deterministic 
     kind: 'pdf',
     title: 'Relatório Executivo de Engenharia',
     subtitle: 'Fase 4 - Otimização & Governança',
-    author: 'JARVIS Architect',
+    author: 'calmon Architect',
     created_at: '2026-03-30T10:00:00.000Z',
     model_used: 'gemini-4-hydrogen',
     sections: [
@@ -55,7 +55,7 @@ test('exportArtifactToPptx dynamically imports pptxgenjs and generates valid pre
     id: 'test-pptx-1',
     kind: 'pptx',
     title: 'Apresentação Arquitetura 2026',
-    subtitle: 'Diretrizes Técnicas JARVIS',
+    subtitle: 'Diretrizes Técnicas calmon',
     author: 'Vetor Architect',
     created_at: '2026-03-30T12:00:00.000Z',
     model_used: 'gemini-4-hydrogen',

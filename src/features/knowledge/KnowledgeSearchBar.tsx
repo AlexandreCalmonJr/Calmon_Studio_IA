@@ -21,12 +21,12 @@ export const KnowledgeSearchBar: React.FC<KnowledgeSearchBarProps> = ({
 }) => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <form onSubmit={onSearch} className="jarvis-filter-bar">
-        <div className="jarvis-search-box" style={{ flex: '1 1 280px' }}>
+      <form onSubmit={onSearch} className="calmon-filter-bar">
+        <div className="calmon-search-box" style={{ flex: '1 1 280px' }}>
           <Search size={15} />
           <input
             type="text"
-            className="jarvis-search-box__input"
+            className="calmon-search-box__input"
             placeholder="Pesquisar nos manuais e documentações indexadas (ex: autenticação jwt, regras de negócio)..."
             aria-label="Pesquisar na base de conhecimento"
             value={searchQuery}
@@ -65,13 +65,13 @@ export const KnowledgeSearchBar: React.FC<KnowledgeSearchBarProps> = ({
       </form>
 
       {searchResults.length > 0 && (
-        <section className="jarvis-settings-card" style={{ borderColor: 'var(--border-accent)' }}>
-          <div className="jarvis-settings-card-header">
+        <section className="calmon-settings-card" style={{ borderColor: 'var(--border-accent)' }}>
+          <div className="calmon-settings-card-header">
             <div>
-              <h3 className="jarvis-settings-card-title" style={{ color: 'var(--accent-light)' }}>
+              <h3 className="calmon-settings-card-title" style={{ color: 'var(--accent-light)' }}>
                 Trechos relevantes recuperados ({searchResults.length})
               </h3>
-              <p className="jarvis-settings-card-desc">
+              <p className="calmon-settings-card-desc">
                 Correspondências semânticas retornadas para a consulta atual.
               </p>
             </div>
@@ -79,7 +79,7 @@ export const KnowledgeSearchBar: React.FC<KnowledgeSearchBarProps> = ({
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {searchResults.map((res, i) => (
-              <div key={i} className="jarvis-settings-subcard" style={{ gap: '8px' }}>
+              <div key={i} className="calmon-settings-subcard" style={{ gap: '8px' }}>
                 <div
                   style={{
                     display: 'flex',
@@ -102,7 +102,7 @@ export const KnowledgeSearchBar: React.FC<KnowledgeSearchBarProps> = ({
                       {res.doc_name}
                     </span>
                     <span
-                      className="jarvis-tabular"
+                      className="calmon-tabular"
                       style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
                     >
                       Bloco #{(Number(res.chunk_index) || 0) + 1}

@@ -1,14 +1,14 @@
 import type { StructuredArtifactPayload } from '../../../server/studios/artifactEngine';
 
 function slugifyFilename(title: string, ext: string): string {
-  const base = (title || 'artefato-jarvis')
+  const base = (title || 'artefato-calmon')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
-  return `${base || 'artefato-jarvis'}.${ext}`;
+  return `${base || 'artefato-calmon'}.${ext}`;
 }
 
 export async function exportArtifactToPptx(artifact: StructuredArtifactPayload): Promise<string> {

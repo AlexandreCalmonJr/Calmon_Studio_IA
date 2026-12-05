@@ -145,12 +145,12 @@ export const ExecutiveReportView: React.FC = () => {
   }, [selectedProjectId]);
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         title="Inteligência de Engenharia & Métricas"
         subtitle="Indicadores executivos de ROI, economia via inferência local e auditoria de dívida técnica."
         meta={[
-          <span key="proj-count" className="jarvis-tabular">
+          <span key="proj-count" className="calmon-tabular">
             {projects.length} projeto{projects.length === 1 ? '' : 's'}
           </span>,
           isAdmin ? 'Visão executiva global' : 'Visão da conta',
@@ -162,7 +162,7 @@ export const ExecutiveReportView: React.FC = () => {
             </label>
             <select
               id="exec-report-project"
-              className="jarvis-select"
+              className="calmon-select"
               style={{ minWidth: '200px' }}
               disabled={projectsLoading || projects.length === 0}
               value={selectedProjectId}
@@ -183,23 +183,23 @@ export const ExecutiveReportView: React.FC = () => {
       />
 
       {!roleLoaded && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           A verificar permissões dos relatórios…
         </div>
       )}
 
       {projectsError && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {projectsError}
         </div>
       )}
       {projectsLoading && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           Carregando projetos…
         </div>
       )}
       {!projectsLoading && !projectsError && projects.length === 0 && (
-        <div className="jarvis-callout jarvis-callout--info">
+        <div className="calmon-callout calmon-callout--info">
           Nenhum projeto disponível nesta conta.
         </div>
       )}
@@ -208,18 +208,18 @@ export const ExecutiveReportView: React.FC = () => {
       {isAdmin ? (
         <>
           {roiLoading && (
-            <div role="status" className="jarvis-callout jarvis-callout--info">
+            <div role="status" className="calmon-callout calmon-callout--info">
               A carregar métricas globais…
             </div>
           )}
           {roiError && (
-            <div role="alert" className="jarvis-callout jarvis-callout--danger">
+            <div role="alert" className="calmon-callout calmon-callout--danger">
               Métricas globais: {roiError}
             </div>
           )}
           {roiData && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '12px' }}>
-              <div className="jarvis-settings-card" style={{ padding: '16px', gap: '6px' }}>
+              <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="user-profile-field-label">Economia Estimada em Nuvem</span>
                   <DollarSign size={15} color="#4ade80" />
@@ -235,13 +235,13 @@ export const ExecutiveReportView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="jarvis-settings-card" style={{ padding: '16px', gap: '6px' }}>
+              <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="user-profile-field-label">Tempo Potencialmente Poupado</span>
                   <Clock size={15} color="var(--accent-light)" />
                 </div>
                 <div
-                  className="jarvis-tabular"
+                  className="calmon-tabular"
                   style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--accent-light)', fontFamily: 'var(--font-mono)' }}
                 >
                   {roiData.engineering_hours_saved}h
@@ -251,7 +251,7 @@ export const ExecutiveReportView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="jarvis-settings-card" style={{ padding: '16px', gap: '6px' }}>
+              <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="user-profile-field-label">Tarefas Concluídas</span>
                   <Zap size={15} color="#fbbf24" />
@@ -267,7 +267,7 @@ export const ExecutiveReportView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="jarvis-settings-card" style={{ padding: '16px', gap: '6px' }}>
+              <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="user-profile-field-label">Política de Dados</span>
                   <ShieldCheck size={15} color="#4ade80" />
@@ -285,31 +285,31 @@ export const ExecutiveReportView: React.FC = () => {
           )}
         </>
       ) : (
-        <div className="jarvis-callout jarvis-callout--info">
+        <div className="calmon-callout calmon-callout--info">
           Os indicadores globais de ROI e produtividade estão reservados a administradores. Os relatórios e a análise técnica do projeto selecionado continuam disponíveis dentro da sua conta.
         </div>
       )}
 
       {debtLoading && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           Analisando dívida técnica do projeto…
         </div>
       )}
       {debtError && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {debtError}
         </div>
       )}
 
       {/* Dívida Técnica do Projeto */}
       {debtData && (
-        <section className="jarvis-settings-card">
-          <div className="jarvis-settings-card-header">
+        <section className="calmon-settings-card">
+          <div className="calmon-settings-card-header">
             <div>
-              <h3 className="jarvis-settings-card-title">
+              <h3 className="calmon-settings-card-title">
                 Saúde Arquitetural & Dívida Técnica
               </h3>
-              <p className="jarvis-settings-card-desc jarvis-tabular">
+              <p className="calmon-settings-card-desc calmon-tabular">
                 Total de linhas: <strong style={{ color: 'var(--text-primary)' }}>{debtData.metrics?.total_lines_of_code ?? '—'}</strong> ·
                 Arquivos: <strong style={{ color: 'var(--text-primary)' }}>{debtData.metrics?.total_files ?? '—'}</strong> ·
                 Densidade de comentários: <strong style={{ color: 'var(--text-primary)' }}>{debtData.metrics?.comment_ratio_percent ?? '—'}%</strong>
@@ -318,7 +318,7 @@ export const ExecutiveReportView: React.FC = () => {
 
             {typeof debtData.score === 'number' && (
               <span
-                className={`badge jarvis-tabular ${
+                className={`badge calmon-tabular ${
                   debtData.score >= 80 ? 'badge-success' : debtData.score >= 60 ? 'badge-warning' : 'badge-danger'
                 }`}
                 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
@@ -333,7 +333,7 @@ export const ExecutiveReportView: React.FC = () => {
               {debtData.recommendations.map((rec: string, idx: number) => (
                 <div
                   key={idx}
-                  className="jarvis-settings-subcard"
+                  className="calmon-settings-subcard"
                   style={{ flexDirection: 'row', alignItems: 'flex-start', gap: '9px', fontSize: '0.82rem', color: 'var(--text-primary)' }}
                 >
                   <Lightbulb size={14} color="var(--accent-light)" style={{ flexShrink: 0, marginTop: '2px' }} />
@@ -346,24 +346,24 @@ export const ExecutiveReportView: React.FC = () => {
       )}
 
       {reportLoading && (
-        <div role="status" className="jarvis-callout jarvis-callout--info">
+        <div role="status" className="calmon-callout calmon-callout--info">
           Gerando relatório executivo…
         </div>
       )}
       {reportError && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           {reportError}
         </div>
       )}
 
       {/* Relatório Executivo Consolidado */}
-      <section className="jarvis-settings-card">
-        <div className="jarvis-settings-card-header">
+      <section className="calmon-settings-card">
+        <div className="calmon-settings-card-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <FileText size={17} color="var(--accent-light)" />
             <div>
-              <h3 className="jarvis-settings-card-title">Relatório Executivo Consolidado</h3>
-              <p className="jarvis-settings-card-desc">
+              <h3 className="calmon-settings-card-title">Relatório Executivo Consolidado</h3>
+              <p className="calmon-settings-card-desc">
                 Resumo técnico exportável em Markdown ou impressão direta.
               </p>
             </div>
@@ -400,10 +400,10 @@ export const ExecutiveReportView: React.FC = () => {
         </div>
 
         {!reportLoading && !reportError && !reportMarkdown && (
-          <div className="jarvis-empty-state">
+          <div className="calmon-empty-state">
             <FileText size={26} />
-            <div className="jarvis-empty-state-title">Selecione um projeto para gerar o relatório</div>
-            <div className="jarvis-empty-state-desc">
+            <div className="calmon-empty-state-title">Selecione um projeto para gerar o relatório</div>
+            <div className="calmon-empty-state-desc">
               Escolha um projeto no seletor superior para consolidar métricas e recomendações técnicas.
             </div>
           </div>

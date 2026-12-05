@@ -129,7 +129,7 @@ export const ChatSessionSettingsDrawer: React.FC<ChatSessionSettingsDrawerProps>
             id="session-thinking-level"
             value={thinkingLevel}
             onChange={(e) => setThinkingLevel(e.target.value as NonNullable<ChatSessionSettings['thinking_level']>)}
-            className="jarvis-input"
+            className="calmon-input"
             style={{ fontSize: '0.82rem', padding: '8px 10px' }}
           >
             {THINKING_LEVELS.map((lvl) => (
@@ -151,7 +151,7 @@ export const ChatSessionSettingsDrawer: React.FC<ChatSessionSettingsDrawerProps>
             id="session-memory-scope"
             value={memoryScope}
             onChange={(e) => setMemoryScope(e.target.value as NonNullable<ChatSessionSettings['memory_scope']>)}
-            className="jarvis-input"
+            className="calmon-input"
             style={{ fontSize: '0.82rem', padding: '8px 10px' }}
           >
             <option value="auto">Automático (Segundo Cérebro + Projeto)</option>
@@ -170,7 +170,7 @@ export const ChatSessionSettingsDrawer: React.FC<ChatSessionSettingsDrawerProps>
             value={systemPromptOverride}
             onChange={(e) => setSystemPromptOverride(e.target.value)}
             placeholder="Instrução específica apenas para esta conversa (ex.: responda sempre em tópicos curtos com exemplos em TypeScript)."
-            className="jarvis-input"
+            className="calmon-input"
             style={{ fontSize: '0.8rem', padding: '8px 10px', resize: 'vertical', lineHeight: 1.5 }}
           />
         </div>

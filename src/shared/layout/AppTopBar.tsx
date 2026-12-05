@@ -61,7 +61,7 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
   avatarText,
   onOpenProfileModal,
 }) => (
-  <header className="jarvis-topbar">
+  <header className="calmon-topbar">
     {/* Esquerda: Toggle Sidebar + Launchpad + Breadcrumb Contextual */}
     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
       <button
@@ -102,10 +102,10 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
         >
           CALMON CORE
         </span>
-        <span className="hide-mobile jarvis-topbar-hide-narrow" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+        <span className="hide-mobile calmon-topbar-hide-narrow" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
           {activeMeta.section}
         </span>
-        <span className="hide-mobile jarvis-topbar-hide-narrow" style={{ color: 'var(--border-hover)' }}>
+        <span className="hide-mobile calmon-topbar-hide-narrow" style={{ color: 'var(--border-hover)' }}>
           /
         </span>
         <span
@@ -125,7 +125,7 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
     {/* Direita: Telemetria Inline (DynamicIsland), Comando Ctrl+K, Ação Principal, Perfil */}
     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
       {showDynamicIsland && !isSimpleMode && (
-        <div className="hide-mobile jarvis-topbar-hide-tablet">
+        <div className="hide-mobile calmon-topbar-hide-tablet">
           <DynamicIsland
             variant="inline"
             activeAgentName="Calmon Studio"
@@ -145,9 +145,9 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
         title="Paleta de Comandos (Ctrl+K)"
       >
         <Search size={13} />
-        <span className="hide-mobile jarvis-topbar-hide-narrow">Buscar...</span>
+        <span className="hide-mobile calmon-topbar-hide-narrow">Buscar...</span>
         <kbd
-          className="hide-mobile jarvis-topbar-hide-tablet"
+          className="hide-mobile calmon-topbar-hide-tablet"
           style={{
             marginLeft: '4px',
             backgroundColor: 'var(--bg-secondary)',
@@ -182,7 +182,7 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
         onClick={() => onNavigate('assistant')}
       >
         <Sparkles size={14} />
-        <span className="jarvis-topbar-hide-narrow">Assistente</span>
+        <span className="calmon-topbar-hide-narrow">Assistente</span>
       </button>
 
       <button
@@ -193,7 +193,7 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
         onClick={onNewChat}
       >
         <Plus size={14} />
-        <span className="jarvis-topbar-hide-narrow">Novo chat</span>
+        <span className="calmon-topbar-hide-narrow">Novo chat</span>
       </button>
 
       {!isSimpleMode && (

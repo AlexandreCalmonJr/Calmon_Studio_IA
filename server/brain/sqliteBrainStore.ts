@@ -2,8 +2,8 @@
  * Fase 8 — Driver e Repositório Persistente do Cérebro no Modo `local_sqlite`.
  *
  * Usa o motor SQLite nativo do Node.js 22 (`node:sqlite` / DatabaseSync) em modo WAL,
- * com todas as consultas estritamente parametrizadas, pasta única limpa (`.jarvis-brain/`
- * ou `SQLITE_DATA_DIR`), backups reais em disco e migração transacional `.jarvis-pack`.
+ * com todas as consultas estritamente parametrizadas, pasta única limpa (`.calmon-brain/`
+ * ou `SQLITE_DATA_DIR`), backups reais em disco e migração transacional `.calmon-pack`.
  */
 
 import crypto from 'node:crypto';
@@ -49,7 +49,7 @@ export interface LocalSqliteStoreOptions {
 export function resolveSafeSqliteStorageDir(rawDir?: string): string {
   const configured = String(rawDir || process.env.SQLITE_DATA_DIR || '').trim();
   if (!configured) {
-    return path.resolve(process.cwd(), '.jarvis-brain');
+    return path.resolve(process.cwd(), '.calmon-brain');
   }
   const expanded = configured === '~'
     ? os.homedir()

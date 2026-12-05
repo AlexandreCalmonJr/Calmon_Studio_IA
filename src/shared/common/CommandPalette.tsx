@@ -86,7 +86,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const handleOpenExplorer = async () => {
     try {
-      notify('A solicitar a abertura da pasta geral no servidor JARVIS...', 'info');
+      notify('A solicitar a abertura da pasta geral no servidor calmon...', 'info');
       await openWorkspaceRoot();
       notify('Pasta geral do workspace aberta no computador do servidor.', 'success');
       onClose();
@@ -173,7 +173,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'nav-brain-server',
       category: 'Navegação',
       title: 'Cérebros & Servidor Dual-Mode (Local SQLite / Docker)',
-      subtitle: 'Alternar entre múltiplos cérebros, exportar .jarvis-pack e baixar Docker Compose + SQLite (.zip)',
+      subtitle: 'Alternar entre múltiplos cérebros, exportar .calmon-pack e baixar Docker Compose + SQLite (.zip)',
       icon: Server,
       iconColor: 'var(--accent-color)',
       badge: 'Multi-Brain',
@@ -442,7 +442,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: 'act-explorer',
       category: 'Ações Rápidas',
       title: 'Abrir Pasta Geral do Workspace',
-      subtitle: 'Abre a pasta no computador que executa o servidor JARVIS',
+      subtitle: 'Abre a pasta no computador que executa o servidor calmon',
       icon: FolderOpen,
       iconColor: '#34d399',
       action: handleOpenExplorer,
@@ -470,7 +470,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       iconColor: 'var(--accent-color)',
       badge: 'Launchpad',
       action: () => {
-        window.dispatchEvent(new CustomEvent('jarvis:toggle-launchpad'));
+        window.dispatchEvent(new CustomEvent('calmon:toggle-launchpad'));
         onClose();
       },
     },
@@ -483,7 +483,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       iconColor: 'var(--accent-light)',
       badge: 'Layout',
       action: () => {
-        window.dispatchEvent(new CustomEvent('jarvis:toggle-sidebar-hidden'));
+        window.dispatchEvent(new CustomEvent('calmon:toggle-sidebar-hidden'));
         onClose();
       },
     },

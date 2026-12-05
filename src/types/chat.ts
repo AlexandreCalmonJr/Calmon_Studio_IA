@@ -234,7 +234,7 @@ export interface ChatSessionItem {
 
 export interface ChatMessage {
   id?: string;
-  sender: 'user' | 'jarvis';
+  sender: 'user' | 'calmon';
   text: string;
   taskData?: TaskStateResponse;
   timestamp: string;

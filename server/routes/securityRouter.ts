@@ -20,7 +20,7 @@ import { resolveVaultSecret, resolveVaultSecretPath } from '../security/vaultSec
 const { secret: INSTALLATION_VAULT_SECRET, source: VAULT_SECRET_SOURCE } = resolveVaultSecret();
 if (VAULT_SECRET_SOURCE === 'generated') {
   console.warn(
-    `[security] Vault PIN gerado e salvo em ${resolveVaultSecretPath()}. Defina JARVIS_VAULT_PIN para controlar manualmente.`,
+    `[security] Vault PIN gerado e salvo em ${resolveVaultSecretPath()}. Defina calmon_VAULT_PIN para controlar manualmente.`,
   );
 }
 const VAULT_MAX_FAILURES = 5;
@@ -179,7 +179,7 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
       res.status(400).json({ detail: 'Informe o identificador da política de segurança.' });
       return;
     }
-    const actor = (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin';
+    const actor = (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin';
     if (templateId === 'secret-guard') {
       serverState.vaultLocked = true;
     }
@@ -235,7 +235,7 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
 
     recordAuditEntry(
       {
-        actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
+        actor: (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin',
         action: 'security.update_permission_matrix',
         resource: `${rule.proper_name} (${rule.folder_scope})`,
         status: 'success',
@@ -331,7 +331,7 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
 
     recordAuditEntry(
       {
-        actor: (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin',
+        actor: (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin',
         action: `sentinel.playbook.${playbook}`,
         resource: incident.id,
         status: 'success',
@@ -352,7 +352,7 @@ export function createSecurityRouter(deps?: SecurityRouterDeps): Router {
     expressRateLimit('security/vault', 10, 60_000),
     (req: Request, res: Response) => {
       const action = String(req.body?.action || '');
-      const actor = (req as Request & { jarvisUser?: UserAccount }).jarvisUser?.username || 'admin';
+      const actor = (req as Request & { calmonUser?: UserAccount }).calmonUser?.username || 'admin';
       if (action === 'lock_vault') {
         serverState.vaultLocked = true;
       } else if (action === 'unlock_vault') {

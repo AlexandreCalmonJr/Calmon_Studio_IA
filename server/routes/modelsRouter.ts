@@ -27,7 +27,7 @@ function validateOllamaUrl(rawUrl: string): { valid: boolean; normalized?: strin
   }
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   const allowedLocal = new Set(['127.0.0.1', 'localhost', '::1']);
-  const extraAllowed = String(process.env.JARVIS_ALLOWED_OLLAMA_HOSTS || '')
+  const extraAllowed = String(process.env.calmon_ALLOWED_OLLAMA_HOSTS || '')
     .split(',')
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);

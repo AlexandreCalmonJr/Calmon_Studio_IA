@@ -9,7 +9,7 @@
 | `brainStoreFacade.ts` | Delegações públicas por domínio (perfis, transferência, workspaces/MCP, cofre, pacotes, agentes, auth, chat, runs) para os repositórios SQLite. |
 | `sqliteBrainSchema.ts` | DDL/migrations versionadas, recuperação de banco corrompido em `backups/`, abertura WAL e seeds iniciais. |
 | `repos/*` | Repositórios SQLite por domínio (`authRepo`, `chatRepo`, `vaultRepo`, `packsRepo`, `agentsRepo`, `brainProfilesRepo`, `brainTransferRepo`, `workspaceMcpRepo`, `maintenanceRepo`, etc.). |
-| `brainRouter.ts` | `createBrainRouter`: expõe `/api/v1/brain/*` (perfis, memória Markdown, busca híbrida, lanes, servidores MCP, backups, `.jarvis-pack`). |
+| `brainRouter.ts` | `createBrainRouter`: expõe `/api/v1/brain/*` (perfis, memória Markdown, busca híbrida, lanes, servidores MCP, backups, `.calmon-pack`). |
 | `brainServer.ts` | `resolveDeploymentOptions`, `buildDualModeBundleZip`, `probeBrainHealth`. |
 | `architectureAnalyzer.ts` | `analyzeProjectArchitecture`: escaneia o repositório, classifica camadas e detecta padrões arquiteturais. |
 | `hermesDaemon.ts` | `scheduleHermesDistill`: fila assíncrona pós-conversa que extrai fatos e preferências em segundo plano. |

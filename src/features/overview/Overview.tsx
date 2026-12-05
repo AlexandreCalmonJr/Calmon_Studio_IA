@@ -207,7 +207,7 @@ export const Overview: React.FC<OverviewProps> = ({
   }, []);
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(getAccountStorageKey('jarvis_overview_onboarding_dismissed')) === 'true';
+      return localStorage.getItem(getAccountStorageKey('calmon_overview_onboarding_dismissed')) === 'true';
     } catch {
       return false;
     }
@@ -221,7 +221,7 @@ export const Overview: React.FC<OverviewProps> = ({
   const handleDismissOnboarding = () => {
     setOnboardingDismissed(true);
     try {
-      localStorage.setItem(getAccountStorageKey('jarvis_overview_onboarding_dismissed'), 'true');
+      localStorage.setItem(getAccountStorageKey('calmon_overview_onboarding_dismissed'), 'true');
     } catch {}
   };
 
@@ -236,7 +236,7 @@ export const Overview: React.FC<OverviewProps> = ({
   };
 
   return (
-    <div className="jarvis-page-shell">
+    <div className="calmon-page-shell">
       <PageHeader
         variant="flat"
         title={greeting.headline}
@@ -459,7 +459,7 @@ export const Overview: React.FC<OverviewProps> = ({
       {/* Atalhos Rápidos das Principais Áreas */}
       {onNavigate && (
         <section aria-label="Atalhos rápidos do workspace">
-          <div className="jarvis-quick-launch-grid">
+          <div className="calmon-quick-launch-grid">
             {[
               { id: 'creative_studio', label: 'Estúdio Criativo', desc: 'Planilhas, imagens e vídeos', icon: Wand2 },
               { id: 'office', label: 'Escritório Isométrico', desc: 'Equipe e mesa redonda', icon: Building2 },
@@ -474,7 +474,7 @@ export const Overview: React.FC<OverviewProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className="jarvis-choice-card glass-card"
+                  className="calmon-choice-card glass-card"
                   style={{ padding: '14px 16px' }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' }}>
@@ -526,12 +526,12 @@ export const Overview: React.FC<OverviewProps> = ({
             </button>
           </div>
 
-          <div className="jarvis-onboarding-strip">
+          <div className="calmon-onboarding-strip">
             {isSimpleMode ? (
               <>
                 <button
                   type="button"
-                  className="jarvis-choice-card"
+                  className="calmon-choice-card"
                   onClick={() => handleQuickLaunch()}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
@@ -545,7 +545,7 @@ export const Overview: React.FC<OverviewProps> = ({
 
                 <button
                   type="button"
-                  className="jarvis-choice-card"
+                  className="calmon-choice-card"
                   onClick={() => onNavigate?.('tasks')}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
@@ -559,7 +559,7 @@ export const Overview: React.FC<OverviewProps> = ({
 
                 <button
                   type="button"
-                  className="jarvis-choice-card"
+                  className="calmon-choice-card"
                   onClick={() => onNavigate?.('knowledge')}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
@@ -575,7 +575,7 @@ export const Overview: React.FC<OverviewProps> = ({
               <>
                 <button
                   type="button"
-                  className="jarvis-choice-card"
+                  className="calmon-choice-card"
                   onClick={() => handleQuickLaunch()}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
@@ -589,7 +589,7 @@ export const Overview: React.FC<OverviewProps> = ({
 
                 <button
                   type="button"
-                  className="jarvis-choice-card"
+                  className="calmon-choice-card"
                   onClick={() => onNavigate?.('workspace')}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
@@ -603,7 +603,7 @@ export const Overview: React.FC<OverviewProps> = ({
 
                 <button
                   type="button"
-                  className="jarvis-choice-card"
+                  className="calmon-choice-card"
                   onClick={() => onNavigate?.('agents')}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
@@ -621,7 +621,7 @@ export const Overview: React.FC<OverviewProps> = ({
       )}
 
       {healthError && (
-        <div role="alert" className="jarvis-error-banner">
+        <div role="alert" className="calmon-error-banner">
           <AlertCircle size={18} color="var(--danger-color)" style={{ flexShrink: 0 }} />
           <div>
             <strong style={{ color: 'var(--text-primary)', fontSize: '0.86rem' }}>

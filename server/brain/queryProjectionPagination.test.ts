@@ -10,9 +10,9 @@ test('listKnowledgeDocuments paginates and excludes full content column', () => 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-kd-page-'));
   const store = createLocalSqliteBrainStore({ dataDir: dir });
   try {
-    store.importJarvisPack({
+    store.importcalmonPack({
       schemaVersion: '1.0',
-      format: 'jarvis-brain-pack',
+      format: 'calmon-brain-pack',
       exportedAt: new Date().toISOString(),
       sourceBrain: { name: 'test', mode: 'local', databaseEngine: 'sqlite', version: '3.8.0' },
       agents: [],

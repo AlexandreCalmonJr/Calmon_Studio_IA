@@ -109,7 +109,7 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
       res.status(400).json({ detail: 'Informe um tema para a Mesa Redonda.' });
       return;
     }
-    const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
     const profile = user ? userProfiles.get(user.username) : undefined;
     const assistantName = String(req.body?.assistant_name || profile?.assistantName || 'Calmon IA');
     const requestedRoles: string[] = Array.isArray(req.body?.participant_roles) && req.body.participant_roles.length
@@ -180,7 +180,7 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
         layer: 'household',
         owner_user_id: user?.username || 'admin',
         owner_name: user?.display_name || assistantName,
-        agent_role: 'jarvis_master',
+        agent_role: 'calmon_master',
         agent_name: assistantName,
         source_kind: 'chat_research',
         source_label: `Mesa Redonda · ${participants.map((p) => p.proper_name).join(', ')}`,
@@ -293,7 +293,7 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
       res.status(404).json({ detail: 'Fluxo não encontrado para execução.' });
       return;
     }
-    const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
     const startedAt = nowIso();
     wf.last_run_status = 'running';
 
@@ -359,7 +359,7 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
           layer: 'private',
           owner_user_id: user?.username || 'admin',
           owner_name: user?.display_name || 'Usuário',
-          agent_role: wf.nodes.find((n: any) => n.agentRole)?.agentRole || 'jarvis_master',
+          agent_role: wf.nodes.find((n: any) => n.agentRole)?.agentRole || 'calmon_master',
           agent_name: 'Flow Architect',
           source_kind: 'chat_research',
           source_label: `Rotina · ${wf.title}`,
@@ -425,7 +425,7 @@ export function createWorkflowsRouter(deps: WorkflowsRouterDeps = {}): Router {
       res.status(400).json({ detail: 'Informe o tema do artefato a ser gerado.' });
       return;
     }
-    const user = (req as Request & { jarvisUser?: UserAccount }).jarvisUser;
+    const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
     const profile = user ? userProfiles.get(user.username) : undefined;
     const assistantName = String(req.body?.assistant_name || profile?.assistantName || 'Calmon IA');
     try {

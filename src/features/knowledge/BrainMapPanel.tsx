@@ -21,7 +21,7 @@ import {
   updateBrainMemory,
   deleteBrainMemory,
   setBrainAutoDistill,
-  subscribeJarvisRealtime,
+  subscribecalmonRealtime,
 } from '../../services/api/brain';
 import type { BrainLayer, BrainMemoryItem, BrainSearchHit } from '../../services/brain/secondBrain';
 import { notify } from '../../shared/common/Toast';
@@ -104,7 +104,7 @@ export const BrainMapPanel: React.FC = () => {
   }, [loadMemories]);
 
   useEffect(() => {
-    const unsubscribe = subscribeJarvisRealtime((event) => {
+    const unsubscribe = subscribecalmonRealtime((event) => {
       if (event.type === 'brain_memory_updated') {
         loadMemories();
       }
@@ -359,7 +359,7 @@ export const BrainMapPanel: React.FC = () => {
                 }}
               >
                 <span>{tab.label}</span>
-                <span className="jarvis-tabular" style={{ fontSize: '0.73rem', color: active ? 'var(--accent-color)' : 'var(--text-muted)' }}>
+                <span className="calmon-tabular" style={{ fontSize: '0.73rem', color: active ? 'var(--accent-color)' : 'var(--text-muted)' }}>
                   {tab.count}
                 </span>
               </button>
@@ -390,7 +390,7 @@ export const BrainMapPanel: React.FC = () => {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Buscar no cérebro por significado..."
                 aria-label="Buscar memórias no Segundo Cérebro"
-                className="jarvis-input"
+                className="calmon-input"
                 style={{ paddingLeft: '32px', paddingRight: appliedQuery ? '30px' : '12px', height: '36px' }}
               />
               {appliedQuery && (
@@ -445,7 +445,7 @@ export const BrainMapPanel: React.FC = () => {
       </div>
 
       {error && (
-        <div role="alert" className="jarvis-callout jarvis-callout--danger">
+        <div role="alert" className="calmon-callout calmon-callout--danger">
           {error}
         </div>
       )}
@@ -590,9 +590,9 @@ export const BrainMapPanel: React.FC = () => {
                       <span aria-hidden="true">·</span>
                       <span>{SOURCE_KIND_LABELS[memory.source_kind] || memory.source_label}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="jarvis-tabular">Relevância {relevancePct}%</span>
+                      <span className="calmon-tabular">Relevância {relevancePct}%</span>
                       <span aria-hidden="true">·</span>
-                      <span className="jarvis-tabular">{updatedDate}</span>
+                      <span className="calmon-tabular">{updatedDate}</span>
                     </div>
                   </div>
 
@@ -735,7 +735,7 @@ export const BrainMapPanel: React.FC = () => {
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
               placeholder="Ex.: Padrão de cores da marca ou regra de rotina da casa"
-              className="jarvis-input"
+              className="calmon-input"
               required
             />
           </div>
@@ -749,7 +749,7 @@ export const BrainMapPanel: React.FC = () => {
                 id="brain-mem-layer"
                 value={formLayer}
                 onChange={(e) => setFormLayer(e.target.value as BrainLayer)}
-                className="jarvis-input"
+                className="calmon-input"
               >
                 <option value="private">Privada (só sua conta)</option>
                 <option value="agent">Por Agente (especialista)</option>
@@ -766,7 +766,7 @@ export const BrainMapPanel: React.FC = () => {
                   id="brain-mem-agent"
                   value={formAgentRole}
                   onChange={(e) => setFormAgentRole(e.target.value)}
-                  className="jarvis-input"
+                  className="calmon-input"
                 >
                   {AGENT_OPTIONS.map((opt) => (
                     <option key={opt.role} value={opt.role}>
@@ -788,7 +788,7 @@ export const BrainMapPanel: React.FC = () => {
               value={formContent}
               onChange={(e) => setFormContent(e.target.value)}
               placeholder="Escreva o fato, resumo de pesquisa ou diretriz que deve ser lembrada..."
-              className="jarvis-input"
+              className="calmon-input"
               style={{ resize: 'vertical', minHeight: '96px' }}
               required
             />
@@ -804,7 +804,7 @@ export const BrainMapPanel: React.FC = () => {
               value={formTags}
               onChange={(e) => setFormTags(e.target.value)}
               placeholder="arquitetura, rotina, viagens, design"
-              className="jarvis-input"
+              className="calmon-input"
             />
           </div>
 
