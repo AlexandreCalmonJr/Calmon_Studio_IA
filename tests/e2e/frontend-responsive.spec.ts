@@ -1,0 +1,149 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { TAB_PATHS } from '../../src/router';
+
+const OUT_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../test-results/frontend-responsive',
+);
+
+const ADMIN = {
+  username: process.env.E2E_ADMIN_USERNAME || 'admin',
+  password: process.env.E2E_ADMIN_PASSWORD || 'E2EAdminPassword123!',
+};
+
+const VIEWPORTS = [
+  { name: 'mobile', width: 390, height: 844 },
+  { name: 'tablet', width: 768, height: 1024 },
+  { name: 'laptop', width: 1024, height: 768 },
+  { name: 'desktop', width: 1440, height: 900 },
+] as const;
+
+type LayoutResult = {
+  module: string;
+  route: string;
+  viewport: string;
+  width: number;
+  contentLength: number;
+  horizontalOverflow: boolean;
+  documentWidth: number;
+  pageErrors: string[];
+};
+
+async function authenticate(request: APIRequestContext) {
+  const response = await request.post('/api/v1/auth/password-login', { data: ADMIN });
+  expect(response.status(), 'login da conta administrativa E2E').toBe(200);
+  return request.storageState();
+}
+
+async function preparePage(page: Page): Promise<void> {
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key && key.includes('experience_mode')) {
+        localStorage.setItem(key, 'engineering');
+      }
+    }
+    localStorage.setItem('jarvis_models_ui_mode', 'advanced');
+  });
+}
+
+test('todas as páginas mantêm conteúdo utilizável em mobile, tablet e desktop', async ({
+  page,
+  request,
+  context,
+}) => {
+  test.setTimeout(360_000);
+
+  const state = await authenticate(request);
+  if (state.cookies.length > 0) await context.addCookies(state.cookies);
+  await preparePage(page);
+
+  const results: LayoutResult[] = [];
+  let pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+
+    for (const [module, route] of Object.entries(TAB_PATHS)) {
+      pageErrors = [];
+      await page.goto(route, { waitUntil: 'domcontentloaded' });
+      await page.locator('#root').waitFor({ state: 'visible' });
+      await page.waitForTimeout(180);
+
+      const metrics = await page.evaluate(() => {
+        const root = document.getElementById('root');
+        return {
+          contentLength: (root?.innerText || '').trim().length,
+          documentWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+          rootWidth: root?.getBoundingClientRect().width || 0,
+        };
+      });
+
+      const result: LayoutResult = {
+        module,
+        route,
+        viewport: viewport.name,
+        width: viewport.width,
+        contentLength: metrics.contentLength,
+        horizontalOverflow: metrics.documentWidth > metrics.viewportWidth + 2,
+        documentWidth: metrics.documentWidth,
+        pageErrors: [...new Set(pageErrors)],
+      };
+      results.push(result);
+
+      if (result.horizontalOverflow || result.contentLength <= 20 || result.pageErrors.length > 0) {
+        fs.mkdirSync(OUT_DIR, { recursive: true });
+        await page.screenshot({
+          path: path.join(OUT_DIR, `${module}-${viewport.name}.png`),
+          fullPage: false,
+        });
+      }
+    }
+  }
+
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.writeFileSync(
+    path.join(OUT_DIR, 'responsive-report.json'),
+    JSON.stringify(
+      {
+        generatedAt: new Date().toISOString(),
+        viewportMatrix: VIEWPORTS,
+        totalRoutes: Object.keys(TAB_PATHS).length,
+        totalChecks: results.length,
+        results,
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+
+  const overflow = results.filter((result) => result.horizontalOverflow);
+  const blank = results.filter((result) => result.contentLength <= 20);
+  const errors = results.filter((result) => result.pageErrors.length > 0);
+
+  console.log(
+    JSON.stringify(
+      {
+        routes: Object.keys(TAB_PATHS).length,
+        viewports: VIEWPORTS.map((viewport) => viewport.name),
+        checks: results.length,
+        horizontalOverflow: overflow.map((item) => `${item.route} @ ${item.viewport} (${item.documentWidth}px)`),
+        blankPages: blank.map((item) => `${item.route} @ ${item.viewport}`),
+        pageErrors: errors.map((item) => ({ route: item.route, viewport: item.viewport, errors: item.pageErrors })),
+      },
+      null,
+      2,
+    ),
+  );
+
+  expect(blank, 'páginas vazias em algum tamanho de tela').toEqual([]);
+  expect(errors, 'exceções JavaScript ao abrir páginas').toEqual([]);
+  expect(overflow, 'scroll horizontal no documento em algum tamanho de tela').toEqual([]);
+});
