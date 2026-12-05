@@ -155,6 +155,8 @@ export function pathForTab(tab: string): string {
 }
 
 export function updateDocumentTitle(tab: string, title: string): void {
-  document.title = `${title} • JARVIS AI HUB`;
+  if (typeof document !== 'undefined') {
+    document.title = `${title} • Calmon Studio`;
+  }
   void tab;
 }
