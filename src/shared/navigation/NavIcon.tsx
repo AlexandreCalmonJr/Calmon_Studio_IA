@@ -19,6 +19,7 @@ import {
   MessageSquare,
   Palette,
   Radio,
+  Radar,
   Server,
   Settings,
   ShieldCheck,
@@ -101,6 +102,8 @@ export const NavIcon: React.FC<NavIconProps> = ({
       return <FileBarChart2 size={size} color={color} className={className} />;
     case 'server_logs':
       return <Terminal size={size} color={color} className={className} />;
+    case 'remote':
+      return <Radar size={size} color={color} className={className} />;
     case 'store':
       return <Store size={size} color={color} className={className} />;
     case 'pack_studio':

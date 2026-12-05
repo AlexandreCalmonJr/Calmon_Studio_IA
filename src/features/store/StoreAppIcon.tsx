@@ -150,7 +150,7 @@ export const StoreAppIcon: React.FC<StoreAppIconProps> = ({ iconType, size = 38 
       );
     case 'context7':
       return (
-        <div style={{ ...boxStyle, backgroundColor: '#059669' }}>
+        <div style={{ ...boxStyle, backgroundColor: '#047857' }}>
           <span style={{ color: '#ffffff', fontWeight: 800, fontSize: `${size * 0.38}px` }}>C7</span>
         </div>
       );

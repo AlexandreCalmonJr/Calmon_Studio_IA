@@ -29,6 +29,7 @@ export default [
     },
     rules: {
       ...jsxA11y.flatConfigs.recommended.rules,
+      'jsx-a11y/no-noninteractive-tabindex': ['error', { roles: ['tabpanel', 'region'] }],
       'jsx-a11y/label-has-associated-control': ['error', { depth: 3 }],
     },
   },

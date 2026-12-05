@@ -363,7 +363,7 @@ export const DevSecOpsSection: React.FC = () => {
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                     {f.title}
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: '#4ade80', fontWeight: 500 }}>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--success-color)', fontWeight: 500 }}>
                     Correção: {f.remediation}
                   </div>
                 </div>
@@ -483,7 +483,7 @@ export const DevSecOpsSection: React.FC = () => {
                       border: '1px solid var(--border-color)',
                       padding: '8px 10px',
                       borderRadius: 'var(--radius-sm)',
-                      color: '#fca5a5',
+                      color: 'var(--danger-text)',
                       fontFamily: 'var(--font-mono)',
                       overflowX: 'auto',
                       whiteSpace: 'pre-wrap',
@@ -492,7 +492,7 @@ export const DevSecOpsSection: React.FC = () => {
                   >
                     {f.snippet}
                   </code>
-                  <div style={{ fontSize: '0.78rem', color: '#4ade80', fontWeight: 500 }}>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--success-color)', fontWeight: 500 }}>
                     Remediação: {f.remediation}
                   </div>
                 </div>

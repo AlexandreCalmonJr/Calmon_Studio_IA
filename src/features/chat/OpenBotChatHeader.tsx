@@ -143,50 +143,50 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
 
         <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--border-color)' }} />
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            overflowX: 'auto',
-            minWidth: 0,
-          }}
-        >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: 1 }}>
+          <div
+            role="tablist"
+            aria-label="Abas de conversa"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              overflowX: 'auto',
+              minWidth: 0,
+              flex: 1,
+            }}
+          >
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             return (
               <div
                 key={tab.id}
-                role="tab"
-                tabIndex={0}
-                aria-selected={isActive}
-                onClick={() => onSelectTab(tab.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectTab(tab.id);
-                  }
-                }}
-                className={`openbot-tab-pill ${isActive ? 'is-active' : ''}`}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}
               >
-                <span
-                  style={{
-                    maxWidth: '140px',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
+                <button
+                  type="button"
+                  role="tab"
+                  tabIndex={isActive ? 0 : -1}
+                  aria-selected={isActive}
+                  onClick={() => onSelectTab(tab.id)}
+                  className={`openbot-tab-pill ${isActive ? 'is-active' : ''}`}
                 >
-                  {tab.title}
-                </span>
+                  <span
+                    style={{
+                      maxWidth: '140px',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {tab.title}
+                  </span>
+                </button>
 
                 {tabs.length > 1 && (
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onCloseTab(tab.id);
-                    }}
+                    onClick={() => onCloseTab(tab.id)}
                     className="btn btn-ghost btn-icon-sm"
                     title="Fechar aba"
                     aria-label={`Fechar aba ${tab.title}`}
@@ -198,6 +198,7 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
             );
           })}
 
+          </div>
           <button
             type="button"
             onClick={onNewTab}

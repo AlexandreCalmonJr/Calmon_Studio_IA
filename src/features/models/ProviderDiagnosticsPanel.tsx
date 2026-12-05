@@ -8,8 +8,8 @@ const STATUS_META: Record<
   ProviderDiagnosticItem['status'],
   { label: string; color: string; Icon: React.FC<{ size?: number; color?: string }> }
 > = {
-  ok: { label: 'Ativo', color: '#4ade80', Icon: CheckCircle2 },
-  degraded: { label: 'Atenção', color: '#f59e0b', Icon: AlertTriangle },
+  ok: { label: 'Ativo', color: 'var(--success-color)', Icon: CheckCircle2 },
+  degraded: { label: 'Atenção', color: 'var(--warning-color)', Icon: AlertTriangle },
   offline: { label: 'Offline', color: 'var(--text-muted)', Icon: XCircle },
   unconfigured: { label: 'Não configurado', color: 'var(--text-muted)', Icon: AlertTriangle },
 };

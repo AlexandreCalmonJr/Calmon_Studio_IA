@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   EyeOff,
   Lock,
+  Network,
   OctagonAlert,
   Radio,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
 } from '../../services/api';
 import type { ThreatScanResult } from '../../services/security/sentinelSecurity';
 import { notify } from '../../shared/common/Toast';
+import { fetchCyberShieldStatus, toggleNetworkIsolation } from '../../services/api/security';
 
 const SCAN_PRESETS = [
   {
@@ -52,32 +54,45 @@ const SEVERITY_META: Record<
 > = {
   critical: {
     label: 'Crítico',
-    color: '#fca5a5',
+    color: 'var(--danger-text)',
     bg: 'rgba(239, 68, 68, 0.14)',
     border: 'rgba(239, 68, 68, 0.42)',
   },
   high: {
     label: 'Alto',
-    color: '#fdba74',
-    bg: 'rgba(249, 115, 22, 0.14)',
+    color: 'var(--warning-text)',
+    bg: 'var(--warning-soft)',
     border: 'rgba(249, 115, 22, 0.42)',
   },
   medium: {
     label: 'Médio',
-    color: '#fde047',
-    bg: 'rgba(234, 179, 8, 0.12)',
+    color: 'var(--warning-text)',
+    bg: 'var(--warning-soft)',
     border: 'rgba(234, 179, 8, 0.36)',
   },
   info: {
     label: 'Info',
-    color: '#6ee7b7',
-    bg: 'rgba(34, 197, 94, 0.12)',
+    color: 'var(--success-text)',
+    bg: 'var(--success-soft)',
     border: 'rgba(34, 197, 94, 0.36)',
   },
 };
 
-export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRefresh }) => {
+interface CyberShieldStatus {
+  status: 'isolated' | 'protected';
+  network_isolated: boolean;
+  kill_switch_active: boolean;
+  pending_approvals: number;
+  active_policies: number;
+}
+
+export const SentinelSocSection: React.FC<{
+  onRefresh?: () => void;
+  canManageNetworkIsolation?: boolean;
+}> = ({ onRefresh, canManageNetworkIsolation = false }) => {
   const [state, setState] = useState<SentinelHubState | null>(null);
+  const [cyberShield, setCyberShield] = useState<CyberShieldStatus | null>(null);
+  const [cyberShieldError, setCyberShieldError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [pinInput, setPinInput] = useState('');
   const [controlBusy, setControlBusy] = useState(false);
@@ -101,8 +116,50 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
     }
   };
 
+  const loadCyberShieldStatus = async () => {
+    try {
+      const data = (await fetchCyberShieldStatus()) as CyberShieldStatus;
+      setCyberShield(data);
+      setCyberShieldError(null);
+    } catch (error) {
+      setCyberShieldError(
+        error instanceof Error ? error.message : 'Falha ao consultar o estado do Cyber Shield.'
+      );
+    }
+  };
+
+  const handleToggleNetworkIsolation = async () => {
+    if (!cyberShield || !canManageNetworkIsolation) return;
+    const nextIsolated = !cyberShield.network_isolated;
+    setControlBusy(true);
+    try {
+      await toggleNetworkIsolation(
+        nextIsolated,
+        nextIsolated
+          ? 'Estado de rede definido como isolado pela Central de Segurança.'
+          : 'Estado de rede definido como protegido pela Central de Segurança.'
+      );
+      await loadCyberShieldStatus();
+      notify(
+        nextIsolated
+          ? 'Estado de rede marcado como isolado no servidor.'
+          : 'Estado de rede marcado como protegido no servidor.',
+        nextIsolated ? 'warning' : 'success'
+      );
+      onRefresh?.();
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : 'Falha ao alterar isolamento de rede.',
+        'error'
+      );
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
   useEffect(() => {
     void loadState();
+    void loadCyberShieldStatus();
   }, []);
 
   const filteredIncidents = useMemo(() => {
@@ -265,14 +322,14 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
             <div>
               <div style={s.eyebrow}>Cofre de Segredos</div>
               <h3 style={s.cardTitle}>
-                {state.vault_locked ? <Lock size={15} color="#fbbf24" /> : <Unlock size={15} color="#4ade80" />}
+                {state.vault_locked ? <Lock size={15} color="var(--warning-color)" /> : <Unlock size={15} color="var(--success-color)" />}
                 <span>Vault Lock: {state.vault_locked ? 'Travado' : 'Desbloqueado'}</span>
               </h3>
             </div>
             <span className="tabular-nums" style={s.monoMeta}>{state.protected_paths.length} rotas</span>
           </div>
           <p style={s.cardBody}>
-            Bloqueia leitura e escrita em <code style={{ color: '#fbbf24' }}>.env</code>, chaves SSH e credenciais. {state.default_pin_hint}.
+            Bloqueia leitura e escrita em <code style={{ color: 'var(--warning-color)' }}>.env</code>, chaves SSH e credenciais. {state.default_pin_hint}.
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {state.vault_locked && (
@@ -307,7 +364,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
                 <span>Escudo PII: {state.pii_shield_enabled ? 'Ativo' : 'Pausado'}</span>
               </h3>
             </div>
-            <span style={{ ...s.monoMeta, color: '#4ade80' }}>CPF · Chaves</span>
+            <span style={{ ...s.monoMeta, color: 'var(--success-color)' }}>CPF · Chaves</span>
           </div>
           <p style={s.cardBody}>
             Intercepta e mascara automaticamente CPFs, CNPJs, cartões, senhas e chaves de API antes de qualquer chamada externa.
@@ -317,6 +374,55 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               {state.pii_shield_enabled ? 'Pausar Escudo PII' : 'Reativar Escudo PII'}
             </button>
           </div>
+        </div>
+
+
+        {/* Cyber Shield / Isolamento de Rede */}
+        <div style={s.postureCard} data-testid="cyber-shield-card">
+          <div style={s.cardTopRow}>
+            <div>
+              <div style={s.eyebrow}>Cyber Shield</div>
+              <h3 style={s.cardTitle}>
+                <Network
+                  size={15}
+                  color={cyberShield?.network_isolated ? 'var(--warning-text)' : 'var(--success-text)'}
+                />
+                <span>
+                  Rede: {cyberShield
+                    ? cyberShield.network_isolated
+                      ? 'Isolada'
+                      : 'Protegida'
+                    : 'Indisponível'}
+                </span>
+              </h3>
+            </div>
+            <span className="tabular-nums" style={s.monoMeta}>
+              {cyberShield ? `${cyberShield.active_policies} políticas` : '—'}
+            </span>
+          </div>
+          <p style={s.cardBody}>
+            Consulta o estado de contenção no servidor. O isolamento restringe o tráfego de rede do ambiente até ser desativado por um administrador.
+          </p>
+          {cyberShieldError && (
+            <p role="alert" style={{ ...s.cardBody, color: 'var(--danger-text)' }}>
+              {cyberShieldError}
+            </p>
+          )}
+          {canManageNetworkIsolation ? (
+            <button
+              type="button"
+              onClick={() => void handleToggleNetworkIsolation()}
+              disabled={controlBusy || !cyberShield}
+              className={`btn btn-sm ${cyberShield?.network_isolated ? 'btn-danger' : 'btn-secondary'}`}
+            >
+              <Network size={13} />
+              {cyberShield?.network_isolated ? 'Definir como protegida' : 'Definir como isolada'}
+            </button>
+          ) : (
+            <span className="jarvis-text-muted" style={{ fontSize: '0.74rem' }}>
+              Apenas administradores podem alterar o isolamento de rede.
+            </span>
+          )}
         </div>
 
         {/* Kill Switch Global */}
@@ -443,7 +549,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   {lastScan.safe ? (
-                    <CheckCircle2 size={16} color="#4ade80" />
+                    <CheckCircle2 size={16} color="var(--success-color)" />
                   ) : (
                     <ShieldAlert size={16} color={SEVERITY_META[lastScan.severity].color} />
                   )}
@@ -480,7 +586,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
 
               {lastScan.pii.has_pii && (
                 <div style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: '#090b10', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--success-text)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
                     <EyeOff size={12} /> Escudo PII — Texto Seguro Redigido ({lastScan.pii.findings.length} proteção(ões))
                   </div>
                   <pre style={{ margin: 0, fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
@@ -503,6 +609,9 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               <button
                 type="button"
                 onClick={() => setIncidentFilter('all')}
+                role="tab"
+                aria-selected={incidentFilter === 'all'}
+                tabIndex={incidentFilter === 'all' ? 0 : -1}
                 className={`jarvis-segmented-btn ${incidentFilter === 'all' ? 'is-active' : ''}`}
               >
                 Todos ({state.incidents.length})
@@ -510,6 +619,9 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               <button
                 type="button"
                 onClick={() => setIncidentFilter('open')}
+                role="tab"
+                aria-selected={incidentFilter === 'open'}
+                tabIndex={incidentFilter === 'open' ? 0 : -1}
                 className={`jarvis-segmented-btn ${incidentFilter === 'open' ? 'is-active' : ''}`}
               >
                 Abertos ({openCount})
@@ -517,6 +629,9 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               <button
                 type="button"
                 onClick={() => setIncidentFilter('resolved')}
+                role="tab"
+                aria-selected={incidentFilter === 'resolved'}
+                tabIndex={incidentFilter === 'resolved' ? 0 : -1}
                 className={`jarvis-segmented-btn ${incidentFilter === 'resolved' ? 'is-active' : ''}`}
               >
                 Mitigados
@@ -585,8 +700,8 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
                           padding: '2px 8px',
                           borderRadius: '5px',
                           flexShrink: 0,
-                          color: inc.status === 'open' ? '#fbbf24' : '#4ade80',
-                          backgroundColor: inc.status === 'open' ? 'rgba(245, 158, 11, 0.14)' : 'rgba(34, 197, 94, 0.14)',
+                          color: inc.status === 'open' ? 'var(--warning-text)' : 'var(--success-text)',
+                          backgroundColor: inc.status === 'open' ? 'var(--warning-soft)' : 'var(--success-soft)',
                         }}
                       >
                         {inc.status === 'open' ? 'Aberto' : inc.status === 'quarantined' ? 'Quarentena' : 'Mitigado'}
@@ -637,7 +752,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
                         </button>
                       </div>
                     ) : (
-                      <div style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: '#4ade80', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
+                      <div style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--success-color)', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
                         Playbook aplicado: {inc.playbook_applied || 'mitigado'}
                       </div>
                     )}

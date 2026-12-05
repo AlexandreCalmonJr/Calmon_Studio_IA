@@ -481,7 +481,7 @@ export const AndroidMobileHubView: React.FC = () => {
                     alignItems: 'center',
                     gap: '6px',
                     fontSize: '0.73rem',
-                    color: '#6ee7b7',
+                    color: 'var(--success-text)',
                   }}
                 >
                   <ShieldCheck size={14} />
