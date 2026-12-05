@@ -54,11 +54,11 @@ const DEPARTMENTS: Array<{
   bg: string;
   border: string;
 }> = [
-  { id: 'command', name: 'Comando Central', color: '#f97316', bg: 'rgba(249, 115, 22, 0.10)', border: 'rgba(249, 115, 22, 0.28)' },
-  { id: 'dev', name: 'Engenharia & Código', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.10)', border: 'rgba(56, 189, 248, 0.28)' },
-  { id: 'design', name: 'Design & Artefatos', color: '#ec4899', bg: 'rgba(236, 72, 153, 0.10)', border: 'rgba(236, 72, 153, 0.28)' },
+  { id: 'command', name: 'Comando Central', color: 'var(--accent-color)', bg: 'rgba(249, 115, 22, 0.10)', border: 'rgba(249, 115, 22, 0.28)' },
+  { id: 'dev', name: 'Engenharia & Código', color: 'var(--info-color)', bg: 'rgba(56, 189, 248, 0.10)', border: 'rgba(56, 189, 248, 0.28)' },
+  { id: 'design', name: 'Design & Artefatos', color: 'var(--purple-text)', bg: 'rgba(236, 72, 153, 0.10)', border: 'rgba(236, 72, 153, 0.28)' },
   { id: 'infra', name: 'Fluxos & DevOps', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.10)', border: 'rgba(251, 146, 60, 0.28)' },
-  { id: 'data', name: 'Dados & Pesquisa', color: '#22d3ee', bg: 'rgba(34, 211, 238, 0.10)', border: 'rgba(34, 211, 238, 0.28)' },
+  { id: 'data', name: 'Dados & Pesquisa', color: 'var(--info-text)', bg: 'rgba(34, 211, 238, 0.10)', border: 'rgba(34, 211, 238, 0.28)' },
   { id: 'security', name: 'Segurança Shield', color: '#ef4444', bg: 'rgba(239, 68, 68, 0.10)', border: 'rgba(239, 68, 68, 0.28)' },
 ];
 
@@ -555,7 +555,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                       <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>
                         Deliberações · {activeRoundtable.turns.length} pareceres
                       </strong>
-                      <span style={{ fontSize: '0.7rem', color: '#4ade80', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--success-color)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                         <CheckCircle2 size={12} /> Salvo no Cérebro
                       </span>
                     </div>
@@ -726,7 +726,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                                   width: '7px',
                                   height: '7px',
                                   borderRadius: '50%',
-                                  backgroundColor: isActiveNow ? '#4ade80' : 'var(--text-muted)',
+                                  backgroundColor: isActiveNow ? 'var(--success-color)' : 'var(--text-muted)',
                                 }}
                                 title={live?.activity || 'Disponível'}
                               />
