@@ -63,6 +63,21 @@ O workflow `Frontend Responsive Quality` executou com sucesso na branch de traba
 
 A matriz anterior incluía tamanhos mobile e tablet. O escopo foi alterado para desktop por decisão do usuário; os resultados anteriores servem apenas como referência histórica e serão substituídos por uma nova matriz desktop.
 
+## 2.1 Correções e verificações acrescentadas no escopo desktop
+
+| Item | Alteração |
+|---|---|
+| Título do navegador | Removido o efeito concorrente que sobrescrevia o título do módulo com `<nome do assistente> AI Hub`; o título passa a ser atualizado pelo módulo ativo e pela marca Calmon Studio |
+| Controle Remoto | Incluído no catálogo do Launchpad, sob a permissão administrativa, e recebeu título de página explícito |
+| Hub de Estúdios | Substituído o cabeçalho montado manualmente pelo `PageHeader` compartilhado; busca, contagem, favoritos e filtros permanecem preservados |
+| Notificações | Toasts comuns anunciam estado e mensagens; erros usam anúncio assertivo |
+| Estados vazios | Receberam semântica de status e anúncio educado para leitores de ecrã |
+| Sidebar desktop | Teste específico de recolher/expandir e medição de largura antes/depois |
+| Páginas desktop | Captura individual de cada rota em 1440 px para revisão visual posterior |
+| Acessibilidade | Axe/WCAG 2.1 A/AA em todas as 35 rotas; o gate bloqueia violações críticas e graves e guarda relatório por rota |
+
+A nova matriz automatizada cobre as 35 rotas em **1024×768, 1280×800, 1440×900 e 1920×1080** (140 verificações de rota/resolução). A aprovação desta matriz e da nova auditoria WCAG depende do workflow atual; não são contabilizadas como aprovadas antes da conclusão dos jobs.
+
 ## 3. Achados prioritários
 
 ### P1 — Responsividade sem cobertura automatizada suficiente
