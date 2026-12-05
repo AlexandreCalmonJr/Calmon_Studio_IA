@@ -136,14 +136,14 @@ export const SentinelSocSection: React.FC<{
       await toggleNetworkIsolation(
         nextIsolated,
         nextIsolated
-          ? 'Isolamento de rede ativado pela Central de Segurança.'
-          : 'Isolamento de rede desativado pela Central de Segurança.'
+          ? 'Estado de rede definido como isolado pela Central de Segurança.'
+          : 'Estado de rede definido como protegido pela Central de Segurança.'
       );
       await loadCyberShieldStatus();
       notify(
         nextIsolated
-          ? 'Isolamento de rede ativado pelo servidor.'
-          : 'Isolamento de rede desativado pelo servidor.',
+          ? 'Estado de rede marcado como isolado no servidor.'
+          : 'Estado de rede marcado como protegido no servidor.',
         nextIsolated ? 'warning' : 'success'
       );
       onRefresh?.();
@@ -416,7 +416,7 @@ export const SentinelSocSection: React.FC<{
               className={`btn btn-sm ${cyberShield?.network_isolated ? 'btn-danger' : 'btn-secondary'}`}
             >
               <Network size={13} />
-              {cyberShield?.network_isolated ? 'Desativar isolamento' : 'Isolar rede agora'}
+              {cyberShield?.network_isolated ? 'Definir como protegida' : 'Definir como isolada'}
             </button>
           ) : (
             <span className="jarvis-text-muted" style={{ fontSize: '0.74rem' }}>
