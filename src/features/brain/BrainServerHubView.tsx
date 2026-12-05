@@ -539,7 +539,6 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                 type="button"
                 onClick={() => setActiveTab('updates')}
                 data-testid="brain-updates-badge"
-                aria-label="Status de atualizações de pacotes e agentes"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
