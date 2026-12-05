@@ -93,7 +93,7 @@ export const THEME_CATALOG: ThemeOption[] = [
 ];
 
 export const ACCENT_CATALOG: AccentOption[] = [
-  { id: 'orange', name: 'Laranja JARVIS', hex: '#ea580c' },
+  { id: 'orange', name: 'Laranja Calmon', hex: '#ea580c' },
   { id: 'indigo', name: 'Índigo Amigável', hex: '#4f46e5' },
   { id: 'blue', name: 'Azul Cobalto', hex: '#2563eb' },
   { id: 'emerald', name: 'Esmeralda', hex: '#059669' },
