@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { TAB_PATHS } from '../../src/router';
 
 const OUT_DIR = path.resolve(
@@ -73,7 +74,7 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
       pageErrors = [];
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       await page.locator('#root').waitFor({ state: 'visible' });
-      await page.waitForTimeout(180);
+      await page.waitForTimeout(350);
 
       const metrics = await page.evaluate(() => {
         const root = document.getElementById('root');
@@ -97,7 +98,7 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
       };
       results.push(result);
 
-      if (result.horizontalOverflow || result.contentLength <= 20 || result.pageErrors.length > 0) {
+      if (result.horizontalOverflow || result.contentLength <= 100 || result.pageErrors.length > 0) {
         fs.mkdirSync(OUT_DIR, { recursive: true });
         await page.screenshot({
           path: path.join(OUT_DIR, `${module}-${viewport.name}.png`),
@@ -125,7 +126,7 @@ test('todas as páginas mantêm conteúdo utilizável em resoluções desktop', 
   );
 
   const overflow = results.filter((result) => result.horizontalOverflow);
-  const blank = results.filter((result) => result.contentLength <= 20);
+  const blank = results.filter((result) => result.contentLength <= 100);
   const errors = results.filter((result) => result.pageErrors.length > 0);
 
   console.log(
@@ -219,4 +220,97 @@ test('desktop sidebar collapses and expands without covering the workspace', asy
   await sidebar.getByRole('button', { name: 'Expandir barra lateral' }).click();
   await expect(sidebar).not.toHaveClass(/is-collapsed/);
   await expect(sidebar).toBeVisible();
+});
+
+
+test('desktop accessibility audit across all canonical modules', async ({
+  page,
+  request,
+  context,
+}) => {
+  test.setTimeout(300_000);
+  const state = await authenticate(request);
+  if (state.cookies.length > 0) await context.addCookies(state.cookies);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const audit: Array<{
+    module: string;
+    route: string;
+    violations: Array<{
+      id: string;
+      impact: string | null;
+      description: string;
+      help: string;
+      nodes: number;
+    }>;
+  }> = [];
+
+  for (const [module, route] of Object.entries(TAB_PATHS)) {
+    await page.goto(route, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(350);
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+
+    audit.push({
+      module,
+      route,
+      violations: results.violations.map((violation) => ({
+        id: violation.id,
+        impact: violation.impact || 'unknown',
+        description: violation.description,
+        help: violation.help,
+        nodes: violation.nodes.length,
+      })),
+    });
+  }
+
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.writeFileSync(
+    path.join(OUT_DIR, 'accessibility-report.json'),
+    JSON.stringify({ generatedAt: new Date().toISOString(), modules: audit }, null, 2),
+    'utf8',
+  );
+
+  const blockers = audit.flatMap((item) =>
+    item.violations
+      .filter((violation) => violation.impact === 'critical' || violation.impact === 'serious')
+      .map((violation) => ({
+        module: item.module,
+        route: item.route,
+        id: violation.id,
+        impact: violation.impact,
+        nodes: violation.nodes,
+        help: violation.help,
+      })),
+  );
+  const summary = audit.flatMap((item) =>
+    item.violations.map((violation) => ({
+      module: item.module,
+      route: item.route,
+      id: violation.id,
+      impact: violation.impact,
+      nodes: violation.nodes,
+    })),
+  );
+
+  console.log(
+    JSON.stringify(
+      {
+        modulesAudited: audit.length,
+        totalViolations: summary.length,
+        seriousOrCritical: blockers,
+        byImpact: {
+          critical: summary.filter((item) => item.impact === 'critical').length,
+          serious: summary.filter((item) => item.impact === 'serious').length,
+          moderate: summary.filter((item) => item.impact === 'moderate').length,
+          minor: summary.filter((item) => item.impact === 'minor').length,
+        },
+      },
+      null,
+      2,
+    ),
+  );
+
+  expect(blockers, 'violações WCAG críticas ou graves nas páginas desktop').toEqual([]);
 });
