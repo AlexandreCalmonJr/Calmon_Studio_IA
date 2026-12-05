@@ -1103,7 +1103,12 @@ const DashboardApp: React.FC = () => {
                     />
                   )}
                   {activeTab === 'knowledge' && <KnowledgeVaultView />}
-                  {activeTab === 'security' && <SecurityCenterView onRefresh={loadData} />}
+                  {activeTab === 'security' && (
+                    <SecurityCenterView
+                      onRefresh={loadData}
+                      canManageNetworkIsolation={authRole === 'admin'}
+                    />
+                  )}
                   {activeTab === 'advisor' && <HardwareAdvisorView />}
                   {activeTab === 'server_logs' && <ServerLogsView />}
                   {activeTab === 'learning' && (
