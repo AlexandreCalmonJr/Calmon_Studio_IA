@@ -228,6 +228,23 @@ test('LocalSqliteBrainStore enforces strict per-user isolation across sessions, 
   assert.equal(store.forkChatSessionForUser('sess_alice_1', 'bob'), null);
   assert.equal(store.switchMessageBranchForUser('sess_alice_1', 'bob', 'm_a1'), false);
 
+  // Busca da Alice cobre conteúdo e título, inclusive sessão ainda sem mensagens
+  const aliceContentHits = store.searchChatForUser('alice', 'SQLite');
+  assert.equal(aliceContentHits.length, 1);
+  assert.equal(aliceContentHits[0].session_id, 'sess_alice_1');
+  assert.ok(aliceContentHits[0].snippet.toLowerCase().includes('sqlite'));
+
+  store.upsertChatSessionRecord({
+    id: 'sess_alice_sem_mensagens',
+    user_id: 'alice',
+    title: 'Planejamento Trimestral Sem Mensagens',
+  });
+  const aliceTitleHits = store.searchChatForUser('alice', 'Trimestral');
+  assert.equal(aliceTitleHits.length, 1);
+  assert.equal(aliceTitleHits[0].session_id, 'sess_alice_sem_mensagens');
+  assert.equal(aliceTitleHits[0].snippet, '');
+  assert.equal(store.deleteChatSessionForUser('sess_alice_sem_mensagens', 'alice'), true);
+
   // Alice vê o ramo ativo mais recente (m_a2) com branch_count = 2 e pode alternar para m_a1
   const aliceSessBefore = store.getChatSessionForUser('sess_alice_1', 'alice');
   assert.ok(aliceSessBefore);

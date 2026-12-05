@@ -326,7 +326,8 @@ const DashboardApp: React.FC = () => {
 
   const canAccessTab = (tab: string) => {
     if (tab === 'not_found') return true;
-    if (tab === 'advisor' || tab === 'server_logs') return authKind === 'human' && authRole === 'admin';
+    if (tab === 'advisor' || tab === 'server_logs' || tab === 'remote')
+      return authKind === 'human' && authRole === 'admin';
     const required: Record<string, string> = {
       chat: 'chat:read',
       overview: 'system:read',

@@ -8,7 +8,7 @@ import {
   Clock,
   Database,
 } from 'lucide-react';
-import { fetchChatSessions, deleteChatSession, fetchChatSessionTasks } from '../../api';
+import { fetchChatSessions, deleteChatSession, fetchChatSessionTasks, searchChatHistory } from '../../api';
 import { ChatSessionItem, ChatMessage } from '../../types';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
@@ -283,6 +283,14 @@ export function removeSessionLocally(sessionId: string): void {
   }
 }
 
+interface ChatContentSearchHit {
+  session_id: string;
+  title: string;
+  role: string;
+  snippet: string;
+  created_at: string;
+}
+
 interface ChatHistoryDrawerProps {
   isOpen: boolean;
   onClose: () => void;
@@ -304,6 +312,9 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [contentResults, setContentResults] = useState<ChatContentSearchHit[]>([]);
+  const [searchingContent, setSearchingContent] = useState(false);
+  const searchRequestIdRef = useRef(0);
   const drawerRef = useRef<HTMLDivElement>(null);
 
   useFocusTrap({ isOpen, containerRef: drawerRef, onClose });
@@ -368,6 +379,57 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       refreshSessions();
     }
   }, [isOpen]);
+
+  // Busca no conteúdo das mensagens no backend (debounce + descarte de respostas obsoletas)
+  useEffect(() => {
+    if (!isOpen) {
+      searchRequestIdRef.current += 1;
+      setContentResults([]);
+      setSearchingContent(false);
+      return;
+    }
+
+    const term = searchTerm.trim();
+    if (!term) {
+      searchRequestIdRef.current += 1;
+      setContentResults([]);
+      setSearchingContent(false);
+      return;
+    }
+
+    const requestId = ++searchRequestIdRef.current;
+    let cancelled = false;
+    setContentResults([]);
+    setSearchingContent(true);
+
+    const timer = setTimeout(() => {
+      searchChatHistory(term)
+        .then((hits) => {
+          if (cancelled || requestId !== searchRequestIdRef.current) return;
+          const normalized: ChatContentSearchHit[] = (Array.isArray(hits) ? hits : [])
+            .filter((hit) => hit && typeof hit.session_id === 'string' && hit.session_id)
+            .map((hit) => ({
+              session_id: String(hit.session_id),
+              title: typeof hit.title === 'string' && hit.title ? hit.title : 'Conversa',
+              role: typeof hit.role === 'string' ? hit.role : 'assistant',
+              snippet: typeof hit.snippet === 'string' ? hit.snippet : '',
+              created_at: typeof hit.created_at === 'string' ? hit.created_at : '',
+            }));
+          setContentResults(normalized);
+          setSearchingContent(false);
+        })
+        .catch(() => {
+          if (cancelled || requestId !== searchRequestIdRef.current) return;
+          setContentResults([]);
+          setSearchingContent(false);
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, searchTerm]);
 
   const handleDelete = (e: React.MouseEvent, sid: string) => {
     e.stopPropagation();
@@ -439,8 +501,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
   }, [sessions, searchTerm]);
 
   // Agrupamento temporal
-  const groupedSessions = useMemo(() => {
-    const today: LocalSessionMeta[] = [];
+  const groupedSessions = useMemo(() => {    const today: LocalSessionMeta[] = [];
     const yesterday: LocalSessionMeta[] = [];
     const last7Days: LocalSessionMeta[] = [];
     const older: LocalSessionMeta[] = [];
@@ -470,6 +531,20 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
       { label: 'Mais antigas', items: older },
     ].filter((g) => g.items.length > 0);
   }, [filteredSessions]);
+
+  // Melhor trecho por sessão para não repetir a mesma conversa na lista de resultados.
+  // Hits sem trecho casaram só pelo título e já aparecem na lista local acima.
+  const contentResultsBySession = useMemo(() => {
+    const seen = new Map<string, ChatContentSearchHit>();
+    contentResults.forEach((hit) => {
+      if (!hit.snippet || !hit.snippet.trim()) return;
+      if (!seen.has(hit.session_id)) seen.set(hit.session_id, hit);
+    });
+    return Array.from(seen.values());
+  }, [contentResults]);
+
+  const hasActiveSearch = searchTerm.trim().length > 0;
+  const isContentSearching = hasActiveSearch && searchingContent;
 
   if (!isOpen) return null;
 
@@ -624,7 +699,7 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
             <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
               Carregando histórico...
             </div>
-          ) : groupedSessions.length === 0 ? (
+          ) : groupedSessions.length === 0 && contentResultsBySession.length === 0 && !isContentSearching ? (
             <div
               style={{
                 padding: '36px 16px',
@@ -758,6 +833,130 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                 </div>
               </div>
             ))
+          )}
+
+          {hasActiveSearch && (contentResultsBySession.length > 0 || searchingContent) && (
+            <div>
+              <div
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  color: 'var(--text-muted)',
+                  padding: '4px 10px 8px',
+                }}
+              >
+                Resultados no conteúdo
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                {searchingContent && contentResultsBySession.length === 0 ? (
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      color: 'var(--text-muted)',
+                      fontSize: '0.76rem',
+                    }}
+                  >
+                    Pesquisando no conteúdo...
+                  </div>
+                ) : (
+                  contentResultsBySession.map((hit) => {
+                    const roleLabel =
+                      hit.role === 'user'
+                        ? 'Você'
+                        : hit.role === 'assistant'
+                          ? 'Calmon IA'
+                          : 'Ferramenta';
+
+                    return (
+                      <div
+                        key={hit.session_id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleSelect(hit.session_id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSelect(hit.session_id);
+                          }
+                        }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '10px',
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          border: '1px solid transparent',
+                          transition: 'all 0.15s ease',
+                          contentVisibility: 'auto',
+                          containIntrinsicSize: '0 64px',
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.backgroundColor = 'transparent';
+                        }}
+                      >
+                        <Search
+                          size={14}
+                          color="var(--text-muted)"
+                          style={{ flexShrink: 0, marginTop: '2px' }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'baseline',
+                              gap: '6px',
+                              minWidth: 0,
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: '0.82rem',
+                                fontWeight: 600,
+                                color: 'var(--text-secondary)',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {hit.title}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                color: 'var(--accent-color)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {roleLabel}
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '0.72rem',
+                              color: 'var(--text-muted)',
+                              marginTop: '3px',
+                              overflow: 'hidden',
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                            }}
+                          >
+                            {hit.snippet || 'Sem trecho disponível.'}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
           )}
         </div>
 

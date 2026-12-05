@@ -650,7 +650,39 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       store.upsertTaskRecord(item);
       res.json(item);
     } catch (err: any) {
-      res.status(502).json({ detail: err instanceof Error ? err.message : 'Erro na tarefa do especialista.' });
+      const rawDetail = err instanceof Error ? err.message : String(err || '');
+      const normalized = rawDetail.toLowerCase();
+      const llmUnavailable = [
+        'fetch failed',
+        'econnrefused',
+        'etimedout',
+        'não foi possível executar no modelo local',
+        'ollama',
+      ].some((marker) => normalized.includes(marker));
+      if (llmUnavailable) {
+        console.warn(
+          JSON.stringify({
+            event: 'agents.task_degraded',
+            agent_role: agent.role,
+            reason: rawDetail.replace(/\s+/g, ' ').slice(0, 180),
+          })
+        );
+        res.status(200).json({
+          status: 'degraded',
+          degraded: true,
+          error_code: 'llm_unavailable',
+          retryable: true,
+          agent_role: agent.role,
+          agent_name: agent.name,
+          detail: `O especialista ${agent.name} não pôde executar a tarefa porque nenhum modelo local (Ollama) ou remoto está online no momento. A tarefa NÃO foi registada.`,
+          hint: 'Verifique o provedor em /models ou tente novamente quando o Ollama estiver online.',
+        });
+        return;
+      }
+      res.status(502).json({
+        error_code: 'agent_task_failed',
+        detail: rawDetail || 'Erro na tarefa do especialista.',
+      });
     }
   });
 

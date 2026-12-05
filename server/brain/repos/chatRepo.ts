@@ -435,6 +435,7 @@ export class ChatRepository {
       .map((t) => `"${t.replace(/"/g, '""')}"`)
       .filter((t) => t.length > 2);
     const ftsQuery = ftsTokens.join(' AND ');
+    const likePattern = `%${needle}%`;
 
     let rows: Array<Record<string, unknown>> = [];
     if (ftsQuery) {
@@ -455,7 +456,6 @@ export class ChatRepository {
     }
 
     if (rows.length === 0) {
-      const likePattern = `%${needle}%`;
       rows = this.stmt(
         `SELECT m.session_id, s.title, m.role, m.content, m.created_at
          FROM chat_messages m
@@ -465,6 +465,29 @@ export class ChatRepository {
          ORDER BY m.created_at DESC
          LIMIT ?`
       ).all(owner, likePattern, likePattern, safeLimit) as Array<Record<string, unknown>>;
+    }
+
+    // Sessões que casam apenas pelo título não têm mensagem para o INNER JOIN acima;
+    // complementa os resultados para que a busca encontre a conversa mesmo vazia.
+    if (rows.length < safeLimit) {
+      const existing = new Set(rows.map((r) => String(r.session_id)));
+      try {
+        const titleRows = this.stmt(
+          `SELECT id AS session_id, title, created_at
+           FROM chat_sessions
+           WHERE user_id = ? AND LOWER(title) LIKE ?
+           ORDER BY created_at DESC
+           LIMIT ?`
+        ).all(owner, likePattern, safeLimit - rows.length) as Array<Record<string, unknown>>;
+        for (const titleRow of titleRows) {
+          const sessionId = String(titleRow.session_id);
+          if (existing.has(sessionId)) continue;
+          existing.add(sessionId);
+          rows.push({ ...titleRow, role: 'system', content: '' });
+        }
+      } catch {
+        // A busca por título é complementar; uma falha aqui não invalida os resultados por conteúdo.
+      }
     }
 
     return rows.map((r) => {

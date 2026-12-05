@@ -62,7 +62,7 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
       const items = raw ? (JSON.parse(raw) as string[]) : [];
       if (items.length === 0) return;
       for (const prompt of items) {
-        await fetch(`${host}/api/assistant/command`, {
+        await fetch(`${host}/api/v1/assistant/command`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -86,7 +86,7 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
     setPairingBusy(true);
     setPairError(null);
     try {
-      const resp = await fetch(`${host}/api/assistant/mobile/pair/exchange`, {
+      const resp = await fetch(`${host}/api/v1/assistant/mobile/pair/exchange`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pairingToken: token, deviceName: 'Mobile Companion' }),
@@ -125,7 +125,7 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
         } catch {}
         return `Modo local mobile: "${promptText}" salvo na fila offline para envio assim que conectar ao Calmon Studio.`;
       }
-      const resp = await fetch(`${pairedHost}/api/assistant/command`, {
+      const resp = await fetch(`${pairedHost}/api/v1/assistant/command`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -147,7 +147,7 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
       return;
     }
     try {
-      const resp = await fetch(`${pairedHost}/api/assistant/system/diagnostics`, {
+      const resp = await fetch(`${pairedHost}/api/v1/assistant/system/diagnostics`, {
         headers: { 'x-companion-device-token': deviceToken },
       });
       if (resp.ok) {
@@ -170,7 +170,7 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
       const content = file.type.startsWith('image/')
         ? `Imagem enviada do celular: ${file.name} (${Math.round(file.size / 1024)} KB)`
         : await file.text();
-      const resp = await fetch(`${pairedHost}/api/assistant/mobile/upload-to-folder`, {
+      const resp = await fetch(`${pairedHost}/api/v1/assistant/mobile/upload-to-folder`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -193,7 +193,7 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
     if (!actionAlert) return;
     if (pairedHost && deviceToken && actionId !== 'snooze_15m') {
       try {
-        await fetch(`${pairedHost}/api/assistant/automations/decide`, {
+        await fetch(`${pairedHost}/api/v1/assistant/automations/decide`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

@@ -64,6 +64,7 @@ import {
   createVoiceCompanionRouter,
   createStudiosRouter,
   createMediaRouter,
+  createIntelligenceRouter,
 } from './server/routes/index.ts';
 import { createNotebooksRouter } from './server/routes/notebooksRouter.ts';
 import { createMaestroRouter } from './server/routes/maestroRouter.ts';
@@ -181,6 +182,7 @@ export function buildApiRouter(options?: {
   api.use(createAgentsRouter({ store: localBrainStore }));
   api.use(createModelsRouter({ store: localBrainStore }));
   api.use(createWorkspaceRouter({ store: localBrainStore }));
+  api.use(createIntelligenceRouter());
   api.use(createSkillsRouter({ store: localBrainStore }));
   api.use(createKnowledgeRouter({ store: localBrainStore }));
   api.use(createIntegrationsRouter({ store: localBrainStore }));
