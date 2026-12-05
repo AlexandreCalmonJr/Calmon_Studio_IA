@@ -256,7 +256,11 @@ test('a auditoria de acessibilidade percorre todos os módulos desktop', async (
       impact: string;
       description: string;
       help: string;
-      nodes: number;
+      nodes: Array<{
+        target: string[];
+        html: string;
+        failureSummary?: string;
+      }>;
     }>;
   }> = [];
 
@@ -275,7 +279,11 @@ test('a auditoria de acessibilidade percorre todos os módulos desktop', async (
         impact: violation.impact || 'unknown',
         description: violation.description,
         help: violation.help,
-        nodes: violation.nodes.length,
+        nodes: violation.nodes.map((node) => ({
+          target: node.target,
+          html: node.html,
+          failureSummary: node.failureSummary,
+        })),
       })),
     });
   }
@@ -295,7 +303,7 @@ test('a auditoria de acessibilidade percorre todos os módulos desktop', async (
         route: item.route,
         id: violation.id,
         impact: violation.impact,
-        nodes: violation.nodes,
+        nodes: violation.nodes.length,
         help: violation.help,
       })),
   );
@@ -305,7 +313,7 @@ test('a auditoria de acessibilidade percorre todos os módulos desktop', async (
       route: item.route,
       id: violation.id,
       impact: violation.impact,
-      nodes: violation.nodes,
+      nodes: violation.nodes.length,
     })),
   );
 
