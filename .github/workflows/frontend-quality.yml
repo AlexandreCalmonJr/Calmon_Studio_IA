@@ -1,14 +1,7 @@
 name: Frontend Responsive Quality
 
 on:
-  push:
-    branches:
-      - '**'
-    paths:
-      - 'src/**'
-      - 'tests/e2e/**'
-      - 'config/playwright.config.ts'
-      - '.github/workflows/frontend-quality.yml'
+  workflow_dispatch:
   pull_request:
     branches:
       - main
@@ -37,6 +30,10 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Lint, accessibility rules and typecheck
+        run: npm run lint
+      - name: Router unit tests
+        run: npm run test:router
       - name: Build production frontend
         run: npm run build
       - name: Install Chromium
