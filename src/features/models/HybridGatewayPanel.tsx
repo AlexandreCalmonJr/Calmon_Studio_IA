@@ -83,6 +83,7 @@ export const HybridGatewayPanel: React.FC = () => {
 
   const handleProviderSelect = (card: ProviderCard) => {
     setProvider(card.id);
+    if (card.id !== provider) setHasApiKey(false);
     setDefaultModel(card.defaultModel);
     setBaseUrl(card.baseUrl);
     setApiKey('');
