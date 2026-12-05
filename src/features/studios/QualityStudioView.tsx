@@ -531,7 +531,6 @@ export const QualityStudioView: React.FC = () => {
               Nenhum caso de borda disponível.
             </div>
           ) : (
-            {/* Região rolável navegável por teclado para inspeção dos casos de teste. */}
             <div role="region" tabIndex={0} aria-label="Casos de borda de Chaos Testing" style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '320px', overflowY: 'auto', outlineOffset: '2px' }}>
               {chaosCases.map((c, idx) => (
                 <div
