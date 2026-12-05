@@ -40,7 +40,8 @@ export type NavIconKey =
   | 'pack_studio'
   | 'studios_hub'
   | 'learning'
-  | 'settings';
+  | 'settings'
+  | 'remote';
 
 export interface NavigationModuleItem {
   id: string;
