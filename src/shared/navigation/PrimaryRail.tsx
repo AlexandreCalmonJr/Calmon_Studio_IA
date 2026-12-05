@@ -361,7 +361,6 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('overview')}
-              aria-label={`${assistantName} — Ir para Visão Geral`}
               className="btn btn-ghost btn-sm btn-start"
               title={`${assistantName} · Calmon Studio`}
               style={{ padding: '4px 6px', height: 'auto', textAlign: 'left', overflow: 'hidden' }}
