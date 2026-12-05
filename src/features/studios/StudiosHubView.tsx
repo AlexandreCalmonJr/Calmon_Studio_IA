@@ -9,6 +9,7 @@ import {
 } from '../../api';
 import type { StudioModulePreferenceItem } from '../../types';
 import { notify } from '../../shared/common/Toast';
+import { PageHeader } from '../../shared/layout/PageHeader';
 
 interface StudiosHubViewProps {
   onNavigate: (tabId: string) => void;
@@ -181,65 +182,44 @@ export const StudiosHubView: React.FC<StudiosHubViewProps> = ({
         gap: '20px',
       }}
     >
-      {/* Header & Search */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-end',
-          justifyContent: 'space-between',
-          gap: '16px',
-          flexWrap: 'wrap',
-          paddingBottom: '14px',
-          borderBottom: '1px solid var(--border-color)',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-light)', fontSize: '0.76rem', fontWeight: 600 }}>
-            <Layers size={14} />
-            <span>Estúdios &amp; Extensões</span>
-          </div>
-          <h1 style={{ margin: '4px 0 0', fontSize: '1.45rem', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-            Hub de Estúdios
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-            Fixe seus estúdios favoritos, acompanhe os mais usados e ative o Modo Foco para reduzir ruído visual.
-          </p>
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            backgroundColor: 'var(--bg-input)',
-            border: '1px solid var(--border-color)',
-            borderRadius: 'var(--radius-md)',
-            padding: '7px 12px',
-            minWidth: '330px',
-            maxWidth: '100%',
-          }}
-        >
-          <Search size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar estúdio (código, QA, ROI, voz)…"
-            aria-label="Filtrar módulos no Hub de Estúdios"
+      {/* Cabeçalho compartilhado do Calmon Studio */}
+      <PageHeader
+        variant="flat"
+        title="Hub de Estúdios"
+        subtitle="Fixe seus estúdios favoritos, acompanhe os mais usados e ative o Modo Foco para reduzir ruído visual."
+        icon={<Layers size={16} />}
+        actions={
+          <div
+            className="jarvis-search-box"
             style={{
-              background: 'transparent',
-              border: 'none',
-              outline: 'none',
-              color: 'var(--text-primary)',
-              fontSize: '0.82rem',
-              width: '100%',
+              minWidth: 'min(330px, 100%)',
+              maxWidth: '100%',
+              flex: '1 1 330px',
             }}
-          />
-          <span className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', flexShrink: 0 }}>
-            {totalCount}
-          </span>
-        </div>
-      </div>
+          >
+            <Search size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar estúdio (código, QA, ROI, voz)…"
+              aria-label="Filtrar módulos no Hub de Estúdios"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                outline: 'none',
+                color: 'var(--text-primary)',
+                fontSize: '0.82rem',
+                width: '100%',
+                minWidth: 0,
+              }}
+            />
+            <span className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+              {totalCount}
+            </span>
+          </div>
+        }
+      />
 
       {/* Faixa Mais usados & Favoritos */}
       {quickFocusModules.length > 0 && (
