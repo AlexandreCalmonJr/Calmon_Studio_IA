@@ -59,19 +59,19 @@ const SEVERITY_META: Record<
   high: {
     label: 'Alto',
     color: 'var(--warning-text)',
-    bg: 'rgba(249, 115, 22, 0.14)',
+    bg: 'var(--warning-soft)',
     border: 'rgba(249, 115, 22, 0.42)',
   },
   medium: {
     label: 'Médio',
     color: 'var(--warning-text)',
-    bg: 'rgba(234, 179, 8, 0.12)',
+    bg: 'var(--warning-soft)',
     border: 'rgba(234, 179, 8, 0.36)',
   },
   info: {
     label: 'Info',
     color: 'var(--success-text)',
-    bg: 'rgba(34, 197, 94, 0.12)',
+    bg: 'var(--success-soft)',
     border: 'rgba(34, 197, 94, 0.36)',
   },
 };
@@ -595,7 +595,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
                           borderRadius: '5px',
                           flexShrink: 0,
                           color: inc.status === 'open' ? 'var(--warning-text)' : 'var(--success-text)',
-                          backgroundColor: inc.status === 'open' ? 'rgba(245, 158, 11, 0.14)' : 'rgba(34, 197, 94, 0.14)',
+                          backgroundColor: inc.status === 'open' ? 'var(--warning-soft)' : 'var(--success-soft)',
                         }}
                       >
                         {inc.status === 'open' ? 'Aberto' : inc.status === 'quarantined' ? 'Quarentena' : 'Mitigado'}
