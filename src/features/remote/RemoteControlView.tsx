@@ -321,7 +321,7 @@ export const RemoteControlView: React.FC = () => {
               <MousePointer2 size={16} color="#f97316" />
               <span>Trackpad {wsConnected ? 'WS' : 'HTTP'} & Teclado</span>
             </strong>
-            <span style={{ fontSize: '0.72rem', color: status?.online ? '#4ade80' : '#fbbf24' }}>
+            <span style={{ fontSize: '0.72rem', color: status?.online ? 'var(--success-color)' : 'var(--warning-color)' }}>
               {status?.online ? `${status.hostname} (${status.platform})` : 'Conectando...'}
             </span>
           </div>
