@@ -232,7 +232,7 @@ export const IdeWorkspacePanel: React.FC = () => {
             style={{
               ...s.vaultTag,
               borderColor: vaultLocked ? 'rgba(245, 158, 11, 0.38)' : 'rgba(34, 197, 94, 0.38)',
-              color: vaultLocked ? '#fbbf24' : '#4ade80',
+              color: vaultLocked ? 'var(--warning-text)' : 'var(--success-text)',
               backgroundColor: vaultLocked ? 'rgba(245, 158, 11, 0.1)' : 'rgba(34, 197, 94, 0.1)',
             }}
             title="Vault Lock protege arquivos .env e segredos"
@@ -278,7 +278,7 @@ export const IdeWorkspacePanel: React.FC = () => {
                 }}
               >
                 {file.protected ? (
-                  <Lock size={14} color="#fbbf24" style={{ marginTop: '2px', flexShrink: 0 }} />
+                  <Lock size={14} color="var(--warning-color)" style={{ marginTop: '2px', flexShrink: 0 }} />
                 ) : file.language === 'markdown' ? (
                   <FileText size={14} color="#38bdf8" style={{ marginTop: '2px', flexShrink: 0 }} />
                 ) : (
@@ -288,7 +288,7 @@ export const IdeWorkspacePanel: React.FC = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fileName}</span>
                     {file.protected && (
-                      <span style={{ fontSize: '0.62rem', fontFamily: 'var(--font-mono)', color: '#fbbf24', textTransform: 'uppercase' }}>
+                      <span style={{ fontSize: '0.62rem', fontFamily: 'var(--font-mono)', color: 'var(--warning-text)', textTransform: 'uppercase' }}>
                         Cofre
                       </span>
                     )}
