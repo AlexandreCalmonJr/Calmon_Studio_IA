@@ -144,6 +144,8 @@ export const TerminalLogConsole: React.FC<TerminalLogConsoleProps> = ({
       {/* Corpo do Terminal com Logs */}
       <div
         className="jarvis-tabular"
+        tabIndex={0}
+        aria-label="Registros do servidor"
         style={{
           flex: 1,
           overflowY: 'auto',
