@@ -5,6 +5,7 @@ import {
   Cpu,
   DownloadCloud,
   HardDrive,
+  Network,
   RefreshCw,
   Sliders,
   Sparkles,
@@ -31,8 +32,9 @@ import { HardwareAdvisorPanel } from './HardwareAdvisorPanel';
 import { ModelArenaPanel } from './ModelArenaPanel';
 import { HardwareAdvisorView } from '../hardware/HardwareAdvisorView';
 import { ProviderDiagnosticsPanel } from './ProviderDiagnosticsPanel';
+import { HybridGatewayPanel } from './HybridGatewayPanel';
 
-type ModelsTabId = 'advisor' | 'hardware' | 'arena' | 'hub' | 'local' | 'quality' | 'recommendations';
+type ModelsTabId = 'advisor' | 'hardware' | 'arena' | 'hub' | 'local' | 'quality' | 'recommendations' | 'gateway';
 type ModelsUiMode = 'simple' | 'advanced';
 
 const SIMPLE_TABS: ReadonlySet<ModelsTabId> = new Set(['advisor', 'local', 'hub']);
@@ -351,6 +353,8 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
       )}
 
       {activeTab === 'quality' && <ModelQualityPanel />}
+
+      {activeTab === 'gateway' && <HybridGatewayPanel />}
     </>
   );
 
@@ -431,6 +435,9 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                 </button>
                 <button type="button" role="tab" aria-selected={activeTab === 'recommendations'} onClick={() => setActiveTab('recommendations')} className={`jarvis-segmented-btn ${activeTab === 'recommendations' ? 'is-active' : ''}`}>
                   Melhor Modelo por Agente
+                </button>
+                <button type="button" role="tab" aria-selected={activeTab === 'gateway'} onClick={() => setActiveTab('gateway')} className={`jarvis-segmented-btn ${activeTab === 'gateway' ? 'is-active' : ''}`}>
+                  Gateway Híbrido
                 </button>
               </>
             )}
@@ -545,6 +552,16 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                 >
                   <HardDrive size={15} />
                   <span>Diagnóstico de Hardware</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'gateway'}
+                  onClick={() => setActiveTab('gateway')}
+                  className={`jarvis-subnav-btn ${activeTab === 'gateway' ? 'is-active' : ''}`}
+                >
+                  <Network size={15} />
+                  <span>Gateway Híbrido</span>
                 </button>
                 <button
                   type="button"
