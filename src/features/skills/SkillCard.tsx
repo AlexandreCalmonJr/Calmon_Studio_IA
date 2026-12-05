@@ -130,15 +130,15 @@ export const SkillCard: React.FC<SkillCardProps> = ({
                     width: '20px',
                     height: '20px',
                     borderRadius: '6px',
-                    backgroundColor: ag.color || 'var(--accent-color)',
+                    backgroundColor: 'var(--bg-surface)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: '#ffffff',
+                    color: 'var(--text-primary)',
                     fontSize: '0.62rem',
                     fontWeight: 700,
                     marginLeft: i > 0 ? '-5px' : 0,
-                    border: '1.5px solid var(--bg-secondary)',
+                    border: `1.5px solid ${ag.color || 'var(--accent-color)'}`,
                   }}
                 >
                   {ag.name.charAt(0)}
