@@ -52,25 +52,25 @@ const SEVERITY_META: Record<
 > = {
   critical: {
     label: 'Crítico',
-    color: '#fca5a5',
+    color: 'var(--danger-text)',
     bg: 'rgba(239, 68, 68, 0.14)',
     border: 'rgba(239, 68, 68, 0.42)',
   },
   high: {
     label: 'Alto',
-    color: '#fdba74',
+    color: 'var(--warning-text)',
     bg: 'rgba(249, 115, 22, 0.14)',
     border: 'rgba(249, 115, 22, 0.42)',
   },
   medium: {
     label: 'Médio',
-    color: '#fde047',
+    color: 'var(--warning-text)',
     bg: 'rgba(234, 179, 8, 0.12)',
     border: 'rgba(234, 179, 8, 0.36)',
   },
   info: {
     label: 'Info',
-    color: '#6ee7b7',
+    color: 'var(--success-text)',
     bg: 'rgba(34, 197, 94, 0.12)',
     border: 'rgba(34, 197, 94, 0.36)',
   },
@@ -265,14 +265,14 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
             <div>
               <div style={s.eyebrow}>Cofre de Segredos</div>
               <h3 style={s.cardTitle}>
-                {state.vault_locked ? <Lock size={15} color="#fbbf24" /> : <Unlock size={15} color="#4ade80" />}
+                {state.vault_locked ? <Lock size={15} color="var(--warning-color)" /> : <Unlock size={15} color="var(--success-color)" />}
                 <span>Vault Lock: {state.vault_locked ? 'Travado' : 'Desbloqueado'}</span>
               </h3>
             </div>
             <span className="tabular-nums" style={s.monoMeta}>{state.protected_paths.length} rotas</span>
           </div>
           <p style={s.cardBody}>
-            Bloqueia leitura e escrita em <code style={{ color: '#fbbf24' }}>.env</code>, chaves SSH e credenciais. {state.default_pin_hint}.
+            Bloqueia leitura e escrita em <code style={{ color: 'var(--warning-color)' }}>.env</code>, chaves SSH e credenciais. {state.default_pin_hint}.
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {state.vault_locked && (
@@ -307,7 +307,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
                 <span>Escudo PII: {state.pii_shield_enabled ? 'Ativo' : 'Pausado'}</span>
               </h3>
             </div>
-            <span style={{ ...s.monoMeta, color: '#4ade80' }}>CPF · Chaves</span>
+            <span style={{ ...s.monoMeta, color: 'var(--success-color)' }}>CPF · Chaves</span>
           </div>
           <p style={s.cardBody}>
             Intercepta e mascara automaticamente CPFs, CNPJs, cartões, senhas e chaves de API antes de qualquer chamada externa.
@@ -443,7 +443,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   {lastScan.safe ? (
-                    <CheckCircle2 size={16} color="#4ade80" />
+                    <CheckCircle2 size={16} color="var(--success-color)" />
                   ) : (
                     <ShieldAlert size={16} color={SEVERITY_META[lastScan.severity].color} />
                   )}
@@ -480,7 +480,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
 
               {lastScan.pii.has_pii && (
                 <div style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: '#090b10', border: '1px solid var(--border-color)' }}>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#6ee7b7', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--success-text)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
                     <EyeOff size={12} /> Escudo PII — Texto Seguro Redigido ({lastScan.pii.findings.length} proteção(ões))
                   </div>
                   <pre style={{ margin: 0, fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
@@ -646,7 +646,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
                         </button>
                       </div>
                     ) : (
-                      <div style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: '#4ade80', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
+                      <div style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--success-color)', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
                         Playbook aplicado: {inc.playbook_applied || 'mitigado'}
                       </div>
                     )}
