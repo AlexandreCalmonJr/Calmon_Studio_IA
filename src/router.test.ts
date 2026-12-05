@@ -45,7 +45,7 @@ test('document titles consistently use Calmon Studio branding', () => {
     if (original) {
       Object.defineProperty(globalThis, 'document', original);
     } else {
-      delete (globalThis as typeof globalThis & { document?: unknown }).document;
+      Reflect.deleteProperty(globalThis, 'document');
     }
   }
 });
