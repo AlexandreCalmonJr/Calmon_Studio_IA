@@ -178,7 +178,7 @@ test('mobile sidebar opens above the backdrop and can be closed', async ({
   );
   expect(sidebarZIndex, 'a navegação precisa ficar acima do backdrop').toBeGreaterThan(90);
 
-  await page.getByRole('button', { name: 'Fechar menu' }).click();
+  await page.getByRole('button', { name: 'Fechar menu' }).click({ position: { x: 365, y: 400 } });
   await expect(sidebar).not.toHaveClass(/is-mobile-open/);
   await expect(sidebar).toBeHidden();
 });
