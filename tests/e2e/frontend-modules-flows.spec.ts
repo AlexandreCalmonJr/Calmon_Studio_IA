@@ -257,16 +257,11 @@ test.describe('Fluxos funcionais por módulo', () => {
     const failures = track(page);
     await prepare(request, page, context, '/security');
 
-    const [initialResponse] = await Promise.all([
-      page.waitForResponse(
-        (response) => new URL(response.url()).pathname === '/api/v1/security/cyber-shield-status',
-        { timeout: 30_000 },
-      ),
-      page.getByTestId('cyber-shield-card').waitFor({ state: 'visible' }),
-    ]);
+    const initialResponse = await request.get('/api/v1/security/cyber-shield-status');
     expect(initialResponse.status(), 'GET /security/cyber-shield-status').toBe(200);
     const initialStatus = await initialResponse.json();
     const card = page.getByTestId('cyber-shield-card');
+    await expect(card).toBeVisible();
     const toggleButton = card.getByRole('button', {
       name: /Isolar rede agora|Desativar isolamento/,
     });
@@ -292,15 +287,21 @@ test.describe('Fluxos funcionais por módulo', () => {
     const restoreButton = card.getByRole('button', {
       name: /Isolar rede agora|Desativar isolamento/,
     });
-    const [restoreResponse] = await Promise.all([
+    const [restoreResponse, restoredStatusResponse] = await Promise.all([
       page.waitForResponse(
         (response) =>
           response.request().method() === 'POST' &&
           new URL(response.url()).pathname === '/api/v1/security/network-isolation',
         { timeout: 30_000 },
       ),
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === '/api/v1/security/cyber-shield-status',
+        { timeout: 30_000 },
+      ),
       restoreButton.click(),
     ]);
     expect(restoreResponse.status(), 'restaurar estado inicial do isolamento').toBe(200);
+    const restoredStatus = await restoredStatusResponse.json();
+    expect(restoredStatus.network_isolated).toBe(initialStatus.network_isolated);
     expect(failures, 'falhas HTTP no controle Cyber Shield').toEqual([]);
   });
