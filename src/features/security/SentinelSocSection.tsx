@@ -594,7 +594,7 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
                           padding: '2px 8px',
                           borderRadius: '5px',
                           flexShrink: 0,
-                          color: inc.status === 'open' ? '#fbbf24' : '#4ade80',
+                          color: inc.status === 'open' ? 'var(--warning-text)' : 'var(--success-text)',
                           backgroundColor: inc.status === 'open' ? 'rgba(245, 158, 11, 0.14)' : 'rgba(34, 197, 94, 0.14)',
                         }}
                       >
