@@ -143,15 +143,19 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
 
         <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--border-color)' }} />
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            overflowX: 'auto',
-            minWidth: 0,
-          }}
-        >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flex: 1 }}>
+          <div
+            role="tablist"
+            aria-label="Abas de conversa"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              overflowX: 'auto',
+              minWidth: 0,
+              flex: 1,
+            }}
+          >
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             return (
@@ -198,6 +202,7 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
             );
           })}
 
+          </div>
           <button
             type="button"
             onClick={onNewTab}
