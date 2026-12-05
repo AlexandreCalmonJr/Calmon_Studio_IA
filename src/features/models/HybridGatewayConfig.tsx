@@ -213,6 +213,7 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
       {testResult && (
         <div
           role={testResult.success ? 'status' : 'alert'}
+          data-testid="hybrid-gateway-test-result"
           className={`jarvis-callout ${testResult.success ? 'jarvis-callout--success' : 'jarvis-callout--danger'}`}
         >
           {testResult.success ? testResult.message : testResult.error}
@@ -220,7 +221,7 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
       )}
 
       {saveMessage && (
-        <div role="status" className="jarvis-callout jarvis-callout--success">
+        <div role="status" data-testid="hybrid-gateway-save-result" className="jarvis-callout jarvis-callout--success">
           {saveMessage}
         </div>
       )}
