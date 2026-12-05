@@ -263,7 +263,7 @@ test.describe('Fluxos funcionais por módulo', () => {
     const card = page.getByTestId('cyber-shield-card');
     await expect(card).toBeVisible();
     const toggleButton = card.getByRole('button', {
-      name: /Isolar rede agora|Desativar isolamento/,
+      name: /Definir como isolada|Definir como protegida/,
     });
     await expect(toggleButton).toBeVisible();
 
