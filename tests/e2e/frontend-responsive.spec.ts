@@ -80,6 +80,34 @@ async function prepareDesktopPage(page: Page): Promise<void> {
   });
 }
 
+async function settleDesktopPage(page: Page): Promise<void> {
+  await page.locator('#root').waitFor({ state: 'visible' });
+
+  const dismissWelcome = page.getByRole('button', { name: 'Fechar boas-vindas' });
+  if (await dismissWelcome.isVisible().catch(() => false)) {
+    await dismissWelcome.click();
+  }
+
+  await page.waitForFunction(
+    () => {
+      const root = document.getElementById('root');
+      return Boolean(root && (root.innerText || '').trim().length > 100);
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+
+  // Axe e as capturas devem observar os estilos finais, não os frames de entrada.
+  await page.evaluate(async () => {
+    const finiteAnimations = document.getAnimations().filter((animation) => {
+      const timing = animation.effect?.getComputedTiming();
+      return Boolean(timing && Number.isFinite(timing.endTime));
+    });
+    await Promise.all(finiteAnimations.map((animation) => animation.finished.catch(() => undefined)));
+  });
+  await page.waitForTimeout(80);
+}
+
 test('todas as páginas mantêm conteúdo utilizável nas quatro resoluções desktop', async ({
   page,
   request,
@@ -101,8 +129,7 @@ test('todas as páginas mantêm conteúdo utilizável nas quatro resoluções de
     for (const [module, route] of DESKTOP_ROUTE_ENTRIES) {
       pageErrors = [];
       await page.goto(route, { waitUntil: 'domcontentloaded' });
-      await page.locator('#root').waitFor({ state: 'visible' });
-      await page.waitForTimeout(350);
+      await settleDesktopPage(page);
 
       const metrics = await page.evaluate(() => {
         const root = document.getElementById('root');
@@ -266,7 +293,7 @@ test('a auditoria de acessibilidade percorre todos os módulos desktop', async (
 
   for (const [module, route] of DESKTOP_ROUTE_ENTRIES) {
     await page.goto(route, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(350);
+    await settleDesktopPage(page);
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze();
