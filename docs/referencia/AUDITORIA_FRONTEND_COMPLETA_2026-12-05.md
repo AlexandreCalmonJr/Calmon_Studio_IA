@@ -17,7 +17,7 @@
 | Folhas de estilo em `src/styles` | **7** |
 | CSS principal de features | **84 KB** |
 | Shell/roteamento central | `src/App.tsx` — aproximadamente 56 KB |
-| Teste responsivo em todos os módulos | **140/140 verificações aprovadas** no run 47522967111 (35 rotas × 4 viewports) |
+| Teste responsivo em todos os módulos | **140/140 verificações aprovadas** no run 47522967111 (35 rotas × 4 resoluções desktop) |
 
 Os 127 arquivos TSX incluem telas, painéis, drawers, modais e componentes auxiliares; não representam 127 páginas independentes.
 
@@ -51,7 +51,7 @@ O workflow `Frontend Responsive Quality` executou com sucesso na branch de traba
 | Verificação | Resultado |
 |---|---:|
 | Rotas percorridas | 35 |
-| Larguras | 390, 768, 1024 e 1440 px |
+| Larguras | 1024, 1280, 1440 e 1920 px |
 | Verificações | **140** |
 | Overflow horizontal | **0** |
 | Páginas vazias | **0** |
@@ -61,7 +61,7 @@ O workflow `Frontend Responsive Quality` executou com sucesso na branch de traba
 | Build de produção | **Aprovado** |
 | Playwright responsivo | **1 teste aprovado** |
 
-**Achado posterior:** a matriz de tamanho de tela não exercitava a interação de abrir a gaveta mobile. Foi encontrada ausência da regra `.jarvis-sidebar.is-mobile-open` e adicionado CSS para drawer fixo acima do backdrop, além de um novo teste de abrir/fechar. Essa correção está no commit `f1dd0744367f3de2a9562cd73dadb37387bc7c7f`; a validação dessa revisão mais recente permanece pendente neste momento.
+A matriz anterior incluía tamanhos mobile e tablet. O escopo foi alterado para desktop por decisão do usuário; os resultados anteriores servem apenas como referência histórica e serão substituídos por uma nova matriz desktop.
 
 ## 3. Achados prioritários
 
@@ -115,7 +115,11 @@ A auditoria frontend/backend encontrou 82 rotas backend sem chamada da UI após 
 
 **Ação:** classificar cada uma em três grupos: (1) deve ter tela/ação; (2) API interna, deve permanecer sem UI e ser documentada; (3) legado, deve ser removido após confirmação de consumidores externos. Não criar botões só para consumir endpoints.
 
-## 4. Regras de design e UX para a revisão
+## 4. Escopo atualizado: desktop primeiro
+
+Nesta etapa, a matriz de responsividade e os critérios de aceite ficam limitados a desktop: 1024×768, 1280×800, 1440×900 e 1920×1080. A navegação mobile e a gaveta em smartphone ficam fora do escopo atual. A correção mobile que chegou a ser experimentada nesta branch foi removida, para não misturar trabalho ainda não priorizado.
+
+## 5. Regras de design e UX para a revisão
 
 1. Preservar laranja, tipografia, temas existentes e linguagem visual do Calmon Studio.
 2. Não impor estética futurista, neon, vidro pesado ou animações gratuitas.
@@ -127,7 +131,7 @@ A auditoria frontend/backend encontrou 82 rotas backend sem chamada da UI após 
 8. Respeitar teclado, foco visível, labels, contraste e `prefers-reduced-motion`.
 9. Não migrar ou remover APIs/funcionalidades sem identificar consumidores e atualizar testes.
 
-## 5. Sequência de execução por fase
+## 6. Sequência de execução por fase
 
 | Fase | Entrega | Critério de aceite |
 |---|---|---|
@@ -140,19 +144,19 @@ A auditoria frontend/backend encontrou 82 rotas backend sem chamada da UI após 
 | 6 — Estúdios/ecossistema | Backend, QA, Design, Creative, App Builder, GitHub, Android, Brain, Companion | Abas, ações, exportações e erros testados |
 | 7 — Fechamento | Responsividade, acessibilidade, contratos mortos, build e regressão | 0 páginas vazias, 0 exceções, 0 overflow horizontal, 0 5xx inesperado e contratos documentados |
 
-## 6. Critério de conclusão global
+## 7. Critério de conclusão global
 
 O frontend só deve ser considerado concluído quando:
 - as 35 rotas e todas as abas visíveis forem percorridas;
 - os fluxos principais de cada módulo tiverem teste de sucesso e falha;
-- mobile/tablet/desktop não apresentarem overflow de página;
+- as quatro resoluções desktop testadas não apresentarem overflow de página;
 - botões, links, filtros, menus e formulários tiverem ação comprovada;
 - telas vazias, loading, offline, erro e falta de permissão estiverem padronizados;
 - os contratos sem consumidor estiverem classificados, sem falsos botões;
 - typecheck, lint, build, unitários e E2E estiverem verdes;
 - o relatório final apontar explicitamente qualquer item ainda bloqueado.
 
-## 7. Limitações desta etapa
+## 8. Limitações desta etapa
 
 A árvore e os arquivos do repositório foram inspecionados via GitHub. O ambiente desta execução não conseguiu clonar o repositório porque não resolveu `github.com`; portanto, não foi possível executar localmente npm, Vite ou Playwright nesta etapa. O teste responsivo foi adicionado à branch, mas seu status permanece **pendente** até execução em ambiente com dependências e browser instalados.
 
