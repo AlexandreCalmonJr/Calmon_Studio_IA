@@ -60,7 +60,7 @@ test('every canonical route is discoverable or has an explicit direct-entry reas
   );
   const staleCatalogItems = NAV_MODULES_CATALOG
     .map((item) => item.id)
-    .filter((tab) => !Object.hasOwn(TAB_PATHS, tab));
+    .filter((tab) => !Object.prototype.hasOwnProperty.call(TAB_PATHS, tab));
 
   assert.deepEqual(missingRoutes, []);
   assert.deepEqual(staleCatalogItems, []);
