@@ -537,7 +537,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                         </div>
 
                         {cmd.output && (
-                          <div style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: '#a7f3d0' }}>
+                          <div style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--success-text)' }}>
                             {cmd.output}
                           </div>
                         )}
