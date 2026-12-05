@@ -89,7 +89,7 @@ const getInitialMode = (): Mode => {
 
 const RISK_COLORS: Record<string, string> = {
   read: '#34d399',
-  write: '#fbbf24',
+  write: 'var(--warning-color)',
   exec: '#f87171',
 };
 
@@ -694,7 +694,7 @@ export const CodingAgentView: React.FC = () => {
                   <span style={{ ...styles.riskBadge, color: RISK_COLORS[tool.risk] || '#94a3b8', borderColor: `${RISK_COLORS[tool.risk] || '#94a3b8'}55` }}>
                     {getRiskLabel(tool.risk)}
                   </span>
-                  {tool.requires_approval && <ShieldAlert size={12} color="#fbbf24" />}
+                  {tool.requires_approval && <ShieldAlert size={12} color="var(--warning-color)" />}
                 </div>
                 <p style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '4px', lineHeight: 1.4 }}>
                   {tool.description}
