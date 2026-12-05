@@ -75,7 +75,7 @@ export const HybridGatewayPanel: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyConfig]);
 
   useEffect(() => {
     void loadConfig();
