@@ -98,7 +98,7 @@ interface BrainServerHubViewProps {
 const MODE_BADGE_MAP: Record<BrainMode, { label: string; color: string; bg: string; border: string }> = {
   local_sqlite: {
     label: 'Local · SQLite (Sem Docker)',
-    color: '#047857',
+    color: 'var(--success-text)',
     bg: 'rgba(16, 185, 129, 0.14)',
     border: 'rgba(16, 185, 129, 0.35)',
   },
