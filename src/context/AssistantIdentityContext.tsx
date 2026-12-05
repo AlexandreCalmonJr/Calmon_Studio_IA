@@ -56,12 +56,6 @@ export const AssistantIdentityProvider: React.FC<{ children: React.ReactNode }> 
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [syncedWithCloud, setSyncedWithCloud] = useState(false);
 
-  // Sync dynamic document title with assistant name
-  useEffect(() => {
-    const safeName = normalizeAssistantName(assistantName);
-    document.title = `${safeName} AI Hub`;
-  }, [assistantName]);
-
   const applyMergedProfile = useCallback((next: UserProfileData) => {
     const normalizedName = normalizeAssistantName(next.assistantName);
     const normalizedMode = normalizeExperienceMode(next.experienceMode || readStoredMode());

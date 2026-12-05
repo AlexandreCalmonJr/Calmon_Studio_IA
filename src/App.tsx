@@ -27,7 +27,7 @@ import {
 import { OfflineIndicator } from './shared/network/OfflineIndicator';
 import { UpdateBanner } from './shared/common/UpdateBanner';
 import { ErrorBanner } from './shared/layout/StateFeedback';
-import { pathForTab, tabFromLocation } from './router';
+import { pathForTab, tabFromLocation, updateDocumentTitle } from './router';
 import { API_BASE } from './services/api/client';
 import { apiFetch } from './services/chat/sessionTransport';
 import { consumeAssistantStream } from './services/assistant/assistantStream';
@@ -228,6 +228,7 @@ const TAB_LABELS: Record<string, { section: string; title: string }> = {
   executive_report: { section: 'Governança', title: 'Relatório Executivo ROI' },
   advisor: { section: 'Inteligência', title: 'Diagnóstico de Hardware' },
   server_logs: { section: 'Sistema', title: 'Logs do Servidor' },
+  remote: { section: 'Ecossistema', title: 'Controle Remoto' },
   learning: { section: 'Suporte', title: 'Central de Ajuda' },
   settings: { section: 'Sistema', title: 'Configurações' },
   companion: { section: 'Ecossistema', title: 'Voz, PWA & Companion' },
@@ -638,7 +639,11 @@ const DashboardApp: React.FC = () => {
   }, []);
 
   const pendingApprovalsCount = approvals.filter((a) => a.status === 'pending').length;
-  const activeMeta = TAB_LABELS[activeTab] || { section: 'calmon', title: 'Workspace' };
+  const activeMeta = TAB_LABELS[activeTab] || { section: 'JARVIS', title: 'Workspace' };
+
+  useEffect(() => {
+    updateDocumentTitle(activeTab, activeMeta.title);
+  }, [activeTab, activeMeta.title]);
   const isFullscreenTab = FULLSCREEN_TABS.has(activeTab);
   const showEscapePill = isSidebarHidden && !showAgentDock && NO_HEADER_TABS.has(activeTab);
   const dockClearance = computeDockClearancePx({
@@ -1098,7 +1103,12 @@ const DashboardApp: React.FC = () => {
                     />
                   )}
                   {activeTab === 'knowledge' && <KnowledgeVaultView />}
-                  {activeTab === 'security' && <SecurityCenterView onRefresh={loadData} />}
+                  {activeTab === 'security' && (
+                    <SecurityCenterView
+                      onRefresh={loadData}
+                      canManageNetworkIsolation={authRole === 'admin'}
+                    />
+                  )}
                   {activeTab === 'advisor' && <HardwareAdvisorView />}
                   {activeTab === 'server_logs' && <ServerLogsView />}
                   {activeTab === 'learning' && (

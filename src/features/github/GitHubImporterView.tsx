@@ -387,7 +387,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     alignItems: 'center',
                     gap: '4px',
                     fontSize: '0.75rem',
-                    color: '#fbbf24',
+                    color: 'var(--warning-color)',
                     fontFamily: 'var(--font-mono)',
                   }}
                 >
@@ -420,7 +420,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                         gap: '4px',
                         fontSize: '0.71rem',
                         fontWeight: 600,
-                        color: '#6ee7b7',
+                        color: 'var(--success-text)',
                         backgroundColor: 'rgba(16, 185, 129, 0.12)',
                         border: '1px solid rgba(16, 185, 129, 0.3)',
                         padding: '2px 8px',
@@ -465,9 +465,9 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                   {activeInspection.summaryPtBr}
                 </p>
               </div>
-              <div className="calmon-settings-subcard" style={{ padding: '16px', gap: '6px' }}>
-                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase' }}>
-                  Como pode turbinar o calmon
+              <div className="jarvis-settings-subcard" style={{ padding: '16px', gap: '6px' }}>
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--info-color)', textTransform: 'uppercase' }}>
+                  Como pode turbinar o JARVIS
                 </div>
                 <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                   {activeInspection.howItBoostscalmon}
@@ -590,7 +590,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                   borderRadius: '10px',
                   backgroundColor: 'rgba(16, 185, 129, 0.1)',
                   border: '1px solid rgba(16, 185, 129, 0.32)',
-                  color: '#a7f3d0',
+                  color: 'var(--success-text)',
                   fontSize: '0.83rem',
                 }}
               >
@@ -738,7 +738,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Bot size={16} color="#38bdf8" />
+                      <Bot size={16} color="var(--info-color)" />
                       <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
                         2. Incorporar como Novo Agente
                       </strong>
@@ -800,7 +800,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                 >
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Database size={16} color="#10b981" />
+                      <Database size={16} color="var(--success-color)" />
                       <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
                         3. Salvar na Base de Conhecimento
                       </strong>
@@ -907,7 +907,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                           key={m}
                           style={{
                             fontSize: '0.68rem',
-                            color: '#6ee7b7',
+                            color: 'var(--success-text)',
                             backgroundColor: 'rgba(16, 185, 129, 0.12)',
                             padding: '1px 6px',
                             borderRadius: '5px',

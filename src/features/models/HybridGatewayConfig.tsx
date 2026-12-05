@@ -22,6 +22,8 @@ interface Props {
   testResult: { success: boolean; message?: string; error?: string } | null;
   saveLoading: boolean;
   saveMessage: string | null;
+  requiresApiKey?: boolean;
+  credentialNote?: string;
   onProviderSelect: (card: ProviderCard) => void;
   onToggleEnabled: (value: boolean) => void;
   onApiKeyChange: (value: string) => void;
@@ -39,6 +41,8 @@ interface Props {
  * Mantenha estes valores em sincronia com a tabela do backend.
  */
 const fallbackProviders: ProviderCard[] = [
+  { id: 'gemini', name: 'Gemini (servidor)', defaultModel: 'gemini-4-hydrogen', baseUrl: 'https://generativelanguage.googleapis.com' },
+  { id: 'ollama', name: 'Ollama local', defaultModel: '', baseUrl: 'http://127.0.0.1:11434' },
   { id: 'anthropic', name: 'Anthropic (Claude)', defaultModel: 'claude-sonnet-4-20250514', baseUrl: 'https://api.anthropic.com' },
   { id: 'openai', name: 'OpenAI (GPT)', defaultModel: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1' },
   { id: 'deepseek', name: 'DeepSeek', defaultModel: 'deepseek-chat', baseUrl: 'https://api.deepseek.com/v1' },
@@ -61,6 +65,8 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
     testResult,
     saveLoading,
     saveMessage,
+    requiresApiKey = true,
+    credentialNote,
     onProviderSelect,
     providers,
     onToggleEnabled,
@@ -135,27 +141,33 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
         />
       </label>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        <label htmlFor="hybrid-api-key" className="user-profile-field-label">
-          Chave de API {apiKey ? '(nova chave a guardar)' : '(deixe vazio para manter a chave atual)'}
-        </label>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <input
-            id="hybrid-api-key"
-            className="calmon-input"
-            style={{ flex: '1 1 260px' }}
-            value={apiKey}
-            onChange={(e) => onApiKeyChange(e.target.value)}
-            type={showKey ? 'text' : 'password'}
-            autoComplete="new-password"
-            placeholder="Cole a chave do provedor"
-          />
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onToggleShowKey}>
-            {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
-            <span>{showKey ? 'Ocultar' : 'Mostrar'}</span>
-          </button>
+      {requiresApiKey ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <label htmlFor="hybrid-api-key" className="user-profile-field-label">
+            Chave de API {apiKey ? '(nova chave a guardar)' : '(deixe vazio para manter a chave atual)'}
+          </label>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <input
+              id="hybrid-api-key"
+              className="jarvis-input"
+              style={{ flex: '1 1 260px' }}
+              value={apiKey}
+              onChange={(e) => onApiKeyChange(e.target.value)}
+              type={showKey ? 'text' : 'password'}
+              autoComplete="new-password"
+              placeholder="Cole a chave do provedor"
+            />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onToggleShowKey}>
+              {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+              <span>{showKey ? 'Ocultar' : 'Mostrar'}</span>
+            </button>
+          </div>
         </div>
-      </div>
+      ) : credentialNote ? (
+        <div role="status" className="jarvis-callout jarvis-callout--info">
+          {credentialNote}
+        </div>
+      ) : null}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -201,14 +213,15 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
       {testResult && (
         <div
           role={testResult.success ? 'status' : 'alert'}
-          className={`calmon-callout ${testResult.success ? 'calmon-callout--success' : 'calmon-callout--danger'}`}
+          data-testid="hybrid-gateway-test-result"
+          className={`jarvis-callout ${testResult.success ? 'jarvis-callout--success' : 'jarvis-callout--danger'}`}
         >
           {testResult.success ? testResult.message : testResult.error}
         </div>
       )}
 
       {saveMessage && (
-        <div role="status" className="calmon-callout calmon-callout--success">
+        <div role="status" data-testid="hybrid-gateway-save-result" className="jarvis-callout jarvis-callout--success">
           {saveMessage}
         </div>
       )}

@@ -142,10 +142,10 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
                 flexShrink: 0,
               }}
             >
-              <AlertOctagon size={18} color="#f87171" />
+              <AlertOctagon size={18} color="var(--danger-color)" />
             </div>
             <div>
-              <h3 style={{ fontSize: '0.96rem', fontWeight: 600, color: '#f87171', margin: 0 }}>
+              <h3 style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--danger-color)', margin: 0 }}>
                 Kill Switch (Contenção Imediata)
               </h3>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: '2px 0 0 0' }}>
@@ -274,9 +274,9 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
                     {isCritical ? (
-                      <AlertOctagon size={15} color="#f87171" style={{ flexShrink: 0 }} />
+                      <AlertOctagon size={15} color="var(--danger-color)" style={{ flexShrink: 0 }} />
                     ) : isWarning ? (
-                      <AlertTriangle size={15} color="#fbbf24" style={{ flexShrink: 0 }} />
+                      <AlertTriangle size={15} color="var(--warning-color)" style={{ flexShrink: 0 }} />
                     ) : (
                       <Info size={15} color="var(--accent-light)" style={{ flexShrink: 0 }} />
                     )}
@@ -381,13 +381,13 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
           ].map((policy) => (
             <div key={policy.title} className="calmon-setting-row">
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1 }}>
-                <CheckCircle size={15} color="#4ade80" style={{ marginTop: '2px', flexShrink: 0 }} />
+                <CheckCircle size={15} color="var(--success-color)" style={{ marginTop: '2px', flexShrink: 0 }} />
                 <div>
                   <div className="calmon-setting-row__title">{policy.title}</div>
                   <div className="calmon-setting-row__desc">{policy.desc}</div>
                 </div>
               </div>
-              <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#4ade80' }}>Ativa</span>
+              <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--success-color)' }}>Ativa</span>
             </div>
           ))}
         </div>

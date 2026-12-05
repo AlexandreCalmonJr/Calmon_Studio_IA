@@ -52,7 +52,7 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '16px',
-          borderLeft: totalUpdates > 0 ? '4px solid #d97706' : '4px solid #16a34a',
+          borderLeft: totalUpdates > 0 ? '4px solid var(--warning-color)' : '4px solid var(--success-color)',
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 420px', minWidth: 0 }}>
@@ -90,12 +90,12 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
                   borderRadius: '6px',
                   border:
                     syncFreshness.level === 'stale'
-                      ? '1px solid #d97706'
+                      ? '1px solid var(--warning-color)'
                       : '1px solid var(--border-color)',
                   backgroundColor:
-                    syncFreshness.level === 'stale' ? '#fef3c7' : 'var(--bg-primary)',
+                    syncFreshness.level === 'stale' ? 'var(--warning-soft)' : 'var(--bg-primary)',
                   color:
-                    syncFreshness.level === 'stale' ? '#92400e' : 'var(--text-secondary)',
+                    syncFreshness.level === 'stale' ? 'var(--warning-text)' : 'var(--text-secondary)',
                 }}
               >
                 <Clock size={11} />
@@ -186,9 +186,9 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
                     padding: '13px 14px',
                     gap: '7px',
                     borderLeft: pkg.has_update
-                      ? '3px solid #d97706'
+                      ? '3px solid var(--warning-color)'
                       : pkg.installed
-                        ? '3px solid #16a34a'
+                        ? '3px solid var(--success-color)'
                         : '3px solid var(--border-color)',
                   }}
                 >
@@ -312,7 +312,7 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
                   style={{
                     padding: '12px 14px',
                     gap: '6px',
-                    borderLeft: ag.has_update ? '3px solid #d97706' : '3px solid #16a34a',
+                    borderLeft: ag.has_update ? '3px solid var(--warning-color)' : '3px solid var(--success-color)',
                   }}
                 >
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
@@ -370,7 +370,7 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
                     <span>· {ag.skills_count} skill(s)</span>
                     {!ag.has_update && (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--text-secondary)' }}>
-                        <CheckCircle2 size={11} color="#16a34a" />
+                        <CheckCircle2 size={11} color="var(--success-color)" />
                         <span>Sincronizado</span>
                       </span>
                     )}

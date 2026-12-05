@@ -8,11 +8,15 @@ import { PageHeader } from '../../shared/layout/PageHeader';
 
 interface SecurityCenterViewProps {
   onRefresh: () => void;
+  canManageNetworkIsolation?: boolean;
 }
 
 type SecurityTab = 'sentinel' | 'permissions' | 'containment' | 'devsecops';
 
-export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({ onRefresh }) => {
+export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({
+  onRefresh,
+  canManageNetworkIsolation = false,
+}) => {
   const [activeTab, setActiveTab] = useState<SecurityTab>('sentinel');
 
   return (
@@ -63,7 +67,12 @@ export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({ onRefres
         }
       />
 
-      {activeTab === 'sentinel' && <SentinelSocSection onRefresh={onRefresh} />}
+      {activeTab === 'sentinel' && (
+        <SentinelSocSection
+          onRefresh={onRefresh}
+          canManageNetworkIsolation={canManageNetworkIsolation}
+        />
+      )}
       {activeTab === 'permissions' && <PermissionsMatrixSection />}
       {activeTab === 'containment' && <ContainmentAuditSection onRefresh={onRefresh} />}
       {activeTab === 'devsecops' && <DevSecOpsSection />}

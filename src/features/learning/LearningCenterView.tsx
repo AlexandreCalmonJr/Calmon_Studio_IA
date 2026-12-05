@@ -534,8 +534,8 @@ export const LearningCenterView: React.FC<Props> = ({
                     </p>
                   </div>
 
-                  <div className="calmon-settings-card" style={{ gap: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--status-warn, #fbbf24)' }}>
+                  <div className="jarvis-settings-card" style={{ gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--warning-color)' }}>
                       <Workflow size={16} />
                       <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Fluxos Editáveis &amp; Modelos</strong>
                     </div>
