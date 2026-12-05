@@ -3725,7 +3725,7 @@
 .calmon-hud-caption-assistant {
   margin: 0;
   font-size: 0.94rem;
-  color: #f1f5f9;
+  color: var(--text-secondary);
   line-height: 1.5;
 }
 
@@ -4060,6 +4060,7 @@
 .calmon-hud-onboarding-head h3 {
   margin: 0;
   font-size: 1.05rem;
+  color: #f8fafc;
 }
 
 .calmon-hud-onboarding-steps {
