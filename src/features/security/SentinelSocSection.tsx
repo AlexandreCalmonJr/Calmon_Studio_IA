@@ -503,6 +503,9 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               <button
                 type="button"
                 onClick={() => setIncidentFilter('all')}
+                role="tab"
+                aria-selected={incidentFilter === 'all'}
+                tabIndex={incidentFilter === 'all' ? 0 : -1}
                 className={`jarvis-segmented-btn ${incidentFilter === 'all' ? 'is-active' : ''}`}
               >
                 Todos ({state.incidents.length})
@@ -510,6 +513,9 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               <button
                 type="button"
                 onClick={() => setIncidentFilter('open')}
+                role="tab"
+                aria-selected={incidentFilter === 'open'}
+                tabIndex={incidentFilter === 'open' ? 0 : -1}
                 className={`jarvis-segmented-btn ${incidentFilter === 'open' ? 'is-active' : ''}`}
               >
                 Abertos ({openCount})
@@ -517,6 +523,9 @@ export const SentinelSocSection: React.FC<{ onRefresh?: () => void }> = ({ onRef
               <button
                 type="button"
                 onClick={() => setIncidentFilter('resolved')}
+                role="tab"
+                aria-selected={incidentFilter === 'resolved'}
+                tabIndex={incidentFilter === 'resolved' ? 0 : -1}
                 className={`jarvis-segmented-btn ${incidentFilter === 'resolved' ? 'is-active' : ''}`}
               >
                 Mitigados
