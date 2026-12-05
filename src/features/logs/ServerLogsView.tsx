@@ -363,7 +363,6 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
                     ? `Exportar ${filteredLogs.length} logs filtrados em formato JSON estruturado`
                     : `Exportar todos os ${filteredLogs.length} logs em formato JSON estruturado`
                 }
-                aria-label="Exportar logs do servidor em JSON"
               >
                 <FileJson size={14} />
                 <span>Exportar JSON</span>
@@ -380,7 +379,6 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
                     ? `Exportar ${filteredLogs.length} logs filtrados em planilha CSV (UTF-8)`
                     : `Exportar todos os ${filteredLogs.length} logs em planilha CSV (UTF-8)`
                 }
-                aria-label="Exportar logs do servidor em CSV"
               >
                 <FileSpreadsheet size={14} />
                 <span>Exportar CSV</span>
