@@ -160,7 +160,7 @@ test('mobile sidebar opens above the backdrop and can be closed', async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/overview', { waitUntil: 'domcontentloaded' });
 
-  const toggle = page.getByRole('button', { name: /barra lateral/i }).first();
+  const toggle = page.locator('.jarvis-topbar').getByRole('button', { name: /barra lateral/i });
   await expect(toggle).toBeVisible();
   await toggle.click();
 
