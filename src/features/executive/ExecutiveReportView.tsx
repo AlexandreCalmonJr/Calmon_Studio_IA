@@ -411,6 +411,8 @@ export const ExecutiveReportView: React.FC = () => {
 
         {reportMarkdown && (
           <pre
+            tabIndex={0}
+            aria-label="Relatório executivo em texto"
             style={{
               backgroundColor: 'var(--bg-primary)',
               border: '1px solid var(--border-color)',
