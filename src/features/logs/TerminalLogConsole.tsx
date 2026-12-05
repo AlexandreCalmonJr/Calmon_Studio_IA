@@ -143,7 +143,6 @@ export const TerminalLogConsole: React.FC<TerminalLogConsoleProps> = ({
 
       {/* Corpo do Terminal com Logs */}
       {/* A região de logs é rolável e precisa receber foco para PageUp/PageDown. */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <div
         role="region"
         className="jarvis-tabular"
