@@ -110,7 +110,7 @@ const MODE_BADGE_MAP: Record<BrainMode, { label: string; color: string; bg: stri
   },
   cloud: {
     label: 'Remoto · HTTPS Seguro',
-    color: '#b45309',
+    color: 'var(--warning-text)',
     bg: 'rgba(245, 158, 11, 0.16)',
     border: 'rgba(245, 158, 11, 0.38)',
   },
@@ -118,7 +118,7 @@ const MODE_BADGE_MAP: Record<BrainMode, { label: string; color: string; bg: stri
 
 const METHOD_COLORS: Record<string, { color: string; bg: string }> = {
   GET: { color: '#047857', bg: 'rgba(16, 185, 129, 0.14)' },
-  POST: { color: '#b45309', bg: 'rgba(245, 158, 11, 0.16)' },
+  POST: { color: 'var(--warning-text)', bg: 'rgba(245, 158, 11, 0.16)' },
   PUT: { color: '#1d4ed8', bg: 'rgba(59, 130, 246, 0.14)' },
   DELETE: { color: '#b91c1c', bg: 'rgba(239, 68, 68, 0.14)' },
 };
@@ -548,14 +548,14 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                   fontSize: '0.78rem',
                   fontWeight: 700,
                   cursor: 'pointer',
-                  border: updateBadgeState.hasUpdates ? '1px solid #d97706' : '1px solid #16a34a',
+                  border: updateBadgeState.hasUpdates ? '1px solid var(--warning-color)' : '1px solid #16a34a',
                   backgroundColor: updateBadgeState.hasUpdates ? '#fef3c7' : '#dcfce7',
                   color: updateBadgeState.hasUpdates ? '#92400e' : '#166534',
                 }}
               >
                 <ArrowUpCircle
                   size={15}
-                  color={updateBadgeState.hasUpdates ? '#b45309' : '#15803d'}
+                  color={updateBadgeState.hasUpdates ? 'var(--warning-text)' : 'var(--success-text)'}
                 />
                 <span>
                   {checkingUpdates && !updatesReport
@@ -598,7 +598,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                   fontWeight: 600,
                   border:
                     syncFreshness.level === 'stale'
-                      ? '1px solid #d97706'
+                      ? '1px solid var(--warning-color)'
                       : syncFreshness.level === 'fresh' || syncFreshness.level === 'aging'
                         ? '1px solid var(--border-color)'
                         : '1px solid var(--border-subtle)',
@@ -625,7 +625,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                         : syncFreshness.level === 'aging'
                           ? '#2563eb'
                           : syncFreshness.level === 'stale'
-                            ? '#d97706'
+                            ? 'var(--warning-color)'
                             : '#94a3b8',
                   }}
                 />
@@ -633,9 +633,9 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                   size={13}
                   color={
                     syncFreshness.level === 'stale'
-                      ? '#b45309'
+                      ? 'var(--warning-text)'
                       : syncFreshness.level === 'fresh'
-                        ? '#15803d'
+                        ? 'var(--success-text)'
                         : 'var(--text-muted)'
                   }
                 />
@@ -727,8 +727,8 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                     fontWeight: 800,
                     padding: '1px 6px',
                     borderRadius: '999px',
-                    backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#d97706',
-                    color: '#ffffff',
+                    backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : 'var(--warning-soft)',
+                    color: isActive ? '#ffffff' : 'var(--warning-text)',
                     marginLeft: '2px',
                   }}
                 >
@@ -916,7 +916,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                                   borderRadius: '6px',
                                   border: '1px solid rgba(22, 163, 74, 0.38)',
                                   backgroundColor: 'rgba(22, 163, 74, 0.14)',
-                                  color: '#15803d',
+                                  color: 'var(--success-text)',
                                 }}
                               >
                                 Ativo agora
@@ -961,7 +961,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                             gap: '5px',
                             fontSize: '0.73rem',
                             fontWeight: 600,
-                            color: profile.status === 'online' ? '#15803d' : 'var(--text-muted)',
+                            color: profile.status === 'online' ? 'var(--success-text)' : 'var(--text-muted)',
                           }}
                         >
                           <Wifi size={13} />
