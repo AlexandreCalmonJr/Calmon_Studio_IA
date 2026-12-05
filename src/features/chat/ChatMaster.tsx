@@ -38,7 +38,7 @@ import {
 } from '../../types';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { AgentRunWorkspacePanel } from './AgentRunWorkspacePanel';
-import { ExcelGenUiCard, type ExcelGenUiDashboardData } from '../assistant/ExcelGenUiCard';
+import { ExcelGenUiCard, type ExcelGenUiDashboardData } from '../assistant/cards/ExcelGenUiCard';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import {

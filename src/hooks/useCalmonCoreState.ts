@@ -5,7 +5,7 @@ import {
   CALMON_SUCCESS_HOLD_MS,
   createCalmonStateSnapshot,
   type CalmonStateSnapshot,
-} from '../services/assistant/calmonStateMachine';
+} from '../services/assistant/core/calmonStateMachine';
 
 export interface UseCalmonCoreStateOptions {
   isListening?: boolean;

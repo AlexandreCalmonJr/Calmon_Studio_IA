@@ -31,14 +31,14 @@ import {
 } from '../../services/api';
 import { fetchBrainMemories } from '../../services/api/brain';
 import { useCalmonCoreState } from '../../hooks/useCalmonCoreState';
-import { CalmonCoreHero } from '../assistant/CalmonCoreHero';
+import { CalmonCoreHero } from '../assistant/hud/CalmonCoreHero';
 import { Card, CardHeader, CardBody, Button, Badge } from '../../components/ui';
 const ModelUsageCharts = lazy(() =>
   import('./ModelUsageCharts').then((m) => ({ default: m.ModelUsageCharts }))
 );
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
-import { getTimeBasedGreeting } from '../../services/assistant/assistantIdentity';
+import { getTimeBasedGreeting } from '../../services/assistant/core/assistantIdentity';
 
 interface OverviewProps {
   health: SystemHealth | null;

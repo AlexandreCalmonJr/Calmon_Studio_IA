@@ -4,12 +4,12 @@ import {
   WorkspaceExperienceMode,
   normalizeAssistantName,
   normalizeExperienceMode,
-} from '../assistant/assistantIdentity';
+} from '../assistant/core/assistantIdentity';
 import {
   DEFAULT_CALMON_AVATAR_CONFIG,
   sanitizeCalmonAvatarConfig,
   type CalmonAvatarConfig,
-} from '../assistant/calmonAvatarEngine';
+} from '../assistant/core/calmonAvatarEngine';
 
 export interface UserProfileData {
   displayName: string;

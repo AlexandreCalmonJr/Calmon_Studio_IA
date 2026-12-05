@@ -27,7 +27,7 @@ import {
   MascotId,
   MascotMood,
   getDefaultMascotForRole,
-} from '../../services/assistant/mascots';
+} from '../../services/assistant/core/mascots';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { notify } from '../../shared/common/Toast';
 import { canUninstallAgent } from '../../services/agents/agentRules';

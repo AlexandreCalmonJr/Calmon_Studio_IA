@@ -30,7 +30,7 @@ import { ErrorBanner } from './shared/layout/StateFeedback';
 import { pathForTab, tabFromLocation, updateDocumentTitle } from './router';
 import { API_BASE } from './services/api/client';
 import { apiFetch } from './services/chat/sessionTransport';
-import { consumeAssistantStream } from './services/assistant/assistantStream';
+import { consumeAssistantStream } from './services/assistant/sessions/assistantStream';
 import {
   AssistantIdentityProvider,
   useAssistantIdentity,
@@ -81,7 +81,7 @@ const Overview = lazy(() =>
   import('./features/overview/Overview').then((m) => ({ default: m.Overview }))
 );
 const AssistantHudView = lazy(() =>
-  import('./features/assistant/AssistantHudView').then((m) => ({ default: m.AssistantHudView }))
+  import('./features/assistant/hud/AssistantHudView').then((m) => ({ default: m.AssistantHudView }))
 );
 const MobileCompanionShell = lazy(() =>
   import('./features/mobile/MobileCompanionShell').then((m) => ({
@@ -947,10 +947,10 @@ const DashboardApp: React.FC = () => {
                                 payload.route.actionKind !== 'chat' &&
                                 payload.reply
                               ) {
-                                return payload as unknown as import('./features/assistant/AssistantHudView').MaestroHudResponse;
+                                return payload as unknown as import('./features/assistant/hud/AssistantHudView').MaestroHudResponse;
                               }
                               if (payload.disambiguation && payload.reply) {
-                                return payload as unknown as import('./features/assistant/AssistantHudView').MaestroHudResponse;
+                                return payload as unknown as import('./features/assistant/hud/AssistantHudView').MaestroHudResponse;
                               }
                             }
                             if (streamed?.reply) return streamed.reply;
@@ -974,10 +974,10 @@ const DashboardApp: React.FC = () => {
                               route?: { actionKind?: string };
                             };
                             if (cmdData.route?.actionKind && cmdData.route.actionKind !== 'chat' && cmdData.reply) {
-                              return cmdData as unknown as import('./features/assistant/AssistantHudView').MaestroHudResponse;
+                              return cmdData as unknown as import('./features/assistant/hud/AssistantHudView').MaestroHudResponse;
                             }
                             if ((cmdData as { disambiguation?: unknown }).disambiguation && cmdData.reply) {
-                              return cmdData as unknown as import('./features/assistant/AssistantHudView').MaestroHudResponse;
+                              return cmdData as unknown as import('./features/assistant/hud/AssistantHudView').MaestroHudResponse;
                             }
                           }
                         } catch {

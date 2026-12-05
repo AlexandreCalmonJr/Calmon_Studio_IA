@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { QrCode, Link2, CheckCircle2, WifiOff, BellRing, Cpu, Camera } from 'lucide-react';
-import { AssistantHudView, type MaestroHudResponse } from '../assistant/AssistantHudView';
+import { AssistantHudView, type MaestroHudResponse } from '../assistant/hud/AssistantHudView';
 import {
   hydrateMobileStorageKey,
   readMobileStorageSync,

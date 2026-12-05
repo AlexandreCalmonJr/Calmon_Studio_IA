@@ -8,7 +8,7 @@ import {
   ASSISTANT_NAME_PRESETS,
   DEFAULT_ASSISTANT_NAME,
   normalizeAssistantName,
-} from '../../../services/assistant/assistantIdentity';
+} from '../../../services/assistant/core/assistantIdentity';
 import {
   getVoiceAutoSpeakPref,
   getWakeWordEnabledPref,

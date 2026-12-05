@@ -38,7 +38,7 @@ import { AgentInfo, ChatAttachmentItem, humanizeLabel } from '../../types';
 import { getAgentDisplayColor, getAgentProperName } from '../../services/agents/agentSync';
 import { subscribeAppEvent } from '../../shared/state/appBus';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
-import { formatAssistantPlaceholder } from '../../services/assistant/assistantIdentity';
+import { formatAssistantPlaceholder } from '../../services/assistant/core/assistantIdentity';
 
 export type RealChatModel = FormattedChatModel;
 

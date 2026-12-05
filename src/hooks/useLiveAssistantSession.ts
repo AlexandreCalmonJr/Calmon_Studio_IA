@@ -8,7 +8,7 @@ import {
   type LiveReply,
   type LiveServerMessage,
   type LiveSessionClientOptions,
-} from '../services/assistant/liveSessionClient';
+} from '../services/assistant/voice/liveSessionClient';
 
 export interface UseLiveAssistantSessionOptions {
   url?: string;
