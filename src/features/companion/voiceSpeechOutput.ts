@@ -11,7 +11,7 @@ import { getAccountStorageKey } from '../../services/security/accountScope';
 import {
   SpeechStreamPlayer,
   type SpeechAudioElement,
-} from '../../services/assistant/speechStreamPlayer';
+} from '../../services/assistant/voice/speechStreamPlayer';
 
 export interface VoiceOutputSettings {
   voice: string;

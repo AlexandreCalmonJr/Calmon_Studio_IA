@@ -1,6 +1,6 @@
 import { API_BASE, handleApiResponse } from './client';
 import { apiFetch } from '../chat/sessionTransport';
-import { WorkspaceExperienceMode, normalizeAssistantName, normalizeExperienceMode } from '../assistant/assistantIdentity';
+import { WorkspaceExperienceMode, normalizeAssistantName, normalizeExperienceMode } from '../assistant/core/assistantIdentity';
 
 export type AccountSeniorityLevel = 'junior' | 'mid' | 'senior' | 'architect';
 export type AccountResponseStyle = 'concise' | 'detailed' | 'educational';

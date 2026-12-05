@@ -18,7 +18,7 @@ import {
   updateProviderConnectivity,
   applyHardwareRecommendations,
 } from '../../api';
-import { getDefaultMascotForRole } from '../../services/assistant/mascots';
+import { getDefaultMascotForRole } from '../../services/assistant/core/mascots';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { notify } from '../../shared/common/Toast';
 

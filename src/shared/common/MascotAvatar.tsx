@@ -11,7 +11,7 @@ import {
   MascotAccessory,
   getDefaultMascotForRole,
   getMascotById,
-} from '../../services/assistant/mascots';
+} from '../../services/assistant/core/mascots';
 import { AgentMascotMeta } from '../../types';
 
 interface MascotAvatarProps {

@@ -17,14 +17,14 @@ import { sendVoiceTurn, transcribeVoiceAudio } from '../../services/api';
 import {
   LiveSessionError,
   type LiveReply,
-} from '../../services/assistant/liveSessionClient';
+} from '../../services/assistant/voice/liveSessionClient';
 import {
   LiveAudioStream,
   blobToBase64,
   pickRecorderMimeType,
-} from '../../services/assistant/liveAudioStream';
-import { LocalVoiceCapture } from '../../services/assistant/localVoiceCapture';
-import { BargeInMonitor } from '../../services/assistant/bargeInMonitor';
+} from '../../services/assistant/voice/liveAudioStream';
+import { LocalVoiceCapture } from '../../services/assistant/voice/localVoiceCapture';
+import { BargeInMonitor } from '../../services/assistant/voice/bargeInMonitor';
 import { useLiveAssistantSession } from '../../hooks/useLiveAssistantSession';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { useOfflineQueue } from '../../shared/network/useOfflineQueue';

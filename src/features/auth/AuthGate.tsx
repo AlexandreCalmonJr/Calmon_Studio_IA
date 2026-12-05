@@ -29,7 +29,7 @@ import {
   ASSISTANT_NAME_PRESETS,
   WorkspaceExperienceMode,
   normalizeAssistantName,
-} from '../../services/assistant/assistantIdentity';
+} from '../../services/assistant/core/assistantIdentity';
 import {
   getNextQuickTheme,
   loadThemePreferences,

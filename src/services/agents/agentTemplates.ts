@@ -1,6 +1,6 @@
 import { AgentInfo } from '../../types';
 import { AgentUpsertPayload } from '../api/agents';
-import { MascotAccessory, MascotId } from '../assistant/mascots';
+import { MascotAccessory, MascotId } from '../assistant/core/mascots';
 
 export type AgentTemplateCategory =
   | 'all'

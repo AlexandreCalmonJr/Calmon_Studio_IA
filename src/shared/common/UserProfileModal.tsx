@@ -26,7 +26,7 @@ import {
   WorkspaceExperienceMode,
   normalizeAssistantName,
   normalizeExperienceMode,
-} from '../../services/assistant/assistantIdentity';
+} from '../../services/assistant/core/assistantIdentity';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import {
   getVoiceAutoSpeakPref,

@@ -39,7 +39,7 @@ import {
 } from 'lucide-react';
 import {
   type WorkspaceExperienceMode,
-} from '../../services/assistant/assistantIdentity';
+} from '../../services/assistant/core/assistantIdentity';
 import { isTabUnlockedByPacks, type ModulePackDefinition } from '../../services/store/modulePackEngine';
 import { SIDEBAR_PINNED_STORAGE_KEY } from '../../services/system/navigationShell';
 

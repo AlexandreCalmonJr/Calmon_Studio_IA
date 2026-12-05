@@ -42,7 +42,7 @@ import { fetchTaskInferenceTelemetry, submitInferenceFeedback } from '../../serv
 import type { InferenceTelemetryRecord } from '../../services/api/system';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
-import { getDefaultMascotForRole } from '../../services/assistant/mascots';
+import { getDefaultMascotForRole } from '../../services/assistant/core/mascots';
 import { distillToBrain } from '../../services/api/brain';
 import { notify } from '../../shared/common/Toast';
 import { apiFetch } from '../../services/chat/sessionTransport';
