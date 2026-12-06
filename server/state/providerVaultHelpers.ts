@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import {
   CookieVaultEnvelope,
   EXTERNAL_PROVIDERS,
+  EXTERNAL_PROVIDER_IDS,
   ExternalProviderId,
   ResolvedExternalCredential,
   VAULT_COOKIE_NAME,
@@ -191,6 +192,14 @@ export const resolveExternalCredentialForRequest = (
         };
       }
     }
+  }
+
+  // Último recurso: chave fornecida por variável de ambiente (ex.: deploy
+  // somente com NVIDIA_API_KEY). Sem isso o app marcava o provedor como
+  // "configurado" no painel, mas o assistente/chat não o utilizavam.
+  for (const provider of EXTERNAL_PROVIDER_IDS) {
+    const envCredential = getEnvProviderCredential(provider);
+    if (envCredential) return envCredential;
   }
 
   return null;

@@ -106,11 +106,17 @@ export async function generateSpreadsheet(input: {
   download_xlsx_url: string;
   download_csv_url: string;
 }> {
-  const res = await apiFetch(`${API_BASE}/spreadsheets/generate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
+  const res = await apiFetch(
+    `${API_BASE}/spreadsheets/generate`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+    // A geração por IA tem timeout próprio no servidor + fallback para modelo
+    // pronto; o cliente precisa esperar esse ciclo em vez de abortar em 15 s.
+    { timeoutMs: 45_000 }
+  );
   return parseJsonOrThrow(res, 'Erro ao gerar planilha Excel.');
 }
 
@@ -161,11 +167,15 @@ export async function generateStudioImageApi(input: {
   referenceImageBase64?: string;
   referenceMimeType?: string;
 }): Promise<StudioImageAsset> {
-  const res = await apiFetch(`${API_BASE}/media/images`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
+  const res = await apiFetch(
+    `${API_BASE}/media/images`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+    { timeoutMs: 180_000 }
+  );
   const data = await parseJsonOrThrow<{ asset: StudioImageAsset }>(
     res,
     'Erro ao gerar imagem.'
@@ -183,11 +193,15 @@ export async function startStudioVideoApi(input: {
   referenceMimeType?: string;
   previousInteractionId?: string;
 }): Promise<StudioVideoJob> {
-  const res = await apiFetch(`${API_BASE}/media/videos`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  });
+  const res = await apiFetch(
+    `${API_BASE}/media/videos`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+    { timeoutMs: 60_000 }
+  );
   const data = await parseJsonOrThrow<{ job: StudioVideoJob }>(
     res,
     'Erro ao iniciar geração de vídeo.'

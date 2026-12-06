@@ -302,8 +302,11 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       });
       res.json(payload);
     } catch (err: unknown) {
+      const technical = err instanceof Error ? err.message : 'Falha ao executar inferência híbrida.';
+      console.error('[ChatRouter] Falha na inferência:', redactSecrets(technical));
       res.status(502).json({
-        detail: redactSecrets(err instanceof Error ? err.message : 'Falha ao executar inferência híbrida.'),
+        detail:
+          'Não foi possível concluir a resposta agora. Verifique o provedor de IA em Configurações > Chaves de API e tente novamente.',
         code: 'inference_failed',
       });
     }

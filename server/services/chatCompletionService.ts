@@ -9,7 +9,8 @@ import {
   persistStateNamespace,
   type UserAccount,
 } from '../state/serverState.ts';
-import { runHybridInference } from '../providers/hybridAiEngine.ts';
+import { isGeminiApiConfigured, runHybridInference } from '../providers/hybridAiEngine.ts';
+import { shouldFallbackFromImplicitGemini } from '../providers/modelRouting.ts';
 import { buildAgentRuntimeContext } from '../agents/agentRuntime.ts';
 import { searchBrainMemories } from '../../src/services/brain/secondBrain.ts';
 import { canAgentAccessResource } from '../../src/services/store/integrationsCatalog.ts';
@@ -172,13 +173,42 @@ export async function runChatCompletion(params: {
   });
 
   const targetModelName = runtimeCtx.resolvedModel.requestedModel;
-  const resolvedExternalCred = resolveExternalCredentialForRequest(req, store, ownerUserId, targetModelName);
+  const geminiReady =
+    isGeminiApiConfigured() && serverState.providerConnectivity.gemini_connected !== false;
+  let effectiveModelName = targetModelName;
+  let resolvedExternalCred = resolveExternalCredentialForRequest(
+    req,
+    store,
+    ownerUserId,
+    effectiveModelName
+  );
+
+  // "Automático" pode resolver para o modelo Gemini preferido do agente mesmo
+  // sem GEMINI_API_KEY. Nesse caso, usa o provedor padrão do cofre/ambiente em
+  // vez de falhar. Um Gemini escolhido explicitamente pelo usuário continua
+  // respeitado (e recebe o erro de configuração).
+  const explicitModel = String(requestedModel || '').trim();
+  if (
+    shouldFallbackFromImplicitGemini({
+      targetModel: effectiveModelName,
+      explicitModel,
+      geminiReady,
+    })
+  ) {
+    const fallbackCredential =
+      resolvedExternalCred ||
+      resolveExternalCredentialForRequest(req, store, ownerUserId);
+    if (fallbackCredential) {
+      effectiveModelName = fallbackCredential.model;
+      resolvedExternalCred = fallbackCredential;
+    }
+  }
 
   const result = await runHybridInference({
     prompt,
     systemInstruction: runtimeCtx.systemInstruction,
     history: runtimeCtx.history,
-    requestedModel: targetModelName,
+    requestedModel: effectiveModelName,
     fallbackModel: runtimeCtx.resolvedModel.fallbackModel,
     routingPolicy: activeAgent.routing_policy,
     ollamaBaseUrl: activeHw.ollama_url,

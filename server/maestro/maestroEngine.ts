@@ -250,15 +250,17 @@ export function routeMaestroCommand(prompt: string): MaestroRouteDecision {
     .replace(/[\u0300-\u036f]/g, '');
 
   const explicitAgents: string[] = [];
-  if (norm.includes('arquitetura')) explicitAgents.push('arquitetura');
-  if (norm.includes('coding') || norm.includes('codigo') || norm.includes('programa')) {
+  if (/\barquitetura\b/.test(norm)) explicitAgents.push('arquitetura');
+  if (/\b(coding|codigo|codigos|programa|programacao|programar)\b/.test(norm)) {
     explicitAgents.push('coding');
   }
-  if (norm.includes('seguranca')) explicitAgents.push('seguranca');
-  if (norm.includes('design') || norm.includes('ui') || norm.includes('ux')) {
+  if (/\bseguranca\b/.test(norm)) explicitAgents.push('seguranca');
+  // Antes usávamos `includes('ui')`, que casava com "pesquise"/"arquitetura".
+  // Agora só conta como pedido de design quando a palavra aparece isolada.
+  if (/\b(design|designer|ui|ux|interface|usabilidade)\b/.test(norm)) {
     explicitAgents.push('design');
   }
-  if (norm.includes('documento') || norm.includes('slide') || norm.includes('pdf')) {
+  if (/\b(documento|documentos|slide|slides|pdf)\b/.test(norm)) {
     explicitAgents.push('documentos');
   }
 
@@ -343,7 +345,7 @@ export function routeMaestroCommand(prompt: string): MaestroRouteDecision {
     };
   }
 
-  if (/\b(artigo|cientific|ciencia|arxiv|pubmed|openalex|estudo sobre)\b/.test(norm)) {
+  if (/\b(artigos?|cientific\w*|ciencias?|arxiv|pubmed|openalex|estudo sobre)\b/.test(norm)) {
     return {
       domain: 'ciencia',
       specialistLabelPt: 'Ciência',
@@ -355,7 +357,7 @@ export function routeMaestroCommand(prompt: string): MaestroRouteDecision {
     };
   }
 
-  if (/\b(saude|nutricao|alimento|sono|hidratacao|bem-estar|calorias|ingredientes)\b/.test(norm)) {
+  if (/\b(saude|nutricao|alimentacao|alimento|sono|dormir|dorme|descanso|hidratacao|desidratacao|dieta|emagrec\w*|sintomas|exercicio|bem-estar|calorias|ingredientes)\b/.test(norm)) {
     return {
       domain: 'saude',
       specialistLabelPt: 'Saúde & Bem-Estar',
@@ -405,7 +407,7 @@ export function routeMaestroCommand(prompt: string): MaestroRouteDecision {
     };
   }
 
-  if (/\b(lembrete|lista de compras|adicionar na lista|anotar|me lembra)\b/.test(norm)) {
+  if (/\b(lembrete|lembre|lembra|lista de compras|adicionar na lista|anotar|me lembra)\b/.test(norm)) {
     return {
       domain: 'produtividade',
       specialistLabelPt: 'Agenda & Listas',
@@ -441,7 +443,7 @@ export function routeMaestroCommand(prompt: string): MaestroRouteDecision {
     };
   }
 
-  if (/\b(home assistant|acende|apaga|luz|lampada|tomada|ar condicionado)\b/.test(norm)) {
+  if (/\b(home assistant|acende|acender|apaga|apagar|luz|lampada|tomada|ar condicionado)\b/.test(norm)) {
     return {
       domain: 'iot_casa',
       specialistLabelPt: 'Casa Inteligente (IoT)',
@@ -482,7 +484,8 @@ export function routeMaestroCommand(prompt: string): MaestroRouteDecision {
     };
   }
 
-  if (/\b(gera|gerar|cria|criar)\b/.test(norm) && /\b(imagem|foto|ilustracao|video|arte)\b/.test(norm)) {
+  if (/\b(gera|gerar|gere|cria|criar|crie|desenhe|desenhar|pinte)\b/.test(norm)
+    && /\b(imagem|imagens|foto|fotos|ilustracao|video|arte|desenho)\b/.test(norm)) {
     return {
       domain: 'midia',
       specialistLabelPt: 'Estúdio de Mídia',

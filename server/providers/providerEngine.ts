@@ -89,12 +89,12 @@ export const EXTERNAL_PROVIDERS: Record<ExternalProviderId, ExternalProviderMeta
     shortLabel: 'NVIDIA',
     tier: 'primary',
     defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
-    defaultModel: 'minimaxai/minimax-m3.1-flash',
+    defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     suggestedModels: [
-      'minimaxai/minimax-m3.1-flash',
+      'nvidia/nemotron-3.5-lightning-30b-a3b',
       'mistralai/mistral-large-4-1t-a52b',
       'moonshotai/kimi-k3.1-pro',
-      'nvidia/nemotron-3.5-lightning-30b-a3b',
+      'minimaxai/minimax-m3.1-flash',
     ],
     envVar: 'NVIDIA_API_KEY',
     keyPrefixHint: 'nvapi-...',
@@ -475,6 +475,144 @@ export interface ProviderTestResult {
   endpoint_host: string;
   models_detected: string[];
   message: string;
+}
+
+export type ModelSupportVerdict = 'supported' | 'unsupported' | 'unknown';
+
+export interface ProviderModelProbeResult {
+  verdict: ModelSupportVerdict;
+  status_code: number;
+  latency_ms: number;
+  message: string;
+}
+
+const MODEL_UNSUPPORTED_PATTERN =
+  /model[^.]{0,60}(not found|not exist|does not exist|unavailable|decommissioned|deprecated|unsupported|invalid|unknown|no longer)|no such model|not a valid model|unsupported model|end[- ]of[- ]life|has been deprecated|has been decommissioned|was retired/i;
+
+/**
+ * Classifica a resposta de um smoke test de modelo.
+ *
+ * Só marcamos `unsupported` quando o provedor diz explicitamente que o modelo
+ * não existe/foi descontinuado. Erros transitórios (timeout, 429, 5xx) e
+ * problemas de credencial ficam como `unknown` para não bloquear o salvamento
+ * de uma chave que está correta.
+ */
+export function classifyModelProbeOutcome(status: number, bodyText: string): ModelSupportVerdict {
+  if (status >= 200 && status < 300) return 'supported';
+  if (status === 404 || status === 410) return 'unsupported';
+  if (MODEL_UNSUPPORTED_PATTERN.test(String(bodyText || ''))) return 'unsupported';
+  return 'unknown';
+}
+
+/**
+ * Faz uma completion mínima (`max_tokens: 1`) para confirmar que o modelo
+ * escolhido responde. Usado no salvamento das chaves para evitar fixar um
+ * modelo EOL como default.
+ */
+export async function probeProviderModelSupport(input: {
+  provider: ExternalProviderId;
+  apiKey: string;
+  baseUrl?: string;
+  model: string;
+  timeoutMs?: number;
+}): Promise<ProviderModelProbeResult> {
+  const model = String(input.model || '').trim();
+  const apiKey = String(input.apiKey || '').trim();
+  const start = Date.now();
+  if (!model) {
+    return {
+      verdict: 'unknown',
+      status_code: 0,
+      latency_ms: 0,
+      message: 'Nenhum modelo informado para o teste rápido.',
+    };
+  }
+  if (!apiKey) {
+    return {
+      verdict: 'unknown',
+      status_code: 0,
+      latency_ms: 0,
+      message: 'Sem chave de API para testar o modelo.',
+    };
+  }
+
+  const urlCheck = validateProviderBaseUrl(input.provider, input.baseUrl);
+  if (!urlCheck.valid) {
+    return {
+      verdict: 'unknown',
+      status_code: 0,
+      latency_ms: 0,
+      message: urlCheck.error || 'Endpoint inválido.',
+    };
+  }
+
+  const meta = EXTERNAL_PROVIDERS[input.provider];
+  const timeoutMs = Math.min(Math.max(input.timeoutMs ?? 5000, 1000), 10000);
+  const anthropic = meta.protocol === 'anthropic';
+
+  try {
+    const response = await fetchWithTimeout(
+      anthropic
+        ? `${urlCheck.normalizedUrl.replace(/\/v1$/i, '')}/v1/messages`
+        : `${urlCheck.normalizedUrl}/chat/completions`,
+      {
+        method: 'POST',
+        headers: anthropic
+          ? {
+              'Content-Type': 'application/json',
+              'x-api-key': apiKey,
+              'anthropic-version': '2023-06-01',
+              'User-Agent': 'calmon-ai-hub',
+            }
+          : {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              Authorization: `Bearer ${apiKey}`,
+              'User-Agent': 'calmon-ai-hub',
+            },
+        body: JSON.stringify(
+          anthropic
+            ? {
+                model,
+                max_tokens: 1,
+                messages: [{ role: 'user', content: 'ping' }],
+              }
+            : {
+                model,
+                max_tokens: 1,
+                stream: false,
+                messages: [{ role: 'user', content: 'ping' }],
+              }
+        ),
+      },
+      timeoutMs
+    );
+
+    const bodyText = await response.text().catch(() => '');
+    const latency_ms = Date.now() - start;
+    let detail = `HTTP ${response.status}`;
+    try {
+      const parsed = JSON.parse(bodyText) as { error?: { message?: string }; message?: string };
+      const raw = parsed?.error?.message || parsed?.message;
+      if (raw) detail = `${detail}: ${String(raw).split(apiKey).join('[chave oculta]').slice(0, 180)}`;
+    } catch {
+      // corpo não-JSON
+    }
+
+    return {
+      verdict: classifyModelProbeOutcome(response.status, bodyText),
+      status_code: response.status,
+      latency_ms,
+      message: detail,
+    };
+  } catch (err) {
+    return {
+      verdict: 'unknown',
+      status_code: 0,
+      latency_ms: Date.now() - start,
+      message: formatProviderNetworkError(err, meta.shortLabel),
+    };
+  }
 }
 
 export async function testExternalProviderConnection(input: {

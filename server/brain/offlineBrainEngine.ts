@@ -44,6 +44,39 @@ function cosine(a: Map<string, number>, b: Map<string, number>): number {
   return d === 0 ? 0 : dot / d;
 }
 
+/**
+ * Palavras de instrução/ligação que não identificam o assunto da pergunta.
+ * Sem removê-las, perguntas diferentes com o mesmo prefixo ("Em uma frase,
+ * o que é...") colidiam no cache semântico.
+ */
+const SEMANTIC_CACHE_STOPWORDS = new Set([
+  'a', 'o', 'as', 'os', 'um', 'uma', 'uns', 'umas',
+  'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
+  'por', 'para', 'com', 'sem', 'sobre', 'entre', 'e', 'ou', 'mas',
+  'que', 'qual', 'quais', 'como', 'quando', 'onde', 'porque', 'se',
+  'ja', 'nao', 'sim', 'mais', 'menos', 'muito', 'pouco',
+  'isso', 'isto', 'aquilo', 'este', 'esta', 'esse', 'essa', 'aquele', 'aquela',
+  'eu', 'voce', 'ele', 'ela', 'nos', 'vos', 'eles', 'elas', 'me', 'te', 'lhe',
+  'meu', 'minha', 'seu', 'sua', 'nosso', 'nossa',
+  'frase', 'frases', 'explique', 'explicar', 'explica', 'responda', 'responder',
+  'diga', 'dizer', 'apenas', 'favor', 'gentileza', 'resuma', 'resumir', 'resumo',
+]);
+
+function normalizeCacheText(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function contentTokens(text: string): string[] {
+  return normalizeCacheText(text)
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 3 && !SEMANTIC_CACHE_STOPWORDS.has(token));
+}
+
 export class OfflineBrainEngine {
   constructor(private readonly db: SqliteDbLike) {
     this.db.exec(`
@@ -122,32 +155,34 @@ export class OfflineBrainEngine {
       .all(userId) as Array<{ question_norm: string; answer: string; source_label: string }>;
 
     if (rows.length === 0) return null;
-    const qVec = trigramVec(question);
-    const qTokens = new Set(
-      question
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .split(/[^a-z0-9]+/)
-        .filter((t) => t.length >= 3)
-    );
+    const qNorm = normalizeCacheText(question);
+    const qContent = contentTokens(question);
+    const qSet = new Set(qContent);
+    const qVec = trigramVec(qContent.join(' '));
     let best: { answer: string; sourceLabel: string; similarity: number } | null = null;
 
     for (const row of rows) {
-      const triSim = cosine(qVec, trigramVec(row.question_norm));
-      const rTokens = new Set(
-        row.question_norm
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .split(/[^a-z0-9]+/)
-          .filter((t) => t.length >= 3)
-      );
-      let overlap = 0;
-      for (const t of qTokens) {
-        if (rTokens.has(t)) overlap++;
+      const rNorm = normalizeCacheText(row.question_norm);
+
+      // Igualdade exata continua valendo mesmo para perguntas curtas/sem tokens úteis.
+      if (rNorm && rNorm === qNorm) {
+        return { answer: row.answer, sourceLabel: row.source_label, similarity: 1 };
       }
-      const tokenSim = qTokens.size > 0 && rTokens.size > 0 ? overlap / Math.max(qTokens.size, rTokens.size) : 0;
+
+      const rContent = contentTokens(row.question_norm);
+      if (qContent.length === 0 || rContent.length === 0) continue;
+      const rSet = new Set(rContent);
+
+      let overlap = 0;
+      for (const t of qSet) {
+        if (rSet.has(t)) overlap++;
+      }
+      // Sem nenhuma palavra de conteúdo em comum não há correspondência semântica
+      // confiável, por mais parecido que o prefixo das frases seja.
+      if (overlap === 0) continue;
+
+      const triSim = cosine(qVec, trigramVec(rContent.join(' ')));
+      const tokenSim = overlap / Math.max(qSet.size, rSet.size);
       const sim = Math.max(triSim, (triSim + tokenSim) / 2);
 
       if (sim >= threshold && (!best || sim > best.similarity)) {

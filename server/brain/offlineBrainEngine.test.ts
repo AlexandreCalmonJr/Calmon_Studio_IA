@@ -42,6 +42,43 @@ test('OfflineBrainEngine responde via Cache Semântico sem LLM e sincroniza fila
   db.close();
 });
 
+test('OfflineBrainEngine não colide perguntas diferentes com prefixo comum no cache semântico', () => {
+  const db = new DatabaseSync(':memory:');
+  const brain = new OfflineBrainEngine(db);
+
+  brain.storeSemanticCache(
+    'alice',
+    'Em uma frase, qual e a capital do Brasil?',
+    'A capital do Brasil é Brasília.',
+    'LLM: nvidia'
+  );
+
+  // Antes da correção, o prefixo "Em uma frase, o que e..." fazia estas
+  // perguntas colidirem e devolviam a resposta da capital.
+  assert.equal(
+    brain.querySemanticCache('alice', 'Em uma frase, o que é o padrão WAL do SQLite?'),
+    null
+  );
+  assert.equal(
+    brain.querySemanticCache('alice', 'Em uma frase, o que é fotossíntese?'),
+    null
+  );
+
+  // Correspondência exata continua funcionando (com ou sem acento).
+  const exact = brain.querySemanticCache('alice', 'Em uma frase, qual é a capital do Brasil?');
+  assert.ok(exact);
+  assert.equal(exact.answer, 'A capital do Brasil é Brasília.');
+  assert.equal(exact.similarity, 1);
+
+  // Paráfrase real com conteúdo compartilhado continua acertando.
+  brain.storeSemanticCache('alice', 'o que e WAL do SQLite', 'WAL é um log write-ahead.', 'LLM: nvidia');
+  const paraphrase = brain.querySemanticCache('alice', 'Em uma frase, o que é o padrão WAL do SQLite?');
+  assert.ok(paraphrase);
+  assert.equal(paraphrase.answer, 'WAL é um log write-ahead.');
+
+  db.close();
+});
+
 test('OfflineBrainEngine suporta governança, redação PII, backup SHA-256, checkpoints duráveis e shedding', () => {
   const db = new DatabaseSync(':memory:');
   const brain = new OfflineBrainEngine(db);

@@ -79,6 +79,8 @@ export const CreativeMediaStudioView: React.FC = () => {
   const [imagePrompt, setImagePrompt] = useState('');
   const [imageModel, setImageModel] = useState<string>('gemini-3.1-flash-lite-image');
   const [externalImageModels, setExternalImageModels] = useState<Array<{ name: string; provider: string }>>([]);
+  const [externalVideoModels, setExternalVideoModels] = useState<Array<{ name: string; provider: string }>>([]);
+  const [geminiMediaConfigured, setGeminiMediaConfigured] = useState(false);
   const [imageAspect, setImageAspect] = useState<'1:1' | '16:9' | '9:16' | '4:3' | '3:4'>('1:1');
   const [imageSize, setImageSize] = useState<'1K' | '2K' | '4K'>('1K');
   const [imageRef, setImageRef] = useState<{ name: string; base64: string; mimeType: string; dataUrl: string } | null>(
@@ -118,12 +120,15 @@ export const CreativeMediaStudioView: React.FC = () => {
       }
       setImages(mediaData.images || []);
       setVideos(mediaData.videos || []);
+      setGeminiMediaConfigured(Boolean(mediaData.gemini_configured));
       if (Array.isArray(modelsData?.online_models)) {
-        const nonGemini = modelsData.online_models.filter(
-          (m: { name?: string; provider?: string }) =>
-            m?.name && !String(m.provider || '').toLowerCase().includes('gemini online')
-        );
-        setExternalImageModels(nonGemini);
+        // Só modelos com a capacidade certa entram em cada seletor. Antes,
+        // modelos de texto (ex.: Nemotron) apareciam como opção de imagem/vídeo
+        // e falhavam com HTTP 404 no provedor.
+        const supports = (m: { capabilities?: string[] }, capability: 'image' | 'video') =>
+          Array.isArray(m?.capabilities) && m.capabilities.includes(capability);
+        setExternalImageModels(modelsData.online_models.filter((m: any) => m?.name && supports(m, 'image')));
+        setExternalVideoModels(modelsData.online_models.filter((m: any) => m?.name && supports(m, 'video')));
       }
     } catch (err: any) {
       setSheetError(err?.message || 'Não foi possível sincronizar o histórico do Estúdio Criativo.');
@@ -157,6 +162,9 @@ export const CreativeMediaStudioView: React.FC = () => {
 
     return () => window.clearInterval(timer);
   }, [videos]);
+
+  const imageProviderAvailable = geminiMediaConfigured || externalImageModels.length > 0;
+  const videoProviderAvailable = geminiMediaConfigured || externalVideoModels.length > 0;
 
   const handleGeneratePresetSheet = async (preset: SpreadsheetPresetInfo) => {
     setGeneratingSheet(true);
@@ -840,7 +848,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                       <option value="gemini-nano-banana-2.1">Alta Resolução 1K–4K (Nano Banana 2.1)</option>
                     </optgroup>
                     {externalImageModels.length > 0 && (
-                      <optgroup label="Suas Chaves de API (OpenCode)">
+                      <optgroup label="Suas Chaves de API">
                         {externalImageModels.map((m) => (
                           <option key={`${m.provider}:${m.name}`} value={m.name}>
                             {m.name} ({m.provider})
@@ -913,14 +921,46 @@ export const CreativeMediaStudioView: React.FC = () => {
                 </div>
               </div>
 
-              <button type="submit" className="btn btn-primary" disabled={generatingImage}>
+              {!imageProviderAvailable && (
+                <div
+                  role="status"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                    color: '#fbbf24',
+                    fontSize: '0.82rem',
+                  }}
+                >
+                  <AlertCircle size={15} />
+                  <span>
+                    Nenhum provedor de imagem configurado. Adicione uma chave de imagem em{' '}
+                    <a href="/settings" style={{ color: 'inherit', textDecoration: 'underline' }}>
+                      Configurações &gt; Chaves de API
+                    </a>
+                    .
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={generatingImage || !imageProviderAvailable}
+              >
                 {generatingImage ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
                 <span>
                   {generatingImage
                     ? 'Criando imagem...'
-                    : imageRef
-                      ? 'Editar Imagem'
-                      : 'Gerar Imagem'}
+                    : !imageProviderAvailable
+                      ? 'Configurar chave de imagem'
+                      : imageRef
+                        ? 'Editar Imagem'
+                        : 'Gerar Imagem'}
                 </span>
               </button>
             </div>
@@ -1097,9 +1137,9 @@ export const CreativeMediaStudioView: React.FC = () => {
                     <optgroup label="Google Gemini">
                       <option value="gemini-omni-1.2-flash">Gemini Omni 1.2 Flash</option>
                     </optgroup>
-                    {externalImageModels.length > 0 && (
-                      <optgroup label="Suas Chaves de API (OpenCode)">
-                        {externalImageModels.map((m) => (
+                    {externalVideoModels.length > 0 && (
+                      <optgroup label="Suas Chaves de API">
+                        {externalVideoModels.map((m) => (
                           <option key={`vid:${m.provider}:${m.name}`} value={m.name}>
                             {m.name} ({m.provider})
                           </option>
@@ -1178,9 +1218,45 @@ export const CreativeMediaStudioView: React.FC = () => {
                 </div>
               </div>
 
-              <button type="submit" className="btn btn-primary" disabled={startingVideo}>
+              {!videoProviderAvailable && (
+                <div
+                  role="status"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                    color: '#fbbf24',
+                    fontSize: '0.82rem',
+                  }}
+                >
+                  <AlertCircle size={15} />
+                  <span>
+                    Nenhum provedor de vídeo configurado. Adicione uma chave de vídeo em{' '}
+                    <a href="/settings" style={{ color: 'inherit', textDecoration: 'underline' }}>
+                      Configurações &gt; Chaves de API
+                    </a>
+                    .
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={startingVideo || !videoProviderAvailable}
+              >
                 {startingVideo ? <Loader2 size={15} className="spin" /> : <Film size={15} />}
-                <span>{startingVideo ? 'Iniciando...' : 'Gerar Vídeo (.mp4)'}</span>
+                <span>
+                  {startingVideo
+                    ? 'Iniciando...'
+                    : !videoProviderAvailable
+                      ? 'Configurar chave de vídeo'
+                      : 'Gerar Vídeo (.mp4)'}
+                </span>
               </button>
             </div>
 

@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   VAULT_COOKIE_NAME,
   buildSecureVaultCookieHeader,
+  classifyModelProbeOutcome,
   decryptProviderSecret,
   encryptProviderSecret,
   getEnvProviderCredential,
@@ -153,4 +154,17 @@ test('Web Crypto API (AES-GCM 256-bit) encrypts/decrypts runtime & PBKDF2 envelo
 test('getEnvProviderCredential retorna null com segurança para provedor desconhecido', () => {
   assert.equal(getEnvProviderCredential('gemini' as any), null);
   assert.equal(getEnvProviderCredential('unknown_provider' as any), null);
+});
+
+test('classifyModelProbeOutcome só recusa modelo quando o provedor confirma indisponibilidade', () => {
+  assert.equal(classifyModelProbeOutcome(200, '{"choices":[]}'), 'supported');
+  assert.equal(classifyModelProbeOutcome(404, '{"error":{"message":"model not found"}}'), 'unsupported');
+  assert.equal(classifyModelProbeOutcome(410, ''), 'unsupported');
+  assert.equal(
+    classifyModelProbeOutcome(400, '{"error":{"message":"The model has been decommissioned"}}'),
+    'unsupported'
+  );
+  assert.equal(classifyModelProbeOutcome(401, '{"error":{"message":"invalid api key"}}'), 'unknown');
+  assert.equal(classifyModelProbeOutcome(429, '{"error":{"message":"rate limit"}}'), 'unknown');
+  assert.equal(classifyModelProbeOutcome(503, 'upstream unavailable'), 'unknown');
 });
