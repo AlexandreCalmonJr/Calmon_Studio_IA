@@ -363,8 +363,11 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
       setFeedbackMap((prev) => ({
         ...prev,
         [item.provider]: {
-          tone: 'success',
-          text: `${item.short_label} salvo com criptografia AES-256-GCM e selado no Cookie HttpOnly da sessão.`,
+          tone: updated.model_probe_warning ? 'info' : 'success',
+          text:
+            updated.model_probe_warning
+              ? `${item.short_label} salvo, mas ${updated.model_probe_warning}`
+              : `${item.short_label} salvo com criptografia AES-256-GCM e selado no Cookie HttpOnly da sessão.`,
         },
       }));
     } catch (err) {

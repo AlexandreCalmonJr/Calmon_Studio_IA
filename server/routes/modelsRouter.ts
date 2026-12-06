@@ -57,6 +57,7 @@ import {
   inferExternalProviderFromModel,
   maskApiKey,
   normalizeProviderId,
+  probeProviderModelSupport,
   testExternalProviderConnection,
   testGeminiServerConnection,
   validateProviderBaseUrl,
@@ -479,7 +480,7 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
     res.json(buildSessionProviderKeysPayload(req, store, ownerUserId));
   });
 
-  router.put('/settings/provider-keys/:provider', requireAuth, (req: Request, res: Response) => {
+  router.put('/settings/provider-keys/:provider', requireAuth, async (req: Request, res: Response) => {
     const ownerUserId = getOwnerUserId(req);
     const providerId = normalizeProviderId(String(req.params.provider || ''));
     if (!providerId) {
@@ -513,6 +514,42 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
       return;
     }
 
+    // F2.2 — smoke test curto do modelo default. Só recusamos quando o provedor
+    // declara explicitamente que o modelo não existe/foi descontinuado; timeout
+    // ou instabilidade viram aviso para não bloquear uma chave válida.
+    const storedModel = String(existing?.default_model || '').trim();
+    let modelProbeWarning: string | null = null;
+    if (defaultModel && defaultModel !== storedModel) {
+      let effectiveKey = rawKey;
+      if (!effectiveKey && existing) {
+        try {
+          effectiveKey = decryptProviderSecret(existing.encrypted_api_key);
+        } catch {
+          effectiveKey = '';
+        }
+      }
+      if (effectiveKey) {
+        const probe = await probeProviderModelSupport({
+          provider: providerId,
+          apiKey: effectiveKey,
+          baseUrl: urlCheck.normalizedUrl,
+          model: defaultModel,
+          timeoutMs: 5000,
+        });
+        if (probe.verdict === 'unsupported') {
+          res.status(422).json({
+            detail: `O modelo "${defaultModel}" não está disponível em ${meta.shortLabel}. Escolha outro modelo e salve novamente.`,
+            code: 'model_not_supported',
+            probe,
+          });
+          return;
+        }
+        if (probe.verdict === 'unknown') {
+          modelProbeWarning = `Não foi possível confirmar o modelo "${defaultModel}" agora (${probe.message}). A chave foi salva; valide novamente em Testar conexão.`;
+        }
+      }
+    }
+
     try {
       store.upsertProviderVaultKey({
         key_id: keyId,
@@ -532,7 +569,10 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
       if (typeof req.body?.daily_token_limit === 'number' && Number.isFinite(req.body.daily_token_limit)) {
         setKeyDailyTokenLimit(keyId, req.body.daily_token_limit);
       }
-      res.json(buildSessionProviderKeysPayload(req, store, ownerUserId));
+      res.json({
+        ...buildSessionProviderKeysPayload(req, store, ownerUserId),
+        ...(modelProbeWarning ? { model_probe_warning: modelProbeWarning } : {}),
+      });
     } catch (err: any) {
       res.status(400).json({ detail: err?.message || 'Não foi possível salvar a chave de API.' });
     }

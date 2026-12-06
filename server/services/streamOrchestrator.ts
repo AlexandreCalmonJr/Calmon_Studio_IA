@@ -990,6 +990,12 @@ export async function runChatStream(params: {
     const errMessage = redactSecrets(
       err instanceof Error ? err.message : 'Falha na comunicação com o provedor de IA.',
     );
+    // O detalhe técnico (ex.: nome de variável de ambiente) fica em log e no
+    // run durável; a bolha do chat recebe apenas uma mensagem acionável.
+    console.error('[StreamOrchestrator] Inferência interrompida:', errMessage);
+    const friendlyError = /GEMINI_API_KEY|API[_ -]?KEY|não configurad|chave/i.test(errMessage)
+      ? 'Não foi possível falar com o provedor de IA. Verifique a chave em Configurações > Chaves de API.'
+      : 'Não foi possível concluir a resposta agora. Tente novamente em instantes.';
     const errStep = durableRuns.recordStep({
       runId: durableRun.id,
       stepIndex: 3,
@@ -1009,7 +1015,7 @@ export async function runChatStream(params: {
       type: 'error',
       run_id: durableRun.id,
       code: 'provider_unavailable',
-      error: errMessage,
+      error: friendlyError,
     });
     res.end();
   }

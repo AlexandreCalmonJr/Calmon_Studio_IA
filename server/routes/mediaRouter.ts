@@ -23,9 +23,108 @@ import {
   startStudioVideoJob,
 } from '../media/mediaEngine.ts';
 import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
+import {
+  isGeminiImageModelName,
+  isGeminiVideoModelName,
+  supportsCapability,
+} from '../providers/modelCapabilities.ts';
 import { isYouTubePlaybackBlocked, resolveYouTubeTrack } from '../media/musicResolver.ts';
 import { searchDeezerPreviews } from '../media/musicPreview.ts';
 import { redactSecrets } from '../security/redaction.ts';
+
+type MediaFailureCode =
+  | 'provider_timeout'
+  | 'image_provider_missing'
+  | 'video_provider_missing'
+  | 'model_not_image_capable'
+  | 'model_not_video_capable'
+  | 'content_blocked'
+  | 'api_error';
+
+export function mapMediaFailure(err: unknown, kind: 'image' | 'video'): {
+  status: number;
+  code: MediaFailureCode;
+  error: string;
+} {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const providerWord = kind === 'image' ? 'imagem' : 'vídeo';
+  const modelCode: MediaFailureCode =
+    kind === 'image' ? 'model_not_image_capable' : 'model_not_video_capable';
+
+  if (/timeout|timed out|tempo limite|abort|ETIMEDOUT|ECONNRESET|fetch failed/i.test(raw)) {
+    return {
+      status: 504,
+      code: 'provider_timeout',
+      error: `O provedor demorou demais para gerar o ${providerWord}. Tente novamente ou escolha outro modelo.`,
+    };
+  }
+  if (/não configurada|não configurado|api[_ -]?key|configur(e|ada|ado)/i.test(raw)) {
+    return {
+      status: 422,
+      code: kind === 'image' ? 'image_provider_missing' : 'video_provider_missing',
+      error:
+        kind === 'image'
+          ? 'Nenhum provedor com suporte a imagem está configurado. Adicione uma chave de imagem em Configurações > Chaves de API (ou GEMINI_API_KEY no servidor).'
+          : 'Nenhum provedor com suporte a vídeo está configurado. Adicione uma chave de vídeo em Configurações > Chaves de API (ou GEMINI_API_KEY no servidor).',
+    };
+  }
+  if (/404|not found|does not exist|unsupported|não gera|not supported|invalid model/i.test(raw)) {
+    return {
+      status: 422,
+      code: modelCode,
+      error:
+        kind === 'image'
+          ? 'O modelo escolhido não gera imagens. Selecione um modelo de imagem na lista.'
+          : 'O modelo escolhido não gera vídeos. Selecione um modelo de vídeo na lista.',
+    };
+  }
+  if (/safety|blocked|policy|content filter/i.test(raw)) {
+    return {
+      status: 422,
+      code: 'content_blocked',
+      error: 'O pedido foi bloqueado pela política de conteúdo do provedor. Ajuste a descrição e tente novamente.',
+    };
+  }
+  return {
+    status: 502,
+    code: 'api_error',
+    error: `Não foi possível gerar o ${providerWord} agora. Tente novamente em instantes.`,
+  };
+}
+
+export function imageRouteIsViable(input: {
+  requestedModel: string;
+  hasGeminiKey: boolean;
+  externalCredentialModel: string | null;
+}): boolean {
+  const { requestedModel, hasGeminiKey, externalCredentialModel } = input;
+  if (!requestedModel) {
+    return (
+      hasGeminiKey ||
+      Boolean(externalCredentialModel && supportsCapability(externalCredentialModel, 'image'))
+    );
+  }
+  if (isGeminiImageModelName(requestedModel)) return hasGeminiKey;
+  if (!supportsCapability(requestedModel, 'image')) return false;
+  return Boolean(externalCredentialModel && !isGeminiImageModelName(externalCredentialModel));
+}
+
+export function videoRouteIsViable(input: {
+  requestedModel: string;
+  hasGeminiKey: boolean;
+  externalCredentialModel: string | null;
+}): boolean {
+  const { requestedModel, hasGeminiKey, externalCredentialModel } = input;
+  if (!requestedModel) {
+    return (
+      hasGeminiKey ||
+      Boolean(externalCredentialModel && supportsCapability(externalCredentialModel, 'video'))
+    );
+  }
+  if (isGeminiVideoModelName(requestedModel)) return hasGeminiKey;
+  if (!supportsCapability(requestedModel, 'video')) return false;
+  return Boolean(externalCredentialModel && !isGeminiVideoModelName(externalCredentialModel));
+}
 
 export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Router {
   const router = express.Router();
@@ -173,19 +272,45 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
   });
 
   router.post('/media/images', requireAuth, async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      prompt?: string;
+      model?: string;
+      aspectRatio?: '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
+      imageSize?: '1K' | '2K' | '4K';
+      referenceImageBase64?: string;
+      referenceMimeType?: string;
+    };
+    const ownerUserId = getOwnerUserId(req);
+    const requestedModel = String(body.model || '').trim();
+    const externalCredential = store
+      ? resolveExternalCredentialForRequest(req, store, ownerUserId, requestedModel || undefined)
+      : null;
+    const hasGeminiKey = isGeminiApiConfigured();
+
+    if (requestedModel && !supportsCapability(requestedModel, 'image')) {
+      res.status(422).json({
+        error: `O modelo "${requestedModel}" não gera imagens. Escolha um modelo de imagem na lista.`,
+        code: 'model_not_image_capable' satisfies MediaFailureCode,
+      });
+      return;
+    }
+
+    if (
+      !imageRouteIsViable({
+        requestedModel,
+        hasGeminiKey,
+        externalCredentialModel: externalCredential?.model || null,
+      })
+    ) {
+      res.status(422).json({
+        error:
+          'Nenhum provedor com suporte a imagem está configurado. Adicione uma chave de imagem em Configurações > Chaves de API (ou GEMINI_API_KEY no servidor).',
+        code: 'image_provider_missing' satisfies MediaFailureCode,
+      });
+      return;
+    }
+
     try {
-      const body = (req.body || {}) as {
-        prompt?: string;
-        model?: string;
-        aspectRatio?: '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
-        imageSize?: '1K' | '2K' | '4K';
-        referenceImageBase64?: string;
-        referenceMimeType?: string;
-      };
-      const ownerUserId = getOwnerUserId(req);
-      const externalCredential = store
-        ? resolveExternalCredentialForRequest(req, store, ownerUserId, body.model)
-        : null;
       const asset = await generateStudioImage({
         prompt: String(body.prompt || ''),
         model: body.model,
@@ -205,28 +330,53 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error('[MediaRouter] Falha ao gerar imagem:', redactSecrets(msg));
-      res.status(400).json({
-        error: 'Falha ao gerar imagem.',
-      });
+      const failure = mapMediaFailure(err, 'image');
+      res.status(failure.status).json({ error: failure.error, code: failure.code });
     }
   });
 
   router.post('/media/videos', requireAuth, (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      prompt?: string;
+      model?: string;
+      aspectRatio?: '16:9' | '9:16';
+      duration?: '5s' | '8s' | '10s';
+      resolution?: '720p' | '1080p';
+      referenceImageBase64?: string;
+      referenceMimeType?: string;
+      previousInteractionId?: string;
+    };
+    const ownerUserId = getOwnerUserId(req);
+    const requestedModel = String(body.model || '').trim();
+    const externalCredential = store
+      ? resolveExternalCredentialForRequest(req, store, ownerUserId, requestedModel || undefined)
+      : null;
+    const hasGeminiKey = isGeminiApiConfigured();
+
+    if (requestedModel && !supportsCapability(requestedModel, 'video')) {
+      res.status(422).json({
+        error: `O modelo "${requestedModel}" não gera vídeos. Escolha um modelo de vídeo na lista.`,
+        code: 'model_not_video_capable' satisfies MediaFailureCode,
+      });
+      return;
+    }
+
+    if (
+      !videoRouteIsViable({
+        requestedModel,
+        hasGeminiKey,
+        externalCredentialModel: externalCredential?.model || null,
+      })
+    ) {
+      res.status(422).json({
+        error:
+          'Nenhum provedor com suporte a vídeo está configurado. Adicione uma chave de vídeo em Configurações > Chaves de API (ou GEMINI_API_KEY no servidor).',
+        code: 'video_provider_missing' satisfies MediaFailureCode,
+      });
+      return;
+    }
+
     try {
-      const body = (req.body || {}) as {
-        prompt?: string;
-        model?: string;
-        aspectRatio?: '16:9' | '9:16';
-        duration?: '5s' | '8s' | '10s';
-        resolution?: '720p' | '1080p';
-        referenceImageBase64?: string;
-        referenceMimeType?: string;
-        previousInteractionId?: string;
-      };
-      const ownerUserId = getOwnerUserId(req);
-      const externalCredential = store
-        ? resolveExternalCredentialForRequest(req, store, ownerUserId, body.model)
-        : null;
       const job = startStudioVideoJob(serverState.videoJobStore, {
         prompt: String(body.prompt || ''),
         model: body.model,
@@ -253,9 +403,8 @@ export function createMediaRouter(deps?: { store?: LocalSqliteBrainStore }): Rou
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error('[MediaRouter] Falha ao gerar vídeo:', redactSecrets(msg));
-      res.status(400).json({
-        error: 'Não foi possível iniciar a geração de vídeo.',
-      });
+      const failure = mapMediaFailure(err, 'video');
+      res.status(failure.status).json({ error: failure.error, code: failure.code });
     }
   });
 

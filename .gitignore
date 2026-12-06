@@ -25,3 +25,7 @@ test-results/
 models/*.onnx
 models/*.bin
 
+
+# Runtime local do cerebro (SQLite WAL/SHM) - nunca versionar
+.jarvis-brain/
+

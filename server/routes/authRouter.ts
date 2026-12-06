@@ -171,6 +171,7 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
 
   // Safe public profile selector cards (no credentials or PII exposed)
   router.get('/auth/profiles', (_req: Request, res: Response) => {
+    const seen = new Set<string>();
     const cards = Array.from(users.values())
       .filter((u) => u.is_active && !u.username.startsWith('fb_'))
       .map((u) => {
@@ -183,6 +184,15 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
           role: u.role,
           avatar_icon: prof?.avatarIcon || u.display_name.slice(0, 1).toUpperCase(),
         };
+      })
+      // Contas de teste/household podem compartilhar o mesmo nome de exibição.
+      // O seletor "Quem está usando?" fica ilegível com cards duplicados, então
+      // mantemos apenas o primeiro card por nome + perfil de acesso.
+      .filter((card) => {
+        const key = `${String(card.display_name || '').trim().toLowerCase()}::${card.role}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
       });
     res.json({ profiles: cards });
   });

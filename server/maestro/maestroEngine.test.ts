@@ -126,3 +126,144 @@ test('extractScheduledHourMinute e shouldCronRuleFireNow avaliam HH:MM sem repet
   assert.equal(shouldCronRuleFireNow('Lembrete diário 08:35', ranEarlierSameDay, targetNow), false);
   assert.equal(shouldCronRuleFireNow('Lembrete diário 08:35', ranYesterday, targetNow), true);
 });
+
+/**
+ * Golden set de roteamento (F4.1).
+ *
+ * Cada linha fixa o domínio esperado para uma frase real de usuário. O objetivo
+ * é impedir regressões silenciosas: uma pergunta geral não pode cair em um
+ * especialista operacional, e um pedido explícito não pode perder o domínio.
+ */
+test('golden set: frases reais roteiam para o domínio e a ação corretos', () => {
+  const cases: Array<{
+    prompt: string;
+    domain: string;
+    actionKind: string;
+    explicitIncludes?: string[];
+    explicitExcludes?: string[];
+    requiresApproval?: boolean;
+  }> = [
+    { prompt: 'O que é o padrão WAL do SQLite?', domain: 'maestro', actionKind: 'chat' },
+    { prompt: 'Qual é a capital do Brasil?', domain: 'maestro', actionKind: 'chat' },
+    { prompt: 'Explique índices B-tree em bancos de dados', domain: 'maestro', actionKind: 'chat' },
+    { prompt: 'Como otimizar uma consulta SQL lenta?', domain: 'maestro', actionKind: 'chat' },
+    { prompt: 'Bom dia, tudo bem?', domain: 'maestro', actionKind: 'chat' },
+    { prompt: 'Monte um dashboard de vendas no Excel', domain: 'dados_excel', actionKind: 'excel_dashboard' },
+    { prompt: 'Crie uma planilha de despesas pessoais', domain: 'dados_excel', actionKind: 'excel_dashboard' },
+    { prompt: 'Me ensine matemática básica', domain: 'professor', actionKind: 'professor' },
+    { prompt: 'Como está o dólar hoje?', domain: 'economia', actionKind: 'economia' },
+    {
+      prompt: 'Pesquise artigos científicos sobre IA',
+      domain: 'ciencia',
+      actionKind: 'ciencia',
+      explicitExcludes: ['design'],
+    },
+    {
+      prompt: 'Quais os benefícios de dormir bem?',
+      domain: 'saude',
+      actionKind: 'saude',
+    },
+    { prompt: 'Toca uma música no Spotify', domain: 'midia', actionKind: 'alexa_midia' },
+    { prompt: 'Coloque um lembrete para amanhã às 9h', domain: 'produtividade', actionKind: 'alexa_lista' },
+    { prompt: 'Qual a previsão do tempo para amanhã?', domain: 'pesquisa', actionKind: 'clima' },
+    { prompt: 'Acenda a luz da sala', domain: 'iot_casa', actionKind: 'iot_casa' },
+    {
+      prompt: 'Cria uma automação: todo dia às 7h toca minha playlist',
+      domain: 'alexa_rotinas',
+      actionKind: 'automacao_rascunho',
+      requiresApproval: true,
+    },
+    {
+      prompt: 'Atualizar driver de vídeo e Windows Update',
+      domain: 'ti_sistema',
+      actionKind: 'ti_sistema',
+      requiresApproval: true,
+    },
+    {
+      prompt: 'Gere uma imagem de um gato',
+      domain: 'midia',
+      actionKind: 'gerar_midia',
+      explicitIncludes: ['midia'],
+    },
+    { prompt: 'Abrir o navegador', domain: 'alexa_rotinas', actionKind: 'alexa_app' },
+    { prompt: 'Quanto é 15% de 200?', domain: 'alexa_rotinas', actionKind: 'alexa_calculo' },
+    { prompt: 'Inicie um timer de 25 minutos', domain: 'produtividade', actionKind: 'alexa_timer' },
+    {
+      prompt: 'Chama o agente de arquitetura e segurança',
+      domain: 'maestro',
+      actionKind: 'chat',
+      explicitIncludes: ['arquitetura', 'seguranca'],
+      explicitExcludes: ['design'],
+    },
+    { prompt: 'Como funciona o protocolo HTTP/2?', domain: 'maestro', actionKind: 'chat' },
+    { prompt: 'Qual a diferença entre TCP e UDP?', domain: 'maestro', actionKind: 'chat' },
+    { prompt: 'Escreva um poema sobre o mar', domain: 'maestro', actionKind: 'chat' },
+    { prompt: 'Resuma este texto em três linhas', domain: 'maestro', actionKind: 'chat' },
+    { prompt: 'Qual a melhor dieta para ganhar massa?', domain: 'saude', actionKind: 'saude' },
+    { prompt: 'Quais os sintomas de desidratação?', domain: 'saude', actionKind: 'saude' },
+    {
+      prompt: 'Gere um vídeo de ondas',
+      domain: 'midia',
+      actionKind: 'gerar_midia',
+      explicitIncludes: ['midia'],
+    },
+    { prompt: 'Calcule a raiz quadrada de 144', domain: 'alexa_rotinas', actionKind: 'alexa_calculo' },
+    { prompt: 'Converta 10 km para milhas', domain: 'alexa_rotinas', actionKind: 'alexa_calculo' },
+    { prompt: 'Adicione leite na lista de compras', domain: 'produtividade', actionKind: 'alexa_lista' },
+    { prompt: 'Pausa a música', domain: 'midia', actionKind: 'alexa_midia' },
+    { prompt: 'Aumentar o volume', domain: 'alexa_rotinas', actionKind: 'alexa_volume' },
+    { prompt: 'Acender a lâmpada da cozinha', domain: 'iot_casa', actionKind: 'iot_casa' },
+    { prompt: 'Pesquise notícias de tecnologia hoje', domain: 'pesquisa', actionKind: 'noticias_voz' },
+    {
+      prompt: 'Criar uma pasta chamada Projetos',
+      domain: 'arquitetura',
+      actionKind: 'criar_workspace',
+      explicitIncludes: ['arquitetura'],
+    },
+    {
+      prompt: 'Chama o designer para revisar a interface',
+      domain: 'maestro',
+      actionKind: 'chat',
+      explicitIncludes: ['design'],
+    },
+    { prompt: 'Quero um resumo do artigo sobre IA', domain: 'ciencia', actionKind: 'ciencia' },
+    { prompt: 'Me lembre de ligar para a mãe', domain: 'produtividade', actionKind: 'alexa_lista' },
+    { prompt: 'Abrir o Spotify', domain: 'midia', actionKind: 'alexa_midia' },
+    { prompt: 'Tocar uma música relaxante', domain: 'midia', actionKind: 'alexa_midia' },
+    { prompt: 'Qual a cotação do Bitcoin?', domain: 'economia', actionKind: 'economia' },
+    {
+      prompt: 'Crie um slide sobre sustentabilidade',
+      domain: 'maestro',
+      actionKind: 'chat',
+      explicitIncludes: ['documentos'],
+    },
+    {
+      prompt: 'Revise meu código Python',
+      domain: 'coding',
+      actionKind: 'chat',
+      explicitIncludes: ['coding'],
+    },
+    {
+      prompt: 'Quero ajuda com segurança de senhas',
+      domain: 'maestro',
+      actionKind: 'chat',
+      explicitIncludes: ['seguranca'],
+    },
+    { prompt: 'Qual o preço do dólar?', domain: 'economia', actionKind: 'economia' },
+  ];
+
+  for (const item of cases) {
+    const decision = routeMaestroCommand(item.prompt);
+    assert.equal(decision.domain, item.domain, `domínio de "${item.prompt}"`);
+    assert.equal(decision.actionKind, item.actionKind, `ação de "${item.prompt}"`);
+    for (const role of item.explicitIncludes ?? []) {
+      assert.ok(decision.explicitAgents.includes(role), `"${item.prompt}" deve convocar ${role}`);
+    }
+    for (const role of item.explicitExcludes ?? []) {
+      assert.ok(!decision.explicitAgents.includes(role), `"${item.prompt}" não deve convocar ${role}`);
+    }
+    if (typeof item.requiresApproval === 'boolean') {
+      assert.equal(decision.requiresApproval, item.requiresApproval, `aprovação de "${item.prompt}"`);
+    }
+  }
+});

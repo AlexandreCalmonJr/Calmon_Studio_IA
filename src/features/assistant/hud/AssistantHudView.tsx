@@ -25,6 +25,8 @@ import {
   Plus,
   Trash2,
   Undo2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { detectWakeWord } from '../../../services/voice/voiceCompanion';
 import { useFocusTrap } from '../../../shared/common/useFocusTrap';
@@ -229,6 +231,27 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     typeof navigator !== 'undefined' && !navigator.onLine ? 'OFFLINE' : 'IDLE'
   );
   const [ledStyle, setLedStyle] = useState<LedRingStyle>(() => getStoredLedRingStyle());
+  const [hudDensity, setHudDensity] = useState<'focus' | 'full'>(() => {
+    try {
+      return localStorage.getItem(getAccountStorageKey('calmon_hud_density')) === 'full'
+        ? 'full'
+        : 'focus';
+    } catch {
+      return 'focus';
+    }
+  });
+  const isFocusMode = hudDensity === 'focus';
+  const toggleHudDensity = () => {
+    setHudDensity((prev) => {
+      const next = prev === 'focus' ? 'full' : 'focus';
+      try {
+        localStorage.setItem(getAccountStorageKey('calmon_hud_density'), next);
+      } catch {
+        // preferência é só conforto visual; falha de storage não bloqueia o HUD
+      }
+      return next;
+    });
+  };
   const [audioLevel, setAudioLevel] = useState(0);
   const [micActive, setMicActive] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -1180,7 +1203,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   }, [isOnline, micActive, stopAudioMonitor, stopSpeaking, toggleMic]);
 
   return (
-    <section className="calmon-hud-root" aria-label={`Modo Assistente ${assistantName}`}>
+    <section
+      className="calmon-hud-root"
+      data-hud-density={hudDensity}
+      aria-label={`Modo Assistente ${assistantName}`}
+    >
       {/* Barra Superior HUD */}
       <header className="calmon-hud-topbar">
         <div className="calmon-hud-brand">
@@ -1190,7 +1217,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           </span>
         </div>
 
-        <div className="calmon-hud-health-strip">
+        <div className="calmon-hud-health-strip" style={{ display: isFocusMode ? 'none' : undefined }}>
           <span className="calmon-hud-health-item">
             {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
             <span>Internet: {isOnline ? 'Conectada' : 'Offline'}</span>
@@ -1286,6 +1313,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
+            style={{ display: isFocusMode ? 'none' : undefined }}
             onClick={() =>
               void speakHudText(
                 `Olá! Sou o ${assistantName}. Esta é uma amostra da minha voz unificada no modo Assistente.`
@@ -1300,6 +1328,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
+            style={{ display: isFocusMode ? 'none' : undefined }}
             onClick={() => {
               primeAudioPlayback();
               readAllCards();
@@ -1315,6 +1344,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             value={ledStyle}
             onChange={(e) => handleLedChange(e.target.value as LedRingStyle)}
             className="calmon-hud-select"
+            style={{ display: isFocusMode ? 'none' : undefined }}
           >
             {LED_RING_STYLE_OPTIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>
@@ -1322,6 +1352,17 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={toggleHudDensity}
+            aria-expanded={!isFocusMode}
+            title={isFocusMode ? 'Mostrar telemetria, atalhos e cartões' : 'Voltar ao modo foco'}
+          >
+            {isFocusMode ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            <span>{isFocusMode ? 'Mais' : 'Menos'}</span>
+          </button>
 
           <button
             type="button"
@@ -1336,7 +1377,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       </header>
 
       {/* Corpo Principal HUD (Laterais discretas + Núcleo Central) */}
-      <div className="calmon-hud-stage">
+      <div className={`calmon-hud-stage${isFocusMode ? ' is-focus' : ''}`}>
+        {!isFocusMode && (
         <aside className="calmon-hud-sidepanel hide-mobile" aria-label="Telemetria rápida">
           <div className="calmon-hud-sidecard">
             <div className="calmon-hud-sidetitle">
@@ -1364,9 +1406,16 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 type="button"
                 className="btn btn-sm badge-warning"
                 onClick={() => onSwitchToStudio('approvals')}
-                style={{ width: '100%', marginTop: '8px' }}
+                title={`${pendingApprovalsCount} autorização(ões) pendente(s)`}
+                style={{
+                  width: '100%',
+                  marginTop: '8px',
+                  whiteSpace: 'normal',
+                  lineHeight: 1.25,
+                  overflowWrap: 'anywhere',
+                }}
               >
-                {pendingApprovalsCount} autorização(ões) pendente(s)
+                {pendingApprovalsCount} pendente{pendingApprovalsCount === 1 ? '' : 's'}
               </button>
             )}
           </div>
@@ -1495,6 +1544,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             </div>
           </div>
         </aside>
+        )}
 
         <main className="calmon-hud-center">
           <div
@@ -1539,6 +1589,37 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               </span>
             </div>
           </div>
+
+          {isFocusMode && (
+            <div className="calmon-hud-focus-actions" aria-label="Ações rápidas">
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() => void runDemoOrLivePrompt('Bom dia, resumo do dia')}
+              >
+                <Sparkles size={12} /> Resumo do dia
+              </button>
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() => void runDemoOrLivePrompt('Quais as notícias de hoje?')}
+              >
+                <Music2 size={12} /> Ouvir notícias
+              </button>
+              <button
+                type="button"
+                className="calmon-hud-chip"
+                onClick={() => void runDemoOrLivePrompt('toca lofi para estudar')}
+              >
+                🎵 Tocar lofi
+              </button>
+              {cardStage.dockedCards.length > 0 && (
+                <button type="button" className="calmon-hud-chip" onClick={toggleHudDensity}>
+                  {cardStage.dockedCards.length} cartão(ões) guardado(s)
+                </button>
+              )}
+            </div>
+          )}
 
           {musicTrack && (
             <MusicPlayerCard
@@ -1964,6 +2045,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           </div>
         </main>
 
+        {!isFocusMode && (
         <aside className="calmon-hud-sidepanel hide-mobile" aria-label="Atalhos de conhecimento">
           <div className="calmon-hud-sidecard">
             <div className="calmon-hud-sidetitle">
@@ -2108,6 +2190,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             </div>
           </div>
         </aside>
+        )}
       </div>
 
       {(showPinSetup || pinVaultLocked) && (
@@ -2187,7 +2270,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         </div>
       )}
 
-      {cardStage.dockedCards.length > 0 && (
+      {!isFocusMode && cardStage.dockedCards.length > 0 && (
         <div className="calmon-hud-docked-grid" aria-label="Cartões ativos">
           {cardStage.dockedCards.map((card) => (
             <div

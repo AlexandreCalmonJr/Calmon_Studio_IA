@@ -364,6 +364,8 @@ export interface SessionProviderKeysResponse {
   gemini_server_managed: boolean;
   gemini_health?: GeminiServerHealthRecord | null;
   providers: SessionProviderKeyRecord[];
+  /** Aviso quando o smoke test do modelo default não pôde ser concluído (F2.2). */
+  model_probe_warning?: string;
 }
 
 export interface ConfiguredProvidersHealthResponse {

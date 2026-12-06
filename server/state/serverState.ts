@@ -15,6 +15,7 @@ import {
   isValidAgentRoleSlug,
   normalizeAgentRoleSlug,
 } from '../../src/services/agents/agentCoreEngine.ts';
+import { pickFallbackAgent, isMasterAgentRole } from '../agents/agentFallback.ts';
 import {
   type ModulePackDefinition,
 } from '../../src/services/store/modulePackEngine.ts';
@@ -1434,7 +1435,7 @@ export function detectInvokedAgent(prompt: string, sessionId?: string): AgentSer
     }
   }
   for (const ag of serverState.agentsList) {
-    if (ag.role === 'calmon_master') continue;
+    if (isMasterAgentRole(ag.role)) continue;
     const pname = (ag.proper_name || '').trim();
     if (pname.length >= 3) {
       const rx = new RegExp(`\\b${pname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
@@ -1446,7 +1447,7 @@ export function detectInvokedAgent(prompt: string, sessionId?: string): AgentSer
     const bySession = serverState.agentsList.find((a) => a.role === rawKey);
     if (bySession) return bySession;
   }
-  return serverState.agentsList[0];
+  return pickFallbackAgent(serverState.agentsList) ?? serverState.agentsList[0];
 }
 
 // ==================== AUTH & COOKIE HELPERS (delegados para ./state/authSessionManager.ts) ====================
