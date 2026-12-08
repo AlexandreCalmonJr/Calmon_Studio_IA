@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { getApiBase } from '../../services/api/client';
+import { apiFetch } from '../../services/chat/sessionTransport';
 import {
   checkAppUpdateNative,
   downloadAndInstallApkNative,
@@ -26,7 +27,9 @@ export const UpdateBanner: React.FC = () => {
           }
           return;
         }
-        const resp = await fetch(`${getApiBase()}/system/update-check`, { credentials: 'include' });
+        const resp = await apiFetch(`${getApiBase()}/system/check-release`, {
+          credentials: 'include',
+        });
         if (!resp.ok) return;
         const data = (await resp.json()) as {
           update_available?: boolean;

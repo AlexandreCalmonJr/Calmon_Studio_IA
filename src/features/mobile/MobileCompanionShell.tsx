@@ -56,6 +56,29 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
     });
   }, [deviceToken, pairedHost]);
 
+  // QR de pareamento gerado no HUD chega como /mobile-companion?code=XXXX-XXXX.
+  // Pré-preenche o código e abre o diálogo para o usuário só confirmar.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    if (!code) return;
+    const host = params.get('host');
+    if (host) setHostInput(host);
+    setCodeInput(code.trim());
+    if (!readMobileStorageSync('calmon_mobile_device_token')) {
+      setShowPairModal(true);
+    }
+    params.delete('code');
+    params.delete('host');
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}`
+    );
+  }, []);
+
   const flushMobileOfflineQueue = useCallback(async (host: string, token: string) => {
     try {
       const raw = await hydrateMobileStorageKey('calmon_mobile_offline_queue');

@@ -24,24 +24,10 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
 
   return (
     <header className={`calmon-page-header${variantClass}${className ? ` ${className}` : ''}`}>
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+      <div className="calmon-page-header__main">
+        <div className="calmon-page-header__heading">
           {icon && (
-            <span
-              aria-hidden="true"
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                background: 'var(--accent-soft)',
-                border: '1px solid var(--border-accent)',
-                color: 'var(--accent-light)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
+            <span aria-hidden="true" className="calmon-page-header__icon">
               {icon}
             </span>
           )}

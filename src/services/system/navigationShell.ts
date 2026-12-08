@@ -41,7 +41,8 @@ export type NavIconKey =
   | 'studios_hub'
   | 'learning'
   | 'settings'
-  | 'remote';
+  | 'remote'
+  | 'ops';
 
 export interface NavigationModuleItem {
   id: string;
@@ -428,6 +429,18 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
   },
 
   // Sistema & Loja
+  {
+    id: 'ops',
+    label: 'Central de Operações',
+    shortLabel: 'Operações',
+    description: 'Control Plane, automações, proatividade, métricas e conectores.',
+    groupId: 'system',
+    groupTitle: 'Sistema & Loja',
+    iconKey: 'ops',
+    color: '#ef4444',
+    isSimpleCore: false,
+    isUtility: true,
+  },
   {
     id: 'store',
     label: 'Loja Unificada',

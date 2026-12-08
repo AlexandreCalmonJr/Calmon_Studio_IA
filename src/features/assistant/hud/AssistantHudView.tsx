@@ -21,6 +21,7 @@ import {
   GraduationCap,
   Lock,
   Music2,
+  Newspaper,
   History,
   Plus,
   Trash2,
@@ -104,6 +105,11 @@ import {
   type AssistantSessionSummary,
 } from '../../../services/assistant/sessions/assistantSessions';
 import { drainAutomationOutbox } from '../../../services/assistant/automation/automationOutbox';
+import {
+  enqueueOfflinePrompt,
+  flushOfflineQueue as flushOfflineQueueService,
+  OFFLINE_QUEUE_STORAGE_KEY,
+} from '../../../services/assistant/offline/offlineQueue';
 
 export interface MaestroHudResponse {
   reply: string;
@@ -310,6 +316,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   >(null);
   const [controlAction, setControlAction] = useState<MaestroHudResponse['control'] | null>(null);
   const [pairingCodeBox, setPairingCodeBox] = useState<{ code: string; url: string } | null>(null);
+  const [pairingQrDataUrl, setPairingQrDataUrl] = useState('');
   const [folders, setFolders] = useState<NotebookFolder[]>([]);
   const [activeFolder, setActiveFolder] = useState<NotebookFolder | null>(null);
   const [pomodoroSeconds, setPomodoroSeconds] = useState(25 * 60);
@@ -373,57 +380,72 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const speechSessionRef = useRef<number>(0);
   const recognitionRef = useRef<{ stop?: () => void } | null>(null);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
+  const offlineFlushRef = useRef(false);
+
+  // Reenvia a fila offline respeitando a conta atual. Itens que falharem
+  // continuam salvos para a próxima tentativa (não descartamos dados).
+  const flushOfflineQueue = useCallback(async () => {
+    if (offlineFlushRef.current) return;
+    offlineFlushRef.current = true;
+    try {
+      const storageKey = getAccountStorageKey(OFFLINE_QUEUE_STORAGE_KEY);
+      const result = await flushOfflineQueueService({
+        storage: localStorage,
+        storageKey,
+        enqueue: async (entry) => {
+          const qRes = await apiFetch(`${API_BASE}/assistant/offline/queue`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entityType: 'nota', payload: entry }),
+          });
+          if (!qRes.ok) return null;
+          const qData = (await qRes.json()) as { item?: { id?: string } };
+          return qData.item?.id ?? null;
+        },
+        markSynced: async (ids) => {
+          await apiFetch(`${API_BASE}/assistant/offline/sync`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids }),
+          });
+        },
+      });
+      if (result.synced > 0) {
+        setLiveAssistantCaption(
+          `Conexão restabelecida. ${result.synced} item(ns) sincronizado(s) com o Cérebro.`
+        );
+      }
+    } catch {
+      // storage inválido ou indisponível: mantém a fila para depois
+    } finally {
+      offlineFlushRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNowClock(new Date()), 30_000);
     const handleOnline = () => {
       setIsOnline(true);
       setCoreState((prev) => (prev === 'OFFLINE' ? 'IDLE' : prev));
-      try {
-        const rawQueue = localStorage.getItem('calmon_offline_pending_queue');
-        const pending = rawQueue ? (JSON.parse(rawQueue) as Array<{ prompt: string; ts: number }>) : [];
-        if (pending.length > 0) {
-          void (async () => {
-            const syncedIds: string[] = [];
-            for (const entry of pending) {
-              const qRes = await apiFetch(`${API_BASE}/assistant/offline/queue`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ entityType: 'nota', payload: entry }),
-              });
-              if (qRes.ok) {
-                const qData = (await qRes.json()) as { item?: { id?: string } };
-                if (qData.item?.id) syncedIds.push(qData.item.id);
-              }
-            }
-            if (syncedIds.length > 0) {
-              await apiFetch(`${API_BASE}/assistant/offline/sync`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ids: syncedIds }),
-              });
-            }
-            localStorage.removeItem('calmon_offline_pending_queue');
-            setLiveAssistantCaption(`Conexão restabelecida. ${pending.length} item(ns) sincronizado(s) com o Cérebro.`);
-          })();
-        }
-      } catch {
-        // fallback silencioso
-      }
+      void flushOfflineQueue();
     };
     const handleOffline = () => {
       setIsOnline(false);
       setCoreState('OFFLINE');
     };
+    // Se o app abrir já online (ex.: recarregou depois de ficar offline),
+    // tenta escoar a fila pendente uma vez.
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      void flushOfflineQueue();
+    }
     window.addEventListener('online', handleOnline);
-    window.removeEventListener('offline', handleOffline);
     window.addEventListener('offline', handleOffline);
     return () => {
       clearInterval(timer);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [flushOfflineQueue]);
 
   const refreshAssistantSessions = useCallback(async () => {
     const list = await listAssistantSessions(30);
@@ -926,10 +948,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
       if (!isOnline) {
         try {
-          const rawQueue = localStorage.getItem('calmon_offline_pending_queue');
-          const pending = rawQueue ? (JSON.parse(rawQueue) as Array<{ prompt: string; ts: number }>) : [];
-          pending.push({ prompt: text, ts: Date.now() });
-          localStorage.setItem('calmon_offline_pending_queue', JSON.stringify(pending));
+          enqueueOfflinePrompt(
+            localStorage,
+            getAccountStorageKey(OFFLINE_QUEUE_STORAGE_KEY),
+            text
+          );
         } catch {
           // fallback silencioso
         }
@@ -1177,6 +1200,17 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   });
 
   useEffect(() => {
+    if (!showSessionPanel) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest('.calmon-hud-session-wrap')) return;
+      setShowSessionPanel(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [showSessionPanel]);
+
+  useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       const target = ev.target as HTMLElement | null;
       const isEditing =
@@ -1187,6 +1221,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           target.isContentEditable);
 
       if (ev.key === 'Escape') {
+        if (showSessionPanel) {
+          setShowSessionPanel(false);
+          return;
+        }
         stopSpeaking();
         if (micActive) stopAudioMonitor();
         setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
@@ -1200,7 +1238,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOnline, micActive, stopAudioMonitor, stopSpeaking, toggleMic]);
+  }, [isOnline, micActive, showSessionPanel, stopAudioMonitor, stopSpeaking, toggleMic]);
 
   return (
     <section
@@ -1472,6 +1510,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 onClick={() => {
                   setPomodoroSeconds(25 * 60);
                   setPomodoroRunning(true);
+                  setLiveAssistantCaption('Sessão Pomodoro de 25 minutos iniciada. Bom foco!');
                   setCardStage((prev) =>
                     stageCardToCenter(prev, {
                       id: `pomo_${Date.now()}`,
@@ -1547,18 +1586,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         )}
 
         <main className="calmon-hud-center">
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 10,
-              padding: '18px 24px',
-              borderRadius: 'var(--radius-xl)',
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border-color)',
-            }}
-          >
+          <div className="calmon-hud-avatar-stage">
             <button
               type="button"
               onClick={() => void toggleMic()}
@@ -1582,12 +1610,14 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 label={assistantName}
               />
             </button>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="ds-badge ds-badge--accent">CALMON CORE</span>
-              <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                {assistantName} · {getAssistantStateLabelPt(coreState)}
-              </span>
-            </div>
+            {!isFocusMode && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="ds-badge ds-badge--accent">CALMON CORE</span>
+                <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  {assistantName} · {getAssistantStateLabelPt(coreState)}
+                </span>
+              </div>
+            )}
           </div>
 
           {isFocusMode && (
@@ -1604,7 +1634,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 className="calmon-hud-chip"
                 onClick={() => void runDemoOrLivePrompt('Quais as notícias de hoje?')}
               >
-                <Music2 size={12} /> Ouvir notícias
+                <Newspaper size={12} /> Ouvir notícias
               </button>
               <button
                 type="button"
@@ -1670,7 +1700,9 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                       style={{
                         fontSize: '0.78rem',
                         fontWeight: 700,
-                        color: cardStage.spotlightCard.deltaText.startsWith('-') ? '#f87171' : '#34d399',
+                        color: cardStage.spotlightCard.deltaText.startsWith('-')
+                          ? 'var(--danger-text)'
+                          : 'var(--success-text)',
                       }}
                     >
                       {cardStage.spotlightCard.deltaText}
@@ -1730,8 +1762,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               {cardStage.spotlightCard.healthMetrics && cardStage.spotlightCard.healthMetrics.length > 0 && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px', marginBottom: '8px' }}>
                   {cardStage.spotlightCard.healthMetrics.map((m) => (
-                    <div key={m.label} style={{ padding: '6px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.7)' }}>
-                      <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{m.label}</div>
+                    <div key={m.label} style={{ padding: '6px', borderRadius: 'var(--radius-md)', background: 'var(--bg-tertiary)' }}>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{m.label}</div>
                       <div style={{ fontSize: '0.88rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{m.value}</div>
                     </div>
                   ))}
@@ -1804,7 +1836,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           )}
 
           {pendingApproval && (
-            <article className="calmon-hud-spotlight-card" style={{ marginBottom: '10px', borderColor: 'rgba(245, 158, 11, 0.5)' }}>
+            <article className="calmon-hud-spotlight-card" style={{ marginBottom: '10px', borderColor: 'var(--warning-color)' }}>
               <div className="calmon-hud-card-header">
                 <span className="calmon-hud-card-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                   <ShieldAlert size={13} />
@@ -1984,14 +2016,14 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               <div style={{ width: '100%', height: 130, marginBottom: '10px' }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={professorLesson.chartSeries}>
-                    <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} />
-                    <YAxis stroke="#94a3b8" fontSize={11} />
+                    <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
+                    <YAxis stroke="var(--text-muted)" fontSize={11} />
                     <Tooltip />
-                    <Bar dataKey="value" fill="#34d399" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="value" fill="var(--success-color)" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div style={{ borderTop: '1px solid rgba(148,163,184,0.2)', paddingTop: '8px' }}>
+              <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '8px' }}>
                 <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
                   {professorLesson.quiz.questionPt}
                 </div>
@@ -2006,8 +2038,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                         borderColor:
                           quizSelectedIdx === idx
                             ? idx === professorLesson.quiz.correctIndex
-                              ? '#34d399'
-                              : '#f87171'
+                              ? 'var(--success-color)'
+                              : 'var(--danger-color)'
                             : undefined,
                       }}
                       onClick={() => setQuizSelectedIdx(idx)}
@@ -2075,7 +2107,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                         width: 8,
                         height: 8,
                         borderRadius: '50%',
-                        background: f.color_hex || '#38bdf8',
+                        background: f.color_hex || 'var(--info-color)',
                       }}
                     />
                     <span>{f.name}</span>
@@ -2115,10 +2147,22 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                       ticket?: { code?: string; hostUrl?: string };
                     };
                     if (data.ticket?.code) {
-                      setPairingCodeBox({
-                        code: data.ticket.code,
-                        url: `${data.ticket.hostUrl || window.location.origin}/mobile-companion`,
-                      });
+                      const base = data.ticket.hostUrl || window.location.origin;
+                      const url = `${base}/mobile-companion?code=${encodeURIComponent(data.ticket.code)}`;
+                      setPairingCodeBox({ code: data.ticket.code, url });
+                      setPairingQrDataUrl('');
+                      // Import sob demanda: o gerador de QR só carrega quando
+                      // o usuário realmente pede o pareamento.
+                      void import('qrcode')
+                        .then((mod) =>
+                          mod.default.toDataURL(url, {
+                            width: 176,
+                            margin: 2,
+                            color: { dark: '#0b0d12', light: '#f8fafc' },
+                          })
+                        )
+                        .then((qr) => setPairingQrDataUrl(qr))
+                        .catch(() => setPairingQrDataUrl(''));
                     }
                   }
                 } catch {
@@ -2130,27 +2174,19 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             </button>
             {pairingCodeBox && (
               <div style={{ marginTop: '8px', fontSize: '0.78rem', color: 'var(--info-color)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <svg
-                  width="88"
-                  height="88"
-                  viewBox="0 0 11 11"
-                  style={{ background: '#fff', padding: '4px', borderRadius: '6px', alignSelf: 'center' }}
-                  aria-label="QR Code de pareamento"
-                >
-                  {Array.from({ length: 11 * 11 }, (_, idx) => {
-                    const x = idx % 11;
-                    const y = Math.floor(idx / 11);
-                    const isCorner = (x < 3 && y < 3) || (x > 7 && y < 3) || (x < 3 && y > 7);
-                    const hashBit = (pairingCodeBox.code.charCodeAt(idx % pairingCodeBox.code.length) + idx * 7) % 3 === 0;
-                    return isCorner || hashBit ? (
-                      <rect key={idx} x={x} y={y} width="1" height="1" fill="#0f172a" />
-                    ) : null;
-                  })}
-                </svg>
+                {pairingQrDataUrl ? (
+                  <img
+                    src={pairingQrDataUrl}
+                    width={88}
+                    height={88}
+                    alt={`QR Code de pareamento ${pairingCodeBox.code}`}
+                    style={{ borderRadius: 'var(--radius-sm)', alignSelf: 'center' }}
+                  />
+                ) : null}
                 <div>
                   Código: <strong>{pairingCodeBox.code}</strong>
                 </div>
-                <div style={{ wordBreak: 'break-all', color: '#94a3b8' }}>{pairingCodeBox.url}</div>
+                <div style={{ wordBreak: 'break-all', color: 'var(--text-muted)' }}>{pairingCodeBox.url}</div>
               </div>
             )}
           </div>
@@ -2246,12 +2282,12 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 </button>
               )}
             </div>
-            <p style={{ fontSize: '0.82rem', color: '#94a3b8', marginTop: 0 }}>
+            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 0 }}>
               {pinVaultLocked
                 ? 'Digite seu PIN numérico para desbloquear o assistente neste dispositivo.'
                 : 'Escolha um PIN de 4 a 12 dígitos. Ele fica isolado no cofre local e nunca vaza para prompts externos.'}
             </p>
-            {pinStatusMsg && <p style={{ fontSize: '0.8rem', color: '#f87171', margin: '0 0 8px' }}>{pinStatusMsg}</p>}
+            {pinStatusMsg && <p style={{ fontSize: '0.8rem', color: 'var(--danger-text)', margin: '0 0 8px' }}>{pinStatusMsg}</p>}
             <input
               type="password"
               inputMode="numeric"
@@ -2368,7 +2404,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           className={`calmon-hud-chip ${continuousWakeWord ? 'is-active' : ''}`}
           onClick={() => setContinuousWakeWord((w) => !w)}
           title={`Escuta contínua por "${assistantName}"`}
-          style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+          style={{
+            fontSize: '0.72rem',
+            padding: '4px 8px',
+            display: isFocusMode ? 'none' : undefined,
+          }}
         >
           {continuousWakeWord ? `Ouvindo "${assistantName}"` : 'Palavra-chave'}
         </button>

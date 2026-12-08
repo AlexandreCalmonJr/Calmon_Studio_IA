@@ -31,6 +31,7 @@ import { pathForTab, tabFromLocation, updateDocumentTitle } from './router';
 import { API_BASE } from './services/api/client';
 import { apiFetch } from './services/chat/sessionTransport';
 import { consumeAssistantStream } from './services/assistant/sessions/assistantStream';
+import { reportClientError } from './services/system/clientErrors';
 import {
   AssistantIdentityProvider,
   useAssistantIdentity,
@@ -196,6 +197,11 @@ const StudiosHubView = lazy(() =>
     default: m.StudiosHubView,
   }))
 );
+const OpsCenterView = lazy(() =>
+  import('./features/ops/OpsCenterView').then((m) => ({
+    default: m.OpsCenterView,
+  }))
+);
 
 /**
  * Telas que ocupam toda a área útil com layout e cabeçalho internos próprios.
@@ -238,6 +244,7 @@ const TAB_LABELS: Record<string, { section: string; title: string }> = {
   android_app: { section: 'Ecossistema', title: 'App Mobile Android' },
   brain_server: { section: 'Ecossistema', title: 'Cérebros & Servidor' },
   studios_hub: { section: 'Estúdios & Extensões', title: 'Hub de Estúdios' },
+  ops: { section: 'Sistema & Loja', title: 'Central de Operações' },
   not_found: { section: 'calmon', title: 'Página não encontrada' },
 };
 
@@ -264,6 +271,14 @@ class ModuleErrorBoundary extends React.Component<
 
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    void reportClientError({
+      source: 'react.boundary',
+      message: error.message || 'Falha ao renderizar módulo',
+      stack: error.stack,
+    });
   }
 
   render() {
@@ -351,6 +366,7 @@ const DashboardApp: React.FC = () => {
       workflows: 'studios:read',
       usage: 'system:read',
       store: 'skills:read',
+      ops: 'system:read',
     };
     return !required[tab] || hasPermission(required[tab]);
   };
@@ -1145,6 +1161,7 @@ const DashboardApp: React.FC = () => {
                   {activeTab === 'studios_hub' && (
                     <StudiosHubView onNavigate={navigate} canAccessTab={canAccessTab} />
                   )}
+                  {activeTab === 'ops' && <OpsCenterView />}
                 </Suspense>
               </ModuleErrorBoundary>
             </div>

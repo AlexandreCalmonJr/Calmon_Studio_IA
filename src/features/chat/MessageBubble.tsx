@@ -366,58 +366,25 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
   };
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        gap: '12px',
-        alignSelf: iscalmon ? 'flex-start' : 'flex-end',
-        maxWidth: iscalmon ? '94%' : '80%',
-        width: iscalmon ? '100%' : 'fit-content',
-        marginLeft: iscalmon ? '0' : 'auto',
-        animation: 'fadeIn 0.25s ease-out',
-      }}
-    >
+    <div className={`chat-message ${iscalmon ? 'chat-message--assistant' : 'chat-message--user'}`}>
       {iscalmon && (
-        <div style={{ flexShrink: 0, marginTop: '2px' }}>
+        <div className="chat-message__avatar chat-message__avatar--assistant">
           <MascotAvatar mascot={speakerMascot} size={32} />
         </div>
       )}
 
-      <div
-        style={{
-          flex: iscalmon ? 1 : 'initial',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: iscalmon ? 'flex-start' : 'flex-end',
-          width: iscalmon ? '100%' : 'fit-content',
-        }}
-      >
+      <div className="chat-message__content">
         {/* Meta Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '6px',
-            marginBottom: '6px',
-            fontSize: '0.74rem',
-            color: 'var(--text-muted)',
-            justifyContent: iscalmon ? 'flex-start' : 'flex-end',
-            width: '100%',
-          }}
-        >
+        <div className="chat-message__meta">
           {iscalmon ? (
             <>
-              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{speakerLabel}</span>
+              <span className="chat-message__speaker">{speakerLabel}</span>
               {task?.execution_mode && (
                 <>
                   <span>·</span>
                   <span
                     data-testid="message-execution-mode"
-                    style={{
-                      fontWeight: 700,
-                      color: task.execution_mode === 'LOCAL' ? '#4ade80' : '#60a5fa',
-                    }}
+                    className={`chat-message__execution-mode chat-message__execution-mode--${task.execution_mode.toLowerCase()}`}
                   >
                     {task.execution_mode}
                   </span>
@@ -428,7 +395,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   <span>·</span>
                   <span
                     data-testid="message-model-used"
-                    style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}
+                    className="chat-message__meta-chip chat-message__meta-chip--model"
                   >
                     {task.model_used}
                   </span>
@@ -439,7 +406,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   <span>·</span>
                   <span
                     data-testid="message-skills-count"
-                    style={{ color: 'var(--accent-light)', fontWeight: 500 }}
+                    className="chat-message__meta-chip chat-message__meta-chip--accent"
                     title={task.skills_used.map((s) => s.name).join(', ')}
                   >
                     {task.skills_used.length} {task.skills_used.length === 1 ? 'habilidade' : 'habilidades'}
@@ -473,9 +440,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   data-testid="save-to-brain-btn"
                   disabled={savingToBrain || savedToBrain}
                   onClick={handleSaveToBrain}
-                  className="btn btn-ghost btn-xs"
+                  className={`btn btn-ghost btn-xs ${savedToBrain ? 'chat-message__save-action--saved' : ''}`.trim()}
                   title="Destilar e salvar esta resposta no Segundo Cérebro"
-                  style={{ color: savedToBrain ? '#4ade80' : undefined }}
                 >
                   {savingToBrain ? (
                     <Loader2 size={12} className="animate-spin" />
@@ -492,67 +458,40 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
             <>
               <span className="tabular-nums">{message.timestamp}</span>
               <span>·</span>
-              <span style={{ fontWeight: 500, color: 'var(--text-secondary)' }}>Você</span>
+              <span className="chat-message__speaker chat-message__speaker--user">Você</span>
             </>
           )}
         </div>
 
         {/* Message Bubble Card */}
         <div
-          className={!iscalmon ? 'openbot-coral-bubble' : ''}
-          style={{
-            backgroundColor: iscalmon ? 'transparent' : 'var(--accent-color)',
-            color: iscalmon ? 'var(--text-primary)' : '#ffffff',
-            padding: iscalmon ? '2px 0 8px 0' : '11px 16px',
-            borderRadius: iscalmon ? '0' : '14px 14px 4px 14px',
-            width: iscalmon ? '100%' : 'fit-content',
-            maxWidth: '100%',
-          }}
+          className={`chat-message__bubble ${iscalmon ? 'chat-message__bubble--assistant' : 'chat-message__bubble--user'}`}
         >
           {/* Aviso explícito de fallback ou remapeamento de modelo (sempre visível fora da gaveta) */}
           {iscalmon && task && (task.fallback_occurred || task.routing_note) && (
             <div
               data-testid="message-fallback-notice"
               role="status"
-              style={{
-                marginBottom: '10px',
-                padding: '9px 13px',
-                borderRadius: '8px',
-                backgroundColor: task.fallback_occurred
-                  ? 'var(--warning-soft, rgba(245, 158, 11, 0.14))'
-                  : 'var(--accent-soft, rgba(59, 130, 246, 0.10))',
-                border: task.fallback_occurred
-                  ? '1px solid rgba(217, 119, 6, 0.45)'
-                  : '1px solid rgba(37, 99, 235, 0.30)',
-                borderLeft: task.fallback_occurred
-                  ? '3px solid #d97706'
-                  : '3px solid #2563eb',
-                color: 'var(--text-primary)',
-                fontSize: '0.79rem',
-                lineHeight: 1.5,
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '9px',
-              }}
+              className={`chat-message__notice ${task.fallback_occurred ? 'chat-message__notice--warning' : 'chat-message__notice--info'}`}
             >
               <AlertTriangle
                 size={15}
-                color={task.fallback_occurred ? '#d97706' : '#2563eb'}
-                style={{ flexShrink: 0, marginTop: '2px' }}
+                className="chat-message__notice-icon"
+                aria-hidden="true"
               />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <strong style={{ fontSize: '0.78rem', color: 'var(--text-primary)' }}>
+              <div className="chat-message__notice-content">
+                <strong className="chat-message__notice-title">
                   {task.fallback_occurred ? 'Fallback de modelo aplicado' : 'Nota de roteamento'}
                 </strong>
                 {task.requested_model &&
                   task.model_used &&
                   task.requested_model !== task.model_used &&
                   (!task.routing_note || !task.routing_note.includes('Solicitado:')) && (
-                    <span style={{ fontSize: '0.77rem', color: 'var(--text-primary)' }}>
+                    <span className="chat-message__notice-detail">
                       Solicitado: <code>{task.requested_model}</code> → Respondido por: <code>{task.model_used}</code>
                     </span>
                   )}
-                <span style={{ color: 'var(--text-secondary)' }}>
+                <span className="chat-message__notice-description">
                   {task.routing_note ||
                     `O modelo solicitado (${task.requested_model}) não estava disponível e a resposta foi atendida por ${task.model_used}.`}
                 </span>
@@ -569,169 +508,123 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               task.requested_model ||
               (task.skills_used && task.skills_used.length > 0) ||
               (task.plan_steps && task.plan_steps.length > 0)) && (
-              <div
-                style={{
-                  marginBottom: '12px',
-                  paddingBottom: '4px',
-                }}
-              >
+              <div className="chat-message__reasoning">
                 <button
                   type="button"
                   data-testid="toggle-reasoning-btn"
                   onClick={() => setShowReasoning(!showReasoning)}
-                  className="btn btn-ghost btn-xs"
-                  style={{
-                    color: 'var(--text-secondary)',
-                    padding: '4px 8px',
-                    border: '1px solid var(--border-subtle)',
-                  }}
+                  className="btn btn-ghost btn-xs chat-message__reasoning-toggle"
                 >
                   <Brain size={12} color="var(--accent-light)" />
                   <span>{showReasoning ? 'Ocultar raciocínio' : 'Ver raciocínio'}</span>
                   {typeof task.latency_ms === 'number' && task.latency_ms > 0 && (
-                    <span className="calmon-tabular tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      · {(task.latency_ms / 1000).toFixed(1)}s
-                    </span>
+                    <span className="calmon-tabular tabular-nums chat-message__meta-muted"
+                      >· {(task.latency_ms / 1000).toFixed(1)}s</span
+                    >
                   )}
                   {task.plan_steps && task.plan_steps.length > 0 && (
-                    <span className="calmon-tabular tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      · {task.plan_steps.length} etapas
-                    </span>
+                    <span className="calmon-tabular tabular-nums chat-message__meta-muted"
+                      >· {task.plan_steps.length} etapas</span
+                    >
                   )}
                   {showReasoning ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 </button>
 
                 {showReasoning && (
-                  <div
-                    data-testid="reasoning-drawer"
-                    style={{
-                      marginTop: '8px',
-                      padding: '12px 14px',
-                      borderRadius: 'var(--radius-md)',
-                      backgroundColor: 'var(--bg-secondary)',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                      fontSize: '0.77rem',
-                    }}
-                  >
+                  <div data-testid="reasoning-drawer" className="chat-message__drawer">
                     {(task.model_used || task.requested_model) && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', color: 'var(--text-secondary)' }}>
-                        <strong style={{ color: 'var(--text-primary)' }}>Modelo:</strong>
-                        <span style={{ fontFamily: 'var(--font-mono)' }}>{task.model_used || task.requested_model}</span>
+                      <div className="chat-message__drawer-row">
+                        <strong className="chat-message__drawer-label">Modelo:</strong>
+                        <span className="chat-message__drawer-model">{task.model_used || task.requested_model}</span>
                         {task.requested_model && task.model_used && task.requested_model !== task.model_used && (
-                          <span style={{ color: '#fcd34d' }}>(solicitado: {task.requested_model})</span>
+                          <span className="chat-message__drawer-model chat-message__drawer-model--requested">(solicitado: {task.requested_model})</span>
                         )}
                         {task.model_source && (
-                          <span style={{ color: 'var(--text-muted)' }}>· origem: {task.model_source}</span>
+                          <span className="chat-message__drawer-label--muted">· origem: {task.model_source}</span>
                         )}
                       </div>
                     )}
 
                     {task.skills_used && task.skills_used.length > 0 && (
-                      <div
-                        data-testid="reasoning-skills-list"
-                        style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}
-                      >
-                        <Wrench size={12} color="var(--accent-light)" />
-                        <span style={{ color: 'var(--text-muted)' }}>Habilidades aplicadas:</span>
-                        <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
-                          {task.skills_used.map((sk) => sk.name).join(' · ')}
-                        </span>
+                      <div data-testid="reasoning-skills-list" className="chat-message__drawer-row">
+                        <Wrench size={12} className="chat-message__meta-chip--accent" />
+                        <span className="chat-message__drawer-label--muted">Habilidades aplicadas:</span>
+                        <span className="chat-message__drawer-label chat-message__meta-chip">{task.skills_used.map((sk) => sk.name).join(' · ')}</span>
                       </div>
                     )}
 
                     {task.routing_note && (
-                      <div style={{ color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                        <strong style={{ color: 'var(--text-primary)' }}>Roteamento:</strong> {task.routing_note}
+                      <div className="chat-message__drawer-description">
+                        <strong className="chat-message__drawer-label">Roteamento:</strong> {task.routing_note}
                       </div>
                     )}
 
                     {task.reasoning && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <strong style={{ color: 'var(--text-primary)' }}>Cadeia de raciocínio:</strong>
-                        <div
-                          style={{
-                            color: 'var(--text-secondary)',
-                            lineHeight: 1.55,
-                          }}
-                        >
+                      <div className="chat-message__drawer-content">
+                        <strong className="chat-message__drawer-label">Cadeia de raciocínio:</strong>
+                        <div className="chat-message__drawer-description">
                           <MarkdownMessage content={task.reasoning} />
                         </div>
                       </div>
                     )}
 
                     {task.classified_intent && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <span style={{ color: 'var(--text-muted)' }}>Intenção:</span>
-                        <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                      <div className="chat-message__drawer-row">
+                        <span className="chat-message__drawer-label--muted">Intenção:</span>
+                        <span className="chat-message__drawer-label chat-message__meta-chip">
                           {INTENT_LABELS[task.classified_intent] || humanizeLabel(task.classified_intent)}
                         </span>
                       </div>
                     )}
 
                     {task.selected_agents && task.selected_agents.length > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                        <Users size={12} color="var(--text-muted)" />
-                        <span style={{ color: 'var(--text-muted)' }}>Especialistas:</span>
-                        <span style={{ color: 'var(--text-secondary)' }}>
-                          {task.selected_agents.map((ag: string) => getAgentLabel(ag)).join(' · ')}
-                        </span>
+                      <div className="chat-message__drawer-row">
+                        <Users size={12} className="chat-message__drawer-label--muted" />
+                        <span className="chat-message__drawer-label--muted">Especialistas:</span>
+                        <span>{task.selected_agents.map((ag: string) => getAgentLabel(ag)).join(' · ')}</span>
                       </div>
                     )}
 
                     {task.plan_steps && task.plan_steps.length > 0 && (
                       <div>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+                        <span className="chat-message__drawer-label--muted chat-message__drawer-section-label">
                           Etapas planejadas:
                         </span>
                         {task.plan_steps.map((st: string, idx: number) => (
-                          <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
-                            <ChevronRight size={12} color="var(--text-muted)" />
-                            <span>{st}</span>
+                          <div key={idx} className="chat-message__drawer-row">
+                            <ChevronRight size={12} className="chat-message__drawer-label--muted" />
+                            <span className="chat-message__drawer-description">{st}</span>
                           </div>
                         ))}
                       </div>
                     )}
 
                     {task.agent_outputs && task.agent_outputs.length > 0 && (
-                      <div style={{ marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', fontWeight: 600 }}>
+                      <div className="chat-message__drawer-content chat-message__drawer-agent-outputs">
+                        <span className="chat-message__drawer-label--muted chat-message__drawer-section-label chat-message__drawer-section-label--strong">
                           Deliberações dos Especialistas:
                         </span>
                         {task.agent_outputs.map((out: any, idx: number) => (
-                          <div
-                            key={idx}
-                            style={{
-                              padding: '8px 10px',
-                              borderRadius: '6px',
-                              backgroundColor: 'var(--bg-primary)',
-                              border: '1px solid var(--border-subtle)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '4px',
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px' }}>
-                              <span style={{ fontWeight: 600, color: 'var(--accent-light)' }}>
+                          <div key={idx} className="chat-message__agent-output">
+                            <div className="chat-message__agent-output-header">
+                              <span className="chat-message__agent-output-role">
                                 {getAgentLabel(out.agent_role || out.role)}
                               </span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <div className="chat-message__agent-output-meta">
                                 {out.model_used && (
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                                  <span className="chat-message__agent-output-model">
                                     {out.model_used}
                                   </span>
                                 )}
                                 {out.objective && (
-                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.70rem' }}>
+                                  <span className="chat-message__agent-output-objective">
                                     {out.objective}
                                   </span>
                                 )}
                               </div>
                             </div>
                             {out.summary && (
-                              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.74rem', whiteSpace: 'pre-wrap' }}>
+                              <p className="chat-message__agent-output-summary">
                                 {out.summary.length > 300 ? out.summary.slice(0, 300) + '...' : out.summary}
                               </p>
                             )}
@@ -745,60 +638,20 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
             )}
 
           {/* Texto Principal da Mensagem com Detecção de Thinking e Markdown */}
-          <div
-            style={{
-              fontSize: iscalmon ? '0.90rem' : '0.92rem',
-              lineHeight: iscalmon ? '1.65' : '1.55',
-              wordBreak: 'break-word',
-            }}
-          >
+          <div className={`chat-message__text ${iscalmon ? 'chat-message__text--assistant' : 'chat-message__text--user'}`}>
             {iscalmon ? (
               (!displayText || displayText.trim() === '') ? (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    backgroundColor: 'var(--accent-soft)',
-                    border: '1px solid var(--border-accent)',
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                    <div
-                      style={{
-                        width: '7px',
-                        height: '7px',
-                        borderRadius: '50%',
-                        backgroundColor: 'var(--accent-color)',
-                        animation: 'pulse 1.2s infinite ease-in-out',
-                      }}
-                    />
-                    <div
-                      style={{
-                        width: '7px',
-                        height: '7px',
-                        borderRadius: '50%',
-                        backgroundColor: 'var(--accent-light)',
-                        animation: 'pulse 1.2s infinite ease-in-out 0.2s',
-                      }}
-                    />
-                    <div
-                      style={{
-                        width: '7px',
-                        height: '7px',
-                        borderRadius: '50%',
-                        backgroundColor: '#93c5fd',
-                        animation: 'pulse 1.2s infinite ease-in-out 0.4s',
-                      }}
-                    />
+                <div className="chat-message__thinking" role="status" aria-live="polite">
+                  <div className="chat-message__thinking-dots" aria-hidden="true">
+                    <span className="chat-message__thinking-dot chat-message__thinking-dot--one" />
+                    <span className="chat-message__thinking-dot chat-message__thinking-dot--two" />
+                    <span className="chat-message__thinking-dot chat-message__thinking-dot--three" />
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <span style={{ fontSize: '0.84rem', color: 'var(--text-primary)', fontWeight: 600 }}>
+                  <div className="chat-message__thinking-copy">
+                    <span className="chat-message__thinking-title">
                       {message.statusMessage || 'Calmon IA · Maestro processando a solicitação...'}
                     </span>
-                    <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    <span className="chat-message__thinking-description">
                       Aguardando o resultado real do processamento.
                     </span>
                   </div>
@@ -807,42 +660,48 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                 <MarkdownMessage content={displayText} />
               )
             ) : (
-              <div style={{ whiteSpace: 'pre-wrap' }}>{displayText}</div>
-            )}
+              <div className="chat-message__text-body">
+                {iscalmon ? (
+                  (!displayText || displayText.trim() === '') ? (
+                    <div className="chat-message__thinking" role="status" aria-live="polite">
+                      <div className="chat-message__thinking-dots" aria-hidden="true">
+                        <span className="chat-message__thinking-dot chat-message__thinking-dot--one" />
+                        <span className="chat-message__thinking-dot chat-message__thinking-dot--two" />
+                        <span className="chat-message__thinking-dot chat-message__thinking-dot--three" />
+                      </div>
+                      <div className="chat-message__thinking-copy">
+                        <span className="chat-message__thinking-title">
+                          {message.statusMessage || 'Calmon IA · Maestro processando a solicitação...'}
+                        </span>
+                        <span className="chat-message__thinking-description">
+                          Aguardando o resultado real do processamento.
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <MarkdownMessage content={displayText} />
+                  )
+                ) : (
+                  <div className="chat-message__text-body markdown-content">{displayText}</div>
+                )}
+              </div>
           </div>
 
           {/* Fontes consultadas na Web (Google Search Grounding) */}
           {iscalmon && Array.isArray(task?.sources) && task.sources.length > 0 && (
-            <div
-              data-testid="message-web-sources"
-              style={{
-                marginTop: '12px',
-                paddingTop: '10px',
-                borderTop: '1px solid var(--border-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '5px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.73rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                <Globe size={12} color="#60a5fa" />
+            <div data-testid="message-web-sources" className="chat-message__web-sources">
+              <div className="chat-message__web-sources-header">
+                <Globe size={12} className="chat-message__web-sources-icon" />
                 <span>Fontes consultadas na web</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <div className="chat-message__web-sources-list">
                 {task.sources.map((src, sIdx) => (
                   <a
                     key={`${src.url}-${sIdx}`}
                     href={src.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      fontSize: '0.76rem',
-                      color: 'var(--accent-light)',
-                      textDecoration: 'none',
-                    }}
+                    className="chat-message__web-source"
                   >
                     <ExternalLink size={11} />
                     <span>{src.title || src.url}</span>
@@ -853,36 +712,27 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           )}
 
           {iscalmon && inferenceRecords.length > 0 && (
-            <div
-              style={{
-                width: '100%',
-                marginTop: '12px',
-                padding: '10px 12px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: 'var(--bg-secondary, var(--bg-tertiary))',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '8px' }}>
-                <Star size={13} color="var(--accent-color)" />
-                <span style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+            <div className="chat-message__feedback">
+              <div className="chat-message__feedback-header">
+                <Star size={13} className="chat-message__feedback-star" />
+                <span className="chat-message__feedback-title">
                   Avalie as inferências que contribuíram para esta resposta
                 </span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+              <div className="chat-message__feedback-list">
                 {inferenceRecords.map((record) => (
-                  <div key={record.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-                    <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <span style={{ fontSize: '0.73rem', color: 'var(--text-primary)', fontWeight: 600 }}>
+                  <div key={record.id} className="chat-message__feedback-row">
+                    <div className="chat-message__feedback-record">
+                      <span className="chat-message__feedback-agent">
                         {record.agent_role ? getAgentLabel(record.agent_role) : 'Especialista'}
                       </span>
-                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                      <span className="chat-message__feedback-model">
                         {getModelLabel(record.model_name)} · {record.provider}
                       </span>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
+                    <div className="chat-message__feedback-rating">
                       {record.feedback_rating ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: 'var(--success-color, #22c55e)', fontSize: '0.70rem' }}>
+                        <span className="chat-message__feedback-rated">
                           <Check size={13} /> Avaliado: {record.feedback_rating}/5
                         </span>
                       ) : (
@@ -906,7 +756,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                 ))}
               </div>
               {feedbackError && (
-                <div role="alert" style={{ marginTop: '8px', fontSize: '0.70rem', color: 'var(--danger-color, #ef4444)' }}>
+                <div role="alert" className="chat-message__feedback-error">
                   {feedbackError}
                 </div>
               )}
@@ -915,44 +765,16 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
           {/* Mídias Geradas Inline (Imagens, Vídeos e Planilhas) */}
           {iscalmon && Array.isArray(task?.media_assets) && task.media_assets.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '14px' }}>
+            <div className="chat-message__media">
               {task.media_assets.map((asset) => {
                 if (asset.kind === 'image') {
                   return (
-                    <div
-                      key={asset.id}
-                      style={{
-                        borderRadius: 'var(--radius-lg)',
-                        border: '1px solid var(--border-accent)',
-                        backgroundColor: 'var(--bg-secondary)',
-                        overflow: 'hidden',
-                      }}
-                    >
+                    <div className="chat-message__media-item chat-message__media-item-image">
                       <img
                         src={asset.url}
                         alt={asset.title}
-                        style={{
-                          width: '100%',
-                          maxHeight: '420px',
-                          objectFit: 'contain',
-                          display: 'block',
-                          backgroundColor: '#07090d',
-                        }}
                       />
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '10px',
-                          padding: '10px 14px',
-                          fontSize: '0.78rem',
-                        }}
-                      >
-                        <span style={{ color: 'var(--text-secondary)' }}>
-                          {asset.title}
-                          {asset.model_used ? ` · ${asset.model_used}` : ''}
-                        </span>
+                      <div className="chat-message__media-item-actions">
                         <a
                           href={asset.url}
                           download={`calmon-studio-${asset.id}.png`}
@@ -968,73 +790,51 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
                 if (asset.kind === 'video') {
                   return (
-                    <div
-                      key={asset.id}
-                      style={{
-                        borderRadius: 'var(--radius-lg)',
-                        border: '1px solid var(--border-accent)',
-                        backgroundColor: 'var(--bg-secondary)',
-                        padding: '12px 14px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '8px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', fontWeight: 600 }}>
-                          <Film size={15} />
-                          <span>{asset.title}</span>
-                        </div>
-                        {asset.model_used && (
-                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                            {asset.model_used}
-                          </span>
-                        )}
+                    <div className="chat-message__media-item chat-message__media-item-video">
+                      <div className="chat-media-item-title">
+                        <Film size={15} /> {asset.title}
                       </div>
+                      {asset.model_used && (
+                        <span className="chat-message__media-item-model">
+                          {asset.model_used}
+                        </span>
+                      )}
                       {asset.status === 'completed' ? (
                         <video
                           src={asset.url}
                           controls
-                          style={{ width: '100%', maxHeight: '360px', borderRadius: '8px', backgroundColor: '#000' }}
+                          className="chat-message__media-video-element"
                         >
                           <track kind="captions" />
                         </video>
                       ) : (
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                        <div className="chat-message__media-item-video-fallback">
                           Geração de vídeo iniciada em segundo plano. Acompanhe e reproduza no <strong>Estúdio Criativo</strong>.
                         </div>
                       )}
+                      <div className="chat-message__media-item-actions">
+                        <a
+                          href={asset.url}
+                          download={`calmon-studio-${asset.id}.mp4`}
+                          className="btn btn-primary btn-xs"
+                        >
+                          <Download size={13} />
+                          <span>Baixar Vídeo</span>
+                        </a>
+                      </div>
                     </div>
                   );
                 }
 
                 return (
-                  <div
-                    key={asset.id}
-                    style={{
-                      padding: '12px 16px',
-                      borderRadius: 'var(--radius-lg)',
-                      backgroundColor: 'var(--bg-secondary)',
-                      border: '1px solid var(--border-accent)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: '10px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <FileSpreadsheet size={18} />
-                      <div>
-                        <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                          {asset.title}
-                        </div>
-                        <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                          Planilha pronta para download (.XLSX / .CSV)
-                        </div>
+                  <div className="chat-message__media-item chat-message__media-item-sheet">
+                    <div className="chat-message__media-item-info">
+                      <div className="chat-message__media-item-sheet-title">{asset.title}</div>
+                      <div className="chat-message__media-item-sheet-desc">
+                        Planilha pronta para download (.XLSX / .CSV)
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                    <div className="chat-message__media-item-actions">
                       <a href={asset.url} download className="btn btn-primary btn-xs">
                         <Download size={13} />
                         <span>.XLSX</span>
@@ -1054,31 +854,17 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
           {/* Card de Artefato Real Gerado (.PPTX, .PDF, .PNG) */}
           {iscalmon && task?.artifact_payload && (
-            <div
-              data-testid="message-deliverable-card"
-              style={{
-                marginTop: '14px',
-                padding: '12px 16px',
-                borderRadius: 'var(--radius-lg)',
-                backgroundColor: 'var(--bg-secondary)',
-                border: '1px solid var(--border-accent)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <div data-testid="message-deliverable-card" className="chat-message__deliverable-card">
+              <div className="chat-message__deliverable-info">
                 <div className="calmon-page-header-icon">
                   <Sparkles size={16} />
                 </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                <div>
+                  <div className="chat-message__deliverable-title">
                     {task.artifact_payload.title}
                   </div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                    Entregável pronto em <strong style={{ color: 'var(--accent-light)', fontFamily: 'var(--font-mono)' }}>.{task.artifact_payload.kind.toUpperCase()}</strong>
+                  <div className="chat-message__deliverable-desc">
+                    Entregável pronto em <strong>{task.artifact_payload.kind.toUpperCase()}</strong>
                     {task.artifact_payload.slides ? ` · ${task.artifact_payload.slides.length} slides` : ''}
                     {task.artifact_payload.sections ? ` · ${task.artifact_payload.sections.length} seções` : ''}
                   </div>
@@ -1103,35 +889,22 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
           {/* Card de Entrega Limpo do Projeto para o Usuário Final */}
           {projectSlug && (
-            <div
-              style={{
-                marginTop: '16px',
-                padding: '14px 18px',
-                borderRadius: 'var(--radius-lg)',
-                backgroundColor: 'var(--bg-secondary)',
-                border: '1px solid var(--border-accent)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '12px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div data-testid="message-cards-bar" className="chat-message__project-card">
+              <div className="chat-message__project-info">
                 <div className="calmon-page-header-icon">
                   <Sparkles size={18} />
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  <div className="chat-message__project-title">
                     Aplicativo Pronto: {projectSlug}
                   </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  <div className="chat-message__project-desc">
                     Arquivos salvos em <code>workspace/{projectSlug}</code>
                   </div>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <div className="chat-message__project-actions">
                 <button
                   type="button"
                   onClick={() => {
@@ -1163,57 +936,24 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
           {/* Anexos multimodais da mensagem do usuário */}
           {!iscalmon && attachments.length > 0 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+            <div className="chat-message__attachments">
               {attachments.map((att, attIdx) => {
                 const imgSrc =
                   att.kind === 'image'
                     ? att.previewUrl || (att.dataBase64 ? `data:${att.mimeType};base64,${att.dataBase64}` : null)
                     : null;
                 return imgSrc ? (
-                  <div
-                    key={`${att.name}-${attIdx}`}
-                    style={{
-                      borderRadius: '8px',
-                      overflow: 'hidden',
-                      border: '1px solid rgba(255,255,255,0.22)',
-                      maxWidth: '180px',
-                      backgroundColor: 'rgba(0,0,0,0.2)',
-                    }}
-                  >
+                  <div className="chat-message__attachment-image">
                     <img
                       src={imgSrc}
                       alt={att.name}
                       style={{ display: 'block', width: '100%', maxHeight: '130px', objectFit: 'cover' }}
                     />
-                    <div
-                      style={{
-                        padding: '3px 7px',
-                        fontSize: '0.68rem',
-                        color: 'rgba(255,255,255,0.9)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {att.name}
-                    </div>
+                    <div className="chat-message__attachment-image-caption">{att.name}</div>
                   </div>
                 ) : (
-                  <div
-                    key={`${att.name}-${attIdx}`}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '4px 9px',
-                      borderRadius: '6px',
-                      backgroundColor: 'rgba(255,255,255,0.14)',
-                      fontSize: '0.72rem',
-                      color: '#ffffff',
-                    }}
-                  >
-                    <FileText size={13} />
-                    <span>{att.name}</span>
+                  <div className="chat-message__attachment-file">
+                    <FileText size={13} /> {att.name}
                   </div>
                 );
               })}
@@ -1222,25 +962,15 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
           {/* Edição inline da mensagem do usuário */}
           {!iscalmon && isEditing && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '280px', marginTop: '6px' }}>
+            <div className="chat-message__edit">
               <textarea
                 rows={3}
                 value={editDraft}
                 onChange={(e) => setEditDraft(e.target.value)}
                 aria-label="Editar mensagem enviada"
-                style={{
-                  width: '100%',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255,255,255,0.28)',
-                  backgroundColor: 'rgba(0,0,0,0.24)',
-                  color: '#ffffff',
-                  padding: '8px 10px',
-                  fontSize: '0.86rem',
-                  fontFamily: 'inherit',
-                  resize: 'vertical',
-                }}
+                className="chat-message__edit-textarea"
               />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+              <div className="chat-message__edit-actions">
                 <button
                   type="button"
                   onClick={() => {
@@ -1392,7 +1122,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                 aria-label={iscalmon ? 'Copiar resposta' : 'Copiar mensagem'}
                 title="Copiar texto completo"
               >
-                {copiedMsg ? <Check size={12} color="#4ade80" /> : <Copy size={12} />}
+                {copiedMsg ? <Check size={12} /> : <Copy size={12} />}
                 <span>{copiedMsg ? 'Copiado' : 'Copiar'}</span>
               </button>
             )}
@@ -1436,19 +1166,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                         e.target.value = '';
                       }
                     }}
-                    style={{
-                      backgroundColor: 'transparent',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: '6px',
-                      color: 'var(--text-muted)',
-                      fontSize: '0.7rem',
-                      padding: '2px 6px',
-                      cursor: 'pointer',
-                    }}
+                  className="chat-message__select"
                   >
                     <option value="">Trocar modelo…</option>
                     {availableModels.slice(0, 12).map((m) => (
-                      <option key={m.id} value={m.id} style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-primary)' }}>
+                      <option key={m.id} value={m.id}>
                         {m.label}
                       </option>
                     ))}

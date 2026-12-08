@@ -4,15 +4,14 @@ import {
   CheckCircle2,
   Clock,
   RefreshCw,
-  Search,
   Trash2,
+  X,
   Check,
   Copy,
   Sparkles,
   ArrowUp,
   ChevronDown,
   ExternalLink,
-  X,
   AlignLeft,
   Kanban,
   TableProperties,
@@ -20,32 +19,84 @@ import {
 } from 'lucide-react';
 import { fetchTasks, deleteTask, purgeTasks } from '../../api';
 import { notify } from '../../shared/common/Toast';
-import { Modal } from '../../shared/common/Modal';
+import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { API_BASE } from '../../services/api/client';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { humanizeLabel } from '../../types';
 import { ALL_26_AGENTS } from '../../data/agentsCatalog';
+import {
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  EmptyState,
+  IconButton,
+  SearchField,
+  Segmented,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TableWrap,
+} from '../../components/ui';
 
-const INTENT_MAP: Record<string, { label: string; tone: string }> = {
-  multi_agent_consensus: { label: 'Mesa Redonda / Consenso', tone: 'var(--accent-light)' },
-  architecture_analysis: { label: 'Análise Arquitetural', tone: 'var(--accent-light)' },
-  code_generation: { label: 'Geração de Código', tone: 'var(--success-color)' },
-  code_review: { label: 'Revisão de Código', tone: 'var(--warning-color)' },
-  security_audit: { label: 'Auditoria de Segurança', tone: 'var(--danger-color)' },
-  audit: { label: 'Auditoria Técnica', tone: 'var(--danger-color)' },
-  test_generation: { label: 'Geração de Testes', tone: 'var(--accent-light)' },
-  troubleshooting: { label: 'Diagnóstico Técnico', tone: 'var(--warning-color)' },
-  project_management: { label: 'Gestão de Projeto', tone: 'var(--accent-light)' },
-  planejamento: { label: 'Planejamento Geral', tone: 'var(--accent-light)' },
+type ViewMode = 'hub' | 'list' | 'kanban' | 'table';
+type StatusFilter = 'ALL' | 'COMPLETED' | 'PENDING';
+type IntentTone = 'accent' | 'success' | 'warning' | 'danger' | 'neutral';
+
+const INTENT_MAP: Record<string, { label: string; tone: IntentTone }> = {
+  multi_agent_consensus: { label: 'Mesa Redonda / Consenso', tone: 'accent' },
+  architecture_analysis: { label: 'Análise Arquitetural', tone: 'accent' },
+  code_generation: { label: 'Geração de Código', tone: 'success' },
+  code_review: { label: 'Revisão de Código', tone: 'warning' },
+  security_audit: { label: 'Auditoria de Segurança', tone: 'danger' },
+  audit: { label: 'Auditoria Técnica', tone: 'danger' },
+  test_generation: { label: 'Geração de Testes', tone: 'accent' },
+  troubleshooting: { label: 'Diagnóstico Técnico', tone: 'warning' },
+  project_management: { label: 'Gestão de Projeto', tone: 'accent' },
+  planejamento: { label: 'Planejamento Geral', tone: 'accent' },
 };
+
+const VIEW_OPTIONS: Array<{ id: ViewMode; label: string; icon: React.ReactNode; title: string }> = [
+  { id: 'hub', label: 'Hub', icon: <Bot size={13} />, title: 'Hub de Delegação' },
+  { id: 'list', label: 'Lista', icon: <AlignLeft size={13} />, title: 'Lista Densa' },
+  { id: 'kanban', label: 'Quadro', icon: <Kanban size={13} />, title: 'Quadro Kanban' },
+  { id: 'table', label: 'Tabela', icon: <TableProperties size={13} />, title: 'Tabela de Auditoria' },
+];
+
+const STATUS_OPTIONS: Array<{ id: StatusFilter; label: string }> = [
+  { id: 'ALL', label: 'Todas' },
+  { id: 'PENDING', label: 'Em andamento' },
+  { id: 'COMPLETED', label: 'Concluídas' },
+];
+
+const agentDotStyle = (color: string) => ({ '--agent-color': color }) as React.CSSProperties;
+
+const IntentLabel: React.FC<{ info: { label: string; tone: IntentTone } }> = ({ info }) => (
+  <span className={`tasks-intent tasks-intent--${info.tone}`}>{info.label}</span>
+);
+
+const TaskStatusIcon: React.FC<{ completed: boolean }> = ({ completed }) => (
+  <span
+    className={`tasks-status ${completed ? 'tasks-status--done' : 'tasks-status--pending'}`}
+    role="img"
+    aria-label={completed ? 'Concluída' : 'Em andamento'}
+  >
+    {completed ? <CheckCircle2 size={15} aria-hidden="true" /> : <Clock size={15} aria-hidden="true" />}
+  </span>
+);
 
 export const TaskManagerView: React.FC = () => {
   const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchFilter, setSearchFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'PENDING'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [intentFilter, setIntentFilter] = useState('ALL');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -56,7 +107,7 @@ export const TaskManagerView: React.FC = () => {
   const [roleLoaded, setRoleLoaded] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 15;
-  const [viewMode, setViewMode] = useState<'hub' | 'list' | 'kanban' | 'table'>('hub');
+  const [viewMode, setViewMode] = useState<ViewMode>('hub');
   const [selectedAgentRole, setSelectedAgentRole] = useState('calmon_master');
   const [agentDropdownOpen, setAgentDropdownOpen] = useState(false);
   const [delegationPrompt, setDelegationPrompt] = useState('');
@@ -279,11 +330,11 @@ export const TaskManagerView: React.FC = () => {
     return ALL_26_AGENTS[0];
   };
 
-  const getIntentInfo = (intent?: string) => {
+  const getIntentInfo = (intent?: string): { label: string; tone: IntentTone } => {
     if (intent && INTENT_MAP[intent]) return INTENT_MAP[intent];
     return {
       label: humanizeLabel(intent) || 'Geral',
-      tone: 'var(--text-secondary)',
+      tone: 'neutral',
     };
   };
 
@@ -293,420 +344,318 @@ export const TaskManagerView: React.FC = () => {
     const intentInfo = getIntentInfo(selectedTask.intent);
 
     return (
-      <aside
-        className="calmon-settings-card"
-        aria-label="Detalhes da tarefa selecionada"
-        style={{
-          width: 'min(100%, 360px)',
-          flex: '1 1 320px',
-          maxWidth: '380px',
-          position: 'sticky',
-          top: '16px',
-          maxHeight: 'calc(100vh - 140px)',
-          overflowY: 'auto',
-          gap: '14px',
-        }}
-      >
-        {/* Header do Inspetor */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingBottom: '12px',
-            borderBottom: '1px solid var(--border-subtle)',
-            gap: '8px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-            <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+      <Card className="tasks-inspector" aria-label="Detalhes da tarefa selecionada">
+        <CardHeader
+          title={
+            <span className="tasks-inspector__heading">
               Detalhes da Tarefa
+              <span className="tasks-inspector__id">#{String(selectedTask.id || '').slice(0, 8)}</span>
             </span>
-            <span
-              className="calmon-tabular"
-              style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
-            >
-              #{String(selectedTask.id || '').slice(0, 8)}
-            </span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-            <button
-              type="button"
-              onClick={() => handleCopy(selectedTask.id, `tsk-${selectedTask.id}`)}
-              className="btn btn-ghost btn-icon-sm"
-              title="Copiar ID da tarefa"
-              aria-label="Copiar ID da tarefa"
-            >
-              {copiedId === `tsk-${selectedTask.id}` ? (
-                <Check size={13} color="var(--success-color)" />
-              ) : (
-                <Copy size={13} />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedTask(null)}
-              className="btn btn-ghost btn-icon-sm"
-              title="Fechar inspetor"
-              aria-label="Fechar inspetor"
-            >
-              <X size={15} />
-            </button>
-          </div>
-        </div>
-
-        {/* Metadados */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.78rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <span style={{ color: 'var(--text-muted)' }}>Status</span>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontWeight: 600,
-                color: selectedTask.is_completed ? 'var(--success-color)' : 'var(--warning-color)',
-              }}
-            >
-              {selectedTask.is_completed ? <CheckCircle2 size={13} /> : <Clock size={13} />}
-              {selectedTask.is_completed ? 'Concluída' : 'Em andamento'}
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <span style={{ color: 'var(--text-muted)' }}>Especialista</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-primary)' }}>
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: ag.color }} />
-              <span style={{ fontWeight: 500 }}>{ag.name}</span>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <span style={{ color: 'var(--text-muted)' }}>Intenção</span>
-            <span style={{ color: intentInfo.tone, fontWeight: 500 }}>{intentInfo.label}</span>
-          </div>
-
-          {selectedTask.project_id && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-              <span style={{ color: 'var(--text-muted)' }}>Projeto</span>
-              <span style={{ color: 'var(--accent-light)', fontWeight: 500 }}>
-                {humanizeLabel(selectedTask.project_id)}
+          }
+          actions={
+            <>
+              <IconButton
+                size="sm"
+                icon={
+                  copiedId === `tsk-${selectedTask.id}` ? (
+                    <Check size={13} className="tasks-copy-ok" aria-hidden="true" />
+                  ) : (
+                    <Copy size={13} aria-hidden="true" />
+                  )
+                }
+                title="Copiar ID da tarefa"
+                aria-label="Copiar ID da tarefa"
+                onClick={() => handleCopy(selectedTask.id, `tsk-${selectedTask.id}`)}
+              />
+              <IconButton
+                size="sm"
+                icon={<X size={14} aria-hidden="true" />}
+                title="Fechar inspetor"
+                aria-label="Fechar inspetor"
+                onClick={() => setSelectedTask(null)}
+              />
+            </>
+          }
+        />
+        <CardBody className="tasks-inspector__body">
+          <div className="tasks-meta-list">
+            <div className="tasks-meta-row">
+              <span className="tasks-meta-label">Status</span>
+              <span className={`tasks-status ${selectedTask.is_completed ? 'tasks-status--done' : 'tasks-status--pending'}`}>
+                {selectedTask.is_completed ? <CheckCircle2 size={13} /> : <Clock size={13} />}
+                {selectedTask.is_completed ? 'Concluída' : 'Em andamento'}
               </span>
             </div>
-          )}
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <span style={{ color: 'var(--text-muted)' }}>Registrado em</span>
-            <span className="calmon-tabular" style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
-              {formatDate(selectedTask.created_at)}
-            </span>
-          </div>
-        </div>
+            <div className="tasks-meta-row">
+              <span className="tasks-meta-label">Especialista</span>
+              <span className="tasks-agent-inline tasks-meta-value">
+                <span className="tasks-agent-dot" style={agentDotStyle(ag.color)} />
+                {ag.name}
+              </span>
+            </div>
 
-        {/* Prompt Completo */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Instrução / Prompt
-            </span>
-            <button
-              type="button"
-              onClick={() => handleCopy(selectedTask.prompt, `prm-${selectedTask.id}`)}
-              className={`btn btn-xs ${copiedId === `prm-${selectedTask.id}` ? 'btn-success' : 'btn-ghost'}`}
-            >
-              {copiedId === `prm-${selectedTask.id}` ? 'Copiado' : 'Copiar'}
-            </button>
-          </div>
-          <div
-            style={{
-              backgroundColor: 'var(--bg-primary)',
-              border: '1px solid var(--border-color)',
-              borderRadius: '8px',
-              padding: '10px 12px',
-              fontSize: '0.8rem',
-              lineHeight: 1.55,
-              color: 'var(--text-primary)',
-              maxHeight: '180px',
-              overflowY: 'auto',
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
-            }}
-          >
-            {selectedTask.prompt}
-          </div>
-        </div>
+            <div className="tasks-meta-row">
+              <span className="tasks-meta-label">Intenção</span>
+              <IntentLabel info={intentInfo} />
+            </div>
 
-        {/* Sessão de Chat Associada */}
-        {selectedTask.session_id && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Sessão de Conversa
-            </span>
-            <div
-              className="calmon-settings-subcard"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '8px 10px',
-              }}
-            >
-              <code style={{ fontSize: '0.72rem', color: 'var(--accent-light)', fontFamily: 'var(--font-mono)' }}>
-                {String(selectedTask.session_id).slice(0, 16)}…
-              </code>
-              <button
-                type="button"
-                onClick={() => handleCopy(selectedTask.session_id, `ses-${selectedTask.session_id}`)}
-                className="btn btn-ghost btn-icon-sm"
-                title="Copiar ID da sessão"
-                aria-label="Copiar ID da sessão"
-              >
-                {copiedId === `ses-${selectedTask.session_id}` ? (
-                  <Check size={11} color="var(--success-color)" />
-                ) : (
-                  <Copy size={11} />
-                )}
-              </button>
+            {selectedTask.project_id && (
+              <div className="tasks-meta-row">
+                <span className="tasks-meta-label">Projeto</span>
+                <span className="tasks-meta-value tasks-intent--accent">
+                  {humanizeLabel(selectedTask.project_id)}
+                </span>
+              </div>
+            )}
+
+            <div className="tasks-meta-row">
+              <span className="tasks-meta-label">Registrado em</span>
+              <span className="tasks-meta-value tasks-list-item__date">
+                {formatDate(selectedTask.created_at)}
+              </span>
             </div>
           </div>
-        )}
 
-        {/* Ações do Inspetor */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-            paddingTop: '12px',
-            borderTop: '1px solid var(--border-subtle)',
-          }}
-        >
+          <div className="tasks-field-stack">
+            <div className="tasks-prompt-head">
+              <span className="tasks-label">Instrução / Prompt</span>
+              <Button
+                size="sm"
+                variant={copiedId === `prm-${selectedTask.id}` ? 'secondary' : 'ghost'}
+                onClick={() => handleCopy(selectedTask.prompt, `prm-${selectedTask.id}`)}
+              >
+                {copiedId === `prm-${selectedTask.id}` ? 'Copiado' : 'Copiar'}
+              </Button>
+            </div>
+            <div className="tasks-prompt-block">{selectedTask.prompt}</div>
+          </div>
+
           {selectedTask.session_id && (
-            <button
-              type="button"
-              onClick={() => {
-                window.location.hash = `#/chat?session_id=${encodeURIComponent(selectedTask.session_id)}`;
-              }}
-              className="btn btn-primary btn-sm btn-block"
-            >
-              <ExternalLink size={13} />
-              <span>Abrir Conversa no Chat</span>
-            </button>
+            <div className="tasks-field-stack">
+              <span className="tasks-label">Sessão de Conversa</span>
+              <div className="tasks-session">
+                <code className="tasks-session__code">
+                  {String(selectedTask.session_id).slice(0, 16)}…
+                </code>
+                <IconButton
+                  size="sm"
+                  icon={
+                    copiedId === `ses-${selectedTask.session_id}` ? (
+                      <Check size={11} className="tasks-copy-ok" aria-hidden="true" />
+                    ) : (
+                      <Copy size={11} aria-hidden="true" />
+                    )
+                  }
+                  title="Copiar ID da sessão"
+                  aria-label="Copiar ID da sessão"
+                  onClick={() => handleCopy(selectedTask.session_id, `ses-${selectedTask.session_id}`)}
+                />
+              </div>
+            </div>
           )}
 
-          {canManageTasks && (
-            <button
-              type="button"
-              onClick={() => setConfirmDeleteId(selectedTask.id)}
-              className="btn btn-danger-ghost btn-sm btn-block"
-            >
-              <Trash2 size={13} />
-              <span>Excluir Tarefa</span>
-            </button>
+          <div className="tasks-inspector__actions">
+            {selectedTask.session_id && (
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<ExternalLink size={13} />}
+                onClick={() => {
+                  window.location.hash = `#/chat?session_id=${encodeURIComponent(selectedTask.session_id)}`;
+                }}
+              >
+                Abrir Conversa no Chat
+              </Button>
+            )}
+
+            {canManageTasks && (
+              <Button
+                variant="danger"
+                size="sm"
+                leftIcon={<Trash2 size={13} />}
+                onClick={() => setConfirmDeleteId(selectedTask.id)}
+              >
+                Excluir Tarefa
+              </Button>
+            )}
+          </div>
+        </CardBody>
+      </Card>
+    );
+  };
+
+  const renderHubColumn = (
+    title: string,
+    icon: React.ReactNode,
+    count: number,
+    tone: 'pending' | 'done',
+    items: any[],
+    emptyLabel: string,
+    limit?: number
+  ) => {
+    const visible = typeof limit === 'number' ? items.slice(0, limit) : items;
+    return (
+      <Card className="tasks-column">
+        <CardHeader
+          title={
+            <span className="tasks-column__title">
+              {icon}
+              {title}
+            </span>
+          }
+          actions={<span className={`tasks-count tasks-count--${tone}`}>{count}</span>}
+        />
+        <CardBody className="tasks-column__body">
+          {items.length === 0 ? (
+            <EmptyState compact title={emptyLabel} />
+          ) : (
+            visible.map((task, idx) => {
+              const taskKey = task.id || task.task_id || `${tone}-${idx}`;
+              const isSelected = selectedTask?.id === task.id;
+              const intentInfo = getIntentInfo(task.intent);
+              return (
+                <button
+                  key={taskKey}
+                  type="button"
+                  onClick={() => setSelectedTask(task)}
+                  className={`tasks-card-item ${isSelected ? 'is-active' : ''}`.trim()}
+                >
+                  <span className="tasks-card-item__main">
+                    {tone === 'pending' ? (
+                      <RefreshCw size={13} className="spin" aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 size={13} className="tasks-copy-ok" aria-hidden="true" />
+                    )}
+                    <span className="tasks-card-item__prompt">{task.prompt}</span>
+                  </span>
+                  <IntentLabel info={intentInfo} />
+                </button>
+              );
+            })
           )}
-        </div>
-      </aside>
+        </CardBody>
+      </Card>
     );
   };
 
   return (
-    <div className="calmon-page-shell" style={{ minHeight: '100%' }}>
+    <div className="calmon-page-shell tasks-view">
       <PageHeader
         title="Tarefas"
         subtitle="Delegue objetivos em paralelo aos especialistas e acompanhe a execução em tempo real."
         icon={<ListTodo size={16} />}
         meta={[
-          <span key="total" className="calmon-tabular">
+          <span key="total" className="tasks-meta-item">
             {totalCount} total
           </span>,
-          <span key="pending" className="calmon-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-            <RefreshCw size={11} className={pendingCount > 0 ? 'spin' : ''} color="var(--warning-color)" />
-            <strong style={{ color: 'var(--text-primary)' }}>{pendingCount}</strong> em andamento
+          <span key="pending" className="tasks-meta-item">
+            <RefreshCw size={11} className={pendingCount > 0 ? 'spin' : ''} aria-hidden="true" />
+            <strong>{pendingCount}</strong> em andamento
           </span>,
-          <span key="done" className="calmon-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-            <CheckCircle2 size={11} color="var(--success-color)" />
-            <strong style={{ color: 'var(--text-primary)' }}>{completedCount}</strong> concluídas
+          <span key="done" className="tasks-meta-item">
+            <CheckCircle2 size={11} aria-hidden="true" />
+            <strong>{completedCount}</strong> concluídas
           </span>,
-          <span key="rate" className="calmon-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-            <Sparkles size={11} color="var(--accent-light)" />
-            Taxa: <strong style={{ color: 'var(--accent-light)' }}>{completionRate === null ? '—' : `${completionRate}%`}</strong>
+          <span key="rate" className="tasks-meta-item">
+            <Sparkles size={11} aria-hidden="true" />
+            Taxa: <strong>{completionRate === null ? '—' : `${completionRate}%`}</strong>
           </span>,
         ]}
         actions={
           <>
-            <div className="calmon-segmented" role="tablist" aria-label="Modo de visualização de tarefas">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === 'hub'}
-                onClick={() => {
-                  setViewMode('hub');
-                  setSelectedTask(null);
-                }}
-                title="Hub de Delegação"
-                className={`calmon-segmented-btn ${viewMode === 'hub' ? 'is-active' : ''}`}
-              >
-                <Bot size={13} />
-                <span>Hub</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === 'list'}
-                onClick={() => setViewMode('list')}
-                title="Lista Densa"
-                className={`calmon-segmented-btn ${viewMode === 'list' ? 'is-active' : ''}`}
-              >
-                <AlignLeft size={13} />
-                <span>Lista</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === 'kanban'}
-                onClick={() => setViewMode('kanban')}
-                title="Quadro Kanban"
-                className={`calmon-segmented-btn ${viewMode === 'kanban' ? 'is-active' : ''}`}
-              >
-                <Kanban size={13} />
-                <span>Quadro</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === 'table'}
-                onClick={() => setViewMode('table')}
-                title="Tabela de Auditoria"
-                className={`calmon-segmented-btn ${viewMode === 'table' ? 'is-active' : ''}`}
-              >
-                <TableProperties size={13} />
-                <span>Tabela</span>
-              </button>
-            </div>
+            <Segmented
+              options={VIEW_OPTIONS}
+              value={viewMode}
+              onChange={(next) => {
+                setViewMode(next);
+                if (next === 'hub') setSelectedTask(null);
+              }}
+              aria-label="Modo de visualização de tarefas"
+            />
 
             {canManageTasks && totalCount > 0 && (
-              <button
-                type="button"
+              <Button
+                variant="danger"
+                size="sm"
+                leftIcon={<Trash2 size={13} />}
                 onClick={() => setShowPurgeModal(true)}
-                className="btn btn-danger-ghost btn-sm"
                 title="Expurgar tarefas com mais de 30 dias de retenção"
               >
-                <Trash2 size={13} />
-                <span>Expurgar</span>
-              </button>
+                Expurgar
+              </Button>
             )}
 
-            <button
-              type="button"
-              onClick={loadTasks}
-              className="btn btn-secondary btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<RefreshCw size={13} className={loading ? 'spin' : ''} />}
+              onClick={() => void loadTasks()}
               disabled={loading}
             >
-              <RefreshCw size={13} className={loading ? 'spin' : ''} />
-              <span>{loading ? 'Atualizando...' : 'Atualizar'}</span>
-            </button>
+              {loading ? 'Atualizando...' : 'Atualizar'}
+            </Button>
           </>
         }
       />
 
-      {!roleLoaded && (
-        <div role="status" className="calmon-callout calmon-callout--info">
-          A verificar permissões de gestão de tarefas…
-        </div>
-      )}
+      {!roleLoaded && <Alert tone="info">A verificar permissões de gestão de tarefas…</Alert>}
       {roleLoaded && !canManageTasks && (
-        <div className="calmon-callout">
+        <Alert tone="info">
           Modo de consulta: a remoção e a limpeza de tarefas exigem <code>tasks:write</code>.
-        </div>
+        </Alert>
       )}
       {loadError && (
-        <div role="alert" className="calmon-error-banner">
-          Não foi possível carregar as tarefas: {loadError}
-        </div>
+        <Alert tone="danger" title="Não foi possível carregar as tarefas">
+          {loadError}
+        </Alert>
       )}
 
-      {/* ABA HUB: CENTRAL DE DELEGAÇÃO & ACOMPANHAMENTO */}
+      {/* HUB: central de delegação e acompanhamento */}
       {viewMode === 'hub' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', width: '100%' }}>
-          {/* Hero Conciso */}
-          <div style={{ textAlign: 'center', padding: '6px 0 2px' }}>
-            <h2
-              style={{
-                fontSize: 'clamp(1.4rem, 2.6vw, 1.85rem)',
-                fontWeight: 600,
-                color: 'var(--text-primary)',
-                margin: 0,
-                letterSpacing: '-0.025em',
-              }}
-            >
-              Delegue o trabalho.{' '}
-              <span style={{ color: 'var(--accent-light)' }}>Volte para uma resposta.</span>
+        <div className="tasks-hub">
+          <div className="tasks-hero">
+            <h2 className="tasks-hero__title">
+              Delegue o trabalho. <span className="tasks-hero__accent">Volte para uma resposta.</span>
             </h2>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: '6px 0 0 0' }}>
+            <p className="tasks-hero__subtitle">
               Seus agentes trabalham em tarefas em paralelo. Cada resposta espera por você aqui.
             </p>
           </div>
 
-          {/* Cápsula de Delegação Rápida */}
-          <div style={{ maxWidth: '780px', margin: '0 auto', width: '100%' }}>
-            <form onSubmit={handleDelegateTask} className="openbot-delegation-capsule">
-              <div style={{ position: 'relative', flexShrink: 0 }}>
-                <button
-                  type="button"
-                  onClick={() => setAgentDropdownOpen(!agentDropdownOpen)}
-                  className="btn btn-secondary btn-xs btn-pill"
+          <div className="tasks-delegation-wrap">
+            <form onSubmit={handleDelegateTask} className="tasks-delegation">
+              <div className="tasks-agent-wrap">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="tasks-agent-trigger"
                   aria-expanded={agentDropdownOpen}
+                  onClick={() => setAgentDropdownOpen((open) => !open)}
+                  leftIcon={<span className="tasks-agent-dot" style={agentDotStyle(selectedAgent.color)} />}
+                  rightIcon={<ChevronDown size={12} aria-hidden="true" />}
                 >
-                  <span
-                    style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      backgroundColor: selectedAgent.color,
-                    }}
-                  />
-                  <span style={{ fontWeight: 500 }}>{selectedAgent.name}</span>
-                  <ChevronDown size={12} color="var(--text-muted)" />
-                </button>
+                  <span className="tasks-agent-trigger__label">{selectedAgent.name}</span>
+                </Button>
 
                 {agentDropdownOpen && (
-                  <div
-                    className="calmon-popover"
-                    style={{
-                      position: 'absolute',
-                      top: '36px',
-                      left: 0,
-                      width: '270px',
-                      maxHeight: '320px',
-                      overflowY: 'auto',
-                      zIndex: 100,
-                    }}
-                  >
+                  <div className="tasks-agent-menu" role="listbox" aria-label="Escolher especialista">
                     {ALL_26_AGENTS.map((ag) => (
-                      <button
+                      <Button
                         key={ag.id}
-                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        role="option"
+                        aria-selected={selectedAgentRole === ag.id}
+                        className={`tasks-agent-option ${selectedAgentRole === ag.id ? 'is-active' : ''}`.trim()}
                         onClick={() => {
                           setSelectedAgentRole(ag.id);
                           setAgentDropdownOpen(false);
                         }}
-                        className={`btn btn-ghost btn-sm btn-block btn-start ${
-                          selectedAgentRole === ag.id ? 'is-active' : ''
-                        }`}
+                        leftIcon={<span className="tasks-agent-dot tasks-agent-dot--sm" style={agentDotStyle(ag.color)} />}
                       >
-                        <span
-                          style={{
-                            width: '7px',
-                            height: '7px',
-                            borderRadius: '50%',
-                            backgroundColor: ag.color,
-                            flexShrink: 0,
-                          }}
-                        />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {ag.name}
-                        </span>
-                      </button>
+                        <span className="tasks-agent-option__label">{ag.name}</span>
+                      </Button>
                     ))}
                   </div>
                 )}
@@ -718,227 +667,80 @@ export const TaskManagerView: React.FC = () => {
                 onChange={(e) => setDelegationPrompt(e.target.value)}
                 placeholder="O que você quer que seja feito?"
                 aria-label="Descrição da tarefa a delegar"
-                className="calmon-search-box__input"
-                style={{ fontSize: '0.88rem' }}
+                className="tasks-delegation__input"
               />
 
-              <button
+              <IconButton
                 type="submit"
+                variant="primary"
+                size="sm"
+                icon={<ArrowUp size={14} aria-hidden="true" />}
                 disabled={!canDelegate || delegating || !delegationPrompt.trim()}
-                className="btn btn-primary btn-icon-sm btn-pill"
                 title={canDelegate ? 'Enviar delegação' : 'O seu perfil não pode executar especialistas'}
                 aria-label="Enviar delegação"
-              >
-                <ArrowUp size={14} />
-              </button>
+              />
             </form>
 
             {roleLoaded && !canDelegate && (
-              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '8px', textAlign: 'center' }}>
+              <p className="tasks-hub__hint">
                 A delegação de tarefas exige a permissão <code>agents:use</code>. Peça acesso ao administrador.
-              </div>
+              </p>
             )}
           </div>
 
-          {/* Fila de Acompanhamento no Hub + Inspetor */}
-          <div style={{ display: 'flex', gap: '18px', alignItems: 'flex-start', width: '100%', flexWrap: 'wrap' }}>
-            <div
-              style={{
-                flex: '999 1 480px',
-                minWidth: 0,
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
-                gap: '16px',
-              }}
-            >
-              {/* Coluna 1: Em andamento */}
-              <div className="calmon-settings-card" style={{ gap: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <RefreshCw size={14} className={pendingTasks.length > 0 ? 'spin' : ''} color="var(--warning-color)" />
-                    <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      Em andamento
-                    </span>
-                  </div>
-                  <span className="calmon-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--warning-color)' }}>
-                    {pendingTasks.length}
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {pendingTasks.length === 0 ? (
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', padding: '28px 12px' }}>
-                      Nenhuma tarefa em andamento no momento.
-                    </div>
-                  ) : (
-                    pendingTasks.map((task, idx) => {
-                      const taskKey = task.id || task.task_id || `pending-${idx}`;
-                      const isSelected = selectedTask?.id === task.id;
-                      const intentInfo = getIntentInfo(task.intent);
-                      return (
-                        <button
-                          key={taskKey}
-                          type="button"
-                          onClick={() => setSelectedTask(task)}
-                          className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '10px',
-                            padding: '10px 12px',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-                            <RefreshCw size={13} className="spin" color="var(--warning-color)" style={{ flexShrink: 0 }} />
-                            <span
-                              style={{
-                                fontSize: '0.82rem',
-                                color: 'var(--text-primary)',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {task.prompt}
-                            </span>
-                          </div>
-                          <span style={{ fontSize: '0.7rem', color: intentInfo.tone, fontWeight: 500, flexShrink: 0 }}>
-                            {intentInfo.label}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* Coluna 2: Concluídas */}
-              <div className="calmon-settings-card" style={{ gap: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <CheckCircle2 size={14} color="var(--success-color)" />
-                    <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      Concluídas
-                    </span>
-                  </div>
-                  <span className="calmon-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--success-color)' }}>
-                    {completedTasks.length}
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {completedTasks.length === 0 ? (
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'center', padding: '28px 12px' }}>
-                      Nenhuma tarefa concluída ainda.
-                    </div>
-                  ) : (
-                    completedTasks.slice(0, 10).map((task, idx) => {
-                      const taskKey = task.id || task.task_id || `completed-${idx}`;
-                      const isSelected = selectedTask?.id === task.id;
-                      const intentInfo = getIntentInfo(task.intent);
-                      return (
-                        <button
-                          key={taskKey}
-                          type="button"
-                          onClick={() => setSelectedTask(task)}
-                          className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '10px',
-                            padding: '10px 12px',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-                            <CheckCircle2 size={14} color="var(--success-color)" style={{ flexShrink: 0 }} />
-                            <span
-                              style={{
-                                fontSize: '0.82rem',
-                                color: 'var(--text-primary)',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {task.prompt}
-                            </span>
-                          </div>
-                          <span style={{ fontSize: '0.7rem', color: intentInfo.tone, fontWeight: 500, flexShrink: 0 }}>
-                            {intentInfo.label}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
+          <div className="tasks-hub__body">
+            <div className="tasks-hub__columns">
+              {renderHubColumn(
+                'Em andamento',
+                <RefreshCw size={14} className={pendingTasks.length > 0 ? 'spin' : ''} aria-hidden="true" />,
+                pendingTasks.length,
+                'pending',
+                pendingTasks,
+                'Nenhuma tarefa em andamento no momento.'
+              )}
+              {renderHubColumn(
+                'Concluídas',
+                <CheckCircle2 size={14} aria-hidden="true" />,
+                completedTasks.length,
+                'done',
+                completedTasks,
+                'Nenhuma tarefa concluída ainda.',
+                10
+              )}
             </div>
-
             {renderTaskInspector()}
           </div>
         </div>
       )}
 
-      {/* ABAS DE VISUALIZAÇÃO AVANÇADA: LISTA, QUADRO E TABELA */}
+      {/* LISTA, QUADRO E TABELA */}
       {viewMode !== 'hub' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%' }}>
-          {/* Barra de Filtros e Busca */}
-          <div className="calmon-filter-bar">
-            <div className="calmon-search-box" style={{ flex: 1, minWidth: 'min(100%, 240px)' }}>
-              <Search size={15} />
-              <input
-                type="text"
-                placeholder="Filtrar tarefas, IDs, intenções ou projetos..."
-                aria-label="Buscar tarefas"
-                value={searchFilter}
-                onChange={(e) => setSearchFilter(e.target.value)}
-                className="calmon-search-box__input"
-              />
-              {searchFilter && (
-                <button
-                  type="button"
-                  onClick={() => setSearchFilter('')}
-                  className="btn btn-ghost btn-icon-sm"
-                  aria-label="Limpar busca de tarefas"
-                  style={{ width: '24px', height: '24px' }}
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
+        <div className="ds-stack">
+          <div className="tasks-filters">
+            <SearchField
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              onClear={() => setSearchFilter('')}
+              placeholder="Filtrar tarefas, IDs, intenções ou projetos..."
+              aria-label="Buscar tarefas"
+              containerClassName="tasks-filters__search"
+            />
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <div className="calmon-segmented" role="tablist" aria-label="Filtrar tarefas por status">
-                {(
-                  [
-                    { id: 'ALL', label: 'Todas' },
-                    { id: 'PENDING', label: 'Em andamento' },
-                    { id: 'COMPLETED', label: 'Concluídas' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={statusFilter === item.id}
-                    onClick={() => setStatusFilter(item.id)}
-                    className={`calmon-segmented-btn ${statusFilter === item.id ? 'is-active' : ''}`}
-                    style={{ fontSize: '0.75rem', padding: '5px 9px' }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+            <div className="tasks-filters__row">
+              <Segmented
+                options={STATUS_OPTIONS}
+                value={statusFilter}
+                onChange={setStatusFilter}
+                aria-label="Filtrar tarefas por status"
+                size="sm"
+              />
 
               {uniqueIntents.length > 0 && (
-                <select
+                <Select
                   value={intentFilter}
                   onChange={(e) => setIntentFilter(e.target.value)}
                   aria-label="Filtrar por intenção"
-                  className="calmon-select"
-                  style={{ width: 'auto', minWidth: '160px', fontSize: '0.78rem', padding: '6px 10px' }}
+                  containerClassName="tasks-intent-select"
                 >
                   <option value="ALL">Todas as Intenções</option>
                   {uniqueIntents.map((intentKey) => (
@@ -946,63 +748,48 @@ export const TaskManagerView: React.FC = () => {
                       {INTENT_MAP[intentKey]?.label || humanizeLabel(intentKey) || intentKey}
                     </option>
                   ))}
-                </select>
+                </Select>
               )}
             </div>
           </div>
 
-          {/* Área de Conteúdo + Inspetor Lateral */}
-          <div style={{ display: 'flex', gap: '16px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-            <div style={{ flex: '999 1 480px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div className="tasks-content">
+            <div className="tasks-content__main">
               {loading ? (
-                <div className="calmon-empty-state">
-                  <RefreshCw size={22} className="spin" color="var(--text-muted)" />
-                  <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                    Carregando tarefas do banco de dados...
-                  </span>
-                </div>
+                <EmptyState
+                  icon={<RefreshCw size={22} className="spin" />}
+                  title="Carregando tarefas"
+                  description="Buscando registros no banco de dados..."
+                />
               ) : loadError && tasks.length === 0 ? (
-                <div role="status" className="calmon-error-banner">
-                  A lista não está disponível. Tente atualizar após verificar a comunicação com o servidor.
-                </div>
+                <Alert tone="danger" title="A lista não está disponível">
+                  Tente atualizar após verificar a comunicação com o servidor.
+                </Alert>
               ) : filteredTasks.length === 0 ? (
-                <div className="calmon-empty-state">
-                  <ListTodo size={28} color="var(--text-muted)" />
-                  <div style={{ fontSize: '0.94rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    Nenhuma tarefa encontrada
-                  </div>
-                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
-                    As tarefas são registadas quando um fluxo é executado no Chat do Calmon Studio.
-                  </p>
-                </div>
+                <EmptyState
+                  icon={<ListTodo size={28} />}
+                  title="Nenhuma tarefa encontrada"
+                  description="As tarefas são registadas quando um fluxo é executado no Chat do Calmon Studio."
+                />
               ) : viewMode === 'kanban' ? (
-                /* Quadro Kanban */
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
-                    gap: '16px',
-                  }}
-                >
-                  {/* Coluna Em andamento */}
-                  <div className="calmon-settings-card" style={{ gap: '12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <RefreshCw size={13} className={filteredPendingTasks.length > 0 ? 'spin' : ''} color="var(--warning-color)" />
-                        <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                <div className="tasks-kanban">
+                  <Card>
+                    <CardHeader
+                      title={
+                        <span className="tasks-column__title">
+                          <RefreshCw
+                            size={13}
+                            className={filteredPendingTasks.length > 0 ? 'spin' : ''}
+                            aria-hidden="true"
+                          />
                           Em andamento
                         </span>
-                      </div>
-                      <span className="calmon-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--warning-color)' }}>
-                        {filteredPendingTasks.length}
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      }
+                      actions={<span className="tasks-count tasks-count--pending">{filteredPendingTasks.length}</span>}
+                    />
+                    <CardBody className="tasks-kanban__body">
                       {filteredPendingTasks.length === 0 ? (
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', padding: '24px 8px' }}>
-                          Nenhuma tarefa em andamento.
-                        </div>
+                        <EmptyState compact title="Nenhuma tarefa em andamento." />
                       ) : (
                         filteredPendingTasks.map((task) => {
                           const agent = getAgentForTask(task);
@@ -1012,72 +799,43 @@ export const TaskManagerView: React.FC = () => {
                             <button
                               key={task.id}
                               type="button"
-                              className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
+                              className={`tasks-kanban-card ${isSelected ? 'is-active' : ''}`.trim()}
                               onClick={() => setSelectedTask(task)}
-                              style={{ gap: '8px', textAlign: 'left' }}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', width: '100%' }}>
-                                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: intentInfo.tone }}>
-                                  {intentInfo.label}
-                                </span>
-                                <span
-                                  className="calmon-tabular"
-                                  style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
-                                >
+                              <div className="tasks-kanban-card__top">
+                                <IntentLabel info={intentInfo} />
+                                <span className="tasks-kanban-card__id">
                                   #{String(task.id || '').slice(0, 8)}
                                 </span>
                               </div>
-
-                              <p style={{ fontSize: '0.83rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1.45, fontWeight: 500 }}>
-                                {task.prompt}
-                              </p>
-
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  paddingTop: '6px',
-                                  borderTop: '1px solid var(--border-subtle)',
-                                  fontSize: '0.72rem',
-                                  width: '100%',
-                                  gap: '8px',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
-                                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: agent.color }} />
+                              <p className="tasks-kanban-card__prompt">{task.prompt}</p>
+                              <div className="tasks-kanban-card__footer">
+                                <span className="tasks-kanban-card__agent">
+                                  <span className="tasks-agent-dot tasks-agent-dot--sm" style={agentDotStyle(agent.color)} />
                                   <span>{agent.name}</span>
-                                </div>
-                                <span className="calmon-tabular" style={{ color: 'var(--text-muted)' }}>
-                                  {formatDate(task.created_at)}
                                 </span>
+                                <span className="tasks-kanban-card__date">{formatDate(task.created_at)}</span>
                               </div>
                             </button>
                           );
                         })
                       )}
-                    </div>
-                  </div>
+                    </CardBody>
+                  </Card>
 
-                  {/* Coluna Concluídas */}
-                  <div className="calmon-settings-card" style={{ gap: '12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <CheckCircle2 size={13} color="var(--success-color)" />
-                        <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  <Card>
+                    <CardHeader
+                      title={
+                        <span className="tasks-column__title">
+                          <CheckCircle2 size={13} aria-hidden="true" />
                           Concluídas
                         </span>
-                      </div>
-                      <span className="calmon-tabular" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--success-color)' }}>
-                        {filteredCompletedTasks.length}
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      }
+                      actions={<span className="tasks-count tasks-count--done">{filteredCompletedTasks.length}</span>}
+                    />
+                    <CardBody className="tasks-kanban__body">
                       {filteredCompletedTasks.length === 0 ? (
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', padding: '24px 8px' }}>
-                          Nenhuma tarefa concluída ainda.
-                        </div>
+                        <EmptyState compact title="Nenhuma tarefa concluída ainda." />
                       ) : (
                         filteredCompletedTasks.map((task) => {
                           const agent = getAgentForTask(task);
@@ -1087,129 +845,87 @@ export const TaskManagerView: React.FC = () => {
                             <button
                               key={task.id}
                               type="button"
-                              className={`calmon-choice-card ${isSelected ? 'is-active' : ''}`}
+                              className={`tasks-kanban-card ${isSelected ? 'is-active' : ''}`.trim()}
                               onClick={() => setSelectedTask(task)}
-                              style={{ gap: '8px', textAlign: 'left' }}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', width: '100%' }}>
-                                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: intentInfo.tone }}>
-                                  {intentInfo.label}
-                                </span>
-                                <span
-                                  className="calmon-tabular"
-                                  style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
-                                >
+                              <div className="tasks-kanban-card__top">
+                                <IntentLabel info={intentInfo} />
+                                <span className="tasks-kanban-card__id">
                                   #{String(task.id || '').slice(0, 8)}
                                 </span>
                               </div>
-
-                              <p style={{ fontSize: '0.83rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1.45 }}>
-                                {task.prompt}
-                              </p>
-
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  paddingTop: '6px',
-                                  borderTop: '1px solid var(--border-subtle)',
-                                  fontSize: '0.72rem',
-                                  width: '100%',
-                                  gap: '8px',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
-                                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: agent.color }} />
+                              <p className="tasks-kanban-card__prompt">{task.prompt}</p>
+                              <div className="tasks-kanban-card__footer">
+                                <span className="tasks-kanban-card__agent">
+                                  <span className="tasks-agent-dot tasks-agent-dot--sm" style={agentDotStyle(agent.color)} />
                                   <span>{agent.name}</span>
-                                </div>
-                                <span className="calmon-tabular" style={{ color: 'var(--text-muted)' }}>
-                                  {formatDate(task.created_at)}
                                 </span>
+                                <span className="tasks-kanban-card__date">{formatDate(task.created_at)}</span>
                               </div>
                             </button>
                           );
                         })
                       )}
-                    </div>
-                  </div>
+                    </CardBody>
+                  </Card>
                 </div>
               ) : viewMode === 'table' ? (
-                /* Tabela de Auditoria */
-                <div className="calmon-table-wrap">
-                  <table className="calmon-table">
-                    <thead>
-                      <tr>
-                        <th style={{ width: '40px' }}>Status</th>
-                        <th>Descrição da Tarefa</th>
-                        <th>Intenção</th>
-                        <th>Projeto</th>
-                        <th>Sessão</th>
-                        <th>Data</th>
-                        <th style={{ textAlign: 'right' }}>Ações</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                <TableWrap label="Tabela de auditoria de tarefas">
+                  <Table>
+                    <TableHead>
+                      <TableRow>
+                        <TableHeaderCell>Status</TableHeaderCell>
+                        <TableHeaderCell>Descrição da Tarefa</TableHeaderCell>
+                        <TableHeaderCell>Intenção</TableHeaderCell>
+                        <TableHeaderCell>Projeto</TableHeaderCell>
+                        <TableHeaderCell>Sessão</TableHeaderCell>
+                        <TableHeaderCell>Data</TableHeaderCell>
+                        <TableHeaderCell aria-label="Ações" />
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
                       {paginatedTasks.map((task) => {
                         const isSelected = selectedTask?.id === task.id;
                         const intentInfo = getIntentInfo(task.intent);
                         return (
-                          <tr
+                          <TableRow
                             key={task.id}
+                            interactive
+                            selected={isSelected}
                             onClick={() => setSelectedTask(task)}
-                            style={{
-                              backgroundColor: isSelected ? 'var(--bg-surface)' : undefined,
-                              cursor: 'pointer',
-                            }}
                           >
-                            <td>
-                              {task.is_completed ? (
-                                <CheckCircle2 size={15} color="var(--success-color)" />
-                              ) : (
-                                <Clock size={15} color="var(--warning-color)" />
-                              )}
-                            </td>
-                            <td style={{ maxWidth: '320px', fontWeight: 500 }}>
-                              <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {task.prompt}
-                              </div>
-                            </td>
-                            <td>
-                              <span style={{ color: intentInfo.tone, fontSize: '0.78rem', fontWeight: 500 }}>
-                                {intentInfo.label}
-                              </span>
-                            </td>
-                            <td style={{ color: 'var(--text-secondary)' }}>
-                              {task.project_id ? humanizeLabel(task.project_id) : '—'}
-                            </td>
-                            <td style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', fontSize: '0.76rem' }}>
+                            <TableCell>
+                              <TaskStatusIcon completed={task.is_completed} />
+                            </TableCell>
+                            <TableCell truncate>{task.prompt}</TableCell>
+                            <TableCell>
+                              <IntentLabel info={intentInfo} />
+                            </TableCell>
+                            <TableCell>{task.project_id ? humanizeLabel(task.project_id) : '—'}</TableCell>
+                            <TableCell numeric>
                               {task.session_id ? `${String(task.session_id).slice(0, 10)}…` : '—'}
-                            </td>
-                            <td className="calmon-tabular" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
-                              {formatDate(task.created_at)}
-                            </td>
-                            <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                            </TableCell>
+                            <TableCell numeric>{formatDate(task.created_at)}</TableCell>
+                            <TableCell align="right" onClick={(e) => e.stopPropagation()}>
                               {canManageTasks && (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(task.id)}
-                                  className="btn btn-danger-ghost btn-icon-sm"
+                                <IconButton
+                                  size="sm"
+                                  variant="ghost"
+                                  icon={<Trash2 size={13} aria-hidden="true" />}
                                   title="Excluir tarefa"
                                   aria-label={`Excluir tarefa ${String(task.id || '').slice(0, 8)}`}
-                                >
-                                  <Trash2 size={13} />
-                                </button>
+                                  onClick={() => setConfirmDeleteId(task.id)}
+                                />
                               )}
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         );
                       })}
-                    </tbody>
-                  </table>
-                </div>
+                    </TableBody>
+                  </Table>
+                </TableWrap>
               ) : (
-                /* Lista Densa */
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div className="tasks-list">
                   {paginatedTasks.map((task) => {
                     const intentInfo = getIntentInfo(task.intent);
                     const agent = getAgentForTask(task);
@@ -1220,7 +936,7 @@ export const TaskManagerView: React.FC = () => {
                         key={task.id}
                         role="button"
                         tabIndex={0}
-                        className={`linear-task-item ${isSelected ? 'is-selected' : ''}`}
+                        className={`tasks-list-item ${isSelected ? 'is-selected' : ''}`.trim()}
                         onClick={() => setSelectedTask(task)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
@@ -1229,90 +945,52 @@ export const TaskManagerView: React.FC = () => {
                           }
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
-                          <div style={{ flexShrink: 0 }}>
-                            {task.is_completed ? (
-                              <CheckCircle2 size={16} color="var(--success-color)" />
-                            ) : (
-                              <Clock size={16} color="var(--warning-color)" />
-                            )}
-                          </div>
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, flex: 1 }}>
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                flexWrap: 'wrap',
-                                fontSize: '0.71rem',
-                                color: 'var(--text-muted)',
-                              }}
-                            >
-                              <span style={{ color: intentInfo.tone, fontWeight: 600 }}>{intentInfo.label}</span>
-                              <span aria-hidden="true">·</span>
+                        <div className="tasks-list-item__main">
+                          <TaskStatusIcon completed={task.is_completed} />
+                          <div className="tasks-list-item__content">
+                            <div className="tasks-list-item__meta">
+                              <IntentLabel info={intentInfo} />
+                              <span aria-hidden="true" className="tasks-list-item__meta-dot">·</span>
                               <span
-                                style={{
-                                  color: task.is_completed ? 'var(--success-color)' : 'var(--warning-color)',
-                                  fontWeight: 500,
-                                }}
+                                className={`tasks-list-item__severity ${
+                                  task.is_completed ? 'tasks-status--done' : 'tasks-status--pending'
+                                }`}
                               >
                                 {task.is_completed ? 'Concluída' : 'Em andamento'}
                               </span>
                               {task.project_id && (
                                 <>
-                                  <span aria-hidden="true">·</span>
-                                  <span style={{ color: 'var(--accent-light)' }}>
-                                    {humanizeLabel(task.project_id)}
-                                  </span>
+                                  <span aria-hidden="true" className="tasks-list-item__meta-dot">·</span>
+                                  <span className="tasks-intent--accent">{humanizeLabel(task.project_id)}</span>
                                 </>
                               )}
-                              <span aria-hidden="true">·</span>
-                              <span className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
+                              <span aria-hidden="true" className="tasks-list-item__meta-dot">·</span>
+                              <span className="tasks-list-item__id">
                                 #{String(task.id || '').slice(0, 10)}
                               </span>
                             </div>
-
-                            <p
-                              style={{
-                                fontSize: '0.86rem',
-                                fontWeight: 500,
-                                color: 'var(--text-primary)',
-                                margin: 0,
-                                lineHeight: 1.4,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {task.prompt}
-                            </p>
+                            <p className="tasks-list-item__prompt">{task.prompt}</p>
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexShrink: 0, flexWrap: 'wrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                            <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: agent.color }} />
+                        <div className="tasks-list-item__side">
+                          <span className="tasks-list-item__agent">
+                            <span className="tasks-agent-dot tasks-agent-dot--sm" style={agentDotStyle(agent.color)} />
                             <span>{agent.name}</span>
-                          </div>
-
-                          <span className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                            {formatDate(task.created_at)}
                           </span>
-
+                          <span className="tasks-list-item__date">{formatDate(task.created_at)}</span>
                           {canManageTasks && (
-                            <button
-                              type="button"
+                            <IconButton
+                              size="sm"
+                              variant="ghost"
+                              icon={<Trash2 size={13} aria-hidden="true" />}
+                              title="Excluir tarefa"
+                              aria-label={`Excluir tarefa ${String(task.id || '').slice(0, 8)}`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setConfirmDeleteId(task.id);
                               }}
-                              className="btn btn-danger-ghost btn-icon-sm"
-                              title="Excluir tarefa"
-                              aria-label={`Excluir tarefa ${String(task.id || '').slice(0, 8)}`}
-                            >
-                              <Trash2 size={13} />
-                            </button>
+                            />
                           )}
                         </div>
                       </div>
@@ -1321,44 +999,32 @@ export const TaskManagerView: React.FC = () => {
                 </div>
               )}
 
-              {/* Paginação */}
               {filteredTasks.length > PAGE_SIZE && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '10px 6px',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                    borderTop: '1px solid var(--border-subtle)',
-                    marginTop: '4px',
-                  }}
-                >
-                  <span className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                <div className="tasks-pagination">
+                  <span className="tasks-pagination__label">
                     Mostrando {(currentPage - 1) * PAGE_SIZE + 1}–
                     {Math.min(currentPage * PAGE_SIZE, filteredTasks.length)} de {filteredTasks.length} tarefas
                   </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
+                  <div className="tasks-pagination__controls">
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       disabled={currentPage <= 1}
                       onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     >
                       Anterior
-                    </button>
-                    <span className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                    </Button>
+                    <span className="tasks-pagination__page">
                       {currentPage} / {totalPages}
                     </span>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       disabled={currentPage >= totalPages}
                       onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                     >
                       Próxima
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -1369,73 +1035,35 @@ export const TaskManagerView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal de Confirmação para Excluir Tarefa Individual */}
-      <Modal
+      <ConfirmDialog
         isOpen={canManageTasks && !!confirmDeleteId}
-        onClose={() => setConfirmDeleteId(null)}
         title="Excluir registro de tarefa?"
-        subtitle="Esta ação remove o registro da sua conta e não pode ser desfeita."
-        icon={<Trash2 size={18} color="var(--danger-color)" />}
-        maxWidth="sm"
-        footer={
-          <>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmDeleteId(null)}>
-              Cancelar
-            </button>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              disabled={!!deletingId}
-              onClick={async () => {
-                if (!confirmDeleteId) return;
-                const targetId = confirmDeleteId;
-                setConfirmDeleteId(null);
-                await handleDeleteTask(targetId);
-              }}
-            >
-              {deletingId ? 'Removendo…' : 'Excluir tarefa'}
-            </button>
-          </>
-        }
-      >
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', margin: 0, lineHeight: 1.55 }}>
-          Confirme a exclusão do registro selecionado. Os dados de outras contas não são afetados.
-        </p>
-      </Modal>
+        description="Esta ação remove o registro da sua conta e não pode ser desfeita. Confirme a exclusão do registro selecionado — os dados de outras contas não são afetados."
+        confirmLabel="Excluir tarefa"
+        isLoading={!!deletingId}
+        onCancel={() => setConfirmDeleteId(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteId) return;
+          const targetId = confirmDeleteId;
+          setConfirmDeleteId(null);
+          await handleDeleteTask(targetId);
+        }}
+      />
 
-      {/* Modal de Confirmação para Expurgar Antigas */}
-      <Modal
+      <ConfirmDialog
         isOpen={canManageTasks && showPurgeModal}
-        onClose={() => setShowPurgeModal(false)}
         title="Expurgar tarefas antigas?"
-        subtitle="Limpeza de registros antigos da sua conta"
-        icon={<Trash2 size={18} color="var(--danger-color)" />}
-        maxWidth="sm"
-        footer={
+        description={
           <>
-            <button
-              type="button"
-              onClick={() => setShowPurgeModal(false)}
-              className="btn btn-secondary btn-sm"
-              disabled={purging}
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handlePurgeOldTasks}
-              className="btn btn-danger btn-sm"
-              disabled={purging}
-            >
-              {purging ? 'Expurgando...' : 'Confirmar Expurgo'}
-            </button>
+            Esta ação removerá apenas as tarefas da sua conta com mais de <strong>30 dias</strong>.
+            Tarefas recentes e dados de outras contas não serão afetados.
           </>
         }
-      >
-        <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.55, margin: 0 }}>
-          Esta ação removerá apenas as tarefas da sua conta com mais de <strong>30 dias</strong>. Tarefas recentes e dados de outras contas não serão afetados.
-        </p>
-      </Modal>
+        confirmLabel="Confirmar Expurgo"
+        isLoading={purging}
+        onCancel={() => setShowPurgeModal(false)}
+        onConfirm={handlePurgeOldTasks}
+      />
     </div>
   );
 };

@@ -35,6 +35,7 @@ import {
   type ModulePacksPayload,
 } from '../../services/api/packs';
 import { fetchAgents, fetchSkills } from '../../api';
+import { PackRegistryPanel } from './PackRegistryPanel';
 import type { AgentInfo, SkillInfo } from '../../types';
 import { AGENT_TEMPLATE_LIBRARY } from '../../services/agents/agentTemplates';
 import {
@@ -913,6 +914,10 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                   })}
                 </div>
               )}
+
+              <div style={{ marginTop: '16px' }}>
+                <PackRegistryPanel />
+              </div>
             </>
           )}
 

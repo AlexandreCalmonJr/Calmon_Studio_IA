@@ -27,16 +27,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 }) => {
   const icon =
     tone === 'danger' ? (
-      <Trash2 size={18} color="var(--danger-color)" />
+      <Trash2 size={18} aria-hidden="true" />
     ) : (
-      <AlertTriangle
-        size={18}
-        color={tone === 'warning' ? 'var(--warning-color)' : 'var(--accent-color)'}
-      />
+      <AlertTriangle size={18} aria-hidden="true" />
     );
 
-  const confirmButtonClass =
-    tone === 'danger' ? 'btn btn-danger' : 'btn btn-primary';
+  const confirmVariant = tone === 'danger' ? 'danger' : 'primary';
 
   return (
     <Modal
@@ -49,7 +45,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         <>
           <button
             type="button"
-            className="btn btn-secondary"
+            className="ds-btn ds-btn--secondary ds-btn--sm"
             onClick={onCancel}
             disabled={isLoading}
           >
@@ -57,24 +53,16 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           </button>
           <button
             type="button"
-            className={confirmButtonClass}
+            className={`ds-btn ds-btn--${confirmVariant} ds-btn--sm`}
             onClick={onConfirm}
             disabled={isLoading}
           >
-            {isLoading ? 'Processando...' : confirmLabel}
+            {isLoading ? 'Processando…' : confirmLabel}
           </button>
         </>
       }
     >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        style={{
-          fontSize: '0.88rem',
-          color: 'var(--text-secondary)',
-          lineHeight: 1.6,
-        }}
-      >
+      <div role="alertdialog" aria-modal="true" className="ds-confirm__description">
         {description}
       </div>
     </Modal>

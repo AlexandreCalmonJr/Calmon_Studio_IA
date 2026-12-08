@@ -5,7 +5,6 @@ import {
   MicOff,
   FolderGit2,
   Plus,
-  ChevronDown,
   ArrowUp,
   Paperclip,
   FileText,
@@ -16,8 +15,6 @@ import {
   ShieldCheck,
   RotateCcw,
   CheckCircle2,
-  Cpu,
-  Cloud,
   Check,
   AtSign,
   Slash,
@@ -39,6 +36,8 @@ import { getAgentDisplayColor, getAgentProperName } from '../../services/agents/
 import { subscribeAppEvent } from '../../shared/state/appBus';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { formatAssistantPlaceholder } from '../../services/assistant/core/assistantIdentity';
+import { Button, IconButton } from '../../components/ui';
+import { ChatModelMenu } from './components/ChatModelMenu';
 
 export type RealChatModel = FormattedChatModel;
 
@@ -76,15 +75,15 @@ interface SlashCommandItem {
 }
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
-  { slug: '/prompt', insertText: '/prompt', title: 'Biblioteca de Prompts', desc: 'Inserir template versionado com variáveis {{...}}', icon: BookMarked },
-  { slug: '/debate', insertText: '/debate', title: 'Mesa Redonda Técnica', desc: 'Debate entre Arquiteto, Segurança e Revisor', icon: Users },
-  { slug: '/audit', insertText: '/audit', title: 'Auditoria de Segurança', desc: 'Análise OWASP Top 10, inputs e segredos', icon: ShieldCheck },
-  { slug: '/test', insertText: '/test', title: 'Gerar Testes QA', desc: 'Suíte unitária, integração e casos de borda', icon: CheckCircle2 },
-  { slug: '/doc', insertText: '/doc', title: 'Documentar Arquitetura', desc: 'Especificação técnica e contratos de API', icon: FileText },
-  { slug: '/rollback', insertText: '/rollback', title: 'Reverter Alterações Git', desc: 'Desfaz último commit no projeto anexado', icon: RotateCcw },
-  { slug: '/ponytail', insertText: '/ponytail senior', title: 'Modo Ponytail (YAGNI)', desc: 'Código enxuto (senior, lite, ultra ou off)', icon: Sparkles },
+  { slug: '/prompt', insertText: '/prompt', title: 'Biblioteca de Prompts', desc: 'Inserir template versionado com variÃ¡veis {{...}}', icon: BookMarked },
+  { slug: '/debate', insertText: '/debate', title: 'Mesa Redonda TÃ©cnica', desc: 'Debate entre Arquiteto, SeguranÃ§a e Revisor', icon: Users },
+  { slug: '/audit', insertText: '/audit', title: 'Auditoria de SeguranÃ§a', desc: 'AnÃ¡lise OWASP Top 10, inputs e segredos', icon: ShieldCheck },
+  { slug: '/test', insertText: '/test', title: 'Gerar Testes QA', desc: 'SuÃ­te unitÃ¡ria, integraÃ§Ã£o e casos de borda', icon: CheckCircle2 },
+  { slug: '/doc', insertText: '/doc', title: 'Documentar Arquitetura', desc: 'EspecificaÃ§Ã£o tÃ©cnica e contratos de API', icon: FileText },
+  { slug: '/rollback', insertText: '/rollback', title: 'Reverter AlteraÃ§Ãµes Git', desc: 'Desfaz Ãºltimo commit no projeto anexado', icon: RotateCcw },
+  { slug: '/ponytail', insertText: '/ponytail senior', title: 'Modo Ponytail (YAGNI)', desc: 'CÃ³digo enxuto (senior, lite, ultra ou off)', icon: Sparkles },
   { slug: '/model', insertText: '/model', title: 'Trocar Modelo Ativo', desc: 'Define modelo local, nuvem ou auto', icon: SlidersHorizontal },
-  { slug: '/export', insertText: '/export', title: 'Exportar Conversa (.md)', desc: 'Baixa o histórico atual em Markdown', icon: Download },
+  { slug: '/export', insertText: '/export', title: 'Exportar Conversa (.md)', desc: 'Baixa o histÃ³rico atual em Markdown', icon: Download },
   { slug: '/clear', insertText: '/clear', title: 'Limpar Conversa', desc: 'Reinicia as mensagens desta aba', icon: Eraser },
   { slug: '/help', insertText: '/help', title: 'Listar Comandos', desc: 'Exibe resumo completo de atalhos no chat', icon: HelpCircle },
 ];
@@ -127,6 +126,10 @@ const getInitials = (name: string): string => {
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   return name.slice(0, 2).toUpperCase();
 };
+
+/** Cor de identidade do agente exposta como custom property (sem cor literal inline). */
+const agentColorStyle = (color: string) =>
+  ({ '--agent-color': color }) as React.CSSProperties;
 
 export const ChatInput: React.FC<ChatInputProps> = ({
   input,
@@ -202,7 +205,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fecha menus com Escape restaurando o foco ao botão disparador (a11y)
+  // Fecha menus com Escape restaurando o foco ao botÃ£o disparador (a11y)
   useEffect(() => {
     if (!showPlusMenu && !showModelMenu) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -413,7 +416,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     if (!files || files.length === 0) return;
     const incoming = Array.from(files);
     if (attachedFiles.length + incoming.length > 6) {
-      notify('Máximo de 6 anexos por mensagem.', 'warning');
+      notify('MÃ¡ximo de 6 anexos por mensagem.', 'warning');
       return;
     }
     incoming.forEach((file) => {
@@ -565,45 +568,19 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   };
 
   return (
-    <div
-      style={{
-        width: '100%',
-        maxWidth: isFloatingCenter ? '740px' : '820px',
-        margin: '0 auto',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '8px',
-        position: 'relative',
-      }}
-    >
+    <div className={`chat-composer ${isFloatingCenter ? 'chat-composer--floating' : ''}`.trim()}>
       {/* Banner de Projeto Ativo no Contexto */}
       {activeProjectId && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '6px 14px',
-            borderRadius: 'var(--radius-md)',
-            backgroundColor: 'var(--accent-soft)',
-            border: '1px solid var(--border-accent)',
-            fontSize: '0.76rem',
-            color: 'var(--text-primary)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <FolderGit2 size={14} color="var(--accent-light)" />
+        <div className="chat-composer__project">
+          <div className="chat-composer__project-info">
+            <FolderGit2 size={14} color="var(--accent-light)" aria-hidden="true" />
             <span>
-              Projeto ativo: <strong>{activeProjectName || humanizeLabel(activeProjectId)}</strong> · ações atuarão neste diretório
+              Projeto ativo: <strong>{activeProjectName || humanizeLabel(activeProjectId)}</strong> Â· aÃ§Ãµes atuarÃ£o neste diretÃ³rio
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onDetachProject}
-            className="btn btn-danger-ghost btn-xs"
-          >
+          <Button variant="danger" size="sm" onClick={onDetachProject}>
             Desanexar
-          </button>
+          </Button>
         </div>
       )}
 
@@ -612,26 +589,18 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         <div
           ref={inlinePopoverRef}
           role="listbox"
-          aria-label={trigger.type === 'mention' ? 'Selecionar especialista' : 'Selecionar comando rápido'}
-          className="calmon-popover"
-          style={{
-            position: 'absolute',
-            ...(isFloatingCenter
-              ? { top: 'calc(100% + 8px)' }
-              : { bottom: 'calc(100% + 8px)' }),
-            left: 0,
-            right: 0,
-            maxWidth: '460px',
-            zIndex: 220,
-          }}
+          aria-label={trigger.type === 'mention' ? 'Selecionar especialista' : 'Selecionar comando rÃ¡pido'}
+          className={`chat-popover chat-popover--inline ${
+            isFloatingCenter ? 'chat-popover--below' : 'chat-popover--above'
+          }`.trim()}
         >
-          <div className="calmon-popover__label">
-            <span>{trigger.type === 'mention' ? 'Chamar especialista (@)' : 'Comandos rápidos (/)'}</span>
-            <span className="tabular-nums" style={{ fontWeight: 500 }}>↑↓ · Enter</span>
+          <div className="chat-popover__header">
+            <span>{trigger.type === 'mention' ? 'Chamar especialista (@)' : 'Comandos rÃ¡pidos (/)'}</span>
+            <span className="chat-popover__hint">â†‘â†“ Â· Enter</span>
           </div>
-          <div className="calmon-popover__divider" />
+          <div className="chat-popover__divider" />
 
-          <div ref={inlineListRef} className="calmon-popover__list">
+          <div ref={inlineListRef} className="chat-popover__list">
             {trigger.type === 'mention' &&
               filteredMentions.map((agent, idx) => (
                 <button
@@ -641,69 +610,22 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   aria-selected={idx === highlightIndex}
                   onMouseEnter={() => setHighlightIndex(idx)}
                   onClick={() => applyInlineSelection(agent.mentionToken)}
-                  className={`btn btn-ghost btn-sm btn-block btn-start ${idx === highlightIndex ? 'is-active' : ''}`}
-                  style={{ width: '100%', padding: '7px 9px' }}
+                  className={`chat-suggestion ${idx === highlightIndex ? 'is-active' : ''}`.trim()}
                 >
                   <span
-                    style={{
-                      width: '28px',
-                      height: '28px',
-                      borderRadius: '7px',
-                      backgroundColor: `${agent.color}20`,
-                      border: `1px solid ${agent.color}45`,
-                      color: agent.color,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      flexShrink: 0,
-                    }}
+                    className="chat-suggestion__avatar"
+                    style={agentColorStyle(agent.color)}
+                    aria-hidden="true"
                   >
                     {getInitials(agent.properName)}
                   </span>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1, gap: '1px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', minWidth: 0 }}>
-                      <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
-                        {agent.properName}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: '0.74rem',
-                          color: 'var(--text-secondary)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          minWidth: 0,
-                          flex: 1,
-                          textAlign: 'left',
-                        }}
-                      >
-                        · {agent.roleTitle}
-                      </span>
-                      <code
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '0.7rem',
-                          color: 'var(--accent-light)',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {agent.handle}
-                      </code>
+                  <div className="chat-suggestion__body">
+                    <div className="chat-suggestion__row">
+                      <span className="chat-suggestion__name">{agent.properName}</span>
+                      <span className="chat-suggestion__role">Â· {agent.roleTitle}</span>
+                      <code className="chat-suggestion__handle">{agent.handle}</code>
                     </div>
-                    <span
-                      style={{
-                        fontSize: '0.72rem',
-                        color: 'var(--text-muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        maxWidth: '100%',
-                      }}
-                    >
-                      {agent.mission}
-                    </span>
+                    <span className="chat-suggestion__meta">{agent.mission}</span>
                   </div>
                 </button>
               ))}
@@ -719,53 +641,17 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                     aria-selected={idx === highlightIndex}
                     onMouseEnter={() => setHighlightIndex(idx)}
                     onClick={() => applyInlineSelection(cmd.insertText)}
-                    className={`btn btn-ghost btn-sm btn-block btn-start ${idx === highlightIndex ? 'is-active' : ''}`}
-                    style={{ width: '100%', padding: '7px 9px' }}
+                    className={`chat-suggestion ${idx === highlightIndex ? 'is-active' : ''}`.trim()}
                   >
-                    <div
-                      style={{
-                        width: '28px',
-                        height: '28px',
-                        borderRadius: '7px',
-                        backgroundColor: 'var(--bg-surface)',
-                        border: '1px solid var(--border-color)',
-                        display: 'grid',
-                        placeItems: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
+                    <div className="chat-suggestion__icon">
                       <IconComponent size={13} color="var(--accent-light)" />
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1, gap: '1px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', minWidth: 0 }}>
-                        <code style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-light)', flexShrink: 0 }}>
-                          {cmd.slug}
-                        </code>
-                        <span
-                          style={{
-                            fontWeight: 500,
-                            color: 'var(--text-primary)',
-                            fontSize: '0.82rem',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {cmd.title}
-                        </span>
+                    <div className="chat-suggestion__body">
+                      <div className="chat-suggestion__row">
+                        <code className="chat-suggestion__slug">{cmd.slug}</code>
+                        <span className="chat-suggestion__title">{cmd.title}</span>
                       </div>
-                      <span
-                        style={{
-                          fontSize: '0.72rem',
-                          color: 'var(--text-muted)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          maxWidth: '100%',
-                        }}
-                      >
-                        {cmd.desc}
-                      </span>
+                      <span className="chat-suggestion__meta">{cmd.desc}</span>
                     </div>
                   </button>
                 );
@@ -774,9 +660,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         </div>
       )}
 
-      {/* Cápsula Flutuante de Entrada (Claude Capsule com Dropzone Universal) */}
+      {/* CÃ¡psula Flutuante de Entrada (Claude Capsule com Dropzone Universal) */}
       <div
-        className="claude-capsule"
+        className={`claude-capsule chat-capsule ${isDragging ? 'is-dragging' : ''}`.trim()}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDragging(true);
@@ -787,23 +673,13 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           setIsDragging(false);
           handleFiles(e.dataTransfer.files);
         }}
-        style={{
-          padding: '14px 16px 10px 16px',
-          position: 'relative',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '8px',
-          border: isDragging ? '2px dashed var(--accent-color)' : undefined,
-          backgroundColor: isDragging ? 'var(--accent-soft)' : undefined,
-          transition: 'all 0.2s ease',
-        }}
       >
         <input
           ref={fileInputRef}
           type="file"
           multiple
           accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.sql,.csv,.yaml,.yml,.html,.css,.log"
-          style={{ display: 'none' }}
+          className="chat-capsule__file-input"
           onChange={(e) => {
             handleFiles(e.target.files);
             if (fileInputRef.current) fileInputRef.current.value = '';
@@ -812,79 +688,48 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
         {/* Banner de Drag & Drop ativo */}
         {isDragging && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              padding: '8px',
-              color: 'var(--accent-color)',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-            }}
-          >
-            <Upload size={18} />
-            <span>Solte imagens (PNG/JPG/WEBP), PDFs ou código aqui (até 10 MB)</span>
+          <div className="chat-capsule__dropzone">
+            <Upload size={18} aria-hidden="true" />
+            <span>Solte imagens (PNG/JPG/WEBP), PDFs ou cÃ³digo aqui (atÃ© 10 MB)</span>
           </div>
         )}
 
         {/* Chips e miniaturas de Anexos Multimodais */}
         {attachedFiles.length > 0 && (
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingBottom: '4px' }}>
+          <div className="chat-capsule__attachments">
             {attachedFiles.map((file, i) => (
               <div
                 key={`${file.name}-${i}`}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: file.kind === 'image' ? '4px 8px 4px 4px' : '4px 10px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-accent)',
-                  fontSize: '0.74rem',
-                  color: 'var(--text-primary)',
-                }}
+                className={`chat-attachment ${file.kind === 'image' ? 'chat-attachment--image' : ''}`.trim()}
               >
                 {file.kind === 'image' && file.previewUrl ? (
                   <img
                     src={file.previewUrl}
                     alt={file.name}
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      objectFit: 'cover',
-                      borderRadius: '5px',
-                      flexShrink: 0,
-                    }}
+                    className="chat-attachment__thumb"
                   />
                 ) : (
-                  <FileText size={14} color="var(--accent-light)" />
+                  <FileText size={14} color="var(--accent-light)" aria-hidden="true" />
                 )}
-                <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                  <span style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>
-                    {file.name}
-                  </span>
-                  <span className="tabular-nums" style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
-                    {file.kind.toUpperCase()} · {((file.sizeBytes || 0) / 1024).toFixed(1)} KB
+                <div className="chat-attachment__info">
+                  <span className="chat-attachment__name">{file.name}</span>
+                  <span className="chat-attachment__meta">
+                    {file.kind.toUpperCase()} Â· {((file.sizeBytes || 0) / 1024).toFixed(1)} KB
                   </span>
                 </div>
-                <button
-                  type="button"
+                <IconButton
+                  size="sm"
+                  icon={<X size={12} aria-hidden="true" />}
                   onClick={() => removeAttachment(i)}
-                  className="btn btn-ghost btn-icon-sm"
                   title="Remover anexo"
                   aria-label={`Remover anexo ${file.name}`}
-                >
-                  <X size={12} />
-                </button>
+                />
               </div>
             ))}
           </div>
         )}
 
-        {/* Campo de Texto Auto-expansível */}
+        {/* Campo de Texto Auto-expansÃ­vel */}
         <textarea
           ref={textareaRef}
           rows={isFloatingCenter ? 2 : 1}
@@ -893,43 +738,22 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           onKeyDown={handleKeyDown}
           placeholder={
             isListening
-              ? 'Ouvindo... pode falar que o texto será transcrito no chat...'
+              ? 'Ouvindo... pode falar que o texto serÃ¡ transcrito no chat...'
               : formatAssistantPlaceholder(assistantName, experienceMode)
           }
           aria-label={`Mensagem para ${assistantName}`}
           disabled={loading}
-          style={{
-            width: '100%',
-            backgroundColor: 'transparent',
-            border: 'none',
-            outline: 'none',
-            color: 'var(--text-primary)',
-            fontSize: '0.94rem',
-            lineHeight: '1.5',
-            resize: 'none',
-            maxHeight: '220px',
-            fontFamily: 'inherit',
-          }}
+          className="chat-capsule__input"
         />
 
-        {/* Linha Inferior com Botão +, Atalhos @ e /, Seletor de Modelo, Microfone e Envio */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            flexWrap: 'wrap',
-            paddingTop: '8px',
-            borderTop: '1px solid var(--border-subtle)',
-            minHeight: '38px',
-          }}
-        >
-          {/* Lado Esquerdo: Botão + e atalhos rápidos @ e / */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <button
+        {/* Linha Inferior com BotÃ£o +, Atalhos @ e /, Seletor de Modelo, Microfone e Envio */}
+        <div className="chat-capsule__toolbar">
+          {/* Lado Esquerdo: BotÃ£o + e atalhos rÃ¡pidos @ e / */}
+          <div className="chat-capsule__tools">
+            <IconButton
               ref={plusButtonRef}
-              type="button"
+              size="sm"
+              variant="secondary"
               aria-haspopup="menu"
               aria-expanded={showPlusMenu}
               onClick={() => {
@@ -938,168 +762,132 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 setTrigger(null);
               }}
               disabled={loading}
-              className={`btn btn-secondary btn-icon btn-pill ${showPlusMenu ? 'is-active' : ''}`}
-              title="Anexar projetos, arquivos ou acionar comandos rápidos"
-              aria-label="Anexar projetos, arquivos ou acionar comandos rápidos"
-            >
-              <Plus size={15} />
-            </button>
+              className={showPlusMenu ? 'is-active' : ''}
+              icon={<Plus size={15} aria-hidden="true" />}
+              title="Anexar projetos, arquivos ou acionar comandos rÃ¡pidos"
+              aria-label="Anexar projetos, arquivos ou acionar comandos rÃ¡pidos"
+            />
 
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="ghost"
+              className="hide-mobile"
               onClick={() => insertTriggerSymbol('@')}
               disabled={loading}
-              className="btn btn-ghost btn-xs hide-mobile"
+              leftIcon={<AtSign size={13} aria-hidden="true" />}
               title="Chamar um especialista (@)"
             >
-              <AtSign size={13} />
               <span>Especialista</span>
-            </button>
+            </Button>
 
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="ghost"
+              className="hide-mobile"
               onClick={() => insertTriggerSymbol('/')}
               disabled={loading}
-              className="btn btn-ghost btn-xs hide-mobile"
-              title="Inserir comando rápido (/)"
+              leftIcon={<Slash size={13} aria-hidden="true" />}
+              title="Inserir comando rÃ¡pido (/)"
             >
-              <Slash size={13} />
               <span>Comandos</span>
-            </button>
+            </Button>
           </div>
 
-          {/* Lado Direito: Seletor de Modelo, Microfone e Botão de Envio */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {/* Lado Direito: Seletor de Modelo, Microfone e BotÃ£o de Envio */}
+          <div className="chat-capsule__actions">
             {/* Seletor de Modelo */}
-            <button
-              ref={modelButtonRef}
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={showModelMenu}
-              onClick={() => {
+            <ChatModelMenu
+              options={modelOptions.map((model) => ({
+                id: model.id,
+                label: model.label,
+                badge: model.effort,
+                isCloud: model.isCloud,
+              }))}
+              selectedId={selectedModel?.id ?? null}
+              open={showModelMenu}
+              onToggle={() => {
                 setShowModelMenu((prev) => !prev);
                 setShowPlusMenu(false);
                 setTrigger(null);
               }}
-              className="openbot-model-pill btn-pill"
-              title="Alternar modelo de IA ativo"
-            >
-              {selectedModel === null ? (
-                <Sparkles size={13} color="var(--accent-light)" style={{ flexShrink: 0 }} />
-              ) : selectedModel.isCloud ? (
-                <Cloud size={13} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-              ) : (
-                <Cpu size={13} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-              )}
-              <span
-                style={{
-                  color: 'var(--text-primary)',
-                  fontWeight: 500,
-                  maxWidth: '200px',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {selectedModel?.label || 'Automático'}
-              </span>
-              <span
-                className="hide-mobile"
-                style={{
-                  color: 'var(--text-muted)',
-                  fontSize: '0.72rem',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                · {selectedModel?.effort || 'Do agente'}
-              </span>
-              <ChevronDown size={12} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-            </button>
+              onClose={() => setShowModelMenu(false)}
+              onSelect={(id) => {
+                if (id === null) {
+                  setSelectedModel(null);
+                  onSelectModelId?.('auto');
+                  try {
+                    localStorage.removeItem(getAccountStorageKey('calmon_selected_model'));
+                  } catch {}
+                  return;
+                }
+                const next = modelOptions.find((item) => item.id === id) || null;
+                setSelectedModel(next);
+                if (next && onSelectModelId) onSelectModelId(next.id);
+                try {
+                  localStorage.setItem(getAccountStorageKey('calmon_selected_model'), id);
+                } catch {}
+              }}
+              buttonRef={modelButtonRef}
+              menuRef={modelMenuRef}
+              placement={isFloatingCenter ? 'below' : 'above'}
+              showEffortOnTrigger
+              title="Modelos disponÃ­veis"
+            />
 
             {/* Indicador de Ditado por Voz */}
             {isListening && (
-              <span
-                style={{
-                  fontSize: '0.74rem',
-                  color: 'var(--text-primary)',
-                  fontWeight: 500,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    backgroundColor: 'var(--danger-color)',
-                    display: 'inline-block',
-                  }}
-                />
-                Ouvindo…
+              <span className="chat-capsule__listening">
+                <span className="chat-capsule__listening-dot" aria-hidden="true" />
+                Ouvindoâ€¦
               </span>
             )}
 
-            <button
-              type="button"
+            <IconButton
+              size="sm"
+              variant={isListening ? 'danger' : 'ghost'}
               onClick={onToggleVoiceInput}
               disabled={loading}
-              className={`btn btn-icon btn-pill ${isListening ? 'btn-danger' : 'btn-ghost'}`}
-              title={isListening ? 'Clique para encerrar ditado' : 'Falar (digitação por voz em tempo real)'}
+              icon={isListening ? <MicOff size={15} aria-hidden="true" /> : <Mic size={15} aria-hidden="true" />}
+              title={isListening ? 'Clique para encerrar ditado' : 'Falar (digitaÃ§Ã£o por voz em tempo real)'}
               aria-label={isListening ? 'Encerrar ditado' : 'Iniciar ditado por voz'}
-            >
-              {isListening ? <MicOff size={15} /> : <Mic size={15} />}
-            </button>
+            />
 
-            {/* Botão de Envio ou Parada */}
+            {/* BotÃ£o de Envio ou Parada */}
             {loading ? (
-              <button
-                type="button"
+              <IconButton
+                size="sm"
+                variant="danger"
                 onClick={onStopGeneration}
-                className="btn btn-danger btn-icon btn-pill"
-                title="Interromper geração"
-                aria-label="Interromper geração"
-              >
-                <Square size={13} fill="currentColor" />
-              </button>
+                icon={<Square size={13} fill="currentColor" aria-hidden="true" />}
+                title="Interromper geraÃ§Ã£o"
+                aria-label="Interromper geraÃ§Ã£o"
+              />
             ) : (
-              <button
-                type="button"
+              <IconButton
+                size="sm"
+                variant={input.trim() || attachedFiles.length > 0 ? 'primary' : 'secondary'}
                 onClick={() => handleActualSubmit(undefined, selectedModel?.id)}
                 disabled={!input.trim() && attachedFiles.length === 0}
-                className={`btn btn-icon btn-pill ${
-                  input.trim() || attachedFiles.length > 0 ? 'btn-primary' : 'btn-secondary'
-                }`}
+                icon={<ArrowUp size={15} aria-hidden="true" />}
                 title="Enviar mensagem (Enter)"
                 aria-label="Enviar mensagem"
-              >
-                <ArrowUp size={15} />
-              </button>
+              />
             )}
           </div>
         </div>
       </div>
 
-      {/* Menu Popover do Botão + ancorado fora da cápsula para nunca cobrir o texto digitado */}
+      {/* Menu Popover do BotÃ£o + ancorado fora da cÃ¡psula para nunca cobrir o texto digitado */}
       {showPlusMenu && (
         <div
           ref={plusMenuRef}
           role="menu"
           aria-label="Contexto e atalhos do chat"
-          className="calmon-popover"
-          style={{
-            position: 'absolute',
-            ...(isFloatingCenter
-              ? { top: 'calc(100% + 8px)' }
-              : { bottom: 'calc(100% + 8px)' }),
-            left: 0,
-            width: '312px',
-            zIndex: 220,
-          }}
+          className={`chat-popover chat-popover--plus ${
+            isFloatingCenter ? 'chat-popover--below' : 'chat-popover--above'
+          }`.trim()}
         >
-          <div className="calmon-popover__label">
+          <div className="chat-popover__header">
             <span>Contexto e workspace</span>
           </div>
 
@@ -1110,15 +898,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               setShowPlusMenu(false);
               fileInputRef.current?.click();
             }}
-            className="btn btn-ghost btn-sm btn-block btn-start"
-            style={{ padding: '7px 8px' }}
+            className="chat-menu-item"
           >
-            <div style={{ width: '26px', height: '26px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-              <Paperclip size={13} color="var(--text-secondary)" />
+            <div className="chat-menu-item__icon">
+              <Paperclip size={13} color="var(--text-secondary)" aria-hidden="true" />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-              <span style={{ fontWeight: 500, color: 'var(--text-primary)', fontSize: '0.8rem' }}>Anexar imagem, PDF ou código</span>
-              <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>PNG, JPG, WEBP, PDF ou texto (até 10 MB)</span>
+            <div className="chat-menu-item__text">
+              <span className="chat-menu-item__title">Anexar imagem, PDF ou cÃ³digo</span>
+              <span className="chat-menu-item__sub">PNG, JPG, WEBP, PDF ou texto (atÃ© 10 MB)</span>
             </div>
           </button>
 
@@ -1130,15 +917,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 setShowPlusMenu(false);
                 onOpenPromptLibrary();
               }}
-              className="btn btn-ghost btn-sm btn-block btn-start"
-              style={{ padding: '7px 8px' }}
+              className="chat-menu-item"
             >
-              <div style={{ width: '26px', height: '26px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                <BookMarked size={13} color="var(--accent-light)" />
+              <div className="chat-menu-item__icon">
+                <BookMarked size={13} color="var(--accent-light)" aria-hidden="true" />
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-                <span style={{ fontWeight: 500, color: 'var(--text-primary)', fontSize: '0.8rem' }}>Biblioteca de Prompts</span>
-                <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Templates versionados com {'{{variáveis}}'}</span>
+              <div className="chat-menu-item__text">
+                <span className="chat-menu-item__title">Biblioteca de Prompts</span>
+                <span className="chat-menu-item__sub">Templates versionados com {'{{variÃ¡veis}}'}</span>
               </div>
             </button>
           )}
@@ -1151,17 +937,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 setShowPlusMenu(false);
                 onOpenProjectModal();
               }}
-              className="btn btn-ghost btn-sm btn-block btn-start"
-              style={{ padding: '7px 8px' }}
+              className="chat-menu-item"
             >
-              <div style={{ width: '26px', height: '26px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                <FolderGit2 size={13} color="var(--text-secondary)" />
+              <div className="chat-menu-item__icon">
+                <FolderGit2 size={13} color="var(--text-secondary)" aria-hidden="true" />
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-                <span style={{ fontWeight: 500, color: 'var(--text-primary)', fontSize: '0.8rem' }}>
+              <div className="chat-menu-item__text">
+                <span className="chat-menu-item__title">
                   {activeProjectId ? 'Trocar projeto do Workspace' : 'Anexar projeto do Workspace'}
                 </span>
-                <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Vincular repositório ao contexto</span>
+                <span className="chat-menu-item__sub">Vincular repositÃ³rio ao contexto</span>
               </div>
             </button>
           )}
@@ -1175,21 +960,20 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 onToggleWebSearch();
                 setShowPlusMenu(false);
               }}
-              className={`btn btn-ghost btn-sm btn-block btn-between ${webSearchEnabled ? 'is-active' : ''}`}
-              style={{ padding: '7px 8px' }}
+              className={`chat-menu-item chat-menu-item--between ${webSearchEnabled ? 'is-active' : ''}`.trim()}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                <div style={{ width: '26px', height: '26px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                  <Globe size={13} color={webSearchEnabled ? 'var(--accent-light)' : 'var(--text-secondary)'} />
+              <div className="chat-menu-item__main">
+                <div className="chat-menu-item__icon">
+                  <Globe size={13} color={webSearchEnabled ? 'var(--accent-light)' : 'var(--text-secondary)'} aria-hidden="true" />
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }}>
-                  <span style={{ fontWeight: 500, color: 'var(--text-primary)', fontSize: '0.8rem' }}>Pesquisa Web ao vivo</span>
-                  <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
+                <div className="chat-menu-item__text">
+                  <span className="chat-menu-item__title">Pesquisa Web ao vivo</span>
+                  <span className="chat-menu-item__sub">
                     {webSearchEnabled ? 'Ativada para esta conversa' : 'Consultar fontes externas'}
                   </span>
                 </div>
               </div>
-              {webSearchEnabled && <Check size={13} color="var(--accent-light)" />}
+              {webSearchEnabled && <Check size={13} color="var(--accent-light)" aria-hidden="true" />}
             </button>
           )}
 
@@ -1202,27 +986,26 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 onToggleWorkspace();
                 setShowPlusMenu(false);
               }}
-              className={`btn btn-ghost btn-sm btn-block btn-between ${workspaceOpen ? 'is-active' : ''}`}
-              style={{ padding: '7px 8px' }}
+              className={`chat-menu-item chat-menu-item--between ${workspaceOpen ? 'is-active' : ''}`.trim()}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                <div style={{ width: '26px', height: '26px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                  <PanelRight size={13} color={workspaceOpen ? 'var(--accent-light)' : 'var(--text-secondary)'} />
+              <div className="chat-menu-item__main">
+                <div className="chat-menu-item__icon">
+                  <PanelRight size={13} color={workspaceOpen ? 'var(--accent-light)' : 'var(--text-secondary)'} aria-hidden="true" />
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }}>
-                  <span style={{ fontWeight: 500, color: 'var(--text-primary)', fontSize: '0.8rem' }}>Workspace e checkpoints</span>
-                  <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
-                    {workspaceOpen ? 'Painel aberto à direita' : 'Passos, arquivos e retomada'}
+                <div className="chat-menu-item__text">
+                  <span className="chat-menu-item__title">Workspace e checkpoints</span>
+                  <span className="chat-menu-item__sub">
+                    {workspaceOpen ? 'Painel aberto Ã  direita' : 'Passos, arquivos e retomada'}
                   </span>
                 </div>
               </div>
-              {workspaceOpen && <Check size={13} color="var(--accent-light)" />}
+              {workspaceOpen && <Check size={13} color="var(--accent-light)" aria-hidden="true" />}
             </button>
           )}
 
-          <div className="calmon-popover__divider" />
+          <div className="chat-popover__divider" />
 
-          <div className="calmon-popover__label">
+          <div className="chat-popover__header">
             <span>Atalhos da conversa</span>
           </div>
 
@@ -1233,15 +1016,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               setShowPlusMenu(false);
               insertTriggerSymbol('@');
             }}
-            className="btn btn-ghost btn-sm btn-block btn-start"
-            style={{ padding: '7px 8px' }}
+            className="chat-menu-item"
           >
-            <div style={{ width: '26px', height: '26px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-              <AtSign size={13} color="var(--accent-light)" />
+            <div className="chat-menu-item__icon">
+              <AtSign size={13} color="var(--accent-light)" aria-hidden="true" />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-              <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-primary)' }}>Chamar especialista</span>
-              <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Direciona para Kira, Atlas, Dante…</span>
+            <div className="chat-menu-item__text">
+              <span className="chat-menu-item__title">Chamar especialista</span>
+              <span className="chat-menu-item__sub">Direciona para Kira, Atlas, Danteâ€¦</span>
             </div>
           </button>
 
@@ -1249,15 +1031,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             type="button"
             role="menuitem"
             onClick={() => insertSlashPrefill('/debate')}
-            className="btn btn-ghost btn-sm btn-block btn-start"
-            style={{ padding: '7px 8px' }}
+            className="chat-menu-item"
           >
-            <div style={{ width: '26px', height: '26px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-              <Users size={13} color="var(--text-secondary)" />
+            <div className="chat-menu-item__icon">
+              <Users size={13} color="var(--text-secondary)" aria-hidden="true" />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-              <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-primary)' }}>Mesa Redonda (/debate)</span>
-              <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Debate entre múltiplos especialistas</span>
+            <div className="chat-menu-item__text">
+              <span className="chat-menu-item__title">Mesa Redonda (/debate)</span>
+              <span className="chat-menu-item__sub">Debate entre mÃºltiplos especialistas</span>
             </div>
           </button>
 
@@ -1268,15 +1049,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               setShowPlusMenu(false);
               insertTriggerSymbol('/');
             }}
-            className="btn btn-ghost btn-sm btn-block btn-start"
-            style={{ padding: '7px 8px' }}
+            className="chat-menu-item"
           >
-            <div style={{ width: '26px', height: '26px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-              <Slash size={13} color="var(--text-secondary)" />
+            <div className="chat-menu-item__icon">
+              <Slash size={13} color="var(--text-secondary)" aria-hidden="true" />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-              <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-primary)' }}>Todos os comandos (/)</span>
-              <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>/audit, /test, /doc, /ponytail, /model…</span>
+            <div className="chat-menu-item__text">
+              <span className="chat-menu-item__title">Todos os comandos (/)</span>
+              <span className="chat-menu-item__sub">/audit, /test, /doc, /ponytail, /modelâ€¦</span>
             </div>
           </button>
 
@@ -1288,123 +1068,20 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 setShowPlusMenu(false);
                 onExportChat();
               }}
-              className="btn btn-ghost btn-sm btn-block btn-start"
-              style={{ padding: '7px 8px' }}
+              className="chat-menu-item"
             >
-              <div style={{ width: '26px', height: '26px', borderRadius: '6px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-color)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                <Download size={13} color="var(--text-secondary)" />
+              <div className="chat-menu-item__icon">
+                <Download size={13} color="var(--text-secondary)" aria-hidden="true" />
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-primary)' }}>Exportar conversa (.md)</span>
-                <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Salvar histórico em Markdown</span>
+              <div className="chat-menu-item__text">
+                <span className="chat-menu-item__title">Exportar conversa (.md)</span>
+                <span className="chat-menu-item__sub">Salvar histÃ³rico em Markdown</span>
               </div>
             </button>
           )}
         </div>
       )}
 
-      {/* Dropdown de Modelos ancorado fora da cápsula para nunca cobrir o texto digitado */}
-      {showModelMenu && (
-        <div
-          ref={modelMenuRef}
-          role="listbox"
-          aria-label="Selecionar modelo de IA"
-          className="calmon-popover"
-          style={{
-            position: 'absolute',
-            ...(isFloatingCenter
-              ? { top: 'calc(100% + 8px)' }
-              : { bottom: 'calc(100% + 8px)' }),
-            right: 0,
-            width: '320px',
-            zIndex: 220,
-          }}
-        >
-          <div className="calmon-popover__label">
-            <span>Modelos disponíveis</span>
-            <span className="tabular-nums">{modelOptions.length + 1} opções</span>
-          </div>
-
-          <button
-            type="button"
-            role="option"
-            aria-selected={selectedModel === null}
-            onClick={() => {
-              setSelectedModel(null);
-              if (onSelectModelId) {
-                onSelectModelId('auto');
-              }
-              try {
-                localStorage.removeItem(getAccountStorageKey('calmon_selected_model'));
-              } catch {}
-              setShowModelMenu(false);
-            }}
-            className={`btn btn-ghost btn-sm btn-block btn-between ${selectedModel === null ? 'is-active' : ''}`}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-              <Sparkles size={14} color="var(--accent-light)" style={{ flexShrink: 0 }} />
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--text-primary)' }}>
-                  Automático (Agente)
-                </span>
-                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                  Usa o modelo configurado em cada agente
-                </span>
-              </div>
-            </div>
-            {selectedModel === null && <Check size={13} color="var(--accent-light)" />}
-          </button>
-
-          <div className="calmon-popover__divider" />
-
-          <div className="calmon-popover__list" style={{ maxHeight: '250px' }}>
-            {modelOptions.length === 0 && (
-              <div style={{ padding: '8px', color: 'var(--text-muted)', fontSize: '0.74rem' }}>
-                Nenhum modelo foi confirmado pela API. A seleção automática continua disponível.
-              </div>
-            )}
-            {modelOptions.map((m) => {
-              const isSelected = selectedModel?.id === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  onClick={() => {
-                    setSelectedModel(m);
-                    if (onSelectModelId) {
-                      onSelectModelId(m.id);
-                    }
-                    try {
-                      localStorage.setItem(getAccountStorageKey('calmon_selected_model'), m.id);
-                    } catch {}
-                    setShowModelMenu(false);
-                  }}
-                  className={`btn btn-ghost btn-sm btn-block btn-between ${isSelected ? 'is-active' : ''}`}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-                    {m.isCloud ? (
-                      <Cloud size={13} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
-                    ) : (
-                      <Cpu size={13} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
-                    )}
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-                      <span style={{ fontSize: '0.8rem', fontWeight: isSelected ? 600 : 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
-                        {m.label}
-                      </span>
-                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
-                        {m.isCloud ? 'Nuvem' : 'Local'} · {m.effort}
-                      </span>
-                    </div>
-                  </div>
-                  {isSelected && <Check size={13} color="var(--accent-light)" style={{ flexShrink: 0 }} />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

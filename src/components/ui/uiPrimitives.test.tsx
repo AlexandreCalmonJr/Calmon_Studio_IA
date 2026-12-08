@@ -24,6 +24,20 @@ import {
   Tooltip,
   Dropdown,
   Breadcrumb,
+  Alert,
+  EmptyState,
+  Section,
+  Segmented,
+  Stat,
+  StatGrid,
+  SearchField,
+  TableWrap,
+  Table,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableHeaderCell,
+  TableCell,
 } from './index';
 
 test('Design System UI primitives render with expected semantics and ARIA attributes', () => {
@@ -146,5 +160,110 @@ test('Design System UI primitives render with expected semantics and ARIA attrib
   assert.match(controlsHtml, /role="switch"/);
   assert.match(controlsHtml, /aria-checked="true"/);
   assert.match(controlsHtml, /aria-label="Breadcrumb"/);
+});
+
+test('Design System extended primitives follow semantic and accessible contracts', () => {
+  const alertHtml = renderToStaticMarkup(
+    React.createElement(Alert, { tone: 'danger', title: 'Falha' }, 'Tente novamente')
+  );
+  assert.match(alertHtml, /role="alert"/);
+  assert.match(alertHtml, /ds-alert--danger/);
+  assert.match(alertHtml, /Falha/);
+
+  const statusHtml = renderToStaticMarkup(
+    React.createElement(Alert, { tone: 'success' }, 'Salvo')
+  );
+  assert.match(statusHtml, /role="status"/);
+
+  const emptyHtml = renderToStaticMarkup(
+    React.createElement(EmptyState, {
+      title: 'Nada aqui',
+      description: 'Crie o primeiro item.',
+      compact: true,
+    })
+  );
+  assert.match(emptyHtml, /ds-empty--compact/);
+  assert.match(emptyHtml, /Nada aqui/);
+
+  const sectionHtml = renderToStaticMarkup(
+    React.createElement(
+      Section,
+      { title: 'Filtros', subtitle: 'Refine a lista', actions: React.createElement('span', null, 'Ação') },
+      'Conteúdo'
+    )
+  );
+  assert.match(sectionHtml, /ds-section__title/);
+  assert.match(sectionHtml, /ds-section__actions/);
+
+  const segmentedHtml = renderToStaticMarkup(
+    React.createElement(Segmented, {
+      'aria-label': 'Modos',
+      value: 'a',
+      onChange: () => {},
+      size: 'sm',
+      options: [
+        { id: 'a', label: 'Lista' },
+        { id: 'b', label: 'Quadro' },
+      ],
+    })
+  );
+  assert.match(segmentedHtml, /role="tablist"/);
+  assert.match(segmentedHtml, /ds-segmented--sm/);
+  assert.match(segmentedHtml, /aria-selected="true"/);
+
+  const statHtml = renderToStaticMarkup(
+    React.createElement(
+      StatGrid,
+      null,
+      React.createElement(Stat, { label: 'Total', value: 12, hint: 'este mês' })
+    )
+  );
+  assert.match(statHtml, /ds-stat-grid/);
+  assert.match(statHtml, /ds-stat__value/);
+
+  const searchHtml = renderToStaticMarkup(
+    React.createElement(SearchField, {
+      value: 'abc',
+      onChange: () => {},
+      onClear: () => {},
+      'aria-label': 'Buscar',
+    })
+  );
+  assert.match(searchHtml, /ds-search/);
+  assert.match(searchHtml, /aria-label="Limpar busca"/);
+
+  const tableHtml = renderToStaticMarkup(
+    React.createElement(
+      TableWrap,
+      { label: 'Tarefas' },
+      React.createElement(
+        Table,
+        null,
+        React.createElement(
+          TableHead,
+          null,
+          React.createElement(
+            TableRow,
+            null,
+            React.createElement(TableHeaderCell, null, 'Nome')
+          )
+        ),
+        React.createElement(
+          TableBody,
+          null,
+          React.createElement(
+            TableRow,
+            { interactive: true, selected: true },
+            React.createElement(TableCell, { truncate: true }, 'Item')
+          )
+        )
+      )
+    )
+  );
+  assert.match(tableHtml, /role="region"/);
+  assert.match(tableHtml, /aria-label="Tarefas"/);
+  assert.match(tableHtml, /ds-table__row--interactive/);
+  assert.match(tableHtml, /ds-table__row--active/);
+  assert.match(tableHtml, /ds-table__truncate/);
 });
 

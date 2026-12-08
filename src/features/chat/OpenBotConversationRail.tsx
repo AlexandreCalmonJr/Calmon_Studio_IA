@@ -13,6 +13,7 @@ import {
   FolderKanban,
   Pencil,
   Settings2,
+  X,
 } from 'lucide-react';
 import {
   fetchChatSessions,
@@ -20,6 +21,7 @@ import {
   patchChatSession,
   fetchChatFolders,
   createChatFolder,
+  renameChatFolder,
   deleteChatFolder,
   fetchStudioProjects,
   fetchAgents,
@@ -96,6 +98,8 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
   // Inline create folder & rename session state
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const [renameFolderDraft, setRenameFolderDraft] = useState('');
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -294,6 +298,22 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
       notify(`Pasta "${created.name}" criada.`, 'success');
     } catch (err: any) {
       notify(err?.message || 'Erro ao criar pasta.', 'error');
+    }
+  };
+
+  const handleRenameFolder = async (folderId: string, currentName: string) => {
+    const cleaned = renameFolderDraft.trim();
+    if (!cleaned || cleaned === currentName) {
+      setRenamingFolderId(null);
+      return;
+    }
+    try {
+      const updated = await renameChatFolder(folderId, cleaned);
+      setFolders((prev) => prev.map((f) => (f.id === folderId ? updated : f)));
+      setRenamingFolderId(null);
+      notify(`Pasta renomeada para "${updated.name}".`, 'success');
+    } catch (err: any) {
+      notify(err?.message || 'Erro ao renomear pasta.', 'error');
     }
   };
 
@@ -771,35 +791,89 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
               return (
                 <div key={folder.id} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '3px 4px' }}>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCollapsedFolders((prev) => ({ ...prev, [folder.id]: !prev[folder.id] }))
-                      }
-                      aria-expanded={!isFolderCollapsed}
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        background: 'transparent',
-                        border: 'none',
-                        padding: 0,
-                        cursor: 'pointer',
-                        color: 'var(--text-secondary)',
-                        fontSize: '0.76rem',
-                        fontWeight: 600,
-                      }}
-                    >
-                      {isFolderCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                      <Folder size={12} color={folder.color || 'var(--accent-light)'} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {folder.name}
-                      </span>
-                      <span className="tabular-nums" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                        ({folderSessions.length})
-                      </span>
-                    </button>
+                    {renamingFolderId === folder.id ? (
+                      <form
+                        style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '4px' }}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleRenameFolder(folder.id, folder.name);
+                        }}
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          value={renameFolderDraft}
+                          aria-label={`Novo nome da pasta ${folder.name}`}
+                          onChange={(e) => setRenameFolderDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') setRenamingFolderId(null);
+                          }}
+                          className="calmon-input"
+                          style={{ fontSize: '0.76rem', padding: '2px 6px', flex: 1 }}
+                        />
+                        <button
+                          type="submit"
+                          className="btn btn-ghost btn-icon-sm"
+                          aria-label="Salvar nome da pasta"
+                          title="Salvar"
+                        >
+                          <Check size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRenamingFolderId(null)}
+                          className="btn btn-ghost btn-icon-sm"
+                          aria-label="Cancelar renomeação"
+                          title="Cancelar"
+                        >
+                          <X size={11} />
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedFolders((prev) => ({ ...prev, [folder.id]: !prev[folder.id] }))
+                        }
+                        aria-expanded={!isFolderCollapsed}
+                        style={{
+                          flex: 1,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          background: 'transparent',
+                          border: 'none',
+                          padding: 0,
+                          cursor: 'pointer',
+                          color: 'var(--text-secondary)',
+                          fontSize: '0.76rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {isFolderCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                        <Folder size={12} color={folder.color || 'var(--accent-light)'} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {folder.name}
+                        </span>
+                        <span className="tabular-nums" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                          ({folderSessions.length})
+                        </span>
+                      </button>
+                    )}
+                    {renamingFolderId !== folder.id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenamingFolderId(folder.id);
+                          setRenameFolderDraft(folder.name);
+                        }}
+                        className="btn btn-ghost btn-icon-sm"
+                        aria-label={`Renomear pasta ${folder.name}`}
+                        title="Renomear pasta"
+                      >
+                        <Pencil size={11} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleDeleteFolder(folder.id, folder.name)}

@@ -4,6 +4,8 @@
 @import './styles/tokens.css';
 @import './styles/base.css';
 @import './styles/design-system.css';
+@import './styles/chat.css';
+@import './styles/tasks.css';
 @import './styles/calmon-core.css';
 @import './styles/shell-layout.css';
 @import './styles/features.css';
