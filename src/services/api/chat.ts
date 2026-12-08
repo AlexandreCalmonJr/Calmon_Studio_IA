@@ -491,6 +491,16 @@ export async function createChatFolder(name: string, color = '#3b82f6'): Promise
   return data.folder;
 }
 
+export async function renameChatFolder(folderId: string, name: string): Promise<ChatFolderItem> {
+  const res = await apiFetch(`${API_BASE}/chat/folders/${encodeURIComponent(folderId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  const data = await handleApiResponse<{ folder: ChatFolderItem }>(res, 'Falha ao renomear pasta.');
+  return data.folder;
+}
+
 export async function deleteChatFolder(folderId: string): Promise<boolean> {
   const res = await apiFetch(`${API_BASE}/chat/folders/${encodeURIComponent(folderId)}`, { method: 'DELETE' });
   const data = await handleApiResponse<{ deleted: boolean }>(res, 'Falha ao excluir pasta.');

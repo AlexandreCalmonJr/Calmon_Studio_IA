@@ -290,3 +290,25 @@ test('PrimaryRail, AgentDock, and LaunchpadOverlay render cleanly via SSR across
   assert.ok(openLaunchpadHtml.includes('Remover Chat e Conversas dos favoritos do Dock'));
   assert.ok(!openLaunchpadHtml.includes('<main'));
 });
+
+test('Central de Operações aparece no catálogo e respeita a permissão system:read', () => {
+  const ops = NAV_MODULES_CATALOG.find((item) => item.id === 'ops');
+  assert.ok(ops, 'ops deve existir no catálogo de navegação');
+  assert.equal(ops.groupId, 'system');
+  assert.equal(ops.iconKey, 'ops');
+
+  const visible = resolveVisibleNavModules({
+    isSimpleMode: false,
+    canManagePacks: false,
+    includeLaunchpadOnly: true,
+  });
+  assert.ok(visible.some((item) => item.id === 'ops'));
+
+  const denied = resolveVisibleNavModules({
+    isSimpleMode: false,
+    canManagePacks: false,
+    includeLaunchpadOnly: true,
+    canAccessTab: (tab) => tab !== 'ops',
+  });
+  assert.ok(!denied.some((item) => item.id === 'ops'));
+});

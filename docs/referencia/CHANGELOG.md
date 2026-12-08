@@ -1,5 +1,127 @@
 # Changelog — Calmon Studio
 
+## Design System: Fase 0 + Onda Chat (2026-12-08)
+
+### Fase 0 — primitivas em arquivos individuais
+- `src/components/ui` foi quebrado em um componente por arquivo, mantendo o
+  barrel `index.ts` como API pública:
+  - `Button` + `IconButton`; `Card` + `CardHeader` + `CardBody` + `CardFooter` +
+    `Panel`; `Badge` + `StatusIndicator`; `Alert` + `EmptyState`;
+  - `Checkbox` + `Radio` + `Switch`; `Tooltip` + `Dropdown`; `Avatar` +
+    `Divider`; `Table` + `TableWrap` + `TableCells`; `Stat` + `StatGrid`;
+    `Skeleton` + `SkeletonCard`; `Input` + `Textarea` + `Select` +
+    `SearchField` + `Field` (moldura compartilhada).
+- Removidos os arquivos agregados `Feedback.tsx`, `ToggleControls.tsx`,
+  `OverlayPrimitives.tsx` e `DisplayPrimitives.tsx`.
+- `Avatar` e `Skeleton` deixaram de usar `style` inline: tamanho por classe
+  (`ds-avatar--sm|md|lg`) e dimensões por custom properties
+  (`--skeleton-width`/`--skeleton-height`).
+
+### Onda Chat — primeira fatia
+- Novo `src/features/chat/components/ChatModelMenu.tsx`: seletor de modelo
+  compartilhado entre cabeçalho e compositor, com `role="listbox"`,
+  `aria-selected`, fechamento por `Esc` e sem estilos inline.
+- `OpenBotChatHeader.tsx` migrado para `Button`/`IconButton` do DS e classes
+  `chat-header__*`; **0 estilos inline** e **0 cores literais**, com abas,
+  chip de projeto, ferramentas e seletor de modelo.
+- `ChatInput.tsx` passou a consumir o `ChatModelMenu`, removendo o dropdown de
+  modelos duplicado e ~120 linhas de estilos inline.
+- Novo `src/styles/chat.css` (tokenizado) importado em `src/index.css`.
+
+### Testes
+- Novo `src/features/chat/chatComponents.test.tsx` (SSR): menu aberto/fechado e
+  cabeçalho sem estilos inline.
+- Runners `test`, `test:unit` e `test:services` incluem
+  `src/features/chat/*.test.tsx`.
+- `npm run typecheck` limpo, `test:unit` 408/408, `test:server` 253/253 e
+  `lint:css` OK (10 arquivos CSS).
+
+## Design System internos + tela piloto Tarefas (2026-12-08)
+
+### Fundação do Design System
+- **Novas primitivas** em `src/components/ui`: `Alert` e `EmptyState`
+  (`Feedback.tsx`), `Section`, `Table*` (`TableWrap`, `Table`, `TableHead`,
+  `TableBody`, `TableRow`, `TableHeaderCell`, `TableCell`), `Segmented`,
+  `Stat`/`StatGrid` e `SearchField` (em `Input.tsx`). Todas exportadas por
+  `index.ts`.
+- **`Modal`, `ConfirmDialog`, `Card` e `PageHeader`** deixaram de usar estilos
+  inline/cores literais e passaram a classes tokenizadas (`ds-modal*`,
+  `ds-confirm__description`, `ds-card__heading`/`__actions`,
+  `calmon-page-header__main/__heading/__icon`).
+- **`design-system.css`** ganhou blocos tokenizados para segmented, alert,
+  empty state, section, table, stats, search, modal e utilitários
+  (`ds-stack`, `ds-inline`, `ds-grid-auto`, `ds-grow`, `ds-muted`, `ds-mono`).
+- **Contrato escrito:** `docs/referencia/DESIGN_SYSTEM_CONTRACT.md` com tokens,
+  regras invioláveis, mapa de primitivas, ondas de migração e checklist de PR.
+
+### Tela piloto: Tarefas (`/tasks`)
+- `TaskManagerView.tsx` reescrito sobre o DS: **0 estilos inline** (antes ~154)
+  e **0 cores literais**; cor de agente entra por custom property
+  `--agent-color`.
+- Novas classes em `src/styles/tasks.css` (importado em `src/index.css`) para
+  hub de delegação, inspetor, lista densa, quadro, tabela e paginação, todas
+  baseadas em tokens.
+- Fluxos preservados: 4 modos (Hub/Lista/Quadro/Tabela), filtros, busca,
+  paginação, inspetor, delegação por especialista, expurgo e exclusão com
+  `ConfirmDialog`.
+- Validado no navegador nos temas `obsidian` e `friendly_light`, sem erros de
+  console.
+
+### Testes
+- `src/components/ui/uiPrimitives.test.tsx` estendido para `Alert`,
+  `EmptyState`, `Section`, `Segmented`, `Stat`, `SearchField` e `Table*`.
+- Novo `src/features/tasks/taskManagerView.test.tsx` (SSR do shell DS).
+- Runners `test` e `test:unit` passam a incluir
+  `src/components/ui/*.test.tsx` e `src/features/tasks/*.test.tsx`.
+- `npm run typecheck`, `test:unit` 405/405, `test:server` 253/253 e
+  `lint:css` OK.
+
+## Auditoria do HUD do Assistente (2026-12-08)
+
+### Visual e tema
+- **HUD 100% tokens:** removido o bloco de overrides `friendly_light`; todas as
+  superfícies (`calmon-hud-topbar`, sidecards, spotlight, docked, música,
+  sessões, onboarding, cofre de PIN, input dock) usam `--bg-*`, `--border-*`,
+  `--text-*`, `--accent-*`, `--radius-*` e `--shadow-*`. O Modo Foco e o modo
+  completo agora seguem qualquer tema sem CSS específico.
+- **Painel "Conversas":** passou a abrir alinhado ao botão (antes era cortado
+  pela barra lateral), fecha com `Esc` e com clique fora.
+- **Detalhes:** "Ouvir notícias" ganhou ícone de notícias; ações locais
+  (Pomodoro/Saúde do PC) atualizam a legenda; o palco do avatar virou classe
+  própria (`calmon-hud-avatar-stage`), sem `!important`.
+
+### Funções
+- **Fila offline por conta:** pedidos feitos sem rede usam chave escopada por
+  conta; ao reconectar, a fila é escoada e itens com falha **permanecem salvos**
+  para a próxima tentativa. Lógica em
+  `src/services/assistant/offline/offlineQueue.ts`, com flush ao abrir já online.
+- **QR de pareamento real:** o HUD gera um QR verdadeiro (`qrcode`) com
+  `/mobile-companion?code=...`; a tela do celular lê o parâmetro, pré-preenche o
+  código e abre o diálogo de conexão.
+
+### Testes
+- `offlineQueue.test.ts` (6 casos) e `hudView.test.tsx` (SSR, 2 casos).
+- `npm run typecheck` limpo · `test:unit` 402/402 · `test:server` 253/253 ·
+  `lint:css` OK · ESLint do HUD/mobile OK.
+
+## Central de Operações (2026-12-07)
+
+### Backend consumido pelo frontend
+- **Nova rota `/operacoes`** ("Sistema & Loja") com a **Central de Operações**, reunindo Control Plane, automações, playbooks, Cérebro Offline, domínios, conectores e ferramentas de sistema.
+- **Control Plane:** saúde/capacidades/comandos, resolução e execução com confirmação por risco, ajuda de comandos, sessões ao vivo (`mute`/`mode`/`interrupt`/`close`), contexto e redação de PII, proatividade (configuração, snooze, fila, tick), resumos de memória, métricas (resumo, trace, loops, custo, export), undo, autonomia por capacidade, `invoke` e servidor **MCP** JSON-RPC.
+- **Playbooks & Automações:** catálogo enriquecido, execução manual, histórico de runs, criação autorizada de regras e **outbox de dispositivo** (`delivered`/`acked`/`failed`).
+- **Offline Brain:** fila delta, enfileiramento/sincronização, cache semântico e consulta local.
+- **Domínios:** Selic (BCB), artigos (OpenAlex), produto por código de barras (Open Food Facts) e inspetor de roteamento do Maestro.
+- **Conectores & Voz:** Home Assistant, YouTube, suporte Meta, manifesto Kokoro/Piper, TTS por sentença e provisionamento do Calmon IA local no Ollama.
+- **Sistema & Cérebro:** allowlist de apps, clamp de volume, winget, bloqueio, diagnóstico, símbolos do workspace, histórico Git, saúde/backups/identidade/agendador do Cérebro e criação de backup.
+- **Workspace:** o modal "Central de Ações" do projeto agora abre o **histórico Git** (checkpoints/commits com hash, mensagem, autor e data) sem sair da tela.
+- **P0 anterior:** reporter de erros do cliente, `check-release` no banner, renomear pastas de conversa e registry de packs.
+
+### Testes
+- `src/services/api/opsCenter.test.ts`: contratos de caminho e método para Control Plane, playbooks, automações, outbox, offline brain, domínios, voz, Cérebro, governança e MCP.
+- `navigationShell.test.ts` + `router.test.ts`: descoberta da nova rota, ícone e permissão `system:read`.
+- `npm run typecheck` limpo; `npm run test:server` 253/253; testes da Central de Operações 5/5.
+
 ## Correções E2E (2026-12-06)
 
 ### Confiabilidade
@@ -17,6 +139,7 @@
 ### Produto
 - **Erros do chat:** mensagens técnicas (nomes de variáveis/chaves) não aparecem mais na bolha; detalhe fica em log e no run durável.
 - **Login:** cards de perfil duplicados ("Shot User") são deduplicados por nome + perfil.
+- **HUD:** novo **Modo Foco** (padrão) com avatar, três ações rápidas e o campo de conversa; telemetria, painéis laterais, cartões e controles avançados ficam atrás do botão **Mais / Menos**. A preferência é salva por conta. No tema claro, dock/campo de mensagem e onboarding passam a usar tokens do tema.
 - **HUD:** contador de aprovações pendentes não sobrepõe mais o card de sistema; superfícies escuras do Assistente agora seguem o tema claro via tokens.
 - **Repositório:** `.jarvis-brain/` (WAL/SHM) adicionado ao `.gitignore`.
 

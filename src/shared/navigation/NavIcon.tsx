@@ -114,6 +114,8 @@ export const NavIcon: React.FC<NavIconProps> = ({
       return <HelpCircle size={size} color={color} className={className} />;
     case 'settings':
       return <Settings size={size} color={color} className={className} />;
+    case 'ops':
+      return <Radar size={size} color={color} className={className} />;
     default:
       return <LayoutDashboard size={size} color={color} className={className} />;
   }

@@ -41,6 +41,7 @@ export const TAB_PATHS: Record<string, string> = {
   architecture: '/architecture',
   pack_studio: '/pack-studio',
   studios_hub: '/studios',
+  ops: '/operacoes',
 };
 
 const PATH_TABS: Record<string, string> = {
@@ -128,6 +129,9 @@ const PATH_TABS: Record<string, string> = {
   studios: 'studios_hub',
   'hub-estudios': 'studios_hub',
   studios_hub: 'studios_hub',
+  operacoes: 'ops',
+  'central-operacoes': 'ops',
+  ops: 'ops',
 };
 
 export const KNOWN_TABS = new Set(Object.keys(TAB_PATHS));

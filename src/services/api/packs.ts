@@ -36,6 +36,32 @@ export interface AgentCoreEnvelope {
 
 export const PACKS_UPDATED_EVENT = 'calmon:packs-updated';
 
+export interface PackRegistryEntry {
+  id: string;
+  name?: string;
+  version?: string;
+  category?: string;
+  tagline?: string;
+  installed?: boolean;
+  source?: string;
+  sha256?: string;
+  sha256_verified?: boolean;
+  [key: string]: unknown;
+}
+
+export interface PackRegistryPayload {
+  source: 'remote_github' | 'offline_cache' | 'local_catalog' | string;
+  registry_url: string | null;
+  fetched_at?: string;
+  packs: PackRegistryEntry[];
+  warning?: string;
+}
+
+export async function fetchPackRegistry(): Promise<PackRegistryPayload> {
+  const res = await apiFetch(`${API_BASE}/packs/registry`);
+  return handleApiResponse<PackRegistryPayload>(res, 'Falha ao carregar o registry de pacotes.');
+}
+
 function broadcastPacksUpdated(payload: ModulePacksPayload): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent<ModulePacksPayload>(PACKS_UPDATED_EVENT, { detail: payload }));

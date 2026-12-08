@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Modal } from '../../shared/common/Modal';
 import {
   FolderOpen,
@@ -12,8 +12,25 @@ import {
   Copy,
   Sparkles,
   Check,
+  GitBranch,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { humanizeLabel } from '../../types';
+import { fetchGitHistory } from '../../services/api/workspace';
+
+interface GitHistoryEntry {
+  hash?: string;
+  message?: string;
+  author?: string;
+  date?: string;
+}
+
+function formatCommitDate(value?: string): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('pt-BR');
+}
 
 interface ProjectActionsModalProps {
   isOpen: boolean;
@@ -65,6 +82,27 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
   getProjectExportZipUrl,
   getProjectPreviewUrl,
 }) => {
+  const [gitHistory, setGitHistory] = useState<GitHistoryEntry[] | null>(null);
+  const [gitLoading, setGitLoading] = useState(false);
+  const [gitError, setGitError] = useState<string | null>(null);
+
+  const toggleGitHistory = async () => {
+    if (gitHistory) {
+      setGitHistory(null);
+      return;
+    }
+    setGitLoading(true);
+    setGitError(null);
+    try {
+      const rows = await fetchGitHistory(project.id);
+      setGitHistory(Array.isArray(rows) ? (rows as GitHistoryEntry[]) : []);
+    } catch (err) {
+      setGitError(err instanceof Error ? err.message : 'Falha ao carregar histórico Git.');
+    } finally {
+      setGitLoading(false);
+    }
+  };
+
   return (
     <Modal
       isOpen={isOpen}
@@ -289,7 +327,90 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
                 </div>
               </div>
             </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleGitHistory()}
+              disabled={gitLoading}
+              className={`calmon-choice-card${gitHistory ? ' is-active' : ''}`}
+              aria-expanded={Boolean(gitHistory)}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
+                <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(148, 163, 184, 0.15)', color: '#cbd5e1', flexShrink: 0 }}>
+                  <GitBranch size={18} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {gitLoading ? 'Carregando histórico...' : 'Histórico Git'}
+                    {gitHistory ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Checkpoints e commits recentes deste projeto
+                  </div>
+                </div>
+              </div>
+            </button>
           </div>
+
+          {gitError && (
+            <div className="calmon-inline-alert is-error" role="alert" style={{ marginTop: '10px' }}>
+              <span>{gitError}</span>
+            </div>
+          )}
+
+          {gitHistory && (
+            <div
+              style={{
+                marginTop: '10px',
+                border: '1px solid var(--border-color)',
+                borderRadius: '10px',
+                padding: '10px 12px',
+                backgroundColor: 'var(--bg-secondary)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              {gitHistory.length === 0 ? (
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Nenhum commit ou checkpoint registrado.
+                </div>
+              ) : (
+                gitHistory.map((entry, index) => (
+                  <div
+                    key={`${entry.hash || 'commit'}-${index}`}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '10px',
+                      borderTop: index === 0 ? 'none' : '1px solid var(--border-subtle)',
+                      paddingTop: index === 0 ? 0 : '8px',
+                    }}
+                  >
+                    <code
+                      style={{
+                        fontSize: '0.72rem',
+                        padding: '2px 6px',
+                        borderRadius: '5px',
+                        backgroundColor: 'var(--surface-code, rgba(0,0,0,0.22))',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {entry.hash || '—'}
+                    </code>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-primary)', wordBreak: 'break-word' }}>
+                        {entry.message || 'Sem mensagem'}
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        {entry.author || 'autor desconhecido'} · {formatCommitDate(entry.date)}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
 
         {/* Grupo 4: Zona Crítica */}
