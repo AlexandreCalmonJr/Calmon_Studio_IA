@@ -23,6 +23,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { notify } from '../common/Toast';
 import { useFocusTrap } from '../common/useFocusTrap';
 import { LaunchpadGlyph, NavIcon } from './NavIcon';
+import { Button } from '../../components/ui';
 
 export type DockAgent = UnifiedDockAgent;
 
@@ -249,27 +250,30 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                     {onAddAgent && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => {
                           setStackOpen(false);
                           onAddAgent();
                         }}
-                        className="btn btn-secondary btn-xs"
+                        variant="secondary"
+                        size="xs"
                         title="Gerenciar agentes e habilidades"
                       >
                         <Settings2 size={12} />
                         <span>Gerenciar</span>
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
                       type="button"
                       onClick={() => setStackOpen(false)}
-                      className="btn btn-ghost btn-icon-sm"
+                      variant="ghost"
+                      size="xs"
+                      className="ds-btn--icon"
                       aria-label="Fechar lista de agentes"
                     >
                       <X size={14} />
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -286,14 +290,16 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                       style={{ fontSize: '0.78rem', padding: '5px 0' }}
                     />
                     {searchTerm && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => setSearchTerm('')}
-                        className="btn btn-ghost btn-icon-sm"
+                        variant="ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         aria-label="Limpar filtro do dock"
                       >
                         <X size={11} />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )}
@@ -395,19 +401,21 @@ export const AgentDock: React.FC<AgentDockProps> = ({
                           </button>
 
                           {agent.canUninstall && (
-                            <button
+                            <Button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setPendingUninstall(agent);
                               }}
-                              className="btn btn-danger-ghost btn-icon-sm"
+                              variant="danger-ghost"
+                              size="xs"
+                              className="ds-btn--icon"
                               title={`Desinstalar ${agent.properName}`}
                               aria-label={`Desinstalar ${agent.properName}`}
                               style={{ width: '26px', height: '26px', flexShrink: 0 }}
                             >
                               <Trash2 size={13} />
-                            </button>
+                            </Button>
                           )}
                         </div>
                       );
@@ -417,17 +425,19 @@ export const AgentDock: React.FC<AgentDockProps> = ({
 
                 {onHideDock && (
                   <div className="calmon-macos-dock-stack__footer">
-                    <button
+                    <Button
                       type="button"
                       onClick={() => {
                         setStackOpen(false);
                         onHideDock();
                       }}
-                      className="btn btn-ghost btn-xs btn-block"
+                      variant="ghost"
+                      size="xs"
+                      block
                     >
                       <EyeOff size={12} />
                       <span>Ocultar Dock completamente</span>
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>

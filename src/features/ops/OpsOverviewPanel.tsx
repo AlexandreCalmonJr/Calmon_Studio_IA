@@ -19,6 +19,7 @@ import {
   type UndoEntry,
 } from '../../services/api/opsCenter';
 import { formatBytes, formatDateTime, JsonBlock, OpsError, OpsKpi, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 export const OpsOverviewPanel: React.FC = () => {
   const [health, setHealth] = useState<ControlPlaneHealth | null>(null);
@@ -119,17 +120,20 @@ export const OpsOverviewPanel: React.FC = () => {
         description="Capacidades registradas, comandos e kill switch."
         actions={
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => void load()}>
               <RefreshCw size={13} /> Atualizar
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               onClick={() => void handleTick()}
               disabled={busy === 'tick'}
             >
               <Sparkles size={13} /> Ciclo proativo
-            </button>
+            </Button>
           </div>
         }
       >
@@ -149,14 +153,15 @@ export const OpsOverviewPanel: React.FC = () => {
         title="Métricas de execução"
         description="Latência, falhas, orçamento e custo estimado das capacidades."
         actions={
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => void handleExport()}
             disabled={busy === 'export'}
           >
             <Download size={13} /> Exportar JSON
-          </button>
+          </Button>
         }
       >
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px' }}>
@@ -220,15 +225,16 @@ export const OpsOverviewPanel: React.FC = () => {
         title="Cérebro e persistência"
         description="Banco local, integridade, workspace ativo e uptime."
         actions={
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => void handleUndoLatest()}
             disabled={busy === 'undo' || undoEntries.length === 0}
             title={undoEntries.length === 0 ? 'Nenhuma ação para desfazer' : 'Desfazer última ação'}
           >
             <RotateCcw size={13} /> Desfazer última
-          </button>
+          </Button>
         }
       >
         {brain ? (

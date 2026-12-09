@@ -1,0 +1,670 @@
+{
+  "version": 1,
+  "note": "Cor literal e estilo inline que já existem. A lista só pode encolher. Rode com --update depois de reduzir.",
+  "totals": {
+    "color": 1069,
+    "inline": 4604
+  },
+  "files": {
+    "src/App.tsx": {
+      "color": 1,
+      "inline": 13
+    },
+    "src/components/ui/Drawer.tsx": {
+      "color": 0,
+      "inline": 1
+    },
+    "src/features/agents/AgentActionsModal.tsx": {
+      "color": 6,
+      "inline": 29
+    },
+    "src/features/agents/AgentCenterView.tsx": {
+      "color": 4,
+      "inline": 36
+    },
+    "src/features/agents/AgentCreatorModal.tsx": {
+      "color": 6,
+      "inline": 37
+    },
+    "src/features/agents/AgentDetailModal.tsx": {
+      "color": 2,
+      "inline": 44
+    },
+    "src/features/agents/AgentPlayground.tsx": {
+      "color": 29,
+      "inline": 56
+    },
+    "src/features/agents/AgentRouteModal.tsx": {
+      "color": 1,
+      "inline": 10
+    },
+    "src/features/agents/AgentSkillsModal.tsx": {
+      "color": 1,
+      "inline": 18
+    },
+    "src/features/agents/AgentTemplatePreviewModal.tsx": {
+      "color": 7,
+      "inline": 40
+    },
+    "src/features/agents/AgentTemplateStoreGrid.tsx": {
+      "color": 0,
+      "inline": 5
+    },
+    "src/features/approvals/ApprovalCenter.tsx": {
+      "color": 0,
+      "inline": 18
+    },
+    "src/features/architecture/ArchitectureAgentView.tsx": {
+      "color": 0,
+      "inline": 2
+    },
+    "src/features/assistant/cards/ExcelGenUiCard.tsx": {
+      "color": 7,
+      "inline": 11
+    },
+    "src/features/assistant/cards/MusicPlayerCard.tsx": {
+      "color": 0,
+      "inline": 2
+    },
+    "src/features/assistant/hud/AssistantHudView.tsx": {
+      "color": 2,
+      "inline": 61
+    },
+    "src/features/assistant/hud/HolographicCoreC.tsx": {
+      "color": 6,
+      "inline": 2
+    },
+    "src/features/assistant/mascot/CalmonSlimeSvg.tsx": {
+      "color": 33,
+      "inline": 1
+    },
+    "src/features/auth/AuthGate.tsx": {
+      "color": 7,
+      "inline": 59
+    },
+    "src/features/brain/BrainDualModePanel.tsx": {
+      "color": 9,
+      "inline": 42
+    },
+    "src/features/brain/BrainFilesAndApiPanel.tsx": {
+      "color": 3,
+      "inline": 42
+    },
+    "src/features/brain/BrainInfraRuntimePanel.tsx": {
+      "color": 0,
+      "inline": 91
+    },
+    "src/features/brain/BrainMcpPanel.tsx": {
+      "color": 0,
+      "inline": 24
+    },
+    "src/features/brain/BrainMemoryPanel.tsx": {
+      "color": 0,
+      "inline": 19
+    },
+    "src/features/brain/BrainPythonLanesPanel.tsx": {
+      "color": 0,
+      "inline": 21
+    },
+    "src/features/brain/BrainServerHubView.tsx": {
+      "color": 37,
+      "inline": 69
+    },
+    "src/features/brain/BrainUpdatesPanel.tsx": {
+      "color": 14,
+      "inline": 46
+    },
+    "src/features/chat/AgentRunWorkspacePanel.tsx": {
+      "color": 0,
+      "inline": 73
+    },
+    "src/features/chat/ArtifactCanvas.tsx": {
+      "color": 34,
+      "inline": 76
+    },
+    "src/features/chat/ChatHistoryDrawer.tsx": {
+      "color": 3,
+      "inline": 35
+    },
+    "src/features/chat/ChatMaster.tsx": {
+      "color": 2,
+      "inline": 22
+    },
+    "src/features/chat/ChatProjectModal.tsx": {
+      "color": 11,
+      "inline": 20
+    },
+    "src/features/chat/ChatSessionSettingsDrawer.tsx": {
+      "color": 0,
+      "inline": 16
+    },
+    "src/features/chat/CitationInspectorDrawer.tsx": {
+      "color": 1,
+      "inline": 12
+    },
+    "src/features/chat/CompareSplitView.tsx": {
+      "color": 0,
+      "inline": 22
+    },
+    "src/features/chat/MarkdownMessage.tsx": {
+      "color": 1,
+      "inline": 35
+    },
+    "src/features/chat/MessageBubble.tsx": {
+      "color": 2,
+      "inline": 11
+    },
+    "src/features/chat/OpenBotConversationRail.tsx": {
+      "color": 6,
+      "inline": 58
+    },
+    "src/features/chat/PromptLibraryModal.tsx": {
+      "color": 1,
+      "inline": 52
+    },
+    "src/features/chat/StudioProjectModal.tsx": {
+      "color": 10,
+      "inline": 40
+    },
+    "src/features/coding/CodingAgentView.tsx": {
+      "color": 23,
+      "inline": 35
+    },
+    "src/features/coding/IdeWorkspacePanel.tsx": {
+      "color": 26,
+      "inline": 50
+    },
+    "src/features/companion/CompanionHubView.tsx": {
+      "color": 15,
+      "inline": 73
+    },
+    "src/features/companion/CompanionOfflineTab.tsx": {
+      "color": 2,
+      "inline": 7
+    },
+    "src/features/companion/VoiceCalibrationModal.tsx": {
+      "color": 40,
+      "inline": 42
+    },
+    "src/features/companion/VoiceLiveHudModal.tsx": {
+      "color": 16,
+      "inline": 17
+    },
+    "src/features/executive/ExecutiveReportView.tsx": {
+      "color": 3,
+      "inline": 30
+    },
+    "src/features/github/GitHubImporterView.tsx": {
+      "color": 13,
+      "inline": 96
+    },
+    "src/features/hardware/HardwareAdvisorView.tsx": {
+      "color": 0,
+      "inline": 11
+    },
+    "src/features/hardware/HardwareSpecsCards.tsx": {
+      "color": 9,
+      "inline": 36
+    },
+    "src/features/hardware/InstalledModelsEvaluation.tsx": {
+      "color": 6,
+      "inline": 26
+    },
+    "src/features/hardware/OllamaPerformancePanel.tsx": {
+      "color": 2,
+      "inline": 16
+    },
+    "src/features/knowledge/AssistantFederationPanel.tsx": {
+      "color": 6,
+      "inline": 59
+    },
+    "src/features/knowledge/BrainMapPanel.tsx": {
+      "color": 2,
+      "inline": 45
+    },
+    "src/features/knowledge/DocumentListGrid.tsx": {
+      "color": 0,
+      "inline": 19
+    },
+    "src/features/knowledge/DocumentModals.tsx": {
+      "color": 0,
+      "inline": 9
+    },
+    "src/features/knowledge/KnowledgeSearchBar.tsx": {
+      "color": 0,
+      "inline": 13
+    },
+    "src/features/knowledge/KnowledgeVaultView.tsx": {
+      "color": 0,
+      "inline": 8
+    },
+    "src/features/learning/GuidedTour.tsx": {
+      "color": 2,
+      "inline": 9
+    },
+    "src/features/learning/LearningCenterView.tsx": {
+      "color": 2,
+      "inline": 55
+    },
+    "src/features/logs/InferenceHistoryTable.tsx": {
+      "color": 2,
+      "inline": 8
+    },
+    "src/features/logs/ModelMetricsCards.tsx": {
+      "color": 6,
+      "inline": 6
+    },
+    "src/features/logs/ServerLogsView.tsx": {
+      "color": 0,
+      "inline": 3
+    },
+    "src/features/logs/TerminalLogConsole.tsx": {
+      "color": 2,
+      "inline": 15
+    },
+    "src/features/mobile/AndroidMobileHubView.tsx": {
+      "color": 25,
+      "inline": 94
+    },
+    "src/features/mobile/MobileCompanionShell.tsx": {
+      "color": 15,
+      "inline": 14
+    },
+    "src/features/models/AgentRecommendationTable.tsx": {
+      "color": 1,
+      "inline": 10
+    },
+    "src/features/models/HardwareAdvisorPanel.tsx": {
+      "color": 11,
+      "inline": 54
+    },
+    "src/features/models/HuggingFaceHubSection.tsx": {
+      "color": 4,
+      "inline": 21
+    },
+    "src/features/models/HybridGatewayConfig.tsx": {
+      "color": 0,
+      "inline": 12
+    },
+    "src/features/models/HybridGatewayPanel.tsx": {
+      "color": 0,
+      "inline": 3
+    },
+    "src/features/models/KeyVaultManager.tsx": {
+      "color": 1,
+      "inline": 19
+    },
+    "src/features/models/LocalModelsGrid.tsx": {
+      "color": 1,
+      "inline": 7
+    },
+    "src/features/models/ModelArenaPanel.tsx": {
+      "color": 3,
+      "inline": 22
+    },
+    "src/features/models/ModelManagerView.tsx": {
+      "color": 0,
+      "inline": 20
+    },
+    "src/features/models/ModelQualityPanel.tsx": {
+      "color": 1,
+      "inline": 14
+    },
+    "src/features/models/ModelStatusHero.tsx": {
+      "color": 2,
+      "inline": 19
+    },
+    "src/features/models/ProviderDiagnosticsPanel.tsx": {
+      "color": 0,
+      "inline": 25
+    },
+    "src/features/notebooks/NotebookWorkspaceView.tsx": {
+      "color": 9,
+      "inline": 23
+    },
+    "src/features/office/AgentOfficeCanvas.tsx": {
+      "color": 64,
+      "inline": 17
+    },
+    "src/features/office/AgentOfficeView.tsx": {
+      "color": 17,
+      "inline": 83
+    },
+    "src/features/ops/OpsAutomationsPanel.tsx": {
+      "color": 0,
+      "inline": 33
+    },
+    "src/features/ops/OpsCenterView.tsx": {
+      "color": 0,
+      "inline": 2
+    },
+    "src/features/ops/OpsCommandsPanel.tsx": {
+      "color": 0,
+      "inline": 16
+    },
+    "src/features/ops/OpsCommon.tsx": {
+      "color": 2,
+      "inline": 11
+    },
+    "src/features/ops/OpsConnectorsPanel.tsx": {
+      "color": 0,
+      "inline": 28
+    },
+    "src/features/ops/OpsGovernancePanel.tsx": {
+      "color": 0,
+      "inline": 23
+    },
+    "src/features/ops/OpsLiveSessionsPanel.tsx": {
+      "color": 0,
+      "inline": 10
+    },
+    "src/features/ops/OpsMemoryPanel.tsx": {
+      "color": 0,
+      "inline": 10
+    },
+    "src/features/ops/OpsOfflineDomainsPanel.tsx": {
+      "color": 0,
+      "inline": 27
+    },
+    "src/features/ops/OpsOverviewPanel.tsx": {
+      "color": 0,
+      "inline": 12
+    },
+    "src/features/ops/OpsPlaybooksPanel.tsx": {
+      "color": 1,
+      "inline": 13
+    },
+    "src/features/ops/OpsProactivityPanel.tsx": {
+      "color": 0,
+      "inline": 20
+    },
+    "src/features/ops/OpsSystemToolsPanel.tsx": {
+      "color": 0,
+      "inline": 18
+    },
+    "src/features/overview/ModelUsageCharts.tsx": {
+      "color": 16,
+      "inline": 33
+    },
+    "src/features/overview/Overview.tsx": {
+      "color": 0,
+      "inline": 72
+    },
+    "src/features/remote/RemoteControlView.tsx": {
+      "color": 8,
+      "inline": 35
+    },
+    "src/features/security/ContainmentAuditSection.tsx": {
+      "color": 4,
+      "inline": 37
+    },
+    "src/features/security/DevSecOpsSection.tsx": {
+      "color": 8,
+      "inline": 52
+    },
+    "src/features/security/PermissionsMatrixSection.tsx": {
+      "color": 7,
+      "inline": 18
+    },
+    "src/features/security/SentinelSocSection.tsx": {
+      "color": 10,
+      "inline": 44
+    },
+    "src/features/settings/AgentModelRecommendationsPanel.tsx": {
+      "color": 5,
+      "inline": 8
+    },
+    "src/features/settings/GovernancePrivacyPanel.tsx": {
+      "color": 0,
+      "inline": 9
+    },
+    "src/features/settings/ProviderConnectionHealthStrip.tsx": {
+      "color": 4,
+      "inline": 27
+    },
+    "src/features/settings/ProviderModelSelector.tsx": {
+      "color": 10,
+      "inline": 14
+    },
+    "src/features/settings/PythonSidecarCard.tsx": {
+      "color": 5,
+      "inline": 4
+    },
+    "src/features/settings/SettingsView.tsx": {
+      "color": 0,
+      "inline": 12
+    },
+    "src/features/settings/ThirdPartyApiKeysCard.tsx": {
+      "color": 32,
+      "inline": 64
+    },
+    "src/features/settings/UnifiedVoiceCatalogPanel.tsx": {
+      "color": 0,
+      "inline": 15
+    },
+    "src/features/settings/sections/AppearanceSection.tsx": {
+      "color": 2,
+      "inline": 10
+    },
+    "src/features/settings/sections/GeneralAndAccountSection.tsx": {
+      "color": 4,
+      "inline": 42
+    },
+    "src/features/settings/sections/MobileSection.tsx": {
+      "color": 11,
+      "inline": 31
+    },
+    "src/features/settings/sections/ModelsAndBehaviorSection.tsx": {
+      "color": 0,
+      "inline": 1
+    },
+    "src/features/settings/sections/RuntimeMetricsPanel.tsx": {
+      "color": 16,
+      "inline": 14
+    },
+    "src/features/settings/sections/ServerAndSystemSection.tsx": {
+      "color": 5,
+      "inline": 22
+    },
+    "src/features/settings/sections/VoiceSection.tsx": {
+      "color": 1,
+      "inline": 19
+    },
+    "src/features/settings/sections/settingsUiHelpers.tsx": {
+      "color": 1,
+      "inline": 1
+    },
+    "src/features/skills/CreateSkillModal.tsx": {
+      "color": 0,
+      "inline": 20
+    },
+    "src/features/skills/IntegrationsHubPanel.tsx": {
+      "color": 1,
+      "inline": 77
+    },
+    "src/features/skills/SkillAgentModal.tsx": {
+      "color": 3,
+      "inline": 22
+    },
+    "src/features/skills/SkillCard.tsx": {
+      "color": 3,
+      "inline": 6
+    },
+    "src/features/skills/SkillDetailsModal.tsx": {
+      "color": 1,
+      "inline": 37
+    },
+    "src/features/skills/SkillsCatalogPanel.tsx": {
+      "color": 0,
+      "inline": 7
+    },
+    "src/features/skills/SkillsManagerView.tsx": {
+      "color": 0,
+      "inline": 48
+    },
+    "src/features/store/PackRegistryPanel.tsx": {
+      "color": 0,
+      "inline": 14
+    },
+    "src/features/store/PackStoreView.tsx": {
+      "color": 4,
+      "inline": 31
+    },
+    "src/features/store/PackStudioAdminView.tsx": {
+      "color": 0,
+      "inline": 4
+    },
+    "src/features/store/PackStudioUpdatesPanel.tsx": {
+      "color": 30,
+      "inline": 58
+    },
+    "src/features/store/StoreAppIcon.tsx": {
+      "color": 40,
+      "inline": 22
+    },
+    "src/features/studio/AppBuilderView.tsx": {
+      "color": 30,
+      "inline": 94
+    },
+    "src/features/studio/CreativeMediaStudioView.tsx": {
+      "color": 21,
+      "inline": 116
+    },
+    "src/features/studios/DesignStudioView.tsx": {
+      "color": 1,
+      "inline": 40
+    },
+    "src/features/studios/QualityStudioView.tsx": {
+      "color": 0,
+      "inline": 48
+    },
+    "src/features/studios/StudiosHubView.tsx": {
+      "color": 5,
+      "inline": 31
+    },
+    "src/features/studios/backend/MockServerSection.tsx": {
+      "color": 0,
+      "inline": 40
+    },
+    "src/features/studios/backend/SqlPlaygroundSection.tsx": {
+      "color": 0,
+      "inline": 35
+    },
+    "src/features/usage/TeamQuotasSection.tsx": {
+      "color": 13,
+      "inline": 54
+    },
+    "src/features/usage/UsageAnalyticsView.tsx": {
+      "color": 9,
+      "inline": 49
+    },
+    "src/features/workflows/WorkflowCanvasView.tsx": {
+      "color": 25,
+      "inline": 84
+    },
+    "src/features/workspace/FileViewerModal.tsx": {
+      "color": 0,
+      "inline": 1
+    },
+    "src/features/workspace/ImportFolderModal.tsx": {
+      "color": 0,
+      "inline": 4
+    },
+    "src/features/workspace/ProjectActionsModal.tsx": {
+      "color": 21,
+      "inline": 59
+    },
+    "src/features/workspace/ProjectCard.tsx": {
+      "color": 0,
+      "inline": 25
+    },
+    "src/features/workspace/ProjectMemoryModal.tsx": {
+      "color": 2,
+      "inline": 26
+    },
+    "src/features/workspace/ProjectWorkspaceView.tsx": {
+      "color": 0,
+      "inline": 17
+    },
+    "src/features/workspace/WebhooksModal.tsx": {
+      "color": 13,
+      "inline": 24
+    },
+    "src/shared/common/ApprovalPromptHost.tsx": {
+      "color": 0,
+      "inline": 5
+    },
+    "src/shared/common/CodeViewer.tsx": {
+      "color": 3,
+      "inline": 10
+    },
+    "src/shared/common/CommandPalette.tsx": {
+      "color": 34,
+      "inline": 23
+    },
+    "src/shared/common/DiffViewer.tsx": {
+      "color": 23,
+      "inline": 26
+    },
+    "src/shared/common/GuidedTour.tsx": {
+      "color": 2,
+      "inline": 9
+    },
+    "src/shared/common/InitialPasswordChangeModal.tsx": {
+      "color": 1,
+      "inline": 7
+    },
+    "src/shared/common/MascotAvatar.tsx": {
+      "color": 4,
+      "inline": 5
+    },
+    "src/shared/common/SetupWizardModal.tsx": {
+      "color": 19,
+      "inline": 67
+    },
+    "src/shared/common/Toast.tsx": {
+      "color": 7,
+      "inline": 4
+    },
+    "src/shared/common/UpdateBanner.tsx": {
+      "color": 4,
+      "inline": 3
+    },
+    "src/shared/common/UserProfileModal.tsx": {
+      "color": 3,
+      "inline": 39
+    },
+    "src/shared/layout/AppTopBar.tsx": {
+      "color": 0,
+      "inline": 7
+    },
+    "src/shared/layout/StateFeedback.tsx": {
+      "color": 1,
+      "inline": 3
+    },
+    "src/shared/navigation/AgentDock.tsx": {
+      "color": 0,
+      "inline": 20
+    },
+    "src/shared/navigation/DynamicIsland.tsx": {
+      "color": 0,
+      "inline": 8
+    },
+    "src/shared/navigation/LaunchpadOverlay.tsx": {
+      "color": 0,
+      "inline": 15
+    },
+    "src/shared/navigation/NavIcon.tsx": {
+      "color": 9,
+      "inline": 0
+    },
+    "src/shared/navigation/PrimaryRail.tsx": {
+      "color": 2,
+      "inline": 35
+    },
+    "src/shared/network/OfflineIndicator.tsx": {
+      "color": 6,
+      "inline": 2
+    }
+  }
+}

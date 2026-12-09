@@ -40,6 +40,7 @@ import {
 } from '../../services/api/creativeStudio';
 import { fetchModels } from '../../services/api/models';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 type StudioTab = 'spreadsheets' | 'images' | 'videos';
 
@@ -531,10 +532,11 @@ export const CreativeMediaStudioView: React.FC = () => {
                 />
               </label>
 
-              <button type="submit" className="btn btn-primary" disabled={generatingSheet}>
+              <Button type="submit"
+                variant="primary" disabled={generatingSheet}>
                 {generatingSheet ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
                 <span>{generatingSheet ? 'Gerando...' : 'Criar Planilha .xlsx'}</span>
-              </button>
+              </Button>
             </div>
 
             {sheetError && (
@@ -583,33 +585,36 @@ export const CreativeMediaStudioView: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                     onClick={() => void handleDownloadSheet(activeSheetDoc, 'xlsx')}
                   >
                     <Download size={14} />
                     <span>Baixar Excel (.xlsx)</span>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => void handleDownloadSheet(activeSheetDoc, 'csv')}
                   >
                     <Download size={14} />
                     <span>Baixar CSV (aba atual)</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
 
               {/* Abas do Workbook */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', borderBottom: '1px solid var(--border-color)', paddingBottom: '10px' }}>
                 {activeSheetDoc.sheets.map((sheet, idx) => (
-                  <button
+                  <Button
                     key={sheet.name}
                     type="button"
                     onClick={() => setActiveSheetIdx(idx)}
-                    className={`btn btn-sm ${activeSheetIdx === idx ? 'btn-secondary' : 'btn-ghost'}`}
+                    variant={activeSheetIdx === idx ? 'secondary' : 'ghost'}
+                    size="sm"
                     style={
                       activeSheetIdx === idx
                         ? { borderColor: 'var(--border-accent)', color: 'var(--accent-light)' }
@@ -618,7 +623,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                   >
                     <Layers size={13} />
                     <span>{sheet.name}</span>
-                  </button>
+                  </Button>
                 ))}
               </div>
 
@@ -785,22 +790,25 @@ export const CreativeMediaStudioView: React.FC = () => {
                       </div>
                     </button>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-secondary btn-sm"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => void handleDownloadSheet(item, 'xlsx')}
                       >
                         <Download size={13} />
                         <span>.xlsx</span>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
-                        className="btn btn-danger-ghost btn-icon-sm"
+                        variant="danger-ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         aria-label={`Excluir planilha ${item.title}`}
                         onClick={() => void handleDeleteSheet(item.id)}
                       >
                         <Trash2 size={14} />
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ))}
@@ -899,23 +907,26 @@ export const CreativeMediaStudioView: React.FC = () => {
                       style={{ display: 'none' }}
                       onChange={handleImageFileSelect}
                     />
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                       onClick={() => imageFileInputRef.current?.click()}
                     >
                       <Upload size={14} />
                       <span>{imageRef ? 'Trocar foto' : 'Enviar foto'}</span>
-                    </button>
+                    </Button>
                     {imageRef && (
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-icon-sm"
+                        variant="ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         aria-label="Remover foto de referência"
                         onClick={() => setImageRef(null)}
                       >
                         <X size={14} />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -947,9 +958,9 @@ export const CreativeMediaStudioView: React.FC = () => {
                 </div>
               )}
 
-              <button
+              <Button
                 type="submit"
-                className="btn btn-primary"
+                variant="primary"
                 disabled={generatingImage || !imageProviderAvailable}
               >
                 {generatingImage ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
@@ -962,7 +973,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                         ? 'Editar Imagem'
                         : 'Gerar Imagem'}
                 </span>
-              </button>
+              </Button>
             </div>
 
             {imageRef && (
@@ -1080,19 +1091,21 @@ export const CreativeMediaStudioView: React.FC = () => {
                         <a
                           href={img.dataUrl}
                           download={`calmon-${img.id}.png`}
-                          className="btn btn-secondary btn-sm"
+                          className="ds-btn ds-btn--secondary ds-btn--sm"
                         >
                           <Download size={13} />
                           <span>Baixar</span>
                         </a>
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-danger-ghost btn-icon-sm"
+                          variant="danger-ghost"
+                          size="xs"
+                          className="ds-btn--icon"
                           aria-label="Excluir imagem"
                           onClick={() => void handleDeleteMedia(img.id, 'image')}
                         >
                           <Trash2 size={14} />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </article>
@@ -1196,23 +1209,26 @@ export const CreativeMediaStudioView: React.FC = () => {
                       style={{ display: 'none' }}
                       onChange={handleVideoFileSelect}
                     />
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                       onClick={() => videoFileInputRef.current?.click()}
                     >
                       <Upload size={14} />
                       <span>{videoRef ? 'Trocar quadro' : 'Quadro inicial'}</span>
-                    </button>
+                    </Button>
                     {videoRef && (
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-icon-sm"
+                        variant="ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         aria-label="Remover quadro inicial"
                         onClick={() => setVideoRef(null)}
                       >
                         <X size={14} />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -1244,9 +1260,9 @@ export const CreativeMediaStudioView: React.FC = () => {
                 </div>
               )}
 
-              <button
+              <Button
                 type="submit"
-                className="btn btn-primary"
+                variant="primary"
                 disabled={startingVideo || !videoProviderAvailable}
               >
                 {startingVideo ? <Loader2 size={15} className="spin" /> : <Film size={15} />}
@@ -1257,7 +1273,7 @@ export const CreativeMediaStudioView: React.FC = () => {
                       ? 'Configurar chave de vídeo'
                       : 'Gerar Vídeo (.mp4)'}
                 </span>
-              </button>
+              </Button>
             </div>
 
             {videoRef && (
@@ -1310,10 +1326,12 @@ export const CreativeMediaStudioView: React.FC = () => {
               <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                 Vídeos & Fila de Renderização ({videos.length})
               </h3>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void loadAll()}>
+              <Button type="button"
+                variant="ghost"
+                size="sm" onClick={() => void loadAll()}>
                 <RefreshCw size={13} />
                 <span>Atualizar</span>
-              </button>
+              </Button>
             </div>
 
             {videos.length === 0 ? (
@@ -1403,13 +1421,14 @@ export const CreativeMediaStudioView: React.FC = () => {
                           onChange={(e) => setExtensionPrompt(e.target.value)}
                           style={{ flex: 1 }}
                         />
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-primary btn-sm"
+                          variant="primary"
+                          size="sm"
                           onClick={() => void handleExtendVideo(job)}
                         >
                           Estender
-                        </button>
+                        </Button>
                       </div>
                     )}
 
@@ -1419,33 +1438,36 @@ export const CreativeMediaStudioView: React.FC = () => {
                           <a
                             href={job.videoUrl}
                             download={`calmon-${job.id}.mp4`}
-                            className="btn btn-secondary btn-sm"
+                            className="ds-btn ds-btn--secondary ds-btn--sm"
                           >
                             <Download size={13} />
                             <span>Baixar .mp4</span>
                           </a>
                         )}
                         {job.status === 'completed' && job.interactionId && (
-                          <button
+                          <Button
                             type="button"
-                            className="btn btn-ghost btn-sm"
+                            variant="ghost"
+                            size="sm"
                             onClick={() =>
                               setExtendingJobId((prev) => (prev === job.id ? null : job.id))
                             }
                           >
                             <PlusCircle size={13} />
                             <span>Estender (+5s)</span>
-                          </button>
+                          </Button>
                         )}
                       </div>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-danger-ghost btn-icon-sm"
+                        variant="danger-ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         aria-label="Excluir vídeo"
                         onClick={() => void handleDeleteMedia(job.id, 'video')}
                       >
                         <Trash2 size={14} />
-                      </button>
+                      </Button>
                     </div>
                   </article>
                 ))}

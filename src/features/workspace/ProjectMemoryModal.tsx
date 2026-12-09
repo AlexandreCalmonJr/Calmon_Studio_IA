@@ -4,6 +4,7 @@ import { BookOpen, Plus, Sparkles, RefreshCw } from 'lucide-react';
 import { fetchProjectMemory, saveProjectMemory } from '../../api';
 import { notify } from '../../shared/common/Toast';
 import { humanizeLabel } from '../../types';
+import { Button } from '../../components/ui';
 
 interface ProjectMemoryModalProps {
   isOpen: boolean;
@@ -211,10 +212,11 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
-            <button type="submit" disabled={saving || !key.trim() || !content.trim()} className="btn btn-primary">
+            <Button type="submit" disabled={saving || !key.trim() || !content.trim()}
+              variant="primary">
               {saving ? <RefreshCw size={14} className="spin" /> : <Plus size={14} />}
               Salvar na Memória do Projeto
-            </button>
+            </Button>
           </div>
         </form>
 
@@ -231,14 +233,15 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
             <h4 style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>
               Memórias Ativas ({memories.length})
             </h4>
-            <button
+            <Button
               type="button"
               onClick={loadMemories}
-              className="btn btn-ghost btn-xs"
+              variant="ghost"
+              size="xs"
               title="Recarregar memórias"
             >
               <RefreshCw size={13} className={loading ? 'spin' : ''} /> Atualizar
-            </button>
+            </Button>
           </div>
 
           {loadError && (

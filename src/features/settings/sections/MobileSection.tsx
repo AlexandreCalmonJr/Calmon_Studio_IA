@@ -4,6 +4,7 @@ import { Check, Copy, QrCode, Smartphone, Wifi } from 'lucide-react';
 import { PageHeader } from '../../../shared/layout/PageHeader';
 import { notify } from '../../../shared/common/Toast';
 import { emitAppEvent } from '../../../shared/state/appBus';
+import { Button } from '../../../components/ui';
 
 const AndroidMobileHubView = lazy(() =>
   import('../../mobile/AndroidMobileHubView').then((m) => ({ default: m.AndroidMobileHubView })),
@@ -181,17 +182,18 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
               </div>
 
               {mobileDiscovery?.server_url && (
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     navigator.clipboard.writeText(mobileDiscovery.server_url);
                     notify('URL do servidor copiada.', 'success');
                   }}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                 >
                   <Copy size={14} />
                   <span>Copiar URL</span>
-                </button>
+                </Button>
               )}
             </div>
 
@@ -282,15 +284,16 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                 </div>
 
                 <div>
-                  <button
+                  <Button
                     type="button"
                     disabled={mobilePairLoading}
                     onClick={handleGenerateMobilePair}
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                   >
                     <QrCode size={15} />
                     <span>{mobilePairLoading ? 'Gerando Pareamento…' : 'Gerar QR Code de Pareamento'}</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
@@ -338,7 +341,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                       style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--accent-light)' }}
                       onFocus={(e) => e.currentTarget.select()}
                     />
-                    <button
+                    <Button
                       type="button"
                       onClick={() => {
                         navigator.clipboard.writeText(mobilePairToken);
@@ -346,25 +349,27 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                         notify('Token copiado para a área de transferência.', 'success');
                         setTimeout(() => setMobilePairCopied(false), 2000);
                       }}
-                      className={`btn btn-sm ${mobilePairCopied ? 'btn-success' : 'btn-secondary'}`}
+                      variant={mobilePairCopied ? 'success' : 'secondary'}
+                      size="sm"
                       style={{ flexShrink: 0 }}
                     >
                       {mobilePairCopied ? <Check size={14} /> : <Copy size={14} />}
                       <span>{mobilePairCopied ? 'Copiado' : 'Copiar'}</span>
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     setMobilePairQr('');
                     setMobilePairToken('');
                   }}
-                  className="btn btn-ghost btn-xs"
+                  variant="ghost"
+                  size="xs"
                 >
                   Gerar outro QR Code
-                </button>
+                </Button>
               </div>
             )}
 
@@ -375,13 +380,14 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
               <div className="calmon-setting-row__desc" style={{ marginTop: 0 }}>
                 Precisa gerenciar dispositivos conectados à sua conta ou revogar tokens?
               </div>
-              <button
+              <Button
                 type="button"
                 onClick={() => emitAppEvent('calmon:open-android-pairing')}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 Abrir Modal de Dispositivos
-              </button>
+              </Button>
             </div>
           </section>
         </>

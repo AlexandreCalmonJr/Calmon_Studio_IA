@@ -43,6 +43,7 @@ import { API_BASE } from '../../services/api/client';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/voice/browserSpeech';
 import { exportArtifactToPdf, exportArtifactToPptx } from '../../services/studios/artifactExporters';
+import { Button } from '../../components/ui';
 
 const FOLDER_COLORS = ['#10b981', '#38bdf8', '#8b5cf6', '#f59e0b', '#ec4899', '#06b6d4'];
 
@@ -356,15 +357,17 @@ export const NotebookWorkspaceView: React.FC = () => {
             </button>
           ))}
           {activeFolder && (
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost btn-icon"
+              variant="ghost"
+              size="sm"
+              className="ds-btn--icon"
               onClick={() => void handleDeleteActiveFolder()}
               title="Excluir pasta selecionada"
               aria-label="Excluir pasta selecionada"
             >
               <Trash2 size={14} />
-            </button>
+            </Button>
           )}
         </div>
 
@@ -389,10 +392,12 @@ export const NotebookWorkspaceView: React.FC = () => {
               />
             ))}
           </div>
-          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !newFolderName.trim()}>
+          <Button type="submit"
+            variant="primary"
+            size="sm" disabled={busy || !newFolderName.trim()}>
             <FolderPlus size={14} />
             <span>Criar Pasta</span>
-          </button>
+          </Button>
         </form>
       </div>
 
@@ -409,15 +414,16 @@ export const NotebookWorkspaceView: React.FC = () => {
                 style={{ display: 'none' }}
                 onChange={(e) => void handleFilePicked(e)}
               />
-              <button
+              <Button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                variant="ghost"
+                size="sm"
                 disabled={!activeFolder || busy}
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload size={13} />
                 <span>Arquivo</span>
-              </button>
+              </Button>
               <span className="tabular-nums">{sources.length}</span>
             </div>
           </div>
@@ -457,14 +463,15 @@ export const NotebookWorkspaceView: React.FC = () => {
               className="input input-sm"
               disabled={!activeFolder}
             />
-            <button
+            <Button
               type="submit"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={!activeFolder || busy || !newSourceTitle.trim() || !newSourceContent.trim()}
             >
               <FilePlus2 size={14} />
               <span>Adicionar Fonte</span>
-            </button>
+            </Button>
           </form>
 
           <div className="calmon-nb-list">
@@ -481,14 +488,16 @@ export const NotebookWorkspaceView: React.FC = () => {
                     <span>{src.source_type}</span>
                   </div>
                 </label>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost btn-icon"
+                  variant="ghost"
+                  size="sm"
+                  className="ds-btn--icon"
                   onClick={() => void handleDeleteSource(src.id)}
                   aria-label={`Remover fonte ${src.title}`}
                 >
                   <Trash2 size={13} />
-                </button>
+                </Button>
               </div>
             ))}
           </div>
@@ -542,14 +551,16 @@ export const NotebookWorkspaceView: React.FC = () => {
                     <strong>
                       Fonte original [{highlightedCitation.citationIndex}] — {highlightedCitation.sourceTitle}
                     </strong>
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-ghost btn-icon"
+                      variant="ghost"
+                      size="sm"
+                      className="ds-btn--icon"
                       onClick={() => setHighlightedCitation(null)}
                       aria-label="Fechar prévia da fonte"
                     >
                       <X size={13} />
-                    </button>
+                    </Button>
                   </div>
                   <div style={{ maxHeight: 160, overflowY: 'auto', fontSize: '0.82rem', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
                     {idx >= 0 ? (
@@ -578,14 +589,15 @@ export const NotebookWorkspaceView: React.FC = () => {
               className="input"
               disabled={!activeFolder}
             />
-            <button
+            <Button
               type="submit"
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               disabled={!activeFolder || busy || !question.trim()}
             >
               <Send size={14} />
               <span>Consultar</span>
-            </button>
+            </Button>
           </form>
         </main>
 
@@ -597,16 +609,17 @@ export const NotebookWorkspaceView: React.FC = () => {
 
           <div className="calmon-nb-studio-actions">
             {STUDIO_ACTIONS.map((act) => (
-              <button
+              <Button
                 key={act.kind}
                 type="button"
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 disabled={!activeFolder || busy}
                 onClick={() => void handleGenerateDeliverable(act.kind)}
               >
                 {act.icon}
                 <span>{act.label}</span>
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -633,9 +646,10 @@ export const NotebookWorkspaceView: React.FC = () => {
                       {deliv.title}
                     </button>
                     <div style={{ display: 'flex', gap: '4px' }}>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-sm"
+                        variant="ghost"
+                        size="sm"
                         onClick={async () => {
                           if (deliv.kind === 'slides') {
                             const lines = deliv.content.split(/\r?\n/).filter((l) => l.trim().length > 0);
@@ -687,16 +701,17 @@ export const NotebookWorkspaceView: React.FC = () => {
                         aria-label={`Baixar ${deliv.title}`}
                       >
                         <Download size={13} />
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-sm"
+                        variant="ghost"
+                        size="sm"
                         onClick={() => void handleListenDeliverable(deliv)}
                         aria-label={`Ouvir ${deliv.title}`}
                       >
                         <Volume2 size={13} />
                         <span>{playingId === deliv.id ? 'Tocando...' : 'Ouvir'}</span>
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   {isExpanded && deliv.kind === 'flashcards' ? (

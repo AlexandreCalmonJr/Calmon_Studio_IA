@@ -33,6 +33,7 @@ import {
 } from '../../services/api/packs';
 import { PackStudioUpdatesPanel } from './PackStudioUpdatesPanel';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 interface PackStudioAdminViewProps {
   onNavigate: (tab: string) => void;
@@ -333,27 +334,31 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
         ]}
         actions={
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               onClick={() => onNavigate('brain_server')}
             >
               <Server size={14} />
               <span>Cérebros &amp; Servidor</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               onClick={() => onNavigate('store')}
             >
               <Package size={14} />
               <span>Ver na Loja de Pacotes</span>
               <ArrowUpRight size={14} />
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={resetForm}>
+            </Button>
+            <Button type="button"
+              variant="ghost"
+              size="sm" onClick={resetForm}>
               <Plus size={14} />
               <span>Novo Pacote</span>
-            </button>
+            </Button>
           </div>
         }
       />
@@ -533,14 +538,15 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                 <Cpu size={16} />
                 <span>3. Agentes Inclusos com Núcleo Próprio ({agents.length})</span>
               </h2>
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 onClick={() => setAgents((prev) => [...prev, { ...EMPTY_AGENT_ROW }])}
               >
                 <Plus size={14} />
                 <span>Adicionar Agente</span>
-              </button>
+              </Button>
             </div>
 
             <div className="calmon-studio-repeaters">
@@ -549,15 +555,17 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                   <div className="calmon-studio-repeater-head">
                     <strong>Agente #{idx + 1}</strong>
                     {agents.length > 1 && (
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-sm calmon-danger-text-btn"
+                        variant="ghost"
+                        size="sm"
+                        className="calmon-danger-text-btn"
                         aria-label={`Remover agente ${idx + 1}`}
                         onClick={() => setAgents((prev) => prev.filter((_, i) => i !== idx))}
                       >
                         <Trash2 size={14} />
                         <span>Remover</span>
-                      </button>
+                      </Button>
                     )}
                   </div>
 
@@ -677,14 +685,15 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
               <span className="calmon-pack-spec-label">
                 Trilhas de Estudo enviadas para Conhecimento ({studyTracks.length})
               </span>
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 onClick={() => setStudyTracks((prev) => [...prev, { ...EMPTY_TRACK_ROW }])}
               >
                 <Plus size={14} />
                 <span>Adicionar Trilha</span>
-              </button>
+              </Button>
             </div>
 
             {studyTracks.length > 0 && (
@@ -693,14 +702,16 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                   <div key={idx} className="calmon-studio-repeater-card">
                     <div className="calmon-studio-repeater-head">
                       <strong>Trilha #{idx + 1}</strong>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-sm calmon-danger-text-btn"
+                        variant="ghost"
+                        size="sm"
+                        className="calmon-danger-text-btn"
                         onClick={() => setStudyTracks((prev) => prev.filter((_, i) => i !== idx))}
                       >
                         <Trash2 size={14} />
                         <span>Remover</span>
-                      </button>
+                      </Button>
                     </div>
                     <div className="calmon-studio-grid-2">
                       <div className="calmon-schema-field">
@@ -762,10 +773,12 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
           )}
 
           <div className="calmon-studio-submit-bar">
-            <button type="button" className="btn btn-ghost" onClick={resetForm}>
+            <Button type="button"
+              variant="ghost" onClick={resetForm}>
               Limpar rascunho
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
+            </Button>
+            <Button type="submit"
+              variant="primary" disabled={saving}>
               {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
               <span>
                 {saving
@@ -774,7 +787,7 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                     ? 'Atualizar Pacote na Loja'
                     : 'Publicar Pacote na Loja'}
               </span>
-            </button>
+            </Button>
           </div>
         </form>
 
@@ -850,20 +863,22 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                       </p>
 
                       <div className="calmon-studio-saved-actions">
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-secondary btn-sm"
+                          variant="secondary"
+                          size="sm"
                           onClick={() => loadPackIntoForm(pack)}
                         >
                           <Edit3 size={14} />
                           <span>Editar</span>
-                        </button>
+                        </Button>
 
                         {isConfirming ? (
                           <>
-                            <button
+                            <Button
                               type="button"
-                              className="btn btn-danger btn-sm"
+                              variant="danger"
+                              size="sm"
                               disabled={isDeleting}
                               onClick={() => void handleDelete(pack.id)}
                             >
@@ -873,25 +888,28 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                                 <Trash2 size={14} />
                               )}
                               <span>Confirmar</span>
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
-                              className="btn btn-ghost btn-sm"
+                              variant="ghost"
+                              size="sm"
                               onClick={() => setConfirmDeleteId(null)}
                             >
                               Cancelar
-                            </button>
+                            </Button>
                           </>
                         ) : (
-                          <button
+                          <Button
                             type="button"
-                            className="btn btn-ghost btn-sm calmon-danger-text-btn"
+                            variant="ghost"
+                            size="sm"
+                            className="calmon-danger-text-btn"
                             aria-label={`Excluir pacote ${pack.name}`}
                             onClick={() => setConfirmDeleteId(pack.id)}
                           >
                             <Trash2 size={14} />
                             <span>Excluir</span>
-                          </button>
+                          </Button>
                         )}
                       </div>
                     </article>

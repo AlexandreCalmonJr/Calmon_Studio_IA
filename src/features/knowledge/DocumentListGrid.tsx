@@ -1,6 +1,7 @@
 import React from 'react';
 import { FileText, Trash2, BookOpen, Upload, RefreshCw } from 'lucide-react';
 import { getCategoryLabel, getFileTypeLabel } from '../../types';
+import { Button } from '../../components/ui';
 
 interface DocumentListGridProps {
   documents: any[];
@@ -57,15 +58,16 @@ export const DocumentListGrid: React.FC<DocumentListGridProps> = ({
               : 'Ainda não existem documentos nesta base de conhecimento da conta.'}
           </div>
           {canManage && (
-            <button
+            <Button
               type="button"
               onClick={onSelectFileClick}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               style={{ marginTop: '6px' }}
             >
               <Upload size={14} />
               <span>Selecionar primeiro arquivo</span>
-            </button>
+            </Button>
           )}
         </div>
       ) : (
@@ -113,15 +115,17 @@ export const DocumentListGrid: React.FC<DocumentListGridProps> = ({
                     </div>
 
                     {canManage && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => onDelete(doc.doc_name)}
-                        className="btn btn-danger-ghost btn-icon-sm"
+                        variant="danger-ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         title="Excluir do Vault"
                         aria-label={`Excluir ${doc.doc_name} do Vault`}
                       >
                         <Trash2 size={14} />
-                      </button>
+                      </Button>
                     )}
                   </div>
 

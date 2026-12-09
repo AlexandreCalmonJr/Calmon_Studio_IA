@@ -16,6 +16,7 @@ import {
   type LocalVoiceModel,
 } from '../../services/api/opsCenter';
 import { JsonBlock, OpsEmpty, OpsError, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 export const OpsConnectorsPanel: React.FC = () => {
   const [busy, setBusy] = useState<string | null>(null);
@@ -92,9 +93,10 @@ export const OpsConnectorsPanel: React.FC = () => {
           </label>
         </div>
         <div>
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'ha'}
             onClick={async () => {
               setBusy('ha');
@@ -109,7 +111,7 @@ export const OpsConnectorsPanel: React.FC = () => {
             }}
           >
             <Home size={13} /> Acionar
-          </button>
+          </Button>
         </div>
         {haResult !== null && <JsonBlock value={haResult} />}
       </OpsSection>
@@ -123,9 +125,10 @@ export const OpsConnectorsPanel: React.FC = () => {
             placeholder="Ex.: lofi para estudar"
             style={{ flex: '1 1 260px' }}
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'youtube' || !youtubeQuery.trim()}
             onClick={async () => {
               setBusy('youtube');
@@ -139,7 +142,7 @@ export const OpsConnectorsPanel: React.FC = () => {
             }}
           >
             <Video size={13} /> Buscar
-          </button>
+          </Button>
         </div>
         {youtubeResult !== null && <JsonBlock value={youtubeResult} />}
       </OpsSection>
@@ -154,9 +157,10 @@ export const OpsConnectorsPanel: React.FC = () => {
               <option value="pagina">página</option>
             </select>
           </label>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'meta'}
             onClick={async () => {
               setBusy('meta');
@@ -170,7 +174,7 @@ export const OpsConnectorsPanel: React.FC = () => {
             }}
           >
             <Search size={13} /> Consultar
-          </button>
+          </Button>
         </div>
         {metaResult !== null && <JsonBlock value={metaResult} />}
       </OpsSection>
@@ -220,9 +224,10 @@ export const OpsConnectorsPanel: React.FC = () => {
             placeholder="Texto para dividir em sentenças"
             style={{ flex: '1 1 260px' }}
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'tts' || !ttsText.trim()}
             onClick={async () => {
               setBusy('tts');
@@ -237,7 +242,7 @@ export const OpsConnectorsPanel: React.FC = () => {
             }}
           >
             Dividir sentenças
-          </button>
+          </Button>
         </div>
         {ttsSentences.length > 0 && (
           <ol style={{ margin: 0, paddingLeft: '18px', fontSize: '0.75rem' }}>
@@ -258,9 +263,10 @@ export const OpsConnectorsPanel: React.FC = () => {
             Modelo base
             <input className="calmon-input" value={baseModel} onChange={(e) => setBaseModel(e.target.value)} />
           </label>
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'provision'}
             onClick={async () => {
               setBusy('provision');
@@ -276,7 +282,7 @@ export const OpsConnectorsPanel: React.FC = () => {
             }}
           >
             <Bot size={13} /> Provisionar
-          </button>
+          </Button>
         </div>
         {provisionResult !== null && <JsonBlock value={provisionResult} />}
       </OpsSection>
@@ -286,9 +292,10 @@ export const OpsConnectorsPanel: React.FC = () => {
         description="Operação direta do banco e da rotina de backups."
         actions={
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={busy === 'brain'}
               onClick={async () => {
                 setBusy('brain');
@@ -299,10 +306,11 @@ export const OpsConnectorsPanel: React.FC = () => {
               }}
             >
               <RefreshCw size={13} /> Carregar
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={busy === 'backup'}
               onClick={async () => {
                 setBusy('backup');
@@ -318,10 +326,11 @@ export const OpsConnectorsPanel: React.FC = () => {
               }}
             >
               Criar backup
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={busy === 'tick'}
               onClick={async () => {
                 setBusy('tick');
@@ -337,7 +346,7 @@ export const OpsConnectorsPanel: React.FC = () => {
               }}
             >
               Executar ciclo
-            </button>
+            </Button>
           </div>
         }
       >
@@ -350,9 +359,10 @@ export const OpsConnectorsPanel: React.FC = () => {
             Nome do assistente
             <input className="calmon-input" value={identity.assistant_name} onChange={(e) => setIdentity({ ...identity, assistant_name: e.target.value })} />
           </label>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'identity'}
             onClick={async () => {
               setBusy('identity');
@@ -370,7 +380,7 @@ export const OpsConnectorsPanel: React.FC = () => {
             }}
           >
             <Save size={13} /> Salvar
-          </button>
+          </Button>
         </div>
         {identityResult !== null && <JsonBlock value={identityResult} />}
         {backups && (

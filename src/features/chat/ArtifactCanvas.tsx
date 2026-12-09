@@ -48,6 +48,7 @@ import {
 import type { StructuredArtifactPayload } from '../../../server/studios/artifactEngine';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 export interface CanvasArtifact {
   title: string;
@@ -495,53 +496,61 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
           {deliverable && activeTab === 'studio' && (
-            <button
+            <Button
               type="button"
               data-testid={`download-${deliverable.kind}-btn`}
               onClick={handleDownloadDeliverable}
               disabled={exporting}
-              className="btn btn-primary btn-xs"
+              variant="primary"
+              size="xs"
             >
               {exporting ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
               <span>Baixar .{deliverable.kind}</span>
-            </button>
+            </Button>
           )}
 
           {canApply && (
-            <button
+            <Button
               type="button"
               onClick={handleApplyToProject}
               disabled={applying || appliedSuccess}
-              className={`btn btn-xs ${appliedSuccess ? 'btn-success' : 'btn-primary'}`}
+              variant={appliedSuccess ? 'success' : 'primary'}
+              size="xs"
             >
               {appliedSuccess ? <Check size={13} /> : <Zap size={13} />}
               <span>{applying ? 'Gravando...' : appliedSuccess ? 'Aplicado' : 'Aplicar'}</span>
-            </button>
+            </Button>
           )}
 
           {artifact.projectId && (
-            <button type="button" onClick={handleRollback} disabled={rollingBack} className="btn btn-secondary btn-xs">
+            <Button type="button" onClick={handleRollback} disabled={rollingBack}
+              variant="secondary"
+              size="xs">
               <RotateCcw size={13} color="#f59e0b" />
               <span>Git</span>
-            </button>
+            </Button>
           )}
 
-          <button
+          <Button
             type="button"
             onClick={() => setIsWide(!isWide)}
-            className="btn btn-ghost btn-icon-sm"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             aria-label={isWide ? 'Restaurar largura' : 'Expandir canvas'}
           >
             {isWide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={onClose}
-            className="btn btn-ghost btn-icon-sm"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             aria-label="Fechar painel de artefatos"
           >
             <X size={16} />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -559,84 +568,104 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
         }}
       >
         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-          <button
+          <Button
             type="button"
             onClick={() => setActiveTab('studio')}
-            className={`btn btn-xs ${activeTab === 'studio' ? 'btn-primary' : 'btn-ghost'}`}
+            variant={activeTab === 'studio' ? 'primary' : 'ghost'}
+            size="xs"
           >
             <Sparkles size={13} /> Entregáveis (.PPTX / .PDF / .PNG)
-          </button>
+          </Button>
           {artifact.content && (
-            <button
+            <Button
               type="button"
               onClick={() => setActiveTab('code')}
-              className={`btn btn-xs ${activeTab === 'code' ? 'btn-primary' : 'btn-ghost'}`}
+              variant={activeTab === 'code' ? 'primary' : 'ghost'}
+              size="xs"
             >
               <FileCode size={13} /> Código
-            </button>
+            </Button>
           )}
           {hasHtml && (
-            <button
+            <Button
               type="button"
               onClick={() => setActiveTab('preview')}
-              className={`btn btn-xs ${activeTab === 'preview' ? 'btn-primary' : 'btn-ghost'}`}
+              variant={activeTab === 'preview' ? 'primary' : 'ghost'}
+              size="xs"
             >
               <Globe size={13} /> Preview Web
-            </button>
+            </Button>
           )}
           {(artifact.diffContent || inlineDiffLines.length > 0) && (
-            <button
+            <Button
               type="button"
               onClick={() => setActiveTab('diff')}
-              className={`btn btn-xs ${activeTab === 'diff' ? 'btn-primary' : 'btn-ghost'}`}
+              variant={activeTab === 'diff' ? 'primary' : 'ghost'}
+              size="xs"
             >
               <GitCompare size={13} /> Diff
-            </button>
+            </Button>
           )}
           {artifact.affectedFiles && artifact.affectedFiles.length > 0 && (
-            <button
+            <Button
               type="button"
               onClick={() => setActiveTab('files')}
-              className={`btn btn-xs ${activeTab === 'files' ? 'btn-primary' : 'btn-ghost'}`}
+              variant={activeTab === 'files' ? 'primary' : 'ghost'}
+              size="xs"
             >
               Arquivos ({artifact.affectedFiles.length})
-            </button>
+            </Button>
           )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           {activeTab === 'diff' && artifact.diffContent && (
             <>
-              <button
+              <Button
                 type="button"
                 onClick={() => setDiffMode('split')}
-                className={`btn btn-xs ${diffMode === 'split' ? 'btn-secondary is-active' : 'btn-ghost'}`}
+                variant={diffMode === 'split' ? 'secondary' : 'ghost'}
+                size="xs"
+                className={diffMode === 'split' ? 'is-active' : undefined}
               >
                 <Columns size={12} /> Split
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => setDiffMode('unified')}
-                className={`btn btn-xs ${diffMode === 'unified' ? 'btn-secondary is-active' : 'btn-ghost'}`}
+                variant={diffMode === 'unified' ? 'secondary' : 'ghost'}
+                size="xs"
+                className={diffMode === 'unified' ? 'is-active' : undefined}
               >
                 <List size={12} /> Unificado
-              </button>
+              </Button>
             </>
           )}
           {activeTab === 'preview' && (
             <>
-              <button type="button" onClick={() => setFidelity(fidelity === 'hifi' ? 'wireframe' : 'hifi')} className="btn btn-ghost btn-xs">
+              <Button type="button" onClick={() => setFidelity(fidelity === 'hifi' ? 'wireframe' : 'hifi')}
+                variant="ghost"
+                size="xs">
                 {fidelity === 'hifi' ? 'Hi-Fi' : 'Wireframe'}
-              </button>
-              <button type="button" onClick={() => setPreviewDevice('desktop')} className="btn btn-ghost btn-icon-sm" aria-label="Desktop">
+              </Button>
+              <Button type="button" onClick={() => setPreviewDevice('desktop')}
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon" aria-label="Desktop">
                 <Monitor size={13} />
-              </button>
-              <button type="button" onClick={() => setPreviewDevice('tablet')} className="btn btn-ghost btn-icon-sm" aria-label="Tablet">
+              </Button>
+              <Button type="button" onClick={() => setPreviewDevice('tablet')}
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon" aria-label="Tablet">
                 <Tablet size={13} />
-              </button>
-              <button type="button" onClick={() => setPreviewDevice('mobile')} className="btn btn-ghost btn-icon-sm" aria-label="Mobile">
+              </Button>
+              <Button type="button" onClick={() => setPreviewDevice('mobile')}
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon" aria-label="Mobile">
                 <Smartphone size={13} />
-              </button>
+              </Button>
             </>
           )}
           {activeTab === 'code' && (artifact.content || editableContent) && (
@@ -670,18 +699,24 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                   ))}
                 </select>
               )}
-              <button
+              <Button
                 type="button"
                 onClick={() => setIsEditingCode((prev) => !prev)}
-                className={`btn btn-xs ${isEditingCode ? 'btn-primary' : 'btn-ghost'}`}
+                variant={isEditingCode ? 'primary' : 'ghost'}
+                size="xs"
               >
                 <Pencil size={12} />
                 <span>{isEditingCode ? 'Visualizar' : 'Editar'}</span>
-              </button>
-              <button type="button" onClick={handleCopy} className={`btn btn-xs ${copied ? 'btn-success' : 'btn-ghost'}`}>
+              </Button>
+              <Button
+                type="button"
+                onClick={handleCopy}
+                variant={copied ? 'success' : 'ghost'}
+                size="xs"
+              >
                 {copied ? <Check size={13} /> : <Copy size={13} />}
                 <span>{copied ? 'Copiado' : 'Copiar'}</span>
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -756,15 +791,16 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                   className="calmon-input"
                   style={{ flex: 1, fontSize: '0.82rem', padding: '8px 10px' }}
                 />
-                <button
+                <Button
                   type="submit"
                   data-testid="generate-artifact-btn"
                   disabled={generating}
-                  className="btn btn-primary btn-sm"
+                  variant="primary"
+                  size="sm"
                 >
                   {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                   <span>{generating ? 'Gerando...' : 'Gerar'}</span>
-                </button>
+                </Button>
               </div>
             </form>
 
@@ -819,28 +855,32 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                 {/* Slide Navigator */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <button
+                    <Button
                       type="button"
                       disabled={activeSlideIdx <= 0}
                       onClick={() => setActiveSlideIdx((i) => Math.max(0, i - 1))}
-                      className="btn btn-secondary btn-xs"
+                      variant="secondary"
+                      size="xs"
                       aria-label="Slide anterior"
                     >
                       <ChevronLeft size={13} /> Anterior
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
                       disabled={activeSlideIdx >= deliverable.slides.length - 1}
                       onClick={() => setActiveSlideIdx((i) => Math.min((deliverable.slides?.length || 1) - 1, i + 1))}
-                      className="btn btn-secondary btn-xs"
+                      variant="secondary"
+                      size="xs"
                       aria-label="Próximo slide"
                     >
                       Próximo <ChevronRight size={13} />
-                    </button>
+                    </Button>
                   </div>
-                  <button type="button" onClick={addSlide} className="btn btn-ghost btn-xs">
+                  <Button type="button" onClick={addSlide}
+                    variant="ghost"
+                    size="xs">
                     <Plus size={13} /> Adicionar Slide
-                  </button>
+                  </Button>
                 </div>
 
                 {/* Inline Surgical Slide Editor */}
@@ -1022,16 +1062,17 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                     { id: 'fix', label: 'Corrigir' },
                   ] as const
                 ).map((act) => (
-                  <button
+                  <Button
                     key={act.id}
                     type="button"
                     disabled={Boolean(aiEditingAction)}
                     onClick={() => void handleInlineAiRewrite(act.id)}
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                   >
                     {aiEditingAction === act.id ? <Loader2 size={11} className="animate-spin" /> : null}
                     <span>{act.label}</span>
-                  </button>
+                  </Button>
                 ))}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1041,15 +1082,16 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({ artifact, sessio
                     {versions.length} {versions.length === 1 ? 'versão' : 'versões'}
                   </span>
                 )}
-                <button
+                <Button
                   type="button"
                   disabled={savingVersion}
                   onClick={() => void handleSaveCanvasVersion()}
-                  className="btn btn-primary btn-xs"
+                  variant="primary"
+                  size="xs"
                 >
                   {savingVersion ? <Loader2 size={11} className="animate-spin" /> : <Save size={11} />}
                   <span>Salvar versão</span>
-                </button>
+                </Button>
               </div>
             </div>
 

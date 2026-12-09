@@ -33,6 +33,7 @@ import { ModelArenaPanel } from './ModelArenaPanel';
 import { HardwareAdvisorView } from '../hardware/HardwareAdvisorView';
 import { ProviderDiagnosticsPanel } from './ProviderDiagnosticsPanel';
 import { HybridGatewayPanel } from './HybridGatewayPanel';
+import { Button } from '../../components/ui';
 
 type ModelsTabId = 'advisor' | 'hardware' | 'arena' | 'hub' | 'local' | 'quality' | 'recommendations' | 'gateway';
 type ModelsUiMode = 'simple' | 'advanced';
@@ -399,15 +400,16 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
                 Avançado
               </button>
             </div>
-            <button
+            <Button
               type="button"
               onClick={() => void loadData()}
               disabled={loading}
-              className="btn btn-secondary btn-xs"
+              variant="secondary"
+              size="xs"
             >
               <RefreshCw size={13} className={loading ? 'spin' : ''} />
               <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -662,16 +664,17 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
               </span>,
             ]}
             actions={
-              <button
+              <Button
                 type="button"
                 onClick={() => void loadData()}
                 disabled={loading}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 title="Recarregar status de modelos e hardware"
               >
                 <RefreshCw size={14} className={loading ? 'spin' : ''} />
                 <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-              </button>
+              </Button>
             }
           />
 

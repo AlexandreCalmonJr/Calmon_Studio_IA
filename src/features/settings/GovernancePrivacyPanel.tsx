@@ -3,6 +3,7 @@ import { Shield, Download, Upload, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 type AutonomyLevel = 'assisted' | 'semi_autonomous' | 'policy_autonomous';
 type PrivacyMode = 'air_gapped' | 'hybrid_redacted' | 'cloud_full';
@@ -128,18 +129,24 @@ export const GovernancePrivacyPanel: React.FC = () => {
         </div>
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           <input ref={restoreInputRef} type="file" accept=".json" style={{ display: 'none' }} onChange={(e) => void handleRestoreFile(e)} />
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleExportBackup()}>
+          <Button type="button"
+            variant="secondary"
+            size="sm" onClick={() => void handleExportBackup()}>
             <Download size={13} />
             <span>Exportar Backup</span>
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => restoreInputRef.current?.click()}>
+          </Button>
+          <Button type="button"
+            variant="ghost"
+            size="sm" onClick={() => restoreInputRef.current?.click()}>
             <Upload size={13} />
             <span>Restaurar</span>
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleClearMemories()}>
+          </Button>
+          <Button type="button"
+            variant="ghost"
+            size="sm" onClick={() => void handleClearMemories()}>
             <Trash2 size={13} />
             <span>Limpar Memórias</span>
-          </button>
+          </Button>
         </div>
       </div>
 

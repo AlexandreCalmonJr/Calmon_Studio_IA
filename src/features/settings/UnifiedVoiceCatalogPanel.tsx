@@ -5,6 +5,7 @@ import { API_BASE } from '../../services/api/client';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/voice/browserSpeech';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface VoiceOptionItem {
   id: string;
@@ -148,15 +149,16 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
             A mesma voz configurada aqui é usada no Modo Assistente Pessoal e no Modo Studio.
           </p>
         </div>
-        <button
+        <Button
           type="button"
-          className="btn btn-secondary btn-sm"
+          variant="secondary"
+          size="sm"
           disabled={testing}
           onClick={() => void handleTestVoice()}
         >
           <Volume2 size={14} />
           <span>{testing ? 'Testando...' : 'Testar Voz'}</span>
-        </button>
+        </Button>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>

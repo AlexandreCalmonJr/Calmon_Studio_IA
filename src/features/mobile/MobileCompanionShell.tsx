@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { QrCode, Link2, CheckCircle2, WifiOff, BellRing, Cpu, Camera } from 'lucide-react';
 import { AssistantHudView, type MaestroHudResponse } from '../assistant/hud/AssistantHudView';
+import { Button } from '../../components/ui';
 import {
   hydrateMobileStorageKey,
   readMobileStorageSync,
@@ -271,25 +272,28 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
             style={{ display: 'none' }}
             onChange={(e) => void handleMobileUpload(e)}
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             onClick={() => cameraInputRef.current?.click()}
             title="Enviar foto ou arquivo para pasta do PC"
           >
             <Camera size={14} />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             onClick={() => void handleFetchPcHealth()}
             title="Saúde do PC remoto"
           >
             <Cpu size={14} />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             onClick={() =>
               setActionAlert({
                 id: `mob_act_${Date.now()}`,
@@ -305,15 +309,16 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
             title="Simular notificação acionável"
           >
             <BellRing size={14} />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => setShowPairModal(true)}
           >
             <QrCode size={14} />
             <span>{pairedHost && deviceToken ? 'Reconectar' : 'Conectar ao Calmon Studio'}</span>
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -399,13 +404,14 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
                 <Link2 size={16} />
                 <span>Conectar ao Calmon Studio</span>
               </h3>
-              <button
+              <Button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                variant="ghost"
+                size="sm"
                 onClick={() => setShowPairModal(false)}
               >
                 Fechar
-              </button>
+              </Button>
             </div>
             <p style={{ fontSize: '0.82rem', color: '#94a3b8', marginTop: 0 }}>
               Leia o QR Code no seu computador ou informe o endereço e o código de pareamento único
@@ -431,9 +437,11 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
                 placeholder="Código de pareamento (ex.: A1B2-C3D4)"
                 aria-label="Código de pareamento"
               />
-              <button type="submit" className="btn btn-primary btn-sm" disabled={pairingBusy}>
+              <Button type="submit"
+                variant="primary"
+                size="sm" disabled={pairingBusy}>
                 {pairingBusy ? 'Pareando...' : 'Parear Dispositivo'}
-              </button>
+              </Button>
             </div>
           </form>
         </div>

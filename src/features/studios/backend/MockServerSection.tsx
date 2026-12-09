@@ -17,6 +17,7 @@ import {
   deleteMockEndpoint,
 } from '../../../api';
 import { Modal } from '../../../shared/common/Modal';
+import { Button } from '../../../components/ui';
 
 const getMethodTone = (method: string) => {
   switch (method) {
@@ -207,25 +208,27 @@ export const MockServerSection: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <button
+          <Button
             type="button"
             onClick={loadMockEndpoints}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={mockLoading}
             title="Atualizar lista"
           >
             <RefreshCw size={14} className={mockLoading ? 'spin' : ''} />
             <span>Atualizar</span>
-          </button>
+          </Button>
           {canManageMocks && (
-            <button
+            <Button
               type="button"
               onClick={() => setShowMockModal(true)}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               <Plus size={14} />
               <span>Novo Endpoint Simulado</span>
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -238,14 +241,15 @@ export const MockServerSection: React.FC = () => {
         >
           <AlertCircle size={16} color="var(--danger-color)" style={{ flexShrink: 0 }} />
           <span style={{ flex: 1 }}>{mockError}</span>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-xs"
+            variant="secondary"
+            size="xs"
             onClick={loadMockEndpoints}
             disabled={mockLoading}
           >
             Tentar novamente
-          </button>
+          </Button>
         </div>
       )}
 
@@ -342,41 +346,43 @@ export const MockServerSection: React.FC = () => {
                     )}
 
                     {canManageMocks && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => handleTestMock(ep.method, ep.path)}
-                        className="btn btn-secondary btn-xs"
+                        variant="secondary"
+                        size="xs"
                         disabled={testLoading}
                       >
                         <Play size={12} />
                         <span>Testar Rota</span>
-                      </button>
+                      </Button>
                     )}
 
                     {canManageMocks && confirmDeleteId === ep.id && (
                       <>
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Excluir este mock?</span>
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-ghost btn-xs"
+                          variant="ghost"
+                          size="xs"
                           onClick={() => setConfirmDeleteId(null)}
                         >
                           Cancelar
-                        </button>
+                        </Button>
                       </>
                     )}
                     {canManageMocks && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => handleDeleteMock(ep.id)}
-                        className={`btn btn-xs ${
-                          confirmDeleteId === ep.id ? 'btn-danger' : 'btn-danger-ghost btn-icon-sm'
-                        }`}
+                        variant={confirmDeleteId === ep.id ? 'danger' : 'danger-ghost'}
+                        size="xs"
+                        className={confirmDeleteId === ep.id ? undefined : 'ds-btn--icon'}
                         title={confirmDeleteId === ep.id ? 'Confirmar exclusão' : 'Excluir endpoint simulado'}
                         aria-label={confirmDeleteId === ep.id ? 'Confirmar exclusão' : `Excluir endpoint ${ep.path}`}
                       >
                         {confirmDeleteId === ep.id ? 'Confirmar' : <Trash2 size={14} />}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -412,9 +418,11 @@ export const MockServerSection: React.FC = () => {
                 · {testResult.durationMs} ms
               </span>
             </div>
-            <button type="button" onClick={() => setTestResult(null)} className="btn btn-ghost btn-xs">
+            <Button type="button" onClick={() => setTestResult(null)}
+              variant="ghost"
+              size="xs">
               Fechar
-            </button>
+            </Button>
           </div>
 
           <pre
@@ -556,16 +564,19 @@ export const MockServerSection: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
-            <button type="button" onClick={() => setShowMockModal(false)} className="btn btn-secondary btn-sm">
+            <Button type="button" onClick={() => setShowMockModal(false)}
+              variant="secondary"
+              size="sm">
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               disabled={savingMock || !newMockPath.trim()}
             >
               {savingMock ? 'Salvando…' : 'Salvar Endpoint'}
-            </button>
+            </Button>
           </div>
         </form>
       </Modal>

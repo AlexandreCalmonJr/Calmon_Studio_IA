@@ -10,6 +10,7 @@ import { InferenceHistoryTable } from './InferenceHistoryTable';
 import { TerminalLogConsole } from './TerminalLogConsole';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 import {
   buildLogExportFilename,
   filterServerLogs,
@@ -327,7 +328,7 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
         actions={
           isAdmin ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <button
+              <Button
                 type="button"
                 onClick={async () => {
                   try {
@@ -344,19 +345,21 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
                     notify('Não foi possível exportar o diagnóstico.', 'error');
                   }
                 }}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 title="Exportar diagnóstico sanitizado (sem senhas ou chaves) para reportar bugs"
                 aria-label="Exportar diagnóstico para bug report"
               >
                 <Download size={14} />
                 <span>Diagnóstico</span>
-              </button>
+              </Button>
 
-              <button
+              <Button
                 type="button"
                 onClick={() => handleExportLogs('json')}
                 disabled={filteredLogs.length === 0}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
                 data-export-logs="json"
                 title={
                   hasActiveFilter
@@ -366,13 +369,14 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
               >
                 <FileJson size={14} />
                 <span>Exportar JSON</span>
-              </button>
+              </Button>
 
-              <button
+              <Button
                 type="button"
                 onClick={() => handleExportLogs('csv')}
                 disabled={filteredLogs.length === 0}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 data-export-logs="csv"
                 title={
                   hasActiveFilter
@@ -382,37 +386,40 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
               >
                 <FileSpreadsheet size={14} />
                 <span>Exportar CSV</span>
-              </button>
+              </Button>
 
-              <button
+              <Button
                 type="button"
                 onClick={() => setIsStreaming(!isStreaming)}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 title={isStreaming ? 'Pausar recepção de novos logs' : 'Retomar streaming de logs'}
               >
                 {isStreaming ? <Pause size={13} /> : <Play size={13} />}
                 <span>{isStreaming ? 'Pausar Stream' : 'Retomar'}</span>
-              </button>
+              </Button>
 
-              <button
+              <Button
                 type="button"
                 onClick={handleCopyLogs}
                 disabled={filteredLogs.length === 0}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 title="Copiar os logs exibidos para a área de transferência"
               >
                 {copied ? <Check size={13} /> : <Copy size={13} />}
                 <span>{copied ? 'Copiado' : 'Copiar'}</span>
-              </button>
+              </Button>
 
-              <button
+              <Button
                 type="button"
                 onClick={handleClear}
-                className="btn btn-danger-ghost btn-sm"
+                variant="danger-ghost"
+                size="sm"
               >
                 <Trash2 size={13} />
                 <span>Limpar</span>
-              </button>
+              </Button>
             </div>
           ) : undefined
         }

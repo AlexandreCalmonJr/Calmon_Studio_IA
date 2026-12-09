@@ -42,6 +42,7 @@ import {
 } from '../../services/assistant/core/assistantIdentity';
 import { isTabUnlockedByPacks, type ModulePackDefinition } from '../../services/store/modulePackEngine';
 import { SIDEBAR_PINNED_STORAGE_KEY } from '../../services/system/navigationShell';
+import { Button } from '../../components/ui';
 
 export interface NavRailItem {
   id: string;
@@ -358,10 +359,12 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
         >
           <AiOrbButton assistantName={assistantName} />
           {!collapsed && (
-            <button
+            <Button
               type="button"
               onClick={() => onNavigate('overview')}
-              className="btn btn-ghost btn-sm btn-start"
+              variant="ghost"
+              size="sm"
+              className="ds-btn--start"
               title={`${assistantName} · Calmon Studio`}
               style={{ padding: '4px 6px', height: 'auto', textAlign: 'left', overflow: 'hidden' }}
             >
@@ -396,33 +399,37 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                   {isSimpleMode ? 'Modo Simples' : 'Calmon Studio'}
                 </div>
               </div>
-            </button>
+            </Button>
           )}
         </div>
 
         {!collapsed && (onToggleCollapse || onToggleHidden) && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
             {onToggleCollapse && (
-              <button
+              <Button
                 type="button"
                 onClick={onToggleCollapse}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 title="Recolher barra lateral (Ctrl+B)"
                 aria-label="Recolher barra lateral"
               >
                 <PanelLeftClose size={15} />
-              </button>
+              </Button>
             )}
             {onToggleHidden && (
-              <button
+              <Button
                 type="button"
                 onClick={onToggleHidden}
-                className="btn btn-ghost btn-icon-sm hide-mobile"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon hide-mobile"
                 title="Ocultar barra lateral (Modo Dock Puro)"
                 aria-label="Ocultar barra lateral"
               >
                 <EyeOff size={14} />
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -586,14 +593,16 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                               {item.label}
                             </span>
                           </div>
-                          <button
+                          <Button
                             type="button"
                             onClick={(e) => togglePin(item.id, e)}
-                            className={`btn btn-ghost btn-icon-sm ${isPinned ? 'is-active' : ''}`}
+                            variant="ghost"
+                            size="xs"
+                            className={`ds-btn--icon ${isPinned ? 'is-active' : ''}`}
                             title={isPinned ? 'Desafixar do trilho compacto' : 'Fixar no trilho compacto'}
                           >
                             <Pin size={13} style={{ transform: isPinned ? 'rotate(45deg)' : 'none' }} />
-                          </button>
+                          </Button>
                         </div>
                       );
                     })}
@@ -866,67 +875,82 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                   </span>
                 </div>
 
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     onNavigate('brain_server');
                     setServerMenuOpen(false);
                   }}
-                  className="btn btn-ghost btn-sm btn-block btn-start"
+                  variant="ghost"
+                  size="sm"
+                  block
+                  className="ds-btn--start"
                 >
                   <Server size={15} color="var(--accent-light)" />
                   <span>Trocar Cérebro / Docker</span>
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     emitAppEvent('calmon:open-android-pairing');
                     setServerMenuOpen(false);
                   }}
-                  className="btn btn-ghost btn-sm btn-block btn-start"
+                  variant="ghost"
+                  size="sm"
+                  block
+                  className="ds-btn--start"
                 >
                   <Smartphone size={15} color="var(--accent-light)" />
                   <span>Conectar app Android</span>
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     emitAppEvent('calmon:open-access-management');
                     setServerMenuOpen(false);
                   }}
-                  className="btn btn-ghost btn-sm btn-block btn-start"
+                  variant="ghost"
+                  size="sm"
+                  block
+                  className="ds-btn--start"
                 >
                   <Users size={15} color="var(--text-secondary)" />
                   <span>Gerir acessos da equipe</span>
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     if (onOpenProfile) onOpenProfile();
                     setServerMenuOpen(false);
                   }}
-                  className="btn btn-ghost btn-sm btn-block btn-start"
+                  variant="ghost"
+                  size="sm"
+                  block
+                  className="ds-btn--start"
                 >
                   <Settings size={15} color="var(--text-secondary)" />
                   <span>Perfil e configurações</span>
-                </button>
+                </Button>
 
                 <div style={{ height: '1px', background: 'var(--border-color)', margin: '4px 0' }} />
 
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     window.dispatchEvent(new CustomEvent('calmon:logout'));
                     setServerMenuOpen(false);
                   }}
-                  className="btn btn-danger-ghost btn-sm btn-block btn-start"
+                  variant="danger-ghost"
+                  size="sm"
+                  block
+                  className="ds-btn--start"
                 >
                   <LogOut size={15} />
                   <span>Sair da conta</span>
-                </button>
+                </Button>
               </div>,
               document.body
             )}

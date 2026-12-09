@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { getCategoryLabel } from '../../types';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 export const QualityStudioView: React.FC = () => {
   const [projects, setProjects] = useState<any[]>([]);
@@ -223,9 +224,10 @@ export const QualityStudioView: React.FC = () => {
         >
           <AlertCircle size={16} color="var(--danger-color)" style={{ flexShrink: 0 }} />
           <span style={{ flex: 1 }}>{projectsError || discoveryError || chaosError || playwrightError}</span>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-xs"
+            variant="secondary"
+            size="xs"
             onClick={() => {
               if (projectsError) loadProjects();
               else if (discoveryError && selectedProjectId) loadProjectTests(selectedProjectId);
@@ -234,7 +236,7 @@ export const QualityStudioView: React.FC = () => {
             }}
           >
             Tentar novamente
-          </button>
+          </Button>
         </div>
       )}
 
@@ -269,26 +271,29 @@ export const QualityStudioView: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <button
+            <Button
               type="button"
               onClick={() => loadProjectTests(selectedProjectId)}
-              className="btn btn-secondary btn-icon-sm"
+              variant="secondary"
+              size="xs"
+              className="ds-btn--icon"
               disabled={loadingDiscovery}
               title="Recarregar testes"
               aria-label="Recarregar testes"
             >
               <RefreshCw size={14} className={loadingDiscovery ? 'spin' : ''} />
-            </button>
+            </Button>
             {canRunTests && (
-              <button
+              <Button
                 type="button"
                 onClick={handleRunTests}
                 disabled={runningTests || !selectedProjectId}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
               >
                 <Play size={14} />
                 <span>{runningTests ? 'Executando Suíte...' : 'Executar Testes'}</span>
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -452,15 +457,16 @@ export const QualityStudioView: React.FC = () => {
               </div>
 
               <div>
-                <button
+                <Button
                   type="button"
                   onClick={handleGeneratePlaywright}
                   disabled={playwrightLoading}
-                  className="btn btn-primary btn-sm"
+                  variant="primary"
+                  size="sm"
                 >
                   <Sparkles size={14} />
                   <span>{playwrightLoading ? 'Gerando Script...' : 'Gerar Roteiro Playwright'}</span>
-                </button>
+                </Button>
               </div>
             </>
           ) : (
@@ -475,7 +481,7 @@ export const QualityStudioView: React.FC = () => {
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
                   test_{scenarioName}_e2e.py
                 </span>
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     if (!navigator.clipboard?.writeText) return;
@@ -487,11 +493,12 @@ export const QualityStudioView: React.FC = () => {
                       })
                       .catch(() => setPlaywrightError('Não foi possível copiar o script.'));
                   }}
-                  className={`btn btn-xs ${copiedPlaywright ? 'btn-success' : 'btn-secondary'}`}
+                  variant={copiedPlaywright ? 'success' : 'secondary'}
+                  size="xs"
                 >
                   {copiedPlaywright ? <Check size={12} /> : <Copy size={12} />}
                   <span>{copiedPlaywright ? 'Copiado' : 'Copiar Script'}</span>
-                </button>
+                </Button>
               </div>
               <pre
                 style={{

@@ -19,6 +19,7 @@ import {
   Lightbulb,
 } from 'lucide-react';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 export const ExecutiveReportView: React.FC = () => {
   const [projects, setProjects] = useState<any[]>([]);
@@ -370,16 +371,17 @@ export const ExecutiveReportView: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
               onClick={() => window.print()}
-              className="btn btn-ghost btn-sm"
+              variant="ghost"
+              size="sm"
             >
               <Printer size={14} />
               <span>Imprimir / PDF</span>
-            </button>
+            </Button>
             {reportMarkdown && (
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   if (!navigator.clipboard?.writeText) return;
@@ -390,11 +392,12 @@ export const ExecutiveReportView: React.FC = () => {
                     })
                     .catch(() => setReportError('Não foi possível copiar o relatório.'));
                 }}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
               >
                 {copiedReport ? <Check size={14} /> : <Copy size={14} />}
                 <span>{copiedReport ? 'Copiado' : 'Copiar Markdown'}</span>
-              </button>
+              </Button>
             )}
           </div>
         </div>

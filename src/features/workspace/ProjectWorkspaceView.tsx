@@ -30,6 +30,7 @@ import { ProjectMemoryModal } from './ProjectMemoryModal';
 import { ImportFolderModal } from './ImportFolderModal';
 import { notify } from '../../shared/common/Toast';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 interface ProjectWorkspaceViewProps {
   onSelectForChat?: (projectId: string) => void;
@@ -152,46 +153,51 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
         ]}
         actions={
           <>
-            <button
+            <Button
               type="button"
               onClick={handleOpenRootFolder}
               disabled={openingRoot}
-              className="btn btn-ghost btn-sm"
+              variant="ghost"
+              size="sm"
               title="Abrir pasta geral de workspaces no Explorer"
             >
               <ExternalLink size={14} />
               <span className="hide-mobile">{openingRoot ? 'Abrindo…' : 'Explorer'}</span>
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
               onClick={() => setShowWebhooksModal(true)}
-              className="btn btn-ghost btn-sm"
+              variant="ghost"
+              size="sm"
               title="Webhooks de Notificação"
             >
               <Layers size={14} />
               <span className="hide-mobile">Webhooks</span>
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
               onClick={() => setShowImportModal(true)}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               <FolderPlus size={14} />
               <span>Anexar Pasta</span>
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
               onClick={loadProjects}
               disabled={loading}
-              className="btn btn-secondary btn-icon-sm"
+              variant="secondary"
+              size="xs"
+              className="ds-btn--icon"
               title="Atualizar workspaces"
               aria-label="Atualizar workspaces"
             >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
-            </button>
+            </Button>
           </>
         }
       />
@@ -209,15 +215,17 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
             className="calmon-search-box__input"
           />
           {searchFilter && (
-            <button
+            <Button
               type="button"
               onClick={() => setSearchFilter('')}
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               aria-label="Limpar busca"
               style={{ width: '22px', height: '22px', padding: 0 }}
             >
               <X size={12} />
-            </button>
+            </Button>
           )}
         </div>
 
@@ -314,14 +322,15 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
               ? `Nenhum projeto corresponde à busca "${searchFilter}".`
               : 'Os projetos que você anexa do computador ou que os agentes geram aparecem listados aqui.'}
           </p>
-          <button
+          <Button
             type="button"
             onClick={() => (searchFilter ? setSearchFilter('') : setShowImportModal(true))}
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             style={{ marginTop: '6px' }}
           >
             {searchFilter ? 'Limpar filtro' : 'Anexar pasta local'}
-          </button>
+          </Button>
         </div>
       ) : viewMode === 'rows' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -390,25 +399,29 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'inline-flex', justifyContent: 'flex-end', gap: '6px' }}>
                       {onSelectForChat && (
-                        <button
+                        <Button
                           type="button"
                           onClick={() => onSelectForChat(proj.id)}
-                          className="btn btn-ghost btn-icon-sm"
+                          variant="ghost"
+                          size="xs"
+                          className="ds-btn--icon"
                           title="Conversar com este workspace no chat"
                           aria-label="Conversar com este workspace no chat"
                         >
                           <MessageSquare size={13} />
-                        </button>
+                        </Button>
                       )}
-                      <button
+                      <Button
                         type="button"
                         onClick={() => handleDeleteProject(proj.id)}
-                        className="btn btn-danger-ghost btn-icon-sm"
+                        variant="danger-ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         title="Remover workspace"
                         aria-label="Remover workspace"
                       >
                         <Trash2 size={13} />
-                      </button>
+                      </Button>
                     </div>
                   </td>
                 </tr>

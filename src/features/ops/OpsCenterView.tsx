@@ -53,7 +53,7 @@ export const OpsCenterView: React.FC = () => {
         meta={['Control Plane', 'Automações', 'Offline', 'Conectores']}
       />
 
-      <nav
+      <div
         className="calmon-segmented"
         role="tablist"
         aria-label="Seções da Central de Operações"
@@ -71,7 +71,7 @@ export const OpsCenterView: React.FC = () => {
             {item.label}
           </button>
         ))}
-      </nav>
+      </div>
 
       {tab === 'overview' && <OpsOverviewPanel />}
       {tab === 'commands' && <OpsCommandsPanel />}

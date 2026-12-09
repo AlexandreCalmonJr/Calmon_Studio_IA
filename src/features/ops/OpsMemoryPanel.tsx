@@ -11,6 +11,7 @@ import {
   type MemorySummary,
 } from '../../services/api/opsCenter';
 import { formatDateTime, JsonBlock, OpsEmpty, OpsError, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 export const OpsMemoryPanel: React.FC = () => {
   const [summaries, setSummaries] = useState<MemorySummary[]>([]);
@@ -92,12 +93,15 @@ export const OpsMemoryPanel: React.FC = () => {
         description="Última captura de app, janela e texto usada pelo assistente."
         actions={
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => void load()}>
               <RefreshCw size={13} /> Atualizar
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               onClick={async () => {
                 setBusy('snapshot');
                 try {
@@ -114,7 +118,7 @@ export const OpsMemoryPanel: React.FC = () => {
               disabled={busy === 'snapshot'}
             >
               <Eye size={13} /> Capturar agora
-            </button>
+            </Button>
           </div>
         }
       >
@@ -140,14 +144,15 @@ export const OpsMemoryPanel: React.FC = () => {
           placeholder="Cole CPF, e-mail, telefone ou token para redigir…"
         />
         <div>
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'redact' || !redactInput.trim()}
             onClick={() => void handleRedact()}
           >
             <ShieldCheck size={13} /> Redigir
-          </button>
+          </Button>
         </div>
         {redactResult !== null && <JsonBlock value={redactResult} />}
       </OpsSection>
@@ -200,14 +205,15 @@ export const OpsMemoryPanel: React.FC = () => {
           placeholder={'user: precisamos revisar o build\nassistant: vou checar os logs'}
         />
         <div>
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'summarize' || !sessionId.trim()}
             onClick={() => void handleSummarize()}
           >
             <Sparkles size={13} /> Resumir
-          </button>
+          </Button>
         </div>
         {summarizeResult !== null && <JsonBlock value={summarizeResult} />}
       </OpsSection>

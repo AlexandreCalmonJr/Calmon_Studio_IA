@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Globe, RefreshCw, Wrench } from 'lucide-react';
 import { fetchAssistantPlaybooks, type PlaybookSpec } from '../../services/api/opsCenter';
 import { OpsEmpty, OpsError, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 export const OpsPlaybooksPanel: React.FC = () => {
   const [playbooks, setPlaybooks] = useState<PlaybookSpec[]>([]);
@@ -45,21 +46,24 @@ export const OpsPlaybooksPanel: React.FC = () => {
         title={`Playbooks enriquecidos (${playbooks.length})`}
         description="Metodologia, ferramentas e critérios de validação usados pelo Maestro."
         actions={
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+          <Button type="button"
+            variant="secondary"
+            size="sm" onClick={() => void load()}>
             <RefreshCw size={13} /> Atualizar
-          </button>
+          </Button>
         }
       >
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           {domains.map((item) => (
-            <button
+            <Button
               key={item}
               type="button"
-              className={`btn btn-sm ${domain === item ? 'btn-primary' : 'btn-secondary'}`}
+              variant={domain === item ? 'primary' : 'secondary'}
+              size="sm"
               onClick={() => setDomain(item)}
             >
               {item === 'all' ? 'Todos' : item}
-            </button>
+            </Button>
           ))}
         </div>
       </OpsSection>

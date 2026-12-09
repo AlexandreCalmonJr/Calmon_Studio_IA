@@ -32,6 +32,7 @@ import { API_BASE } from './services/api/client';
 import { apiFetch } from './services/chat/sessionTransport';
 import { consumeAssistantStream } from './services/assistant/sessions/assistantStream';
 import { reportClientError } from './services/system/clientErrors';
+import { Button } from './components/ui';
 import {
   AssistantIdentityProvider,
   useAssistantIdentity,
@@ -320,9 +321,10 @@ const NotFoundView: React.FC<{ onGoHome: () => void }> = ({ onGoHome }) => (
     <p style={{ maxWidth: '420px', fontSize: '0.9rem' }}>
       Este endereço não corresponde a uma página disponível no Calmon Studio.
     </p>
-    <button type="button" className="btn btn-primary" onClick={onGoHome}>
+    <Button type="button"
+      variant="primary" onClick={onGoHome}>
       Ir para a Visão Geral
-    </button>
+    </Button>
   </section>
 );
 
@@ -839,13 +841,13 @@ const DashboardApp: React.FC = () => {
                 O seu perfil não possui a permissão necessária para abrir este módulo. Se precisar
                 de acesso, contate o administrador da plataforma.
               </p>
-              <button
+              <Button
                 type="button"
-                className="btn btn-primary"
+                variant="primary"
                 onClick={() => navigate(hasPermission('system:read') ? 'overview' : 'chat')}
               >
                 Voltar
-              </button>
+              </Button>
             </section>
           ) : activeTab === 'not_found' ? (
             <NotFoundView onGoHome={() => navigate('overview')} />
@@ -875,9 +877,9 @@ const DashboardApp: React.FC = () => {
                   </p>
                   <div className="calmon-locked-module-actions">
                     {requiredPack && (
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-primary"
+                        variant="primary"
                         disabled={installingRequiredPack}
                         onClick={async () => {
                           setInstallingRequiredPack(true);
@@ -893,15 +895,15 @@ const DashboardApp: React.FC = () => {
                         {installingRequiredPack
                           ? 'Instalando pacote...'
                           : `Instalar ${requiredPack.name}`}
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-secondary"
+                      variant="secondary"
                       onClick={() => navigate('store')}
                     >
                       Abrir Loja de Pacotes
-                    </button>
+                    </Button>
                   </div>
                 </section>
               );
@@ -1051,13 +1053,13 @@ const DashboardApp: React.FC = () => {
                           Solicite permissão de desenvolvedor ou administrador para acessar.
                         </p>
                         <div className="calmon-locked-module-actions">
-                          <button
+                          <Button
                             type="button"
-                            className="btn btn-secondary"
+                            variant="secondary"
                             onClick={() => navigate('store')}
                           >
                             Voltar para a Loja de Pacotes
-                          </button>
+                          </Button>
                         </div>
                       </section>
                     ))}

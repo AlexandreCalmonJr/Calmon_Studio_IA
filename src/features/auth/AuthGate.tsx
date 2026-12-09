@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { clearActiveAccountScope, setActiveAccountScope } from '../../services/security/accountScope';
 import { apiFetch, clearClientSessionToken, setClientSessionToken } from '../../services/chat/sessionTransport';
+import { Button } from '../../components/ui';
 import {
   getUserRoleLabel,
 } from '../../types';
@@ -526,10 +527,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
     return (
       <main style={styles.screen} className="calmon-auth-screen">
         <div className="calmon-auth-theme-bar">
-          <button
+          <Button
             type="button"
             onClick={handleCycleAuthTheme}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             data-auth-theme-toggle="true"
             aria-label={`${themeLabel} — alternar tema visual`}
             title={`Alternar tema visual (atual: ${themeLabel})`}
@@ -542,7 +544,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
               <Moon size={15} />
             )}
             <span>{themeLabel}</span>
-          </button>
+          </Button>
         </div>
 
         {/* Coluna Esquerda: Painel Institucional Desktop Tela Cheia */}
@@ -659,11 +661,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
           {primaryTab === 'login' ? (
             <>
               {/* One-Click Google Sign-In via Firebase */}
-              <button
+              <Button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={googleBusy || busy}
-                className="btn btn-secondary btn-lg btn-block"
+                variant="secondary"
+                size="lg"
+                block
                 style={{
                   marginBottom: '16px',
                   justifyContent: 'center',
@@ -677,7 +681,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   />
                 </svg>
                 <span>{googleBusy ? 'Conectando com Google...' : 'Continuar com Google'}</span>
-              </button>
+              </Button>
 
               <div style={styles.dividerRow}>
                 <span style={styles.dividerLine} />
@@ -827,49 +831,58 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     {error}
                   </div>
                 )}
-                <button
+                <Button
                   type="submit"
                   disabled={busy || googleBusy}
-                  className="btn btn-primary btn-lg btn-block"
+                  variant="primary"
+                  size="lg"
+                  block
                   style={{ marginTop: '4px' }}
                 >
                   {busy ? 'Entrando...' : 'Entrar agora'}
-                </button>
+                </Button>
               </form>
 
               {/* Collapsible Advanced Access (Admin Token / Bootstrap) */}
               <div style={{ marginTop: '16px', borderTop: '1px solid var(--border-subtle)', paddingTop: '12px' }}>
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     setShowAdvanced((prev) => !prev);
                     setError('');
                   }}
                   aria-expanded={showAdvanced}
-                  className="btn btn-ghost btn-xs btn-block btn-between"
+                  variant="ghost"
+                  size="xs"
+                  block
+                  className="ds-btn--between"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   <span>Acesso avançado (Token / Primeiro acesso)</span>
                   {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
+                </Button>
 
                 {showAdvanced && (
                   <div style={{ marginTop: '12px', display: 'grid', gap: '10px' }}>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      <button
+                      <Button
                         type="button"
                         onClick={() => setAdvancedMode('admin')}
-                        className={`btn btn-xs ${advancedMode === 'admin' ? 'btn-secondary is-active' : 'btn-ghost'}`}
+                        variant={advancedMode === 'admin' ? 'secondary' : 'ghost'}
+                        size="xs"
+                        className={advancedMode === 'admin' ? 'is-active' : undefined}
                       >
                         Token admin
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
                         onClick={() => setAdvancedMode('bootstrap')}
-                        className={`btn btn-xs ${advancedMode === 'bootstrap' ? 'btn-secondary is-active' : 'btn-ghost'}`}
+                        variant={advancedMode === 'bootstrap' ? 'secondary' : 'ghost'}
+                        size="xs"
+                        className={advancedMode === 'bootstrap' ? 'is-active' : undefined}
                       >
                         Primeiro acesso
-                      </button>
+                      </Button>
                     </div>
                     {advancedMode === 'bootstrap' && (
                       <div style={styles.helpBox}>
@@ -906,13 +919,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                           </button>
                         </div>
                       </div>
-                      <button
+                      <Button
                         type="submit"
                         disabled={busy}
-                        className="btn btn-secondary btn-block"
+                        variant="secondary"
+                        block
                       >
                         {busy ? 'Validando...' : 'Validar token'}
-                      </button>
+                      </Button>
                     </form>
                   </div>
                 )}
@@ -1035,16 +1049,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                 </div>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   {ASSISTANT_NAME_PRESETS.map((preset) => (
-                    <button
+                    <Button
                       key={preset.name}
                       type="button"
                       onClick={() => setRegAssistantName(preset.name)}
-                      className={`btn btn-xs ${
-                        regAssistantName.trim() === preset.name ? 'btn-secondary is-active' : 'btn-ghost'
-                      }`}
+                      variant={regAssistantName.trim() === preset.name ? 'secondary' : 'ghost'}
+                      size="xs"
+                      className={regAssistantName.trim() === preset.name ? 'is-active' : undefined}
                     >
                       {preset.name}
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 <input
@@ -1095,16 +1109,18 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                 </div>
               )}
 
-              <button
+              <Button
                 type="submit"
                 disabled={busy}
-                className="btn btn-primary btn-lg btn-block"
+                variant="primary"
+                size="lg"
+                block
                 style={{ marginTop: '2px' }}
               >
                 {busy
                   ? 'Preparando seu espaço...'
                   : `Criar conta e conversar com ${normalizeAssistantName(regAssistantName)}`}
-              </button>
+              </Button>
             </form>
           )}
 
@@ -1152,14 +1168,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   <p style={styles.headerSub}>Dispositivo pessoal vinculado à sua conta</p>
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
-                className="btn btn-ghost btn-icon"
+                variant="ghost"
+                size="sm"
+                className="ds-btn--icon"
                 onClick={closeDevicePairing}
                 aria-label="Fechar"
               >
                 <X size={18} />
-              </button>
+              </Button>
             </div>
 
             {!deviceToken ? (
@@ -1187,14 +1205,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                       {deviceError}
                     </div>
                   )}
-                  <button
+                  <Button
                     type="submit"
                     disabled={deviceBusy}
-                    className="btn btn-primary btn-lg btn-block"
+                    variant="primary"
+                    size="lg"
+                    block
                     style={{ marginTop: '4px' }}
                   >
                     {deviceBusy ? 'Emparelhando...' : 'Gerar token do dispositivo'}
-                  </button>
+                  </Button>
                 </form>
               </>
             ) : (
@@ -1229,16 +1249,17 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   onFocus={(e) => e.currentTarget.select()}
                 />
                 <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                  <button type="button" className="btn btn-secondary" onClick={closeDevicePairing}>
+                  <Button type="button"
+                    variant="secondary" onClick={closeDevicePairing}>
                     Concluído
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-primary"
+                    variant="primary"
                     onClick={() => void navigator.clipboard.writeText(deviceToken)}
                   >
                     Copiar token
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -1274,14 +1295,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   <p style={styles.headerSub}>Administração de contas locais</p>
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
-                className="btn btn-ghost btn-icon"
+                variant="ghost"
+                size="sm"
+                className="ds-btn--icon"
                 onClick={() => setAccessOpen(false)}
                 aria-label="Fechar"
               >
                 <X size={18} />
-              </button>
+              </Button>
             </div>
 
             <p style={styles.mutedSmall}>
@@ -1358,14 +1381,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   </select>
                 </div>
               </div>
-              <button
+              <Button
                 type="submit"
                 disabled={accessBusy}
-                className="btn btn-primary btn-lg btn-block"
+                variant="primary"
+                size="lg"
+                block
                 style={{ marginTop: '4px' }}
               >
                 {accessBusy ? 'Criando...' : 'Criar conta'}
-              </button>
+              </Button>
             </form>
 
             {resetTarget && (
@@ -1384,19 +1409,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                   required
                 />
                 <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary"
+                    variant="secondary"
                     onClick={() => {
                       setResetTarget(null);
                       setResetPassword('');
                     }}
                   >
                     Cancelar
-                  </button>
-                  <button type="submit" disabled={accessBusy} className="btn btn-primary">
+                  </Button>
+                  <Button type="submit" disabled={accessBusy}
+                    variant="primary">
                     {accessBusy ? 'Salvando...' : 'Salvar senha'}
-                  </button>
+                  </Button>
                 </div>
               </form>
             )}
@@ -1421,14 +1447,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    <button
+                    <Button
                       type="button"
                       disabled={accessBusy}
                       onClick={() => void resetUserPassword(user)}
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                     >
                       Redefinir senha
-                    </button>
+                    </Button>
                     <button
                       type="button"
                       disabled={accessBusy}

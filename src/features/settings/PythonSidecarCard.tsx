@@ -7,6 +7,7 @@ import {
   type PythonSidecarStatus,
 } from '../../services/api/system';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 const STATE_LABELS: Record<PythonSidecarStatus['state'], string> = {
   disabled: 'Desativado',
@@ -125,33 +126,36 @@ export const PythonSidecarCard: React.FC = () => {
           )}
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <button
+          <Button
             type="button"
             onClick={() => void run('start')}
             disabled={!canStart}
-            className="btn btn-secondary btn-xs"
+            variant="secondary"
+            size="xs"
             title="Iniciar o sidecar Python"
           >
             <Play size={12} /> Iniciar
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={() => void run('stop')}
             disabled={!canStop}
-            className="btn btn-secondary btn-xs"
+            variant="secondary"
+            size="xs"
             title="Encerrar o sidecar Python"
           >
             <Square size={12} /> Parar
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={() => void refresh()}
             disabled={busy}
-            className="btn btn-ghost btn-xs"
+            variant="ghost"
+            size="xs"
             title="Atualizar status"
           >
             <RefreshCw size={12} />
-          </button>
+          </Button>
         </div>
       </div>
       <div className="calmon-setting-row">

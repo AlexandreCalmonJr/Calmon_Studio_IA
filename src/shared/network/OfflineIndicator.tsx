@@ -2,6 +2,7 @@ import React from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { useOfflineQueue } from './useOfflineQueue';
 import { notify } from '../common/Toast';
+import { Button } from '../../components/ui';
 
 export const OfflineIndicator: React.FC = () => {
   const { isOnline, queue, syncing, syncNow } = useOfflineQueue();
@@ -38,19 +39,20 @@ export const OfflineIndicator: React.FC = () => {
           : `${queue.length} comando(s) offline prontos para sincronizar`}
       </span>
       {isOnline && queue.length > 0 && (
-        <button
+        <Button
           type="button"
           onClick={async () => {
             const res = await syncNow();
             if (res.synced > 0) notify(`${res.synced} comando(s) sincronizado(s)!`, 'success');
           }}
           disabled={syncing}
-          className="btn btn-primary btn-sm"
+          variant="primary"
+          size="sm"
           style={{ padding: '4px 10px', fontSize: '0.72rem' }}
         >
           <RefreshCw size={12} className={syncing ? 'spin' : ''} />
           <span>{syncing ? 'Sincronizando...' : 'Sincronizar'}</span>
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, X } from 'lucide-react';
 import { Modal } from './Modal';
+import { Button } from '../../components/ui';
 
 interface ApprovalPromptDetail {
   impactLabel: string;
@@ -36,12 +37,14 @@ export const ApprovalPromptHost: React.FC = () => {
       maxWidth="xl"
       footer={(
         <>
-          <button type="button" className="btn btn-secondary" onClick={() => decide(false)}>
+          <Button type="button"
+            variant="secondary" onClick={() => decide(false)}>
             <X size={14} /> Rejeitar operação
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => decide(true)}>
+          </Button>
+          <Button type="button"
+            variant="primary" onClick={() => decide(true)}>
             <Check size={14} /> Aprovar e continuar
-          </button>
+          </Button>
         </>
       )}
     >

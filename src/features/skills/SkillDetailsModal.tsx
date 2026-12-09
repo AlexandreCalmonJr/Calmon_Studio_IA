@@ -4,6 +4,7 @@ import { BookOpen, Copy, Check, Users, Shield, Wrench, Layers } from 'lucide-rea
 import { SkillInfo } from '../../types';
 import { ALL_26_AGENTS } from '../../data/agentsCatalog';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface SkillDetailsModalProps {
   isOpen: boolean;
@@ -89,21 +90,24 @@ export const SkillDetailsModal: React.FC<SkillDetailsModalProps> = ({
 
           <div style={{ display: 'flex', gap: '8px' }}>
             {canManageSkills && onEditAgents && (
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   onClose();
                   onEditAgents(skill);
                 }}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 <Users size={14} />
                 <span>Vincular Agentes</span>
-              </button>
+              </Button>
             )}
-            <button type="button" onClick={onClose} className="btn btn-primary btn-sm">
+            <Button type="button" onClick={onClose}
+              variant="primary"
+              size="sm">
               Fechar
-            </button>
+            </Button>
           </div>
         </div>
       }
@@ -297,14 +301,15 @@ export const SkillDetailsModal: React.FC<SkillDetailsModalProps> = ({
               </span>
             </div>
 
-            <button
+            <Button
               type="button"
               onClick={handleCopyInstructions}
-              className={`btn btn-xs ${copied ? 'btn-success' : 'btn-secondary'}`}
+              variant={copied ? 'success' : 'secondary'}
+              size="xs"
             >
               {copied ? <Check size={13} /> : <Copy size={13} />}
               <span>{copied ? 'Copiado!' : 'Copiar Diretrizes'}</span>
-            </button>
+            </Button>
           </div>
 
           <div

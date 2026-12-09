@@ -1,6 +1,7 @@
 import React from 'react';
 import { Search, Sparkles, RefreshCw, FileText, X } from 'lucide-react';
 import { getCategoryLabel } from '../../types';
+import { Button } from '../../components/ui';
 
 interface KnowledgeSearchBarProps {
   searchQuery: string;
@@ -33,34 +34,38 @@ export const KnowledgeSearchBar: React.FC<KnowledgeSearchBarProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
           />
           {searchQuery && (
-            <button
+            <Button
               type="button"
               onClick={onClear}
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               aria-label="Limpar busca"
             >
               <X size={13} />
-            </button>
+            </Button>
           )}
         </div>
 
-        <button
+        <Button
           type="submit"
           disabled={isSearching || !searchQuery.trim()}
-          className="btn btn-primary btn-sm"
+          variant="primary"
+          size="sm"
         >
           {isSearching ? <RefreshCw size={14} className="spin" /> : <Sparkles size={14} />}
           <span>{isSearching ? 'Buscando…' : 'Buscar no Vault'}</span>
-        </button>
+        </Button>
 
         {searchResults.length > 0 && (
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             onClick={onClear}
           >
             Limpar resultados
-          </button>
+          </Button>
         )}
       </form>
 

@@ -105,6 +105,7 @@ import {
   type AssistantSessionSummary,
 } from '../../../services/assistant/sessions/assistantSessions';
 import { drainAutomationOutbox } from '../../../services/assistant/automation/automationOutbox';
+import { Button } from '../../../components/ui';
 import {
   enqueueOfflinePrompt,
   flushOfflineQueue as flushOfflineQueueService,
@@ -1291,28 +1292,30 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
         <div className="calmon-hud-actions">
           <div className="calmon-hud-session-wrap">
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost btn-sm"
+              variant="ghost"
+              size="sm"
               onClick={() => setShowSessionPanel((prev) => !prev)}
               aria-expanded={showSessionPanel}
               title="Conversas recentes do Modo Assistente"
             >
               <History size={14} />
               <span>Conversas</span>
-            </button>
+            </Button>
             {showSessionPanel && (
               <div className="calmon-hud-session-panel" role="dialog" aria-label="Conversas recentes">
                 <div className="calmon-hud-session-head">
                   <strong>Conversas</strong>
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    variant="ghost"
+                    size="sm"
                     onClick={startNewAssistantSession}
                   >
                     <Plus size={13} />
                     <span>Nova</span>
-                  </button>
+                  </Button>
                 </div>
                 {sessionBusy && <p className="calmon-hud-sidedesc">Carregando…</p>}
                 {!sessionBusy && sessions.length === 0 && (
@@ -1348,9 +1351,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             )}
           </div>
 
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             style={{ display: isFocusMode ? 'none' : undefined }}
             onClick={() =>
               void speakHudText(
@@ -1361,11 +1365,12 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           >
             <Volume2 size={14} />
             <span>Testar voz</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             style={{ display: isFocusMode ? 'none' : undefined }}
             onClick={() => {
               primeAudioPlayback();
@@ -1375,7 +1380,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           >
             <LayoutGrid size={14} />
             <span>Ler cards</span>
-          </button>
+          </Button>
 
           <select
             aria-label="Estilo dos anéis de LED"
@@ -1391,26 +1396,28 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             ))}
           </select>
 
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             onClick={toggleHudDensity}
             aria-expanded={!isFocusMode}
             title={isFocusMode ? 'Mostrar telemetria, atalhos e cartões' : 'Voltar ao modo foco'}
           >
             {isFocusMode ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
             <span>{isFocusMode ? 'Mais' : 'Menos'}</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => onSwitchToStudio('chat')}
             title="Alternar para o Modo Studio completo"
           >
             <LayoutGrid size={14} />
             <span>Modo Studio</span>
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -1440,9 +1447,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               </strong>
             </div>
             {pendingApprovalsCount > 0 && (
-              <button
+              <Button
                 type="button"
-                className="btn btn-sm badge-warning"
+                variant="ghost"
+                size="sm"
+                className="badge-warning"
                 onClick={() => onSwitchToStudio('approvals')}
                 title={`${pendingApprovalsCount} autorização(ões) pendente(s)`}
                 style={{
@@ -1454,7 +1463,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 }}
               >
                 {pendingApprovalsCount} pendente{pendingApprovalsCount === 1 ? '' : 's'}
-              </button>
+              </Button>
             )}
           </div>
 
@@ -1853,9 +1862,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               <p>{pendingApproval.dryRunPreviewPt}</p>
               {pendingApproval.status === 'pending' && (
                 <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                     onClick={async () => {
                       try {
                         const isControl = pendingApproval.source === 'control_plane';
@@ -1900,10 +1910,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                     }}
                   >
                     Autorizar
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    variant="ghost"
+                    size="sm"
                     onClick={async () => {
                       try {
                         const isControl = pendingApproval.source === 'control_plane';
@@ -1929,7 +1940,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                     }}
                   >
                     Recusar
-                  </button>
+                  </Button>
                 </div>
               )}
             </article>
@@ -1945,9 +1956,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 <span className="calmon-hud-card-meta">Executado · reversível</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  variant="ghost"
+                  size="sm"
                   onClick={async () => {
                     try {
                       const resp = await apiFetch(
@@ -1968,7 +1980,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   }}
                 >
                   Desfazer
-                </button>
+                </Button>
               </div>
             </article>
           )}
@@ -2115,14 +2127,15 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 ))}
               </div>
             )}
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               style={{ width: '100%' }}
               onClick={() => onSwitchToStudio('knowledge')}
             >
               Gerenciar pastas
-            </button>
+            </Button>
           </div>
           <div className="calmon-hud-sidecard">
             <div className="calmon-hud-sidetitle">
@@ -2131,9 +2144,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             <p className="calmon-hud-sidedesc">
               Conecte seu celular sem login/senha usando código único.
             </p>
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost btn-sm"
+              variant="ghost"
+              size="sm"
               style={{ width: '100%' }}
               onClick={async () => {
                 try {
@@ -2171,7 +2185,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               }}
             >
               Gerar código de pareamento
-            </button>
+            </Button>
             {pairingCodeBox && (
               <div style={{ marginTop: '8px', fontSize: '0.78rem', color: 'var(--info-color)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 {pairingQrDataUrl ? (
@@ -2199,9 +2213,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               PIN local protegido por scrypt; nunca é enviado a LLMs ou logs.
             </p>
             <div style={{ display: 'flex', gap: '6px' }}>
-              <button
+              <Button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                variant="ghost"
+                size="sm"
                 style={{ flex: 1 }}
                 onClick={() => {
                   setPinStatusMsg(null);
@@ -2210,10 +2225,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 }}
               >
                 Definir PIN
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 style={{ flex: 1 }}
                 onClick={() => {
                   setPinStatusMsg(null);
@@ -2222,7 +2238,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 }}
               >
                 Bloquear
-              </button>
+              </Button>
             </div>
           </div>
         </aside>
@@ -2273,13 +2289,14 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             <div className="calmon-hud-onboarding-head">
               <h3>{pinVaultLocked ? `${assistantName} Bloqueado por PIN` : 'Configurar PIN do Cofre'}</h3>
               {!pinVaultLocked && (
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setShowPinSetup(false)}
                 >
                   Fechar
-                </button>
+                </Button>
               )}
             </div>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 0 }}>
@@ -2298,9 +2315,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               aria-label="PIN do Cofre"
             />
             <div className="calmon-hud-onboarding-footer" style={{ marginTop: '10px' }}>
-              <button type="submit" className="btn btn-primary btn-sm">
+              <Button type="submit"
+                variant="primary"
+                size="sm">
                 {pinVaultLocked ? 'Desbloquear' : 'Salvar PIN'}
-              </button>
+              </Button>
             </div>
           </form>
         </div>
@@ -2369,20 +2388,24 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           void runDemoOrLivePrompt(inputText);
         }}
       >
-        <button
+        <Button
           type="button"
-          className={`btn btn-icon ${micActive ? 'btn-primary' : 'btn-secondary'}`}
+          variant={micActive ? 'primary' : 'secondary'}
+          size="sm"
+          className="ds-btn--icon"
           onClick={() => void toggleMic()}
           disabled={micPrivacyLocked}
           aria-label={micActive ? 'Desativar microfone' : 'Ativar microfone'}
           title={micPrivacyLocked ? 'Microfone bloqueado (Privacidade)' : micActive ? 'Desativar microfone' : 'Falar com o assistente'}
         >
           {micActive ? <Mic size={16} /> : <MicOff size={16} />}
-        </button>
+        </Button>
 
-        <button
+        <Button
           type="button"
-          className={`btn btn-icon ${micPrivacyLocked ? 'badge-warning' : 'btn-ghost'}`}
+          variant="ghost"
+          size="sm"
+          className={`ds-btn--icon${micPrivacyLocked ? ' ds-btn--badge-warning' : ''}`}
           onClick={() => {
             setMicPrivacyLocked((prev) => {
               const next = !prev;
@@ -2397,7 +2420,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           title={micPrivacyLocked ? 'Privacidade ativa (microfone travado)' : 'Travar microfone (Privacidade)'}
         >
           <Lock size={14} />
-        </button>
+        </Button>
 
         <button
           type="button"
@@ -2472,15 +2495,17 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             }
           }}
         />
-        <button
+        <Button
           type="button"
-          className="btn btn-ghost btn-icon"
+          variant="ghost"
+          size="sm"
+          className="ds-btn--icon"
           onClick={() => csvInputRef.current?.click()}
           aria-label="Anexar planilha CSV ou JSON para Dashboard"
           title="Anexar planilha (.csv / .json) para Dashboard GenUI"
         >
           <Paperclip size={16} />
-        </button>
+        </Button>
 
         <input
           type="text"
@@ -2492,21 +2517,24 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         />
 
         {isSpeakingAudio && (
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={stopSpeaking}
             aria-label="Interromper fala"
             title="Interromper fala agora"
           >
             <Square size={12} />
             <span>Parar</span>
-          </button>
+          </Button>
         )}
 
-        <button
+        <Button
           type="button"
-          className="btn btn-ghost btn-icon"
+          variant="ghost"
+          size="sm"
+          className="ds-btn--icon"
           onClick={() => {
             setMuted((m) => {
               if (!m) stopSpeaking();
@@ -2517,17 +2545,18 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           title={muted ? 'Ativar áudio' : 'Silenciar áudio'}
         >
           {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-        </button>
+        </Button>
 
-        <button
+        <Button
           type="submit"
-          className="btn btn-primary btn-sm"
+          variant="primary"
+          size="sm"
           disabled={!inputText.trim()}
           aria-label="Enviar mensagem"
         >
           <Send size={14} />
           <span>Enviar</span>
-        </button>
+        </Button>
       </form>
 
       {/* Onboarding Guiado de 3 Passos */}
@@ -2543,9 +2572,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           >
             <div className="calmon-hud-onboarding-head">
               <h3>Bem-vindo ao Modo Assistente</h3>
-              <button
+              <Button
                 type="button"
-                className="btn btn-ghost btn-icon"
+                variant="ghost"
+                size="sm"
+                className="ds-btn--icon"
                 onClick={() => {
                   markAssistantOnboardingDone();
                   setShowOnboarding(false);
@@ -2553,7 +2584,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 aria-label="Fechar boas-vindas"
               >
                 <X size={16} />
-              </button>
+              </Button>
             </div>
 
             <div className="calmon-hud-onboarding-steps">
@@ -2573,13 +2604,14 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   className="calmon-hud-input"
                 />
                 <div className="calmon-hud-onboarding-footer">
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                     onClick={() => setOnboardingStep(2)}
                   >
                     Próximo
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -2599,9 +2631,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                     </option>
                   ))}
                 </select>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                   disabled={testingVoice}
                   onClick={async () => {
                     setTestingVoice(true);
@@ -2611,22 +2644,24 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 >
                   <Volume2 size={14} />
                   <span>{testingVoice ? 'Reproduzindo...' : 'Testar Voz'}</span>
-                </button>
+                </Button>
                 <div className="calmon-hud-onboarding-footer">
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => setOnboardingStep(1)}
                   >
                     Voltar
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                     onClick={() => setOnboardingStep(3)}
                   >
                     Próximo
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -2638,27 +2673,30 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   ou começar conversando com o {onboardingNameDraft.trim() || 'Calmon'}.
                 </p>
                 <div className="calmon-hud-onboarding-footer">
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => setOnboardingStep(2)}
                   >
                     Voltar
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => void handleFinishOnboarding(true)}
                   >
                     Criar primeira pasta
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                     onClick={() => void handleFinishOnboarding(false)}
                   >
                     Começar agora
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}

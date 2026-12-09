@@ -28,7 +28,8 @@ import type { RoundtableSession } from '../../../server/studios/artifactEngine';
 import { getAgentLabel, getModelLabel, humanizeLabel } from '../../types';
 import type { AgentInfo } from '../../types';
 import { notify } from '../../shared/common/Toast';
-import { ErrorBanner, LoadingSkeleton } from '../../shared/layout/StateFeedback';
+import { ErrorBanner } from '../../shared/layout/StateFeedback';
+import { Skeleton, Button } from '../../components/ui';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { AgentOfficeCanvas } from './AgentOfficeCanvas';
 
@@ -355,16 +356,18 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
               </button>
             </div>
 
-            <button
+            <Button
               type="button"
               onClick={() => void loadData()}
               disabled={loading}
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               title="Atualizar escritório"
               aria-label="Atualizar escritório"
             >
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            </button>
+            </Button>
           </div>
         }
       />
@@ -373,7 +376,13 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
         <ErrorBanner message={loadError} onRetry={() => void loadData()} />
       )}
 
-      {loading && agents.length === 0 && <LoadingSkeleton rows={3} height={72} />}
+      {loading && agents.length === 0 && (
+        <div className="ds-skeleton-stack" role="status" aria-label="Carregando conteúdo">
+          {[0, 1, 2].map((row) => (
+            <Skeleton key={row} height={72} />
+          ))}
+        </div>
+      )}
 
       {agents.length > 0 && (
         <>
@@ -466,11 +475,13 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Sugestões rápidas:</span>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                       {ROUNDTABLE_PRESETS.map((preset) => (
-                        <button
+                        <Button
                           key={preset}
                           type="button"
                           onClick={() => setRoundtableTopic(preset)}
-                          className="btn btn-ghost btn-xs btn-start"
+                          variant="ghost"
+                          size="xs"
+                          className="ds-btn--start"
                           style={{
                             justifyContent: 'flex-start',
                             textAlign: 'left',
@@ -482,7 +493,7 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                         >
                           <Sparkles size={11} color="var(--accent-light)" style={{ flexShrink: 0 }} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{preset}</span>
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   </div>
@@ -526,15 +537,16 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                     </div>
                   </div>
 
-                  <button
+                  <Button
                     type="submit"
                     data-testid="start-roundtable-btn"
                     disabled={runningRoundtable}
-                    className="btn btn-primary btn-block"
+                    variant="primary"
+                    block
                   >
                     {runningRoundtable ? <Loader2 size={15} className="animate-spin" /> : <Users size={15} />}
                     <span>{runningRoundtable ? 'Deliberando na Mesa Redonda...' : 'Iniciar Mesa Redonda'}</span>
-                  </button>
+                  </Button>
                 </form>
 
                 {/* Resultado da Mesa Redonda */}
@@ -621,18 +633,20 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                   <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Últimas deliberações</span>
                     {recentRoundtables.slice(0, 3).map((rt) => (
-                      <button
+                      <Button
                         key={rt.id}
                         type="button"
                         onClick={() => setActiveRoundtable(rt)}
-                        className="btn btn-ghost btn-xs btn-start"
+                        variant="ghost"
+                        size="xs"
+                        className="ds-btn--start"
                         style={{ justifyContent: 'space-between', border: '1px solid var(--border-subtle)', padding: '6px 8px' }}
                       >
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rt.topic}</span>
                         <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
                           {rt.turns.length} votos
                         </span>
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 )}
@@ -648,22 +662,26 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                   Estações por Departamento ({agents.length})
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                  <button
+                  <Button
                     type="button"
                     onClick={() => setSelectedDepartment('all')}
-                    className={`btn btn-xs ${selectedDepartment === 'all' ? 'btn-secondary is-active' : 'btn-ghost'}`}
+                    variant={selectedDepartment === 'all' ? 'secondary' : 'ghost'}
+                    size="xs"
+                    className={selectedDepartment === 'all' ? 'is-active' : undefined}
                   >
                     Todos ({agents.length})
-                  </button>
+                  </Button>
                   {DEPARTMENTS.filter((dept) => agents.some((agent) => agent.department === dept.id)).map((dept) => (
-                    <button
+                    <Button
                       key={dept.id}
                       type="button"
                       onClick={() => setSelectedDepartment(dept.id)}
-                      className={`btn btn-xs ${selectedDepartment === dept.id ? 'btn-secondary is-active' : 'btn-ghost'}`}
+                      variant={selectedDepartment === dept.id ? 'secondary' : 'ghost'}
+                      size="xs"
+                      className={selectedDepartment === dept.id ? 'is-active' : undefined}
                     >
                       {dept.name}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>
@@ -823,14 +841,16 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                   <div style={{ fontSize: '0.74rem', color: selectedAgent.color }}>{selectedAgent.departmentName}</div>
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
                 onClick={() => setSelectedAgent(null)}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 aria-label="Fechar detalhes do agente"
               >
                 <X size={18} />
-              </button>
+              </Button>
             </div>
 
             <div
@@ -876,26 +896,29 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                     </option>
                   ))}
                 </select>
-                <button type="button" onClick={handleSaveAgentKey} disabled={savingKey} className="btn btn-primary btn-block">
+                <Button type="button" onClick={handleSaveAgentKey} disabled={savingKey}
+                  variant="primary"
+                  block>
                   <Key size={14} />
                   <span>{savingKey ? 'Salvando...' : 'Salvar roteamento'}</span>
-                </button>
+                </Button>
               </div>
             )}
 
             {onSelectForChat && canUseChat && (
               <div style={{ marginTop: 'auto' }}>
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     onSelectForChat(selectedAgent.id);
                     setSelectedAgent(null);
                   }}
-                  className="btn btn-secondary btn-block"
+                  variant="secondary"
+                  block
                 >
                   <MessageSquare size={15} />
                   <span>Conversar com {selectedAgent.properName} no Chat</span>
-                </button>
+                </Button>
               </div>
             )}
           </div>

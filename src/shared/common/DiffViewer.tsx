@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Copy, Check, FileDiff, Columns, AlignJustify } from 'lucide-react';
+import { Button } from '../../components/ui';
 
 interface DiffViewerProps {
   diff: string;
@@ -144,15 +145,16 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
             </button>
           </div>
 
-          <button
+          <Button
             type="button"
             onClick={handleCopy}
             title="Copiar diff completo"
-            className={`btn btn-sm ${copied ? 'btn-success' : 'btn-secondary'}`}
+            variant={copied ? 'success' : 'secondary'}
+            size="sm"
           >
             {copied ? <Check size={14} /> : <Copy size={14} />}
             {copied ? 'Copiado!' : 'Copiar'}
-          </button>
+          </Button>
         </div>
       </div>
 

@@ -18,6 +18,7 @@ import {
   type ProjectArchitectureReport,
 } from '../../services/api/packs';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 interface ArchitectureAgentViewProps {
   onAskArchitect: (prompt: string) => void;
@@ -110,18 +111,20 @@ export const ArchitectureAgentView: React.FC<ArchitectureAgentViewProps> = ({
         subtitle="Inspeção real da estrutura do projeto, padrões implementados e recomendações de evolução."
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               disabled={loading}
               onClick={() => void runAnalysis()}
             >
               {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
               <span>{loading ? 'Analisando...' : 'Reanalisar'}</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               onClick={() =>
                 onAskArchitect(
                   '@arquiteto Gere um Blueprint C4 atualizado do repositório atual considerando os módulos instalados e a evolução para arquitetura poliglota.'
@@ -130,15 +133,16 @@ export const ArchitectureAgentView: React.FC<ArchitectureAgentViewProps> = ({
             >
               <MessageSquare size={14} />
               <span>Consultar @arquiteto</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-ghost btn-sm"
+              variant="ghost"
+              size="sm"
               onClick={() => onNavigate('store')}
             >
               <Package size={14} />
               <span>Loja</span>
-            </button>
+            </Button>
           </div>
         }
       />
@@ -353,9 +357,10 @@ export const ArchitectureAgentView: React.FC<ArchitectureAgentViewProps> = ({
                       <span aria-hidden="true"> · </span>
                       <span>{LAYER_BADGE_LABELS[sug.layer] || sug.layer}</span>
                     </div>
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                       onClick={() =>
                         handleDiscussSuggestion(sug.title, sug.rationale, sug.targetPaths)
                       }
@@ -363,7 +368,7 @@ export const ArchitectureAgentView: React.FC<ArchitectureAgentViewProps> = ({
                       <Cpu size={14} />
                       <span>Discutir com @arquiteto</span>
                       <ArrowRight size={14} />
-                    </button>
+                    </Button>
                   </div>
 
                   <h3 className="calmon-arch-suggestion-title">{sug.title}</h3>
@@ -402,14 +407,15 @@ export const ArchitectureAgentView: React.FC<ArchitectureAgentViewProps> = ({
                   </span>
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                variant="ghost"
+                size="sm"
                 aria-expanded={showTree}
                 onClick={() => setShowTree((prev) => !prev)}
               >
                 <span>{showTree ? 'Ocultar mapa detalhado' : 'Expandir mapa detalhado'}</span>
-              </button>
+              </Button>
             </div>
 
             {showTree && (

@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { notify } from '../../shared/common/Toast';
-import { EmptyState, LoadingSkeleton } from '../../shared/layout/StateFeedback';
+import { EmptyState, Skeleton, Button } from '../../components/ui';
 import { emitAppEvent } from '../../shared/state/appBus';
 import {
   buildDualModeServerArtifacts,
@@ -567,16 +567,17 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
               </button>
 
               {canManagePacks && onNavigate && updateBadgeState.hasUpdates && (
-                <button
+                <Button
                   type="button"
                   onClick={() => onNavigate('pack_studio')}
                   data-testid="brain-hero-pack-studio-btn"
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                 >
                   <Package size={13} />
                   <span>Aplicar no Estúdio de Pacotes</span>
                   <ArrowUpRight size={13} />
-                </button>
+                </Button>
               )}
 
               <div
@@ -673,15 +674,15 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px', flexShrink: 0 }}>
-          <button
+          <Button
             type="button"
             disabled={downloadingZip}
             onClick={() => void handleDownloadBundleZip()}
-            className="btn btn-primary"
+            variant="primary"
           >
             {downloadingZip ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
             <span>{downloadingZip ? 'Empacotando...' : 'Baixar Stack Poliglota (.zip)'}</span>
-          </button>
+          </Button>
           <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
             {serverFiles.length} arquivos reais · {zipSizeBytes > 0 ? `${(zipSizeBytes / 1024).toFixed(1)} KB` : 'Node + Python + Go'} · API /api/v1
           </span>
@@ -866,23 +867,30 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                     Alterne entre seu banco local sem Docker, um servidor Docker em casa ou uma instância remota HTTPS.
                   </p>
                 </div>
-                <button
+                <Button
                   type="button"
                   onClick={() => void loadAllBrainState()}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                   disabled={loadingBrains}
                 >
                   <RefreshCw size={13} className={loadingBrains ? 'spin' : ''} />
                   <span>Atualizar</span>
-                </button>
+                </Button>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {loadingBrains && profiles.length === 0 && (
-                  <LoadingSkeleton rows={2} height={84} />
+                  <div className="ds-skeleton-stack" role="status" aria-label="Carregando conteúdo">
+                    {[0, 1].map((row) => (
+                      <Skeleton key={row} height={84} />
+                    ))}
+                  </div>
                 )}
                 {!loadingBrains && profiles.length === 0 && (
                   <EmptyState
+                    role="status"
+                    aria-live="polite"
                     title="Nenhum Cérebro conectado"
                     description="Conecte um servidor local ou remoto para começar a orquestrar seus agentes."
                   />
@@ -974,35 +982,38 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
 
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                           {!isCurrent && (
-                            <button
+                            <Button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleActivateProfile(profile)}
-                              className="btn btn-primary btn-sm"
+                              variant="primary"
+                              size="sm"
                             >
                               <CheckCircle2 size={13} />
                               <span>Conectar</span>
-                            </button>
+                            </Button>
                           )}
-                          <button
+                          <Button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handlePingProfile(profile)}
-                            className="btn btn-secondary btn-sm"
+                            variant="secondary"
+                            size="sm"
                           >
                             {isBusy ? <Loader2 size={13} className="spin" /> : <Activity size={13} />}
                             <span>Testar</span>
-                          </button>
+                          </Button>
                           {!profile.isLocalCurrent && (
-                            <button
+                            <Button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleRemoveProfile(profile)}
-                              className="btn btn-danger-ghost btn-sm"
+                              variant="danger-ghost"
+                              size="sm"
                               aria-label={`Remover ${profile.name}`}
                             >
                               <Trash2 size={13} />
-                            </button>
+                            </Button>
                           )}
                         </div>
                       </div>
@@ -1076,10 +1087,12 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                   </label>
                 </div>
 
-                <button type="submit" disabled={addingBrain} className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }}>
+                <Button type="submit" disabled={addingBrain}
+                  variant="primary"
+                  size="sm" style={{ alignSelf: 'flex-start' }}>
                   {addingBrain ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
                   <span>Adicionar Cérebro</span>
-                </button>
+                </Button>
               </form>
 
               {/* Portabilidade e Migração .calmon-pack */}
@@ -1097,35 +1110,38 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', paddingTop: '4px' }}>
-                  <button
+                  <Button
                     type="button"
                     disabled={creatingBackup}
                     onClick={() => void handleCreateSqliteBackup()}
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                   >
                     {creatingBackup ? <Loader2 size={14} className="spin" /> : <HardDrive size={14} />}
                     <span>{creatingBackup ? 'Salvando...' : 'Criar Backup SQLite (.db)'}</span>
-                  </button>
+                  </Button>
 
-                  <button
+                  <Button
                     type="button"
                     disabled={exportingPack}
                     onClick={() => void handleExportPack()}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     {exportingPack ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
                     <span>Exportar .calmon-pack.json</span>
-                  </button>
+                  </Button>
 
-                  <button
+                  <Button
                     type="button"
                     disabled={importingPack}
                     onClick={() => packInputRef.current?.click()}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     {importingPack ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
                     <span>Importar .calmon-pack.json</span>
-                  </button>
+                  </Button>
                   <input
                     ref={packInputRef}
                     type="file"

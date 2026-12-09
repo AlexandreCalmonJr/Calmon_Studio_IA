@@ -21,6 +21,7 @@ import {
 import { getDefaultMascotForRole } from '../../services/assistant/core/mascots';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface HardwareAdvisorPanelProps {
   advisor: HardwareAdvisorPayload | null;
@@ -236,13 +237,15 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   : 'Standby local'}
               </div>
             </div>
-            <button
+            <Button
               type="button"
               disabled={busyProvider !== null}
               onClick={() =>
                 handleToggleProvider('ollama_connected', !advisor.providers.ollama_connected, 'Ollama Local')
               }
-              className={`btn btn-sm btn-block ${advisor.providers.ollama_connected ? 'btn-secondary' : 'btn-primary'}`}
+              variant={advisor.providers.ollama_connected ? 'secondary' : 'primary'}
+              size="sm"
+              block
             >
               {busyProvider === 'ollama_connected' ? (
                 <Loader2 size={13} className="spin" />
@@ -252,7 +255,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                 <Wifi size={13} />
               )}
               <span>{advisor.providers.ollama_connected ? 'Desconectar Ollama' : 'Conectar Ollama'}</span>
-            </button>
+            </Button>
           </article>
 
           {/* Hugging Face Hub */}
@@ -279,7 +282,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   : 'Modo autônomo: Hardware Local + Gemini'}
               </div>
             </div>
-            <button
+            <Button
               type="button"
               data-testid="toggle-huggingface-btn"
               disabled={busyProvider !== null}
@@ -290,7 +293,9 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   'Hugging Face Hub'
                 )
               }
-              className={`btn btn-sm btn-block ${advisor.providers.huggingface_connected ? 'btn-secondary' : 'btn-primary'}`}
+              variant={advisor.providers.huggingface_connected ? 'secondary' : 'primary'}
+              size="sm"
+              block
             >
               {busyProvider === 'huggingface_connected' ? (
                 <Loader2 size={13} className="spin" />
@@ -302,7 +307,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
               <span>
                 {advisor.providers.huggingface_connected ? 'Desconectar Hugging Face' : 'Conectar Hugging Face'}
               </span>
-            </button>
+            </Button>
           </article>
 
           {/* Gemini Online (gerenciado no servidor — sem campo de API Key) */}
@@ -332,13 +337,15 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                 </span>
               </div>
             </div>
-            <button
+            <Button
               type="button"
               disabled={busyProvider !== null}
               onClick={() =>
                 handleToggleProvider('gemini_connected', !advisor.providers.gemini_connected, 'Gemini Online')
               }
-              className={`btn btn-sm btn-block ${advisor.providers.gemini_connected ? 'btn-secondary' : 'btn-primary'}`}
+              variant={advisor.providers.gemini_connected ? 'secondary' : 'primary'}
+              size="sm"
+              block
             >
               {busyProvider === 'gemini_connected' ? (
                 <Loader2 size={13} className="spin" />
@@ -348,7 +355,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                 <Wifi size={13} />
               )}
               <span>{advisor.providers.gemini_connected ? 'Desconectar Gemini' : 'Conectar Gemini'}</span>
-            </button>
+            </Button>
           </article>
         </div>
       </section>
@@ -362,14 +369,15 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
               Alterne entre seus notebooks ou ajuste CPU, RAM e VRAM para calibrar o limite de modelos locais.
             </p>
           </div>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => setEditingProfile((prev) => !prev)}
           >
             <Sliders size={13} />
             <span>{editingProfile ? 'Fechar edição' : 'Editar hardware'}</span>
-          </button>
+          </Button>
         </div>
 
         <div
@@ -481,13 +489,17 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
               </label>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingProfile(false)}>
+              <Button type="button"
+                variant="ghost"
+                size="sm" onClick={() => setEditingProfile(false)}>
                 Cancelar
-              </button>
-              <button type="submit" className="btn btn-primary btn-sm" disabled={savingProfile}>
+              </Button>
+              <Button type="submit"
+                variant="primary"
+                size="sm" disabled={savingProfile}>
                 <Save size={13} />
                 <span>{savingProfile ? 'Salvando…' : 'Salvar & Recalcular'}</span>
-              </button>
+              </Button>
             </div>
           </form>
         )}
@@ -507,16 +519,17 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
               <span className="calmon-tabular">{localCount} local</span> · <span className="calmon-tabular">{onlineCount} online</span>.
             </p>
           </div>
-          <button
+          <Button
             type="button"
             data-testid="apply-all-recommendations-btn"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={applyingRole !== null}
             onClick={() => void handleApplyAll()}
           >
             {applyingRole === '__all__' ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
             <span>Aplicar em 1 clique ({advisor.recommendations.length})</span>
-          </button>
+          </Button>
         </div>
 
         {!advisor.providers.huggingface_connected && (
@@ -589,11 +602,12 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   {rec.reason}
                 </p>
 
-                <button
+                <Button
                   type="button"
                   disabled={applyingRole !== null}
                   onClick={() => void handleApplySingle(rec.agent_role, rec.proper_name, rec.recommended_model)}
-                  className={`btn btn-xs ${isApplied ? 'btn-ghost' : 'btn-secondary'}`}
+                  variant={isApplied ? 'ghost' : 'secondary'}
+                  size="xs"
                   style={{ whiteSpace: 'nowrap' }}
                 >
                   {isApplying ? (
@@ -602,7 +616,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                     <Check size={12} color="#4ade80" />
                   ) : null}
                   <span>{isApplied ? 'Aplicado' : 'Aplicar'}</span>
-                </button>
+                </Button>
               </div>
             );
           })}

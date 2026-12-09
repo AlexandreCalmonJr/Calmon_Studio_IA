@@ -69,6 +69,7 @@ import { AgentTemplateStoreGrid } from '../agents/AgentTemplateStoreGrid';
 import { SkillsCatalogPanel } from '../skills/SkillsCatalogPanel';
 import { IntegrationsHubPanel } from '../skills/IntegrationsHubPanel';
 import { StoreAppIcon } from './StoreAppIcon';
+import { Button } from '../../components/ui';
 
 interface PackStoreViewProps {
   onNavigate: (tab: string) => void;
@@ -608,14 +609,15 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 ]}
                 actions={
                   canManagePacks ? (
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-primary btn-sm"
+                      variant="primary"
+                      size="sm"
                       onClick={() => onNavigate('pack_studio')}
                     >
                       <Wrench size={14} />
                       <span>Estúdio de Pacotes</span>
-                    </button>
+                    </Button>
                   ) : undefined
                 }
               />
@@ -633,15 +635,17 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                       aria-label="Buscar pacotes modulares"
                     />
                     {search && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => setSearch('')}
-                        className="btn btn-ghost btn-icon-sm"
+                        variant="ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         aria-label="Limpar busca de pacotes"
                         style={{ width: '24px', height: '24px' }}
                       >
                         <X size={13} />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -690,16 +694,17 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                   <Package size={24} />
                   <h3>Nenhum pacote encontrado</h3>
                   <p>Limpe a busca ou troque o filtro de categoria para ver todos os pacotes disponíveis.</p>
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => {
                       setSearch('');
                       setCategoryFilter('all');
                     }}
                   >
                     Mostrar todos os pacotes
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <div className="calmon-store-grid">
@@ -868,44 +873,52 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                         <div className="calmon-store-card__footer">
                           {pack.installed ? (
                             <>
-                              <button
+                              <Button
                                 type="button"
-                                className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
+                                variant="secondary"
+                                size="sm"
+                                className="calmon-store-card__primary-btn"
                                 onClick={() => onNavigate(pack.tabs[0] || 'agents')}
                               >
                                 <ArrowUpRight size={14} />
                                 <span>Abrir {pack.tab_labels[pack.tabs[0]] || 'módulo'}</span>
-                              </button>
-                              <button
+                              </Button>
+                              <Button
                                 type="button"
-                                className="btn btn-ghost btn-sm calmon-danger-text-btn calmon-store-card__secondary-btn"
+                                variant="ghost"
+                                size="sm"
+                                className="calmon-danger-text-btn calmon-store-card__secondary-btn"
                                 disabled={isBusy}
                                 onClick={() => void handleUninstall(pack)}
                               >
                                 {isBusy ? <Loader2 size={14} className="spin" /> : <Trash2 size={13} />}
                                 <span>{isBusy ? 'Removendo...' : 'Remover'}</span>
-                              </button>
+                              </Button>
                             </>
                           ) : (
                             <>
-                              <button
+                              <Button
                                 type="button"
-                                className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
+                                variant="secondary"
+                                size="sm"
+                                className="calmon-store-card__primary-btn"
                                 disabled={isBusy}
                                 onClick={() => void handleInstall(pack)}
                               >
                                 {isBusy ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
                                 <span>{isBusy ? 'Instalando...' : `Instalar ${pack.name}`}</span>
-                              </button>
-                              <button
+                              </Button>
+                              <Button
                                 type="button"
-                                className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
+                                variant="ghost"
+                                size="sm"
+                                className="calmon-store-card__secondary-btn"
                                 onClick={() =>
                                   setExpandedPacks((prev) => ({ ...prev, [pack.id]: !prev[pack.id] }))
                                 }
                               >
                                 <span>{isExpanded ? 'Fechar' : 'Detalhes'}</span>
-                              </button>
+                              </Button>
                             </>
                           )}
                         </div>
@@ -938,14 +951,15 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                   </span>,
                 ]}
                 actions={
-                  <button
+                  <Button
                     type="button"
                     onClick={() => setShowCustomAppModal(true)}
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                   >
                     <Plus size={14} />
                     <span>Adicionar personalizado</span>
-                  </button>
+                  </Button>
                 }
               />
 
@@ -962,15 +976,17 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                       className="calmon-search-box__input"
                     />
                     {appSearch && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => setAppSearch('')}
-                        className="btn btn-ghost btn-icon-sm"
+                        variant="ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         aria-label="Limpar busca de apps"
                         style={{ width: '24px', height: '24px' }}
                       >
                         <X size={13} />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -1015,16 +1031,17 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                       <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                         Ajuste o termo de busca ou adicione um conector MCP/REST personalizado.
                       </p>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-secondary btn-xs"
+                        variant="secondary"
+                        size="xs"
                         onClick={() => {
                           setAppSearch('');
                           setAppCategory('all');
                         }}
                       >
                         Mostrar todos os apps
-                      </button>
+                      </Button>
                     </div>
                   ) : (
                     <div className="calmon-store-grid">
@@ -1063,10 +1080,12 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                             <p className="calmon-store-card__desc">{app.description}</p>
 
                             <div className="calmon-store-card__footer">
-                              <button
+                              <Button
                                 type="button"
                                 onClick={() => handleOpenAppModal(app)}
-                                className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
+                                variant="secondary"
+                                size="sm"
+                                className="calmon-store-card__primary-btn"
                               >
                                 {isConnected ? (
                                   <>
@@ -1079,26 +1098,30 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                                     <span>Conectar</span>
                                   </>
                                 )}
-                              </button>
+                              </Button>
 
                               {app.isCustom ? (
-                                <button
+                                <Button
                                   type="button"
                                   onClick={() => removeCustomApp(app)}
-                                  className="btn btn-danger-ghost btn-icon-sm"
+                                  variant="danger-ghost"
+                                  size="xs"
+                                  className="ds-btn--icon"
                                   title={`Remover conector ${app.name}`}
                                   aria-label={`Remover conector ${app.name}`}
                                 >
                                   <Trash2 size={13} />
-                                </button>
+                                </Button>
                               ) : isConnected ? (
-                                <button
+                                <Button
                                   type="button"
                                   onClick={() => disconnectApp(app.id)}
-                                  className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="calmon-store-card__secondary-btn"
                                 >
                                   <span>Desconectar</span>
-                                </button>
+                                </Button>
                               ) : null}
                             </div>
                           </article>
@@ -1148,14 +1171,15 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                   </span>,
                 ]}
                 actions={
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => onNavigate('agents')}
                   >
                     <Cpu size={14} />
                     <span>Central de Agentes</span>
-                  </button>
+                  </Button>
                 }
               />
 
@@ -1217,37 +1241,40 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
           selectedAppForModal ? (
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', width: '100%', flexWrap: 'wrap' }}>
               {connectedAppIds.includes(selectedAppForModal.id) && (
-                <button
+                <Button
                   type="button"
                   onClick={() => disconnectApp(selectedAppForModal.id)}
-                  className="btn btn-danger btn-sm"
+                  variant="danger"
+                  size="sm"
                   style={{ marginRight: 'auto' }}
                 >
                   <Trash2 size={14} />
                   <span>Desconectar</span>
-                </button>
+                </Button>
               )}
 
-              <button
+              <Button
                 type="button"
                 onClick={() => setSelectedAppForModal(null)}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 Cancelar
-              </button>
+              </Button>
 
-              <button
+              <Button
                 type="button"
                 disabled={connectingApp}
                 onClick={confirmAppConnection}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
               >
                 {connectingApp
                   ? 'Conectando...'
                   : connectedAppIds.includes(selectedAppForModal.id)
                     ? 'Atualizar conexão'
                     : 'Salvar & Conectar'}
-              </button>
+              </Button>
             </div>
           ) : undefined
         }
@@ -1347,16 +1374,19 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
-            <button
+            <Button
               type="button"
               onClick={closeCustomAppModal}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
             >
               Cancelar
-            </button>
-            <button type="submit" className="btn btn-primary btn-sm">
+            </Button>
+            <Button type="submit"
+              variant="primary"
+              size="sm">
               Adicionar Conector
-            </button>
+            </Button>
           </div>
         </form>
       </Modal>

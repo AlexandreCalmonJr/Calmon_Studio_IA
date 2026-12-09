@@ -10,6 +10,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 import {
   activateWorkspaceApi,
   createWorkspaceApi,
@@ -212,24 +213,26 @@ export const BrainPythonLanesPanel: React.FC<BrainPythonLanesPanelProps> = ({
           </div>
 
           <div className="brain-poly-actions">
-            <button
+            <Button
               type="button"
               disabled={testingPy}
               onClick={() => void handlePingPython()}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
             >
               {testingPy ? <Loader2 size={14} className="spin" /> : <Activity size={14} />}
               <span>Testar Worker Python</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               disabled={reindexing}
               onClick={() => void handleReindex()}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               {reindexing ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
               <span>Reindexar Híbrido (Python)</span>
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -291,14 +294,15 @@ export const BrainPythonLanesPanel: React.FC<BrainPythonLanesPanelProps> = ({
           />
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button
+            <Button
               type="submit"
               disabled={extracting}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               {extracting ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
               <span>Extrair e Salvar Fatos (Python)</span>
-            </button>
+            </Button>
           </div>
         </form>
       </section>
@@ -338,14 +342,15 @@ export const BrainPythonLanesPanel: React.FC<BrainPythonLanesPanelProps> = ({
                   </div>
 
                   {!isActive && (
-                    <button
+                    <Button
                       type="button"
                       disabled={switchingSlug === ws.slug}
                       onClick={() => void handleActivateWorkspace(ws.slug, ws.name)}
-                      className="btn btn-secondary btn-xs"
+                      variant="secondary"
+                      size="xs"
                     >
                       {switchingSlug === ws.slug ? 'Ativando...' : 'Ativar Perfil'}
-                    </button>
+                    </Button>
                   )}
                 </div>
               );
@@ -383,14 +388,15 @@ export const BrainPythonLanesPanel: React.FC<BrainPythonLanesPanelProps> = ({
               </div>
             </div>
             <div>
-              <button
+              <Button
                 type="submit"
                 disabled={creatingWs}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
               >
                 {creatingWs ? <Loader2 size={14} className="spin" /> : <FolderPlus size={14} />}
                 <span>Criar Perfil Isolado</span>
-              </button>
+              </Button>
             </div>
           </form>
         </section>

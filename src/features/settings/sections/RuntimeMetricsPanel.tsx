@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, AlertTriangle, Clock, Database, ListOrdered, RefreshCw, ServerCog } from 'lucide-react';
+import { Button } from '../../../components/ui';
 
 interface RouteMetric {
   route: string;
@@ -209,16 +210,17 @@ export const RuntimeMetricsPanel: React.FC = () => {
               {REFRESH_INTERVAL_MS / 1000}s; nenhum dado sai desta instância.
             </div>
           </div>
-          <button
+          <Button
             type="button"
             onClick={() => void loadMetrics()}
             disabled={loading}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             aria-label="Atualizar métricas de runtime"
           >
             <RefreshCw size={13} className={loading ? 'spin' : ''} />
             <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-          </button>
+          </Button>
         </div>
 
         {error && (

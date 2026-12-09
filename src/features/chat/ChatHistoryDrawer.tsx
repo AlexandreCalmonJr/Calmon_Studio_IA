@@ -13,6 +13,7 @@ import { ChatSessionItem, ChatMessage } from '../../types';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { useFocusTrap } from '../../shared/common/useFocusTrap';
+import { Button } from '../../components/ui';
 
 export interface LocalSessionMeta {
   id: string;
@@ -611,30 +612,33 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               Histórico de Conversas
             </h3>
           </div>
-          <button
+          <Button
             type="button"
             onClick={onClose}
-            className="btn btn-ghost btn-icon-sm"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             title="Fechar histórico"
             aria-label="Fechar histórico"
           >
             <X size={16} />
-          </button>
+          </Button>
         </div>
 
         {/* Action: Nova Conversa */}
         <div style={{ padding: '14px 18px 10px' }}>
-          <button
+          <Button
             type="button"
             onClick={() => {
               onNewChat();
               onClose();
             }}
-            className="btn btn-primary btn-block"
+            variant="primary"
+            block
           >
             <Plus size={16} />
             <span>Nova Conversa</span>
-          </button>
+          </Button>
         </div>
 
         {/* Search Bar */}
@@ -666,15 +670,17 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
               }}
             />
             {searchTerm && (
-              <button
+              <Button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 title="Limpar pesquisa"
                 aria-label="Limpar pesquisa"
               >
                 <X size={13} />
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -817,16 +823,18 @@ export const ChatHistoryDrawer: React.FC<ChatHistoryDrawerProps> = ({
                         </div>
 
                         {/* Botão de Excluir */}
-                        <button
+                        <Button
                           type="button"
                           onClick={(e) => handleDelete(e, item.id)}
                           disabled={isDeleting}
-                          className="btn btn-danger-ghost btn-icon-sm"
+                          variant="danger-ghost"
+                          size="xs"
+                          className="ds-btn--icon"
                           title="Excluir conversa"
                           aria-label={`Excluir conversa ${item.title}`}
                         >
                           <Trash2 size={13} />
-                        </button>
+                        </Button>
                       </div>
                     );
                   })}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { getApiBase } from '../../services/api/client';
 import { apiFetch } from '../../services/chat/sessionTransport';
+import { Button } from '../../components/ui';
 import {
   checkAppUpdateNative,
   downloadAndInstallApkNative,
@@ -75,31 +76,33 @@ export const UpdateBanner: React.FC = () => {
       </span>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         {updateInfo.apkUrl ? (
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-xs"
+            variant="primary"
+            size="xs"
             onClick={() => void downloadAndInstallApkNative(updateInfo.apkUrl!)}
           >
             Atualizar APK
-          </button>
+          </Button>
         ) : updateInfo.releaseUrl ? (
           <a
             href={updateInfo.releaseUrl}
             target="_blank"
             rel="noreferrer"
-            className="btn btn-primary btn-xs"
+            className="ds-btn ds-btn--primary ds-btn--xs"
           >
             Baixar Release
           </a>
         ) : null}
-        <button
+        <Button
           type="button"
-          className="btn btn-ghost btn-xs"
+          variant="ghost"
+          size="xs"
           onClick={() => setDismissed(true)}
           aria-label="Dispensar aviso de atualização"
         >
           <X size={13} />
-        </button>
+        </Button>
       </div>
     </div>
   );

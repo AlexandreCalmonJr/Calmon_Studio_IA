@@ -3,6 +3,7 @@ import { Activity, CheckCircle2, AlertTriangle, XCircle, Loader2, Play } from 'l
 import { runProviderDiagnostics } from '../../api';
 import type { ProviderDiagnosticItem, ProviderDiagnosticsReport } from '../../types';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 const STATUS_META: Record<
   ProviderDiagnosticItem['status'],
@@ -64,15 +65,16 @@ export const ProviderDiagnosticsPanel: React.FC = () => {
           </div>
         </div>
 
-        <button
+        <Button
           type="button"
           onClick={() => void handleRunDiagnostics()}
           disabled={running}
-          className="btn btn-primary btn-sm"
+          variant="primary"
+          size="sm"
         >
           {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
           <span>{running ? 'Testando provedores…' : 'Testar Provedores ao Vivo'}</span>
-        </button>
+        </Button>
       </div>
 
       {error && (
