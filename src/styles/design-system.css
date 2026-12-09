@@ -11,6 +11,7 @@
   border-radius: var(--radius-md);
   font-family: var(--font-sans);
   font-weight: 500;
+  letter-spacing: -0.005em;
   line-height: 1.25;
   cursor: pointer;
   border: 1px solid transparent;
@@ -26,10 +27,19 @@
   user-select: none;
 }
 
+.ds-btn--xs {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+  gap: 5px;
+  border-radius: var(--radius-sm);
+}
+
 .ds-btn--sm {
   min-height: 30px;
-  padding: 5px 10px;
-  font-size: 0.78rem;
+  padding: 5px 11px;
+  font-size: 0.79rem;
+  gap: 5px;
 }
 
 .ds-btn--md {
@@ -53,29 +63,36 @@
   width: 30px;
 }
 
+.ds-btn--icon.ds-btn--xs {
+  width: 26px;
+  min-height: 26px;
+}
+
 .ds-btn--icon.ds-btn--lg {
   width: 42px;
 }
 
 .ds-btn--primary {
   background: var(--btn-primary-bg);
-  color: var(--btn-primary-text, #ffffff);
-  border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text, #0b0d12);
+  font-weight: 600;
+  border-color: transparent;
 }
 
 .ds-btn--primary:hover:not(:disabled) {
   background: var(--btn-primary-hover);
-  border-color: var(--btn-primary-hover);
+  color: var(--btn-primary-text, #0b0d12);
+  border-color: transparent;
 }
 
 .ds-btn--secondary {
-  background: var(--bg-surface);
+  background: var(--bg-tertiary);
   color: var(--text-primary);
   border-color: var(--border-color);
 }
 
 .ds-btn--secondary:hover:not(:disabled) {
-  background: var(--bg-hover);
+  background: var(--bg-surface);
   border-color: var(--border-hover);
 }
 
@@ -113,14 +130,14 @@
 }
 
 .ds-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
 .ds-btn:focus-visible {
-  outline: 2px solid var(--accent-color);
+  outline: 2px solid var(--accent-light);
   outline-offset: 2px;
-  box-shadow: var(--focus-ring-subtle);
+  box-shadow: var(--focus-ring-accent);
 }
 
 /* ==================== CAMPOS DE FORMULÁRIO ==================== */
@@ -372,6 +389,11 @@ textarea.ds-control {
   );
   background-size: 200% 100%;
   animation: dsSkeletonShimmer 1.4s ease-in-out infinite;
+}
+
+.ds-skeleton-stack {
+  display: grid;
+  gap: 12px;
 }
 
 @keyframes dsSkeletonShimmer {

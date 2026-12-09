@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { notify } from '../../shared/common/Toast';
-import { EmptyState, LoadingSkeleton } from '../../shared/layout/StateFeedback';
+import { EmptyState, Skeleton } from '../../components/ui';
 import { emitAppEvent } from '../../shared/state/appBus';
 import {
   buildDualModeServerArtifacts,
@@ -879,10 +879,16 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {loadingBrains && profiles.length === 0 && (
-                  <LoadingSkeleton rows={2} height={84} />
+                  <div className="ds-skeleton-stack" role="status" aria-label="Carregando conteúdo">
+                    {[0, 1].map((row) => (
+                      <Skeleton key={row} height={84} />
+                    ))}
+                  </div>
                 )}
                 {!loadingBrains && profiles.length === 0 && (
                   <EmptyState
+                    role="status"
+                    aria-live="polite"
                     title="Nenhum Cérebro conectado"
                     description="Conecte um servidor local ou remoto para começar a orquestrar seus agentes."
                   />

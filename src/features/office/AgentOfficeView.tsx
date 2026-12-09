@@ -28,7 +28,8 @@ import type { RoundtableSession } from '../../../server/studios/artifactEngine';
 import { getAgentLabel, getModelLabel, humanizeLabel } from '../../types';
 import type { AgentInfo } from '../../types';
 import { notify } from '../../shared/common/Toast';
-import { ErrorBanner, LoadingSkeleton } from '../../shared/layout/StateFeedback';
+import { ErrorBanner } from '../../shared/layout/StateFeedback';
+import { Skeleton } from '../../components/ui';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { AgentOfficeCanvas } from './AgentOfficeCanvas';
 
@@ -373,7 +374,13 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
         <ErrorBanner message={loadError} onRetry={() => void loadData()} />
       )}
 
-      {loading && agents.length === 0 && <LoadingSkeleton rows={3} height={72} />}
+      {loading && agents.length === 0 && (
+        <div className="ds-skeleton-stack" role="status" aria-label="Carregando conteúdo">
+          {[0, 1, 2].map((row) => (
+            <Skeleton key={row} height={72} />
+          ))}
+        </div>
+      )}
 
       {agents.length > 0 && (
         <>
