@@ -5,6 +5,7 @@ import { ShieldAlert, Check, X, FileDiff, RefreshCw } from 'lucide-react';
 import { API_BASE } from '../../services/api/client';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 interface ApprovalCenterProps {
   approvals: ApprovalRequestItem[];
@@ -78,16 +79,17 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
           </span>,
         ]}
         actions={
-          <button
+          <Button
             type="button"
             onClick={() => void onRefresh()}
             disabled={loading}
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             aria-label="Atualizar pedidos de aprovação"
           >
             <RefreshCw size={14} className={loading ? 'spin' : ''} />
             <span>Atualizar</span>
-          </button>
+          </Button>
         }
       />
 
@@ -108,9 +110,11 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}
         >
           <span>Não foi possível consultar as aprovações: {error}</span>
-          <button type="button" onClick={() => void onRefresh()} className="btn btn-ghost btn-sm">
+          <Button type="button" onClick={() => void onRefresh()}
+            variant="ghost"
+            size="sm">
             Tentar novamente
-          </button>
+          </Button>
         </div>
       ) : loading ? (
         <div role="status" className="calmon-callout calmon-callout--info">
@@ -164,24 +168,26 @@ export const ApprovalCenter: React.FC<ApprovalCenterProps> = ({
 
                 {canDecide ? (
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => void handleDecision(appr.id, 'reject')}
                       disabled={Boolean(actionLoading)}
-                      className="btn btn-danger btn-sm"
+                      variant="danger"
+                      size="sm"
                     >
                       <X size={14} />
                       <span>Recusar</span>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
                       onClick={() => void handleDecision(appr.id, 'approve')}
                       disabled={actionLoading === appr.id}
-                      className="btn btn-primary btn-sm"
+                      variant="primary"
+                      size="sm"
                     >
                       <Check size={14} />
                       <span>{actionLoading === appr.id ? 'A processar…' : 'Aprovar Operação'}</span>
-                    </button>
+                    </Button>
                   </div>
                 ) : (
                   <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>

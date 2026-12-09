@@ -12,6 +12,7 @@ import {
   type McpInfo,
 } from '../../services/api/opsCenter';
 import { JsonBlock, OpsEmpty, OpsError, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 const SAMPLE_MCP_REQUESTS: Record<string, Record<string, unknown>> = {
   initialize: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
@@ -120,9 +121,11 @@ export const OpsGovernancePanel: React.FC = () => {
         title="Autonomia por capacidade"
         description="Define se uma capacidade executa sozinha ou pede aprovação humana."
         actions={
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+          <Button type="button"
+            variant="secondary"
+            size="sm" onClick={() => void load()}>
             <RefreshCw size={13} /> Atualizar
-          </button>
+          </Button>
         }
       >
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -146,9 +149,10 @@ export const OpsGovernancePanel: React.FC = () => {
               <option value="autonomous">autonomous</option>
             </select>
           </label>
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'override' || !capabilityId.trim()}
             onClick={async () => {
               setBusy('override');
@@ -164,7 +168,7 @@ export const OpsGovernancePanel: React.FC = () => {
             }}
           >
             <ShieldCheck size={13} /> Salvar
-          </button>
+          </Button>
         </div>
 
         {overrides.length > 0 && (
@@ -220,14 +224,15 @@ export const OpsGovernancePanel: React.FC = () => {
                   <div style={{ color: 'var(--text-muted)' }}>{item.reason}</div>
                   {item.current !== item.recommended && (
                     <div>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-secondary btn-xs"
+                        variant="secondary"
+                        size="xs"
                         disabled={busy === `autonomy:${item.capabilityId}`}
                         onClick={() => void handleApply(item.capabilityId, item.recommended)}
                       >
                         <Check size={11} /> Aplicar
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </li>
@@ -254,14 +259,15 @@ export const OpsGovernancePanel: React.FC = () => {
             style={{ flex: '1 1 260px' }}
             aria-label="Capacidade a invocar"
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'invoke' || !capabilityId.trim()}
             onClick={() => void handleInvoke()}
           >
             <Play size={13} /> Invocar
-          </button>
+          </Button>
         </div>
         <textarea
           className="calmon-input"
@@ -285,14 +291,15 @@ export const OpsGovernancePanel: React.FC = () => {
         actions={
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
             {Object.entries(SAMPLE_MCP_REQUESTS).map(([label, payload]) => (
-              <button
+              <Button
                 key={label}
                 type="button"
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 onClick={() => setMcpRequest(JSON.stringify(payload, null, 2))}
               >
                 <Terminal size={11} /> {label}
-              </button>
+              </Button>
             ))}
           </div>
         }
@@ -307,9 +314,11 @@ export const OpsGovernancePanel: React.FC = () => {
           aria-label="Payload JSON-RPC do MCP"
         />
         <div>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={busy === 'mcp'} onClick={() => void handleMcp()}>
+          <Button type="button"
+            variant="secondary"
+            size="sm" disabled={busy === 'mcp'} onClick={() => void handleMcp()}>
             <Server size={13} /> Chamar MCP
-          </button>
+          </Button>
         </div>
         {mcpResult !== null && <JsonBlock value={mcpResult} />}
       </OpsSection>

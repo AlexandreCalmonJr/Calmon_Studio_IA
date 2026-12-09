@@ -11,6 +11,7 @@ import {
   type LiveSession,
 } from '../../services/api/opsCenter';
 import { formatDateTime, OpsEmpty, OpsError, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 export const OpsLiveSessionsPanel: React.FC = () => {
   const [sessions, setSessions] = useState<LiveSession[]>([]);
@@ -56,9 +57,11 @@ export const OpsLiveSessionsPanel: React.FC = () => {
         title="Sessões ao vivo"
         description="Abra uma sessão de transporte ao vivo, altere o modo e interrompa a fala."
         actions={
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+          <Button type="button"
+            variant="secondary"
+            size="sm" onClick={() => void load()}>
             <RefreshCw size={13} /> Atualizar
-          </button>
+          </Button>
         }
       >
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -86,15 +89,16 @@ export const OpsLiveSessionsPanel: React.FC = () => {
               <option value="fallback">fallback</option>
             </select>
           </label>
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             onClick={() =>
               void act('new', () => openLiveSession({ mode, transport }), 'Sessão ao vivo aberta.')
             }
           >
             <PhoneCall size={13} /> Abrir sessão
-          </button>
+          </Button>
         </div>
       </OpsSection>
 
@@ -136,9 +140,10 @@ export const OpsLiveSessionsPanel: React.FC = () => {
                     Aberta em {formatDateTime(session.createdAt)}
                   </div>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                       disabled={busyId === session.id}
                       onClick={() =>
                         void act(
@@ -150,15 +155,16 @@ export const OpsLiveSessionsPanel: React.FC = () => {
                     >
                       {isMuted ? <Mic size={12} /> : <MicOff size={12} />}
                       {isMuted ? 'Ativar' : 'Silenciar'}
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                       disabled={busyId === session.id}
                       onClick={() => void act(session.id, () => interruptLiveSession(session.id), 'Fala interrompida.')}
                     >
                       <Square size={12} /> Interromper
-                    </button>
+                    </Button>
                     <select
                       className="calmon-input"
                       value={session.mode || 'live'}
@@ -176,14 +182,15 @@ export const OpsLiveSessionsPanel: React.FC = () => {
                       <option value="discreet">discreet</option>
                       <option value="focus">focus</option>
                     </select>
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-danger-ghost btn-sm"
+                      variant="danger-ghost"
+                      size="sm"
                       disabled={busyId === session.id}
                       onClick={() => void act(session.id, () => closeLiveSession(session.id), 'Sessão encerrada.')}
                     >
                       Encerrar
-                    </button>
+                    </Button>
                   </div>
                 </li>
                 );

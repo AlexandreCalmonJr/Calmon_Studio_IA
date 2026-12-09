@@ -5,6 +5,7 @@ import { CompareModelSideResult, MessageTelemetry } from '../../types';
 import { FormattedChatModel } from '../../services/chat/chatModels';
 import { MarkdownMessage } from './MarkdownMessage';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface CompareSplitViewProps {
   availableModels: FormattedChatModel[];
@@ -105,18 +106,19 @@ export const CompareSplitView: React.FC<CompareSplitViewProps> = ({
         </div>
 
         {!side.error && side.text && (
-          <button
+          <Button
             type="button"
             onClick={() => {
               onAdoptResponse(result!.prompt, side.model_used || side.requested_model, side.text, side.telemetry);
               notify(`Resposta de ${side.model_used || side.requested_model} adotada na conversa.`, 'success');
               onClose();
             }}
-            className="btn btn-primary btn-xs"
+            variant="primary"
+            size="xs"
           >
             <Check size={12} />
             <span>Continuar com esta resposta</span>
-          </button>
+          </Button>
         )}
       </div>
 
@@ -158,10 +160,12 @@ export const CompareSplitView: React.FC<CompareSplitViewProps> = ({
             </p>
           </div>
         </div>
-        <button type="button" onClick={onClose} className="btn btn-secondary btn-xs">
+        <Button type="button" onClick={onClose}
+          variant="secondary"
+          size="xs">
           <X size={13} />
           <span>Voltar ao chat</span>
-        </button>
+        </Button>
       </div>
 
       <form
@@ -223,10 +227,12 @@ export const CompareSplitView: React.FC<CompareSplitViewProps> = ({
         />
 
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="submit" disabled={running || !prompt.trim()} className="btn btn-primary btn-sm">
+          <Button type="submit" disabled={running || !prompt.trim()}
+            variant="primary"
+            size="sm">
             {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
             <span>{running ? 'Comparando em paralelo…' : 'Executar comparação'}</span>
-          </button>
+          </Button>
         </div>
       </form>
 

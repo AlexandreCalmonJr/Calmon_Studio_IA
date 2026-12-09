@@ -1,12 +1,21 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
+export type ButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'outline'
+  | 'ghost'
+  | 'danger'
+  | 'danger-ghost'
+  | 'success';
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** Ocupa toda a largura do contêiner (equivale ao .btn-block legado). */
+  block?: boolean;
   loading?: boolean;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
@@ -20,6 +29,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     {
       variant = 'secondary',
       size = 'md',
+      block = false,
       loading = false,
       leftIcon,
       rightIcon,
@@ -31,7 +41,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     },
     ref
   ) => {
-    const classes = ['ds-btn', `ds-btn--${variant}`, `ds-btn--${size}`, className]
+    const classes = [
+      'ds-btn',
+      `ds-btn--${variant}`,
+      `ds-btn--${size}`,
+      block ? 'ds-btn--block' : '',
+      className,
+    ]
       .filter(Boolean)
       .join(' ');
 

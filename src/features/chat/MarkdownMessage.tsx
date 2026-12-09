@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Copy, Check, Terminal, GitCompare } from 'lucide-react';
 import { formatFriendlyText, sanitizeUserFacingText } from '../../types';
 import { parseMarkdownBlocks, splitCodeFenceSegments } from './markdownParser';
+import { Button } from '../../components/ui';
 
 interface MarkdownMessageProps {
   content: string;
@@ -464,15 +465,16 @@ const CodeBlockItem: React.FC<{ language: string; code: string; isStreaming?: bo
           )}
         </div>
 
-        <button
+        <Button
           type="button"
           onClick={handleCopy}
-          className={`btn btn-xs ${copied ? 'btn-success' : 'btn-ghost'}`}
+          variant={copied ? 'success' : 'ghost'}
+          size="xs"
           title="Copiar código"
         >
           {copied ? <Check size={12} /> : <Copy size={12} />}
           <span>{copied ? 'Copiado!' : 'Copiar'}</span>
-        </button>
+        </Button>
       </div>
 
       <div

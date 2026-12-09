@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Search, Star } from 'lucide-react';
+import { Button } from '../../components/ui';
 
 interface ProviderModelSelectorProps {
   provider: string;
@@ -80,20 +81,22 @@ export const ProviderModelSelector: React.FC<ProviderModelSelectorProps> = ({
           Modelos descobertos ({enabledModels.length}/{uniqueModels.length} habilitados)
         </span>
         <div style={{ display: 'flex', gap: '6px' }}>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-xs"
+            variant="secondary"
+            size="xs"
             onClick={() => onChangeEnabledModels(filteredModels.length > 0 ? Array.from(new Set([...enabledModels, ...filteredModels])) : uniqueModels)}
           >
             Selecionar {query.trim() ? 'filtrados' : 'todos'}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-secondary btn-xs"
+            variant="secondary"
+            size="xs"
             onClick={() => onChangeEnabledModels([])}
           >
             Limpar
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -198,9 +201,10 @@ export const ProviderModelSelector: React.FC<ProviderModelSelectorProps> = ({
                   </span>
                 </button>
 
-                <button
+                <Button
                   type="button"
-                  className="btn btn-secondary btn-xs"
+                  variant="secondary"
+                  size="xs"
                   onClick={() => {
                     onSelectDefaultModel(modelId);
                     if (!isChecked) {
@@ -217,7 +221,7 @@ export const ProviderModelSelector: React.FC<ProviderModelSelectorProps> = ({
                 >
                   <Star size={11} />
                   {isDefault ? 'Padrão' : 'Usar padrão'}
-                </button>
+                </Button>
               </div>
             );
           })

@@ -11,6 +11,7 @@ import {
 } from '../../services/api/models';
 import { ProviderModelSelector } from '../../features/settings/ProviderModelSelector';
 import { AgentModelRecommendationsPanel } from '../../features/settings/AgentModelRecommendationsPanel';
+import { Button } from '../../components/ui';
 
 interface SetupWizardModalProps {
   isOpen: boolean;
@@ -162,37 +163,37 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
   const wizardFooter = (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
       {step > 1 ? (
-        <button
+        <Button
           type="button"
           onClick={() => setStep((s) => (s - 1) as any)}
-          className="btn btn-secondary"
+          variant="secondary"
         >
           <ArrowLeft size={15} />
           <span>Voltar</span>
-        </button>
+        </Button>
       ) : (
         <div />
       )}
 
       {step < 3 ? (
-        <button
+        <Button
           type="button"
           onClick={() => setStep((s) => (s + 1) as any)}
-          className="btn btn-primary"
+          variant="primary"
         >
           <span>Avançar</span>
           <ArrowRight size={15} />
-        </button>
+        </Button>
       ) : (
-        <button
+        <Button
           type="button"
           onClick={handleFinish}
           disabled={saving}
-          className="btn btn-primary"
+          variant="primary"
         >
           {saving ? <RefreshCw size={15} className="spin" /> : <CheckCircle2 size={16} />}
           <span>Concluir e Iniciar Calmon Studio</span>
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -482,15 +483,16 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
 
                   {cloudProvider !== 'gemini' && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-secondary btn-sm"
+                        variant="secondary"
+                        size="sm"
                         disabled={probingModels || !cloudApiKey.trim()}
                         onClick={() => void handleProbeModels()}
                       >
                         <RefreshCw size={14} className={probingModels ? 'animate-spin' : undefined} />
                         {probingModels ? 'Buscando catálogo…' : 'Testar & Descobrir Modelos'}
-                      </button>
+                      </Button>
                       {probeMessage && (
                         <span style={{ fontSize: '0.76rem', color: '#4ade80' }}>{probeMessage}</span>
                       )}

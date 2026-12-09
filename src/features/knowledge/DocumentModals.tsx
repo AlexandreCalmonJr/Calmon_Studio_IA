@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal } from '../../shared/common/Modal';
+import { Button } from '../../components/ui';
 
 interface FolderIndexModalProps {
   isOpen: boolean;
@@ -59,12 +60,16 @@ export const FolderIndexModal: React.FC<FolderIndexModalProps> = ({
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '4px' }}>
-          <button type="button" onClick={onClose} className="btn btn-ghost btn-sm">
+          <Button type="button" onClick={onClose}
+            variant="ghost"
+            size="sm">
             Cancelar
-          </button>
-          <button type="submit" disabled={indexing} className="btn btn-primary btn-sm">
+          </Button>
+          <Button type="submit" disabled={indexing}
+            variant="primary"
+            size="sm">
             {indexing ? 'Indexando arquivos…' : 'Iniciar indexação'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>
@@ -144,12 +149,16 @@ export const TextSnippetModal: React.FC<TextSnippetModalProps> = ({
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '4px' }}>
-          <button type="button" onClick={onClose} className="btn btn-ghost btn-sm">
+          <Button type="button" onClick={onClose}
+            variant="ghost"
+            size="sm">
             Cancelar
-          </button>
-          <button type="submit" disabled={indexing} className="btn btn-primary btn-sm">
+          </Button>
+          <Button type="submit" disabled={indexing}
+            variant="primary"
+            size="sm">
             {indexing ? 'Salvando…' : 'Salvar no Vault'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

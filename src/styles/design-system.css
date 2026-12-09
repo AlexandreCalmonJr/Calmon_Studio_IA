@@ -28,16 +28,16 @@
 }
 
 .ds-btn--xs {
-  min-height: 30px;
-  padding: 4px 10px;
+  min-height: 32px;
+  padding: 5px 12px;
   font-size: 0.76rem;
   gap: 5px;
   border-radius: var(--radius-sm);
 }
 
 .ds-btn--sm {
-  min-height: 30px;
-  padding: 5px 11px;
+  min-height: 36px;
+  padding: 7px 14px;
   font-size: 0.79rem;
   gap: 5px;
 }
@@ -48,8 +48,16 @@
   font-size: 0.84rem;
 }
 
+/* Abaixo de 680px o .btn legado cresce para 44px; o tamanho md acompanha.
+   Botões de ícone ficam quadrados (o legado esticava para 44px de altura). */
+@media (max-width: 680px) {
+  .ds-btn--md:not(.ds-btn--icon) {
+    min-height: 44px;
+  }
+}
+
 .ds-btn--lg {
-  min-height: 42px;
+  min-height: 40px;
   padding: 9px 18px;
   font-size: 0.9rem;
 }
@@ -57,19 +65,27 @@
 .ds-btn--icon {
   padding: 0;
   width: 36px;
+  min-width: 36px;
+  border-radius: var(--radius-pill);
 }
 
 .ds-btn--icon.ds-btn--sm {
-  width: 30px;
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
 }
 
 .ds-btn--icon.ds-btn--xs {
   width: 26px;
+  min-width: 26px;
   min-height: 26px;
 }
 
 .ds-btn--icon.ds-btn--lg {
-  width: 42px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-md);
 }
 
 .ds-btn--primary {
@@ -129,6 +145,70 @@
   border-color: var(--danger-color);
 }
 
+.ds-btn--danger-ghost {
+  background: transparent;
+  color: var(--danger-text);
+  border-color: transparent;
+}
+
+.ds-btn--danger-ghost:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  border-color: rgba(239, 68, 68, 0.28);
+}
+
+/* Largura total, igual ao .btn-block legado. */
+.ds-btn--block {
+  width: 100%;
+}
+
+/* Selo de aprovações pendentes do topo: cores do .badge-warning legado. */
+.ds-btn--badge-warning,
+.ds-btn--badge-warning:hover:not(:disabled) {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.ds-btn--success {
+  background: var(--success-soft);
+  color: var(--success-text);
+  border-color: rgba(34, 197, 94, 0.28);
+}
+
+.ds-btn--success:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: var(--success-text);
+}
+
+.ds-btn--success:focus-visible {
+  border-color: #4ade80;
+  box-shadow: var(--focus-ring-accent);
+}
+
+/* Alinhamento e formato, como .btn-start, .btn-between e .btn-pill. */
+.ds-btn--start {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.ds-btn--between {
+  justify-content: space-between;
+}
+
+.ds-btn--pill {
+  border-radius: var(--radius-pill);
+}
+
+.ds-btn svg {
+  flex-shrink: 0;
+}
+
+.ds-btn:active:not(:disabled) {
+  opacity: 0.92;
+}
+
 .ds-btn:disabled {
   opacity: 0.48;
   cursor: not-allowed;
@@ -138,6 +218,13 @@
   outline: 2px solid var(--accent-light);
   outline-offset: 2px;
   box-shadow: var(--focus-ring-accent);
+}
+
+.ds-btn--danger-ghost:focus-visible {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  outline-color: var(--danger-color);
+  box-shadow: var(--focus-ring-danger);
 }
 
 /* ==================== CAMPOS DE FORMULÁRIO ==================== */

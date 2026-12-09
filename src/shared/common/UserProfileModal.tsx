@@ -28,6 +28,7 @@ import {
   normalizeExperienceMode,
 } from '../../services/assistant/core/assistantIdentity';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
+import { Button } from '../../components/ui';
 import {
   getVoiceAutoSpeakPref,
   getWakeWordEnabledPref,
@@ -333,14 +334,15 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           </div>
         </div>
 
-        <button
+        <Button
           type="button"
           onClick={() => previewVoiceGreeting(previewName)}
-          className="btn btn-secondary btn-sm"
+          variant="secondary"
+          size="sm"
         >
           <Volume2 size={14} color="var(--accent-light)" />
           <span>Ouvir prévia</span>
-        </button>
+        </Button>
       </div>
 
       {/* Navegação Limpa em 4 Abas */}
@@ -389,14 +391,16 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 {ASSISTANT_NAME_PRESETS.map((preset) => {
                   const isSelected = previewName === preset.name;
                   return (
-                    <button
+                    <Button
                       key={preset.name}
                       type="button"
                       onClick={() => setProfile((prev) => ({ ...prev, assistantName: preset.name }))}
-                      className={`btn btn-xs ${isSelected ? 'btn-secondary is-active' : 'btn-ghost'}`}
+                      variant={isSelected ? 'secondary' : 'ghost'}
+                      size="xs"
+                      className={isSelected ? 'is-active' : undefined}
                     >
                       {preset.name}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -506,10 +510,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
           {canEditProfile && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
-              <button type="submit" disabled={saving || loadingProfile} className="btn btn-primary btn-sm">
+              <Button type="submit" disabled={saving || loadingProfile}
+                variant="primary"
+                size="sm">
                 <Save size={14} />
                 <span>{saving ? 'Salvando…' : 'Salvar Alterações'}</span>
-              </button>
+              </Button>
             </div>
           )}
         </form>
@@ -635,10 +641,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
           {canEditProfile && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+              <Button type="submit" disabled={saving}
+                variant="primary"
+                size="sm">
                 <Save size={14} />
                 <span>{saving ? 'Salvando…' : 'Salvar Preferências'}</span>
-              </button>
+              </Button>
             </div>
           )}
         </form>
@@ -657,15 +665,16 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   </div>
                 </div>
                 <div className="calmon-setting-row__control">
-                  <button
+                  <Button
                     type="button"
                     onClick={handleBackupDatabase}
                     disabled={backingUp}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     <Database size={14} color="var(--accent-light)" />
                     <span>{backingUp ? 'Gerando Backup...' : 'Fazer Backup'}</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -680,10 +689,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 </div>
               </div>
               <div className="calmon-setting-row__control">
-                <button type="button" onClick={handleExportData} className="btn btn-secondary btn-sm">
+                <Button type="button" onClick={handleExportData}
+                  variant="secondary"
+                  size="sm">
                   <Download size={14} />
                   <span>Exportar JSON</span>
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -698,17 +709,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   </div>
                 </div>
                 <div className="calmon-setting-row__control">
-                  <button
+                  <Button
                     type="button"
                     onClick={() => {
                       onClose();
                       onOpenSetupWizard();
                     }}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     <Sparkles size={14} />
                     <span>Abrir Assistente</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -725,10 +737,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 </div>
               </div>
               <div className="calmon-setting-row__control">
-                <button type="button" onClick={() => setConfirmClearOpen(true)} className="btn btn-danger btn-sm">
+                <Button type="button" onClick={() => setConfirmClearOpen(true)}
+                  variant="danger"
+                  size="sm">
                   <Trash2 size={14} />
                   <span>Limpar Dados</span>
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -747,17 +761,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 </div>
               </div>
               <div className="calmon-setting-row__control">
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     emitAppEvent("calmon:open-android-pairing");
                     onClose();
                   }}
-                  className="btn btn-primary btn-sm"
+                  variant="primary"
+                  size="sm"
                 >
                   <Smartphone size={14} />
                   <span>Conectar Celular</span>
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -771,17 +786,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 </div>
               </div>
               <div className="calmon-setting-row__control">
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     emitAppEvent("calmon:open-access-management");
                     onClose();
                   }}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                 >
                   <ShieldCheck size={14} />
                   <span>Gerenciar Acessos</span>
-                </button>
+                </Button>
               </div>
             </div>
           </div>

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { humanizeLabel } from '../../types';
 import { fetchGitHistory } from '../../services/api/workspace';
+import { Button } from '../../components/ui';
 
 interface GitHistoryEntry {
   hash?: string;
@@ -113,9 +114,10 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
       maxWidth="lg"
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', width: '100%' }}>
-          <button type="button" onClick={onClose} className="btn btn-secondary">
+          <Button type="button" onClick={onClose}
+            variant="secondary">
             Fechar
-          </button>
+          </Button>
         </div>
       }
     >
@@ -142,14 +144,15 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
               <code>{fullPath}</code>
             </div>
           </div>
-          <button
+          <Button
             type="button"
             onClick={onCopyPath}
-            className={`btn btn-xs ${copiedPath ? 'btn-success' : 'btn-ghost'}`}
+            variant={copiedPath ? 'success' : 'ghost'}
+            size="xs"
           >
             {copiedPath ? <Check size={13} /> : <Copy size={13} />}
             <span>{copiedPath ? 'Copiado!' : 'Copiar Caminho'}</span>
-          </button>
+          </Button>
         </div>
 
         {/* Grupo 1: Ambiente de Trabalho & IDE */}
@@ -418,13 +421,16 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
           <div style={{ fontSize: '0.80rem', fontWeight: 700, color: '#f87171', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
             Zona Crítica
           </div>
-          <button
+          <Button
             type="button"
             onClick={() => {
               onConfirmDelete();
               onClose();
             }}
-            className="btn btn-danger btn-lg btn-block btn-start"
+            variant="danger"
+            size="lg"
+            block
+            className="ds-btn--start"
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', whiteSpace: 'normal' }}>
               <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(248, 113, 113, 0.15)', flexShrink: 0 }}>
@@ -439,7 +445,7 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
                 </div>
               </div>
             </div>
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>

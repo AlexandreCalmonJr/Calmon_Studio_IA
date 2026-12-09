@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Copy, Check, Terminal, FileCode } from 'lucide-react';
+import { Button } from '../../components/ui';
 
 interface CodeViewerProps {
   code: string;
@@ -72,15 +73,16 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
           </span>
         </div>
 
-        <button
+        <Button
           type="button"
           onClick={handleCopy}
-          className={`btn btn-xs ${copied ? 'btn-success' : 'btn-ghost'}`}
+          variant={copied ? 'success' : 'ghost'}
+          size="xs"
           title="Copiar código para a área de transferência"
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
           <span>{copied ? 'Copiado!' : 'Copiar'}</span>
-        </button>
+        </Button>
       </div>
 
       {/* Code Body */}

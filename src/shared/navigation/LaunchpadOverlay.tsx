@@ -17,6 +17,7 @@ import {
   type NavigationModuleItem,
 } from '../../services/system/navigationShell';
 import { LaunchpadGlyph, NavIcon } from './NavIcon';
+import { Button } from '../../components/ui';
 
 export interface LaunchpadOverlayProps {
   isOpen: boolean;
@@ -207,10 +208,11 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {onToggleSidebarHidden && (
-              <button
+              <Button
                 type="button"
                 onClick={onToggleSidebarHidden}
-                className={`btn btn-sm ${isSidebarHidden ? 'btn-primary' : 'btn-secondary'}`}
+                variant={isSidebarHidden ? 'primary' : 'secondary'}
+                size="sm"
                 aria-pressed={isSidebarHidden}
                 title={
                   isSidebarHidden
@@ -220,14 +222,15 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
               >
                 {isSidebarHidden ? <Eye size={14} /> : <EyeOff size={14} />}
                 <span>{isSidebarHidden ? 'Mostrar Sidebar' : 'Modo Dock Puro'}</span>
-              </button>
+              </Button>
             )}
 
             {onToggleSimpleMode && (
-              <button
+              <Button
                 type="button"
                 onClick={onToggleSimpleMode}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 title={
                   isSimpleMode
                     ? 'Mudar para Modo Completo (Engenharia)'
@@ -236,18 +239,20 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
               >
                 <SlidersHorizontal size={14} color="var(--accent-light)" />
                 <span>{isSimpleMode ? 'Modo Simples' : 'Modo Completo'}</span>
-              </button>
+              </Button>
             )}
 
-            <button
+            <Button
               type="button"
               onClick={onClose}
-              className="btn btn-ghost btn-icon"
+              variant="ghost"
+              size="sm"
+              className="ds-btn--icon"
               aria-label="Fechar Launchpad"
               title="Fechar Launchpad (Esc)"
             >
               <X size={18} />
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -265,14 +270,16 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
               className="calmon-search-box__input"
             />
             {query && (
-              <button
+              <Button
                 type="button"
                 onClick={() => setQuery('')}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 aria-label="Limpar busca do Launchpad"
               >
                 <X size={13} />
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -443,17 +450,18 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
             <kbd className="calmon-launchpad-kbd">Esc</kbd> para fechar
           </span>
           {!isSimpleMode && (
-            <button
+            <Button
               type="button"
               onClick={() => {
                 onNavigate('store');
                 onClose();
               }}
-              className="btn btn-ghost btn-xs"
+              variant="ghost"
+              size="xs"
             >
               <Store size={13} color="var(--accent-light)" />
               <span>Explorar Loja Unificada</span>
-            </button>
+            </Button>
           )}
         </div>
       </div>

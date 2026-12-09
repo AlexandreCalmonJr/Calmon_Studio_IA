@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal } from '../../shared/common/Modal';
 import { AgentInfo, getAgentLabel, getModelLabel, getToolLabel } from '../../types';
+import { Button } from '../../components/ui';
 import {
   Settings,
   Sparkles,
@@ -39,9 +40,10 @@ export const AgentActionsModal: React.FC<AgentActionsModalProps> = ({
       maxWidth="md"
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', width: '100%' }}>
-          <button type="button" onClick={onClose} className="btn btn-secondary">
+          <Button type="button" onClick={onClose}
+            variant="secondary">
             Fechar
-          </button>
+          </Button>
         </div>
       }
     >

@@ -3,6 +3,7 @@ import { RefreshCw, Star, TrendingUp, Info } from 'lucide-react';
 import { fetchModelQualitySummary } from '../../services/api/system';
 import type { ModelQualitySummary } from '../../services/api/system';
 import { getAgentLabel, getModelLabel } from '../../types';
+import { Button } from '../../components/ui';
 
 export const ModelQualityPanel: React.FC = () => {
   const [rows, setRows] = useState<ModelQualitySummary[]>([]);
@@ -50,10 +51,12 @@ export const ModelQualityPanel: React.FC = () => {
             </p>
           </div>
         </div>
-        <button type="button" onClick={() => void load()} disabled={loading} className="btn btn-ghost btn-sm">
+        <Button type="button" onClick={() => void load()} disabled={loading}
+          variant="ghost"
+          size="sm">
           <RefreshCw size={13} className={loading ? 'spin' : ''} />
           <span>Atualizar</span>
-        </button>
+        </Button>
       </div>
 
       {error && (

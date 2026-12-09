@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { getSeverityLabel } from '../../types';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 const COMPONENT_TEMPLATES = [
   { id: 'navbar', label: 'Barra de Navegação' },
@@ -235,7 +236,7 @@ export const DesignStudioView: React.FC = () => {
 
             {paletteData && (
               <div style={{ marginLeft: 'auto' }}>
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     if (!navigator.clipboard?.writeText) return;
@@ -247,11 +248,12 @@ export const DesignStudioView: React.FC = () => {
                       })
                       .catch(() => setPaletteError('Não foi possível copiar as variáveis CSS.'));
                   }}
-                  className={`btn btn-sm ${copiedCss ? 'btn-success' : 'btn-primary'}`}
+                  variant={copiedCss ? 'success' : 'primary'}
+                  size="sm"
                 >
                   {copiedCss ? <Check size={14} /> : <Copy size={14} />}
                   <span>{copiedCss ? 'Variáveis Copiadas' : 'Copiar Variáveis CSS (:root)'}</span>
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -310,15 +312,16 @@ export const DesignStudioView: React.FC = () => {
               >
                 Cole o código HTML ou JSX para Auditoria de Acessibilidade
               </label>
-              <button
+              <Button
                 type="button"
                 onClick={handleAuditWcag}
                 disabled={wcagLoading}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
               >
                 <Sparkles size={14} />
                 <span>{wcagLoading ? 'Auditando...' : 'Auditar Acessibilidade (WCAG)'}</span>
-              </button>
+              </Button>
             </div>
 
             <textarea
@@ -440,7 +443,7 @@ export const DesignStudioView: React.FC = () => {
             </div>
 
             {componentCode && (
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   if (!navigator.clipboard?.writeText) return;
@@ -452,11 +455,12 @@ export const DesignStudioView: React.FC = () => {
                     })
                     .catch(() => setComponentError('Não foi possível copiar o componente.'));
                 }}
-                className={`btn btn-sm ${copiedComp ? 'btn-success' : 'btn-secondary'}`}
+                variant={copiedComp ? 'success' : 'secondary'}
+                size="sm"
               >
                 {copiedComp ? <Check size={14} /> : <Copy size={14} />}
                 <span>{copiedComp ? 'Copiado' : 'Copiar Componente'}</span>
-              </button>
+              </Button>
             )}
           </div>
 

@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 import {
   addMemoryEntryApi,
   deleteMemoryEntryApi,
@@ -213,14 +214,15 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
               {((indexStats?.db_size_bytes || 0) / 1024).toFixed(1)} KB
             </p>
           </div>
-          <button
+          <Button
             type="button"
             onClick={() => void loadMemoryData(selectedFile)}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
           >
             <RefreshCw size={14} />
             <span>Recarregar do Disco</span>
-          </button>
+          </Button>
         </div>
       </section>
 
@@ -248,15 +250,16 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
               ))}
             </div>
 
-            <button
+            <Button
               type="button"
               disabled={savingMd}
               onClick={() => void handleSaveMarkdown()}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               {savingMd ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
               <span>Salvar e Reindexar</span>
-            </button>
+            </Button>
           </div>
 
           <div className="brain-poly-meta">
@@ -305,14 +308,15 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
                 placeholder="Ex.: SQLite WAL, backup, protocolo..."
                 className="calmon-input"
               />
-              <button
+              <Button
                 type="submit"
                 disabled={searching}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
               >
                 {searching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
                 <span>Buscar</span>
-              </button>
+              </Button>
             </div>
 
             <div className="calmon-segmented" style={{ width: '100%' }}>
@@ -448,14 +452,14 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
               className="calmon-input"
             />
           </div>
-          <button
+          <Button
             type="submit"
             disabled={addingFact}
-            className="btn btn-primary"
+            variant="primary"
           >
             {addingFact ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
             <span>Salvar</span>
-          </button>
+          </Button>
         </form>
 
         {filteredEntries.length === 0 ? (
@@ -488,14 +492,16 @@ export const BrainMemoryPanel: React.FC<BrainMemoryPanelProps> = ({ onMutated })
                     {item.content}
                   </p>
                 </div>
-                <button
+                <Button
                   type="button"
                   aria-label={`Remover fato ${item.title}`}
                   onClick={() => void handleDeleteFact(item.id, item.title)}
-                  className="btn btn-danger-ghost btn-icon-sm"
+                  variant="danger-ghost"
+                  size="xs"
+                  className="ds-btn--icon"
                 >
                   <Trash2 size={14} />
-                </button>
+                </Button>
               </div>
             ))}
           </div>

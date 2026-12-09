@@ -7,6 +7,7 @@ import { useAssistantIdentity } from '../../../context/AssistantIdentityContext'
 import { UnifiedVoiceCatalogPanel } from '../UnifiedVoiceCatalogPanel';
 import { GovernancePrivacyPanel } from '../GovernancePrivacyPanel';
 import { renderSettingToggle, useGeneralSettings } from './settingsUiHelpers';
+import { Button } from '../../../components/ui';
 
 const CompanionHubView = lazy(() =>
   import('../../companion/CompanionHubView').then((m) => ({ default: m.CompanionHubView })),
@@ -362,7 +363,7 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                 </select>
               </div>
 
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   if ('speechSynthesis' in window) {
@@ -381,11 +382,12 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                   }
                 }}
                 disabled={isPlayingVoice}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 <Volume2 size={14} />
                 <span>{isPlayingVoice ? 'Reproduzindo…' : 'Ouvir Demonstração'}</span>
-              </button>
+              </Button>
             </div>
 
             <div className="calmon-setting-row">
@@ -420,11 +422,12 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                 </div>
               </div>
               <div className="calmon-setting-row__control" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                <button
+                <Button
                   type="button"
                   onClick={() => void runThreeStepVoiceCalibration()}
                   disabled={voiceCalibrationStep !== 0}
-                  className={`btn btn-sm ${voiceCalibrationStep !== 0 ? 'btn-primary' : 'btn-secondary'}`}
+                  variant={voiceCalibrationStep !== 0 ? 'primary' : 'secondary'}
+                  size="sm"
                 >
                   <Mic size={14} />
                   <span>
@@ -434,21 +437,23 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                         ? `Recalibrar Voz (3x · ${savedVoiceThreshold}%)`
                         : 'Calibrar Voz (3x)'}
                   </span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={() => void startMicCalibration()}
-                  className={`btn btn-sm ${micCalibrating ? 'btn-primary' : 'btn-ghost'}`}
+                  variant={micCalibrating ? 'primary' : 'ghost'}
+                  size="sm"
                 >
                   <span>{micCalibrating ? 'Parar Medidor' : 'Testar Nível'}</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={runSpeechEngineTest}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                 >
                   <span>Testar Reconhecimento</span>
-                </button>
+                </Button>
               </div>
             </div>
 

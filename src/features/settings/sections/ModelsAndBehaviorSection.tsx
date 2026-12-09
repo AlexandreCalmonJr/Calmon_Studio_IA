@@ -15,6 +15,7 @@ import { KeyVaultManager } from '../../models/KeyVaultManager';
 import { ThirdPartyApiKeysCard } from '../ThirdPartyApiKeysCard';
 import { PythonSidecarCard } from '../PythonSidecarCard';
 import { renderPolicyStatus, renderSettingToggle } from './settingsUiHelpers';
+import { Button } from '../../../components/ui';
 
 const ModelManagerView = lazy(() =>
   import('../../models/ModelManagerView').then((m) => ({ default: m.ModelManagerView })),
@@ -195,14 +196,15 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
                       <code>http://localhost:11434</code> · Modelos locais gerenciados na aba Modelos &amp; Hardware
                     </div>
                   </div>
-                  <button
+                  <Button
                     type="button"
                     onClick={handleTestOllama}
                     disabled={testingOllama}
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                   >
                     {testingOllama ? 'Verificando…' : 'Verificar Runtime'}
-                  </button>
+                  </Button>
                 </div>
               </div>
             </section>
@@ -409,14 +411,15 @@ export const ModelsAndBehaviorSection: React.FC<ModelsAndBehaviorSectionProps> =
 
       {onNavigate && (
         <div>
-          <button
+          <Button
             type="button"
             onClick={() => onNavigate('advisor')}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
           >
             <Cpu size={14} />
             <span>Ver Métricas do Host no Hardware Advisor</span>
-          </button>
+          </Button>
         </div>
       )}
     </>

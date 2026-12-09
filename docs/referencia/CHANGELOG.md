@@ -1,5 +1,59 @@
 # Changelog — Calmon Studio
 
+## Migração de botão concluída + script (2026-12-09)
+
+### Script
+- Novo `scripts/migrate-btn-to-button.mjs`: migra `<button className="btn ...">`
+  para `Button`. Simula por padrão e grava com `--write`. Trata `className`
+  literal e template com um ternário de variante, adiciona `type="submit"` em
+  botão sem `type` dentro de `<form>` e lista os casos fora do padrão.
+
+### Onda 7 — resto do app
+- 558 botões migrados em 92 arquivos: 505 literais pelo script, 49 com ternário
+  de variante e 4 à mão.
+- 12 `<a>`/`<label>` de download e link passaram a usar classes `ds-btn--*`.
+- `src` ficou sem `<button className="btn ...">`.
+
+### Mantido
+- `base.css` mantém `.btn*` porque o `appBuilderEngine` gera HTML de app com
+  `class="btn btn-ghost"`.
+
+### CSS
+- Removidas as regras mortas `button.btn-primary` e `button.btn-sm` do card de
+  entregáveis em `chat.css`.
+
+### Verificação
+- `npm run lint` limpo.
+- Fluxos & Automações e Central de Agentes abertos sem erro de console.
+
+## Design System: Onda Chat e Visão Geral (2026-12-09)
+
+### Botões alinhados ao legado
+- `ds-btn--sm` e `ds-btn--xs` com `36px` e `32px`, iguais ao valor efetivo do
+  `features.css`. O ícone `sm` ficou `32×32` com `min-width`; o `xs`, `26×26`.
+- `ds-btn--lg` com `40px` e ícone `lg` com `44×44`.
+- Variante `success` e utilitários `start`, `between` e `pill` no DS.
+- `:active` com `opacity: 0.92` e `svg` com `flex-shrink: 0`.
+
+### Ondas
+- Chat: 84 botões migrados em 10 arquivos. Restam 6 usos em `<a>` e `<label>`.
+- Visão Geral: 3 botões migrados em `Overview` e `ModelUsageCharts`.
+- Estúdios: 54 botões migrados em 7 arquivos (`studios` e `studio`). Restam 2
+  `<a>` de download no `CreativeMediaStudioView`.
+- Configurações: 51 botões migrados em 15 arquivos. A pasta `settings` ficou
+  sem `.btn`.
+- Central de Operações: 68 botões migrados em 11 arquivos. A pasta `ops` ficou
+  sem `.btn`.
+- Shell do app: 56 botões migrados em 15 arquivos de `src/shared` (topo, rail,
+  dock, launchpad, modais, `CodeViewer` e `DiffViewer`). Resta 1 `<a>` no
+  `UpdateBanner`. Novo `.ds-btn--badge-warning` para o selo de aprovações.
+
+### Verificação
+- `npm run lint` limpo.
+- Paridade medida no navegador em `friendly_light` e `obsidian`.
+- `messageBubble.test.tsx` falha no seletor `.chat-message__bubble--assistant {`,
+  que já faltava antes desta mudança.
+
 ## Design System: Fase 0 + Onda Chat (2026-12-08)
 
 ### Fase 0 — primitivas em arquivos individuais

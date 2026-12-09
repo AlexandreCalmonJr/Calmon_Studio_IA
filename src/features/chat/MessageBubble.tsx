@@ -44,6 +44,7 @@ import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { getDefaultMascotForRole } from '../../services/assistant/core/mascots';
 import { distillToBrain } from '../../services/api/brain';
 import { notify } from '../../shared/common/Toast';
+import { Button, IconButton } from '../../components/ui';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import { getAccountStorageKey } from '../../services/security/accountScope';
@@ -422,24 +423,26 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               <span className="tabular-nums">{message.timestamp}</span>
 
               {typeof window !== 'undefined' && 'speechSynthesis' in window && displayText && (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="xs"
                   onClick={handleToggleSpeech}
-                  className={`btn btn-ghost btn-xs ${isSpeaking ? 'is-active' : ''}`}
+                  className={isSpeaking ? 'is-active' : ''}
                   title={isSpeaking ? 'Parar leitura da resposta' : 'Ouvir resposta em voz alta'}
                 >
                   {isSpeaking ? <VolumeX size={12} /> : <Volume2 size={12} />}
                   <span>{isSpeaking ? 'Parar' : 'Ouvir'}</span>
-                </button>
+                </Button>
               )}
 
               {displayText && displayText.trim().length > 0 && (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="xs"
                   data-testid="save-to-brain-btn"
                   disabled={savingToBrain || savedToBrain}
                   onClick={handleSaveToBrain}
-                  className={`btn btn-ghost btn-xs ${savedToBrain ? 'chat-message__save-action--saved' : ''}`.trim()}
+                  className={savedToBrain ? 'chat-message__save-action--saved' : ''}
                   title="Destilar e salvar esta resposta no Segundo Cérebro"
                 >
                   {savingToBrain ? (
@@ -450,7 +453,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                     <Brain size={12} />
                   )}
                   <span>{savedToBrain ? 'Salvo no Cérebro' : 'Salvar no Cérebro'}</span>
-                </button>
+                </Button>
               )}
             </>
           ) : (
@@ -508,11 +511,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               (task.skills_used && task.skills_used.length > 0) ||
               (task.plan_steps && task.plan_steps.length > 0)) && (
               <div className="chat-message__reasoning">
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="xs"
                   data-testid="toggle-reasoning-btn"
                   onClick={() => setShowReasoning(!showReasoning)}
-                  className="btn btn-ghost btn-xs chat-message__reasoning-toggle"
+                  className="chat-message__reasoning-toggle"
                 >
                   <Brain size={12} color="var(--accent-light)" />
                   <span>{showReasoning ? 'Ocultar raciocínio' : 'Ver raciocínio'}</span>
@@ -527,7 +531,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                     >
                   )}
                   {showReasoning ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                </button>
+                </Button>
 
                 {showReasoning && (
                   <div data-testid="reasoning-drawer" className="chat-message__drawer">
@@ -737,18 +741,18 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                         </span>
                       ) : (
                         [1, 2, 3, 4, 5].map((rating) => (
-                          <button
+                          <Button
                             key={rating}
-                            type="button"
+                            variant="secondary"
+                            size="xs"
                             disabled={feedbackLoadingId === record.id}
                             onClick={() => handleInferenceRating(record.id, rating)}
-                            className="btn btn-secondary btn-xs"
                             title={`Avaliar com ${rating} de 5`}
                             aria-label={`Avaliar ${getModelLabel(record.model_name)} com ${rating} de 5`}
                           >
                             {feedbackLoadingId === record.id ? <Loader2 size={11} className="animate-spin" /> : <Star size={11} />}
                             {rating}
-                          </button>
+                          </Button>
                         ))
                       )}
                     </div>
@@ -778,7 +782,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                         <a
                           href={asset.url}
                           download={`calmon-studio-${asset.id}.png`}
-                          className="btn btn-primary btn-xs"
+                          className="ds-btn ds-btn--primary ds-btn--xs"
                         >
                           <Download size={13} />
                           <span>Baixar Imagem</span>
@@ -816,7 +820,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                         <a
                           href={asset.url}
                           download={`calmon-studio-${asset.id}.mp4`}
-                          className="btn btn-primary btn-xs"
+                          className="ds-btn ds-btn--primary ds-btn--xs"
                         >
                           <Download size={13} />
                           <span>Baixar Vídeo</span>
@@ -835,12 +839,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                       </div>
                     </div>
                     <div className="chat-message__media-item-actions">
-                      <a href={asset.url} download className="btn btn-primary btn-xs">
+                      <a href={asset.url} download className="ds-btn ds-btn--primary ds-btn--xs">
                         <Download size={13} />
                         <span>.XLSX</span>
                       </a>
                       {asset.secondary_url && (
-                        <a href={asset.secondary_url} download className="btn btn-secondary btn-xs">
+                        <a href={asset.secondary_url} download className="ds-btn ds-btn--secondary ds-btn--xs">
                           <Download size={13} />
                           <span>.CSV</span>
                         </a>
@@ -870,8 +874,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={() =>
                   onOpenArtifact({
                     title: task.artifact_payload!.title,
@@ -879,11 +884,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                     studioMode: true,
                   })
                 }
-                className="btn btn-primary btn-sm"
               >
                 <Sparkles size={14} />
                 <span>Abrir & Baixar .{task.artifact_payload.kind.toUpperCase()}</span>
-              </button>
+              </Button>
             </div>
           )}
 
@@ -905,8 +909,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               </div>
 
               <div className="chat-message__project-actions">
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => {
                     onOpenArtifact(
                       artifact || {
@@ -915,21 +920,20 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                       }
                     );
                   }}
-                  className="btn btn-primary btn-sm"
                 >
                   <Globe size={15} />
                   <span>Abrir visualização</span>
-                </button>
+                </Button>
 
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => handleOpenFolder(projectSlug)}
-                  className="btn btn-secondary btn-sm"
                   title="Abre o explorador de arquivos na pasta deste projeto"
                 >
                   <FolderOpen size={15} color="var(--accent-light)" />
                   <span>Abrir pasta</span>
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -971,23 +975,19 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                 className="chat-message__edit-textarea"
               />
               <div className="chat-message__edit-actions">
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="xs"
                   onClick={() => {
                     setEditDraft(message.text);
                     setIsEditing(false);
                   }}
-                  className="btn btn-secondary btn-xs"
                 >
                   Cancelar
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveEdit}
-                  className="btn btn-primary btn-xs"
-                >
+                </Button>
+                <Button variant="primary" size="xs" onClick={handleSaveEdit}>
                   Salvar e reenviar
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -1020,11 +1020,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                 Fontes do projeto:
               </span>
               {citations.map((cit) => (
-                <button
+                <Button
                   key={`${cit.doc_id}-${cit.index}`}
-                  type="button"
+                  variant="secondary"
+                  size="xs"
                   onClick={() => onInspectCitation?.(cit)}
-                  className="btn btn-secondary btn-xs"
                   aria-label={`Inspecionar fonte ${cit.index}: ${cit.title}`}
                   title={cit.excerpt}
                 >
@@ -1034,7 +1034,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   <span style={{ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {cit.title}
                   </span>
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -1088,73 +1088,71 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   fontFamily: 'var(--font-mono)',
                 }}
               >
-                <button
-                  type="button"
+                <IconButton
+                  variant="ghost"
+                  size="xs"
                   disabled={activeSiblingIdx <= 0}
                   onClick={() => onSwitchBranch(siblingIds[activeSiblingIdx - 1])}
-                  className="btn btn-ghost btn-icon-sm"
                   aria-label="Versão anterior da mensagem"
                   title="Versão anterior"
-                >
-                  <ChevronLeft size={12} />
-                </button>
+                  icon={<ChevronLeft size={12} />}
+                />
                 <span className="tabular-nums">
                   {activeSiblingIdx + 1} / {branchCount}
                 </span>
-                <button
-                  type="button"
+                <IconButton
+                  variant="ghost"
+                  size="xs"
                   disabled={activeSiblingIdx >= siblingIds.length - 1}
                   onClick={() => onSwitchBranch(siblingIds[activeSiblingIdx + 1])}
-                  className="btn btn-ghost btn-icon-sm"
                   aria-label="Próxima versão da mensagem"
                   title="Próxima versão"
-                >
-                  <ChevronRight size={12} />
-                </button>
+                  icon={<ChevronRight size={12} />}
+                />
               </div>
             )}
 
             {displayText && displayText.trim().length > 0 && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="xs"
                 onClick={handleCopyMessage}
-                className="btn btn-ghost btn-xs"
                 aria-label={iscalmon ? 'Copiar resposta' : 'Copiar mensagem'}
                 title="Copiar texto completo"
               >
                 {copiedMsg ? <Check size={12} /> : <Copy size={12} />}
                 <span>{copiedMsg ? 'Copiado' : 'Copiar'}</span>
-              </button>
+              </Button>
             )}
 
             {!iscalmon && onEditMessage && typeof messageIndex === 'number' && !isEditing && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="xs"
                 onClick={() => {
                   setEditDraft(message.text);
                   setIsEditing(true);
                 }}
-                className="btn btn-ghost btn-xs"
                 aria-label="Editar mensagem"
                 title="Editar e reenviar em nova ramificação"
               >
                 <Pencil size={12} />
                 <span>Editar</span>
-              </button>
+              </Button>
             )}
 
             {iscalmon && onRegenerate && typeof messageIndex === 'number' && messageIndex > 0 && (
               <>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="xs"
                   onClick={() => onRegenerate(messageIndex)}
-                  className="btn btn-ghost btn-xs"
                   aria-label="Regenerar resposta"
                   title="Gerar outra resposta para o mesmo prompt"
                 >
                   <RotateCw size={12} />
                   <span>Regenerar</span>
-                </button>
+                </Button>
                 {availableModels && availableModels.length > 0 && (
                   <select
                     aria-label="Regenerar resposta com outro modelo"
@@ -1180,16 +1178,16 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
             )}
 
             {iscalmon && onForkConversation && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="xs"
                 onClick={() => onForkConversation(message.id)}
-                className="btn btn-ghost btn-xs"
                 aria-label="Ramificar conversa a partir desta mensagem"
                 title="Criar nova conversa ramificada até este ponto"
               >
                 <GitFork size={12} />
                 <span>Ramificar</span>
-              </button>
+              </Button>
             )}
           </div>
 

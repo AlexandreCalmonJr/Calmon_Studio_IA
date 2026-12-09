@@ -45,6 +45,7 @@ import {
 } from './ProviderConnectionHealthStrip';
 import { ProviderModelSelector } from './ProviderModelSelector';
 import { AgentModelRecommendationsPanel } from './AgentModelRecommendationsPanel';
+import { Button } from '../../components/ui';
 
 interface ProviderDraft {
   apiKey: string;
@@ -604,15 +605,16 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
                 onChange={(e) => updateDraft(item.provider, { apiKey: e.target.value })}
                 style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
               />
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
                 onClick={() => updateDraft(item.provider, { showKey: !draft.showKey })}
                 title={draft.showKey ? 'Ocultar chave' : 'Exibir chave'}
                 aria-label={draft.showKey ? 'Ocultar chave' : 'Exibir chave'}
               >
                 {draft.showKey ? <EyeOff size={14} /> : <Eye size={14} />}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -686,9 +688,10 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-xs"
+              variant="secondary"
+              size="xs"
               disabled={busy !== null && busy !== undefined}
               onClick={() => void handleTest(item)}
               data-testid={`test-provider-${item.provider}`}
@@ -699,11 +702,12 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
                 : hasNewDraftKey
                   ? 'Testar Chave (Ping)'
                   : 'Testar Conexão'}
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
-              className="btn btn-primary btn-xs"
+              variant="primary"
+              size="xs"
               disabled={busy !== null && busy !== undefined}
               onClick={() => void handleSave(item, false)}
               data-testid={`save-provider-${item.provider}`}
@@ -718,43 +722,46 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
                     : item.configured
                       ? 'Atualizar na Sessão'
                       : 'Salvar na Sessão'}
-            </button>
+            </Button>
 
             {item.configured && !item.is_default && (
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
                 disabled={busy !== null && busy !== undefined}
                 onClick={() => void handleSetDefault(item.provider)}
                 data-testid={`default-provider-${item.provider}`}
               >
                 <CheckCircle2 size={13} />
                 {busy === 'default' ? 'Aplicando…' : 'Usar como Padrão'}
-              </button>
+              </Button>
             )}
 
             {item.provider !== 'custom' && (
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
                 onClick={() => updateDraft(item.provider, { showAdvancedUrl: !draft.showAdvancedUrl })}
               >
                 {draft.showAdvancedUrl ? 'Ocultar URL' : 'URL HTTPS'}
-              </button>
+              </Button>
             )}
           </div>
 
           {canRemove && (
-            <button
+            <Button
               type="button"
-              className="btn btn-danger-ghost btn-xs"
+              variant="danger-ghost"
+              size="xs"
               disabled={busy !== null && busy !== undefined}
               onClick={() => void handleDelete(item)}
               data-testid={`delete-provider-${item.provider}`}
             >
               <Trash2 size={13} />
               {busy === 'delete' ? 'Removendo…' : 'Remover'}
-            </button>
+            </Button>
           )}
         </div>
 
@@ -800,16 +807,17 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                 <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Modelos detectados:</span>
                 {ping.modelsDetected.slice(0, 5).map((modelId) => (
-                  <button
+                  <Button
                     key={modelId}
                     type="button"
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                     style={{ fontFamily: 'var(--font-mono)', fontSize: '0.7rem', padding: '2px 7px' }}
                     onClick={() => updateDraft(item.provider, { defaultModel: modelId })}
                     title="Clique para usar este modelo como padrão"
                   >
                     {modelId}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}
@@ -819,14 +827,15 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
                 <span style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
                   A chave não foi salva porque o ping falhou. Corrija a chave ou salve manualmente para uso posterior.
                 </span>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-secondary btn-xs"
+                  variant="secondary"
+                  size="xs"
                   data-testid={`force-save-provider-${item.provider}`}
                   onClick={() => void handleSave(item, true)}
                 >
                   Salvar mesmo assim
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -936,15 +945,16 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
               Validar (ping) antes de salvar
             </label>
 
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-xs"
+              variant="secondary"
+              size="xs"
               onClick={() => void loadKeys()}
               disabled={loading}
             >
               <RefreshCw size={13} />
               {loading ? 'Sincronizando…' : 'Atualizar'}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -994,14 +1004,15 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
               Motor padrão ativo na sessão:{' '}
               <strong>{activeDefaultProvider.name}</strong> (<code>{activeDefaultProvider.default_model}</code>)
             </span>
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-xs"
+              variant="secondary"
+              size="xs"
               onClick={() => void handleSetDefault('none')}
               disabled={Boolean(busyMap['_default_reset'])}
             >
               Voltar para Roteamento Híbrido / Gemini
-            </button>
+            </Button>
           </div>
         )}
 
@@ -1020,9 +1031,10 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
             {primaryProviders.map(renderProviderCard)}
 
             <div style={{ paddingTop: '4px' }}>
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
                 onClick={() => setShowSecondary((v) => !v)}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
               >
@@ -1030,7 +1042,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
                 {showSecondary
                   ? 'Ocultar provedores adicionais'
                   : `Mais provedores compatíveis (${secondaryProviders.length}: Groq, OpenRouter, xAI Grok, Custom)`}
-              </button>
+              </Button>
             </div>
 
             {showSecondary && (

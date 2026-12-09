@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 import {
   addMcpServerApi,
   deleteMcpServerApi,
@@ -178,14 +179,15 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
               {servers.length} servidor(es) registrados · {servers.filter((s) => s.is_approved).length} aprovado(s) · {logs.length} invocação(ões) auditadas
             </p>
           </div>
-          <button
+          <Button
             type="button"
             onClick={() => void loadMcp()}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
           >
             <RefreshCw size={14} />
             <span>Atualizar</span>
-          </button>
+          </Button>
         </div>
       </section>
 
@@ -214,14 +216,15 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
                 </div>
 
                 <div className="brain-poly-actions">
-                  <button
+                  <Button
                     type="button"
                     disabled={busyId === server.id}
                     onClick={() => void handleDiscover(server)}
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                   >
                     Descobrir Ferramentas
-                  </button>
+                  </Button>
                   <button
                     type="button"
                     disabled={busyId === server.id}
@@ -232,15 +235,17 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
                     <span>{server.is_approved ? 'Bloquear' : 'Aprovar'}</span>
                   </button>
                   {!server.is_builtin && (
-                    <button
+                    <Button
                       type="button"
                       aria-label={`Remover servidor MCP ${server.name}`}
                       disabled={busyId === server.id}
                       onClick={() => void handleDelete(server)}
-                      className="btn btn-danger-ghost btn-icon-sm"
+                      variant="danger-ghost"
+                      size="xs"
+                      className="ds-btn--icon"
                     >
                       <Trash2 size={14} />
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -267,15 +272,16 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
                             {tool.description}
                           </div>
                         </div>
-                        <button
+                        <Button
                           type="button"
                           disabled={running}
                           onClick={() => void handleInvoke(server, tool.name, tool.input_hint)}
-                          className="btn btn-secondary btn-xs"
+                          variant="secondary"
+                          size="xs"
                         >
                           {running ? <Loader2 size={12} className="spin" /> : <Play size={12} color="var(--accent-light)" />}
                           <span>Executar</span>
-                        </button>
+                        </Button>
                       </div>
                     );
                   })}
@@ -350,14 +356,15 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
                 />
               </div>
 
-              <button
+              <Button
                 type="submit"
                 disabled={adding}
-                className="btn btn-primary btn-block"
+                variant="primary"
+                block
               >
                 {adding ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
                 <span>Registrar Servidor MCP</span>
-              </button>
+              </Button>
             </form>
           </section>
 

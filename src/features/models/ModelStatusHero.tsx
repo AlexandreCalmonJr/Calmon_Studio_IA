@@ -1,4 +1,5 @@
 import React from 'react';
+import { Button } from '../../components/ui';
 
 interface Props {
   isOnlineActive: boolean;
@@ -117,12 +118,16 @@ export const ModelStatusHero: React.FC<Props> = ({
     </div>
 
     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-      <button className="btn btn-primary btn-sm" type="button" onClick={onOpenWizard}>
+      <Button
+        variant="primary"
+        size="sm" type="button" onClick={onOpenWizard}>
         Configurar modelos
-      </button>
-      <button className="btn btn-secondary btn-sm" type="button" onClick={onRefresh} disabled={loading}>
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm" type="button" onClick={onRefresh} disabled={loading}>
         {loading ? 'A atualizar…' : 'Atualizar estado'}
-      </button>
+      </Button>
     </div>
   </section>
 );

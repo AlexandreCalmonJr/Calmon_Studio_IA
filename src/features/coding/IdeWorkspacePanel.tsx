@@ -26,6 +26,7 @@ import {
   restoreIdeCheckpoint,
 } from '../../services/api';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface SplitDiffRow {
   lineNumber: number;
@@ -328,9 +329,11 @@ export const IdeWorkspacePanel: React.FC = () => {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
             {hasUnsavedManualChanges && (
-              <button type="button" onClick={handleManualSave} disabled={applying} className="btn btn-secondary btn-sm">
+              <Button type="button" onClick={handleManualSave} disabled={applying}
+                variant="secondary"
+                size="sm">
                 <Save size={13} /> {applying ? 'Salvando...' : 'Salvar Checkpoint'}
-              </button>
+              </Button>
             )}
             <span className="tabular-nums" style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
               {draftContent.split('\n').length} linhas
@@ -356,16 +359,17 @@ export const IdeWorkspacePanel: React.FC = () => {
               style={{ ...s.input, flex: 1, padding: '9px 12px' }}
               disabled={proposing || !selectedFile}
             />
-            <button
+            <Button
               type="button"
               onClick={() => void handleProposeDiff()}
               disabled={proposing || !selectedFile}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               style={{ flexShrink: 0 }}
             >
               <GitCompare size={14} />
               {proposing ? 'Gerando Diff...' : 'Gerar Diff com Agente'}
-            </button>
+            </Button>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginRight: '2px' }}>Sugestões:</span>
@@ -400,9 +404,12 @@ export const IdeWorkspacePanel: React.FC = () => {
                 </div>
               </div>
             </div>
-            <button type="button" onClick={() => setProposal(null)} className="btn btn-ghost btn-icon-sm" aria-label="Fechar alerta">
+            <Button type="button" onClick={() => setProposal(null)}
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon" aria-label="Fechar alerta">
               <X size={14} />
-            </button>
+            </Button>
           </div>
         )}
 
@@ -417,12 +424,16 @@ export const IdeWorkspacePanel: React.FC = () => {
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                <button type="button" onClick={() => setProposal(null)} disabled={applying} className="btn btn-secondary btn-sm">
+                <Button type="button" onClick={() => setProposal(null)} disabled={applying}
+                  variant="secondary"
+                  size="sm">
                   <X size={14} /> Recusar
-                </button>
-                <button type="button" onClick={handleAcceptProposal} disabled={applying} className="btn btn-success btn-sm">
+                </Button>
+                <Button type="button" onClick={handleAcceptProposal} disabled={applying}
+                  variant="success"
+                  size="sm">
                   <Check size={14} /> {applying ? 'Aplicando...' : 'Aceitar & Criar Checkpoint'}
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -515,16 +526,17 @@ export const IdeWorkspacePanel: React.FC = () => {
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {chk.agent_name}
                     </span>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => void handleRestoreCheckpoint(chk.id)}
                       disabled={Boolean(restoringId)}
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                       style={{ padding: '4px 9px', fontSize: '0.72rem' }}
                     >
                       <RotateCcw size={12} />
                       {isBusy ? 'Revertendo...' : 'Reverter'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               );

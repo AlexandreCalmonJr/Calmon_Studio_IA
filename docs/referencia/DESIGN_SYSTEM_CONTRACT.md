@@ -71,7 +71,7 @@ Exportadas por `src/components/ui/index.ts`.
 
 | Primitiva | Uso | Classes base |
 | :--- | :--- | :--- |
-| `Button`, `IconButton` | Ações e ícones com rótulo acessível; tamanhos `xs`, `sm`, `md`, `lg` | `ds-btn`, `ds-btn--*` |
+| `Button`, `IconButton` | Ações e ícones com rótulo acessível; variantes `primary`, `secondary`, `outline`, `ghost`, `danger`, `danger-ghost`; tamanhos `xs`, `sm`, `md`, `lg`; prop `block` para largura total | `ds-btn`, `ds-btn--*` |
 | `Input`, `Textarea`, `Select`, `SearchField` | Formulários e busca | `ds-field`, `ds-control`, `ds-search` |
 | `Card`, `CardHeader`, `CardBody`, `CardFooter`, `Panel` | Superfícies e painéis | `ds-card*` |
 | `Badge`, `StatusIndicator` | Estado e categoria | `ds-badge*` |
@@ -138,12 +138,30 @@ Classes específicas de tela são aceitáveis (ex.: `tasks-*`), desde que:
    sem mudança de API pública.
 3. **Piloto (feito):** `/tasks` com 4 modos (Hub, Lista, Quadro, Tabela),
    filtros, paginação, inspetor, delegação e confirmações.
-4. **Onda 1 — Chat (em andamento):** cabeçalho, seletor de modelo compartilhado
-   (`ChatModelMenu`) e compositor parcial. Restam `MessageBubble`,
-   `ArtifactCanvas`, rail de conversas e painéis de execução.
-5. **Ondas seguintes:** Visão Geral → Estúdios → Configurações → Central de
-   Operações.
-6. **Guardrails (feito):** `scripts/lint-design-tokens.mjs` dentro de
+4. **Onda 1 — Chat (concluída em 09/12/2026):** cabeçalho, seletor de modelo
+   compartilhado (`ChatModelMenu`), compositor, `MessageBubble`, `ArtifactCanvas`,
+   rail de conversas, painéis de execução, modais e `MarkdownMessage`.
+5. **Onda 2 — Visão Geral (concluída em 09/12/2026):** 3 botões em `Overview` e
+   `ModelUsageCharts`.
+6. **Onda 3 — Estúdios (concluída em 09/12/2026):** 54 botões em 7 arquivos.
+   Restam 2 `<a>` de download no `CreativeMediaStudioView`.
+7. **Onda 4 — Configurações (concluída em 09/12/2026):** 51 botões em 15
+   arquivos. A pasta `src/features/settings` não tem mais `.btn`.
+8. **Onda 5 — Central de Operações (concluída em 09/12/2026):** 68 botões em
+   11 arquivos. A pasta `src/features/ops` não tem mais `.btn`.
+9. **Onda 6 — Shell do app (concluída em 09/12/2026):** 56 botões em 15
+   arquivos de `src/shared` (`AppTopBar`, `PrimaryRail`, `AgentDock`,
+   `LaunchpadOverlay`, modais e `CodeViewer`/`DiffViewer`). Resta 1 `<a>` no
+   `UpdateBanner`.
+10. **Onda 7 — Resto do app (concluída em 09/12/2026):** 558 botões em 92
+    arquivos, pelo script `scripts/migrate-btn-to-button.mjs` (505 literais, 49
+    com ternário de variante e 4 à mão). Nenhum `<button>` usa `.btn`.
+    Sobram 12 usos em `<a>`, que não viram `<button>`.
+11. **Script de migração (feito):** `node scripts/migrate-btn-to-button.mjs`
+    simula; com `--write` grava. Trata `className` literal e template com um
+    ternário, põe `type="submit"` em botão sem `type` dentro de `<form>` e
+    lista os casos fora do padrão.
+12. **Guardrails (feito):** `scripts/lint-design-tokens.mjs` dentro de
    `npm run lint`. Bloqueia cor literal e estilo inline acima do baseline por
    arquivo. Revisão de PR usa o checklist da seção 7.
 
@@ -177,7 +195,7 @@ Cada onda deve entregar:
   `Alert`, `EmptyState`, `Section`, `Segmented`, `Stat`, `SearchField` e
   `Table*`.
 
-## 9. Resultado da Onda Chat (primeira fatia)
+## 9. Resultado da Onda Chat
 
 - `OpenBotChatHeader.tsx`: **0 estilos inline** e **0 cores literais**; usa
   `Button`/`IconButton` e classes `chat-header__*`.
@@ -196,8 +214,9 @@ Contagem em `src/**/*.tsx`, sem arquivos de teste: **215 arquivos**.
 
 | Medida | Número | Leitura |
 | :--- | ---: | :--- |
-| Arquivos que importam `components/ui` | 9 | O caminho oficial ainda não é o dominante. |
-| `className="btn ..."` | 819 | Legado congelado; migra por ondas. |
+| Arquivos que importam `components/ui` | 20 | O caminho oficial ainda não é o dominante. |
+| `className="btn ..."` | 12 | Só em `<a>` (downloads e links). Nenhum `<button>`. |
+| Template string de `className` com `btn ...` | 0 | Migração de botão concluída. |
 | `style={{` | 4.604 | Baseline do `lint:tokens`. Só pode cair. |
 | Cor literal (hex + `rgb`) | 1.069 | 663 hex e 406 `rgba`. Baseline do `lint:tokens`. |
 | Valores soltos em `px` | 5.707 | Falta escala de tipografia, espaço e breakpoint. |
@@ -220,15 +239,61 @@ Ele registra apenas arquivos com ocorrência. Arquivo novo tem limite zero.
 - `ds-btn--primary` e `ds-btn--secondary` agora seguem o `.btn-primary` e o
   `.btn-secondary` antigos: peso 600 e borda transparente no primary; fundo
   `--bg-tertiary` e hover `--bg-surface` no secondary.
-- `ds-btn--sm` foi alinhado ao `.btn-sm`: `min-height: 30px`, `padding: 5px 11px`,
-  `font-size: 0.79rem` e `gap: 5px`. Os quatro valores batem com o legado.
+- `ds-btn--sm` e `ds-btn--xs` seguem o valor que de fato chega à tela: o
+  `features.css` (importado depois do `base.css`) sobrescreve `.btn-sm` para
+  `min-height: 36px` / `padding: 7px 14px` e `.btn-xs` para `min-height: 32px` /
+  `padding: 5px 12px`. O DS estava menor (30px e 30px) e foi corrigido.
+- `ds-btn--icon` usa `--radius-pill`, como o `.btn-icon` e o `.btn-icon-sm`
+  legados. O tamanho `lg` mantém `--radius-md`, como o `.btn-icon-lg`.
+- `ds-btn--icon.ds-btn--sm` tem `32px × 32px`, igual ao `.btn-icon`; o
+  `xs` tem `26px × 26px`, igual ao `.btn-icon-sm`. Antes o `sm` media
+  `30px × 36px`, fora do quadrado do legado.
+- Os botões de ícone têm `min-width` igual à largura, como o `.btn-icon` e o
+  `.btn-icon-sm`. Sem isso, o flex do cabeçalho do chat comprimia o botão de
+  nova aba de `32px` para `16px`.
+- Abaixo de `680px`, o `.btn` legado cresce para `44px`. `ds-btn--md` de texto
+  acompanha com `44px`; o de ícone fica quadrado, porque o legado esticava o
+  `.btn-icon` para `32px × 44px`.
+- `ds-btn--lg` passou de `42px` para `40px`, igual ao `.btn-lg`. O ícone `lg`
+  passou de `42px` para `44px` e ficou quadrado, igual ao `.btn-icon-lg`.
+- `.ds-btn:active` usa `opacity: 0.92` e `.ds-btn svg` usa `flex-shrink: 0`,
+  como o `.btn` legado.
 - Base do `.ds-btn` igual ao `.btn`: `letter-spacing: -0.005em`, desabilitado com
   `opacity: 0.48` e anel de foco `--accent-light` com `--focus-ring-accent`.
+- `ds-btn--danger-ghost` e `ds-btn--block` criados com os valores do
+  `.btn-danger-ghost` e do `.btn-block` antigos. `Button` aceita `variant="danger-ghost"`
+  e `block`.
+- `MessageBubble.tsx`: os 15 botões passaram a usar `Button`/`IconButton`. Os 4
+  downloads continuam em `<a>` com `.btn`, porque `<a>` não vira `<button>`.
+- Onda Chat concluída: 84 botões migrados em 10 arquivos. `OpenBotConversationRail`
+  (14), `ArtifactCanvas` (14), `AgentRunWorkspacePanel` (8), `PromptLibraryModal`
+  (8), `StudioProjectModal` (6), `ChatProjectModal` (4), `ChatHistoryDrawer`
+  (4), `CompareSplitView` (3), `ChatMaster` (3) e `MarkdownMessage` (1).
+  Restam 6 usos em elementos que não são `<button>`: 4 `<a>` de download no
+  `MessageBubble`, 1 `<a>` no `AgentRunWorkspacePanel` e 1 `<label>` de upload
+  no `StudioProjectModal`.
+- `ds-btn--success` criado com os valores do `.btn-success`. `Button` aceita
+  `variant="success"`; `MarkdownMessage` e o `ArtifactCanvas` usam essa variante
+  quando a cópia ou a aplicação termina.
+- `ds-btn--start`, `ds-btn--between` e `ds-btn--pill` criados com os valores do
+  `.btn-start`, `.btn-between` e `.btn-pill` antigos.
 
 ### Próximos por valor
 
-1. Migrar o `.btn` legado para `Button` (819 usos, por pasta).
-2. Criar tokens de tipografia, espaço e breakpoint.
-3. Dar `aria-live` aos estados assíncronos.
-4. Trocar abas manuais por `Tabs` ou `Segmented`.
-5. Reduzir o CSS legado depois da migração de botão.
+1. Migração de botão concluída: 0 `<button>` com `.btn` em `src`.
+2. CSS legado: `base.css` mantém `.btn*` porque
+   `src/services/studios/appBuilderEngine.ts` gera HTML de app com
+   `class="btn btn-ghost"`. Não remover antes de trocar esse HTML para `ds-btn`.
+3. Regras mortas de `chat.css` removidas
+   (`.chat-message__deliverable-card button.btn-primary` e `button.btn-sm`).
+4. Criar tokens de tipografia, espaço e breakpoint.
+5. Dar `aria-live` aos estados assíncronos.
+6. Trocar abas manuais por `Tabs` ou `Segmented`.
+
+### Pendência conhecida
+
+`src/features/chat/messageBubble.test.tsx` falha no seletor
+`.chat-message__bubble--assistant {`. O `chat.css` só tem
+`.chat-message__bubble--assistant + .calmon-tabular`, e a falha já existia antes
+da onda de botões. Falta decidir se a regra base do balão assistente deve
+voltar ou se o teste deve apontar para o seletor real.

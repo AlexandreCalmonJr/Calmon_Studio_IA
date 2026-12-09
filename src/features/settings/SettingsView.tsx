@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
+import { Button } from '../../components/ui';
 
 const GeneralAndAccountSection = lazy(() =>
   import('./sections/GeneralAndAccountSection').then((m) => ({ default: m.GeneralAndAccountSection })),
@@ -183,15 +184,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               style={{ fontSize: '0.8rem', padding: '5px 0' }}
             />
             {searchTerm && (
-              <button
+              <Button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 aria-label="Limpar busca"
                 style={{ width: '22px', height: '22px', padding: 0 }}
               >
                 <X size={12} />
-              </button>
+              </Button>
             )}
           </div>
         </div>

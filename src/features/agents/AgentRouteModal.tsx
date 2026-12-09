@@ -9,6 +9,7 @@ import {
   setAgentRoute,
 } from '../../api';
 import { KeyVaultItem } from '../../services/api/models';
+import { Button } from '../../components/ui';
 
 interface AgentRouteModalProps {
   isOpen: boolean;
@@ -128,28 +129,32 @@ export const AgentRouteModal: React.FC<AgentRouteModalProps> = ({
       maxWidth="md"
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', gap: '10px', flexWrap: 'wrap' }}>
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             onClick={handleClear}
             disabled={saving || !hasRoute}
           >
             <RotateCcw size={14} />
             <span>Usar perfil global</span>
-          </button>
+          </Button>
           <div style={{ display: 'flex', gap: '10px' }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={onClose}>
               Fechar
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               onClick={handleSave}
               disabled={saving || loading || !selectedKeyId || !model.trim()}
             >
               <KeyRound size={14} />
               <span>{saving ? 'Salvando…' : 'Salvar Rota'}</span>
-            </button>
+            </Button>
           </div>
         </div>
       }

@@ -27,6 +27,7 @@ import { notify } from '../../shared/common/Toast';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { ProjectActionsModal } from './ProjectActionsModal';
 import { humanizeLabel } from '../../types';
+import { Button } from '../../components/ui';
 
 interface ProjectCardProps {
   project: {
@@ -280,16 +281,18 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 >
                   {fullPath}
                 </span>
-                <button
+                <Button
                   type="button"
                   onClick={handleCopyPath}
-                  className={`btn btn-icon-sm ${copiedPath ? 'btn-success' : 'btn-ghost'}`}
+                  variant={copiedPath ? 'success' : 'ghost'}
+                  size="xs"
+                  className="ds-btn--icon"
                   title="Copiar caminho da pasta"
                   aria-label="Copiar caminho da pasta"
                   style={{ width: '24px', height: '24px' }}
                 >
                   {copiedPath ? <Check size={11} /> : <Copy size={11} />}
-                </button>
+                </Button>
                 {project.description && (
                   <span
                     style={{
@@ -309,34 +312,36 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
               onClick={handleOpenFolder}
-              className={`btn btn-xs ${folderOpened ? 'btn-success' : 'btn-secondary'}`}
+              variant={folderOpened ? 'success' : 'secondary'}
+              size="xs"
               title="Abrir pasta no Explorer"
               disabled={openingFolder}
             >
               <FolderOpen size={13} />
               <span>{openingFolder ? 'Abrindo…' : folderOpened ? 'Aberta' : 'Pasta'}</span>
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
               onClick={handleOpenCode}
-              className="btn btn-ghost btn-xs"
+              variant="ghost"
+              size="xs"
               title="Abrir no Visual Studio Code"
               disabled={openingCode}
             >
               <Code2 size={13} />
               <span>VS Code</span>
-            </button>
+            </Button>
 
             {project.has_web_preview && (
               <a
                 href={getProjectPreviewUrl(project.id)}
                 target="_blank"
                 rel="noreferrer"
-                className="btn btn-ghost btn-xs"
+                className="ds-btn ds-btn--ghost ds-btn--xs"
                 title="Visualizar preview web"
               >
                 <Globe size={13} />
@@ -345,50 +350,56 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
             )}
 
             {onSelectForChat && (
-              <button
+              <Button
                 type="button"
                 onClick={() => onSelectForChat(project.id)}
-                className="btn btn-secondary btn-xs is-active"
+                variant="secondary"
+                size="xs"
+                className="is-active"
                 title="Conversar no Chat com este workspace"
               >
                 <MessageSquare size={13} />
                 <span>Chat</span>
-              </button>
+              </Button>
             )}
 
             {onOpenMemory && (
-              <button
+              <Button
                 type="button"
                 onClick={() => onOpenMemory(project.id)}
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 title="Consultar memória e regras do projeto"
               >
                 <BookOpen size={13} />
                 <span>Memória</span>
-              </button>
+              </Button>
             )}
 
-            <button
+            <Button
               type="button"
               onClick={() => setShowActionsModal(true)}
-              className="btn btn-ghost btn-xs"
+              variant="ghost"
+              size="xs"
               title="Mais opções (Git, Docker, ZIP)"
             >
               <Settings size={13} />
               <span>Opções</span>
-            </button>
+            </Button>
 
             {onDeleteProject && (
-              <button
+              <Button
                 type="button"
                 onClick={() => setShowConfirmDelete(true)}
-                className="btn btn-danger-ghost btn-icon-sm"
+                variant="danger-ghost"
+                size="xs"
+                className="ds-btn--icon"
                 title="Excluir workspace"
                 aria-label="Excluir workspace"
                 disabled={deleting}
               >
                 <Trash2 size={13} />
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -444,16 +455,18 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               >
                 {fullPath}
               </span>
-              <button
+              <Button
                 type="button"
                 onClick={handleCopyPath}
-                className={`btn btn-icon-sm ${copiedPath ? 'btn-success' : 'btn-ghost'}`}
+                variant={copiedPath ? 'success' : 'ghost'}
+                size="xs"
+                className="ds-btn--icon"
                 title="Copiar caminho da pasta"
                 aria-label="Copiar caminho da pasta"
                 style={{ width: '24px', height: '24px' }}
               >
                 {copiedPath ? <Check size={11} /> : <Copy size={11} />}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -477,34 +490,36 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
               onClick={handleOpenFolder}
-              className={`btn btn-xs ${folderOpened ? 'btn-success' : 'btn-secondary'}`}
+              variant={folderOpened ? 'success' : 'secondary'}
+              size="xs"
               title="Abrir pasta no Explorer"
               disabled={openingFolder}
             >
               <FolderOpen size={13} />
               <span>{openingFolder ? 'Abrindo…' : folderOpened ? 'Aberta' : 'Pasta'}</span>
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
               onClick={handleOpenCode}
-              className="btn btn-ghost btn-xs"
+              variant="ghost"
+              size="xs"
               title="Abrir no Visual Studio Code"
               disabled={openingCode}
             >
               <Code2 size={13} />
               <span>VS Code</span>
-            </button>
+            </Button>
 
             {project.has_web_preview && (
               <a
                 href={getProjectPreviewUrl(project.id)}
                 target="_blank"
                 rel="noreferrer"
-                className="btn btn-ghost btn-xs"
+                className="ds-btn ds-btn--ghost ds-btn--xs"
                 title="Visualizar preview web"
               >
                 <Globe size={13} />
@@ -513,51 +528,56 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
             )}
 
             {onSelectForChat && (
-              <button
+              <Button
                 type="button"
                 onClick={() => onSelectForChat(project.id)}
-                className="btn btn-secondary btn-xs is-active"
+                variant="secondary"
+                size="xs"
+                className="is-active"
                 title="Conversar no Chat com este workspace"
               >
                 <MessageSquare size={13} />
                 <span>Chat</span>
-              </button>
+              </Button>
             )}
 
             {onOpenMemory && (
-              <button
+              <Button
                 type="button"
                 onClick={() => onOpenMemory(project.id)}
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 title="Consultar memória e regras do projeto"
               >
                 <BookOpen size={13} />
                 <span>Memória</span>
-              </button>
+              </Button>
             )}
 
-            <button
+            <Button
               type="button"
               onClick={() => setShowActionsModal(true)}
-              className="btn btn-ghost btn-xs"
+              variant="ghost"
+              size="xs"
               title="Mais opções (Git, Docker, ZIP)"
             >
               <Settings size={13} />
               <span>Opções</span>
-            </button>
+            </Button>
           </div>
 
           {onDeleteProject && (
-            <button
+            <Button
               type="button"
               onClick={() => setShowConfirmDelete(true)}
-              className="btn btn-danger-ghost btn-xs"
+              variant="danger-ghost"
+              size="xs"
               title="Excluir workspace"
               disabled={deleting}
             >
               <Trash2 size={13} />
               <span>{deleting ? '…' : 'Excluir'}</span>
-            </button>
+            </Button>
           )}
         </div>
       </div>

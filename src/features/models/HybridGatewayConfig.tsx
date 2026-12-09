@@ -1,5 +1,6 @@
 import React from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import { Button } from '../../components/ui';
 
 export interface ProviderCard {
   id: string;
@@ -157,10 +158,12 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
               autoComplete="new-password"
               placeholder="Cole a chave do provedor"
             />
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onToggleShowKey}>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={onToggleShowKey}>
               {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
               <span>{showKey ? 'Ocultar' : 'Mostrar'}</span>
-            </button>
+            </Button>
           </div>
         </div>
       ) : credentialNote ? (
@@ -227,12 +230,16 @@ export const HybridGatewayConfig: React.FC<Props> = (props) => {
       )}
 
       <footer style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap', paddingTop: '4px' }}>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={testLoading} onClick={onTestConnection}>
+        <Button type="button"
+          variant="secondary"
+          size="sm" disabled={testLoading} onClick={onTestConnection}>
           {testLoading ? 'A testar…' : 'Testar ligação'}
-        </button>
-        <button type="submit" className="btn btn-primary btn-sm" disabled={saveLoading}>
+        </Button>
+        <Button type="submit"
+          variant="primary"
+          size="sm" disabled={saveLoading}>
           {saveLoading ? 'A guardar…' : 'Guardar configuração'}
-        </button>
+        </Button>
       </footer>
     </form>
   );

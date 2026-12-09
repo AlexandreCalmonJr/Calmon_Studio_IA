@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AlertCircle, FolderSearch } from 'lucide-react';
 import { Modal } from '../../shared/common/Modal';
 import { importExternalFolder } from '../../api';
+import { Button } from '../../components/ui';
 
 interface ImportFolderModalProps {
   isOpen: boolean;
@@ -90,22 +91,24 @@ export const ImportFolderModal: React.FC<ImportFolderModalProps> = ({
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
-          <button
+          <Button
             type="button"
             onClick={onClose}
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
             disabled={importing}
           >
             Cancelar
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={importing || !importPath.trim()}
           >
             <FolderSearch size={14} />
             <span>{importing ? 'Escaneando Pasta…' : 'Anexar e Escanear'}</span>
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

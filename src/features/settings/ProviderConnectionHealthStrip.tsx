@@ -13,6 +13,7 @@ import {
   summarizeProvidersHealth,
 } from '../../services/providers/providerHealthMetrics';
 import { ProviderPingRecord } from '../../services/providers/providerPingValidation';
+import { Button } from '../../components/ui';
 
 interface SignalBarsProps {
   bars: 0 | 1 | 2 | 3 | 4;
@@ -303,9 +304,10 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
           </div>
         </div>
 
-        <button
+        <Button
           type="button"
-          className="btn btn-secondary btn-xs"
+          variant="secondary"
+          size="xs"
           onClick={onProbeAll}
           disabled={probingAll || rows.length === 0}
           data-testid="probe-all-providers-health"
@@ -313,7 +315,7 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
         >
           <RefreshCw size={13} className={probingAll ? 'spin' : ''} />
           <span>{probingAll ? 'Medindo latência…' : 'Medir Todos'}</span>
-        </button>
+        </Button>
       </div>
 
       {rows.length === 0 ? (
@@ -386,9 +388,10 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
                   <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                     {formatRelativeCheckTime(row.testedAt)}
                   </span>
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                     disabled={rowBusy}
                     onClick={() => {
                       if (row.externalItem) {
@@ -403,7 +406,7 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
                   >
                     <Wifi size={12} />
                     <span>{rowBusy ? '…' : 'Ping'}</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             );

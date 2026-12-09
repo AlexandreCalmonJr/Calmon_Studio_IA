@@ -12,6 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import { Activity, BarChart3, Coins, RefreshCw } from 'lucide-react';
+import { Button } from '../../components/ui';
 import {
   OverviewTelemetryResponse,
   fetchOverviewTelemetry,
@@ -204,15 +205,16 @@ export const ModelUsageCharts: React.FC = () => {
           </p>
         </div>
 
-        <button
+        <Button
           type="button"
           onClick={() => void loadTelemetry()}
           disabled={loading}
-          className="btn btn-secondary btn-sm"
+          variant="secondary"
+          size="sm"
         >
           <RefreshCw size={13} className={loading ? 'spin' : undefined} />
           <span>{loading ? 'Atualizando…' : 'Atualizar métricas'}</span>
-        </button>
+        </Button>
       </div>
 
       {error && (

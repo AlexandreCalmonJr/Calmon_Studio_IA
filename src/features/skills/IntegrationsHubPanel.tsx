@@ -33,6 +33,7 @@ import { PageHeader } from '../../shared/layout/PageHeader';
 import { Modal } from '../../shared/common/Modal';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 const AGENT_ACCESS_LIST = [
   { role: '*', label: 'Todos os agentes' },
@@ -341,15 +342,17 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               <Plus size={14} />
               <span>Novo Context Set</span>
             </button>
-            <button
+            <Button
               type="button"
               onClick={loadHub}
-              className="btn btn-ghost btn-icon"
+              variant="ghost"
+              size="sm"
+              className="ds-btn--icon"
               aria-label="Atualizar integrações"
               title="Atualizar integrações"
             >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
-            </button>
+            </Button>
           </div>
         }
       />
@@ -432,26 +435,28 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
               disabled={githubInspecting}
               onClick={handleInspectGitHub}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               style={{ whiteSpace: 'nowrap' }}
             >
               <Search size={13} />
               <span>{githubInspecting ? 'Inspecionando...' : 'Inspecionar Repo'}</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               disabled={githubImporting}
               onClick={() => handleImportGitHubSkill()}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               style={{ whiteSpace: 'nowrap' }}
             >
               <Download size={13} />
               <span>{githubImporting ? 'Importando...' : 'Importar SKILL.md'}</span>
-            </button>
+            </Button>
           </div>
 
           {githubInspection && (
@@ -495,18 +500,19 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                       .map((s: any) => {
                         const isSelected = githubSkillInput.trim().toLowerCase() === String(s.name).toLowerCase();
                         return (
-                          <button
+                          <Button
                             key={s.path}
                             type="button"
                             onClick={() => setGithubSkillInput(s.name)}
-                            className={`btn btn-xs ${isSelected ? 'btn-primary' : 'btn-ghost'}`}
+                            variant={isSelected ? 'primary' : 'ghost'}
+                            size="xs"
                             style={{
                               border: isSelected ? '1px solid var(--border-accent)' : '1px solid var(--border-subtle)',
                               fontSize: '0.7rem',
                             }}
                           >
                             {s.name}
-                          </button>
+                          </Button>
                         );
                       })}
                   </div>
@@ -526,12 +532,13 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                     githubConnector.allowed_agents.includes('*') ||
                     githubConnector.allowed_agents.includes(ag.role);
                   return (
-                    <button
+                    <Button
                       key={ag.role}
                       type="button"
                       disabled={savingProvider === 'github'}
                       onClick={() => handleToggleConnectorAgent(githubConnector, ag.role)}
-                      className={`btn btn-xs ${enabled ? 'btn-secondary' : 'btn-ghost'}`}
+                      variant={enabled ? 'secondary' : 'ghost'}
+                      size="xs"
                       style={{
                         border: enabled ? '1px solid var(--border-accent)' : '1px solid var(--border-subtle)',
                         color: enabled ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -539,7 +546,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                     >
                       {enabled && <Check size={11} color="var(--accent-color)" />}
                       <span>{ag.label.split(' ')[0]}</span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -602,17 +609,18 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
           </div>
 
           <div>
-            <button
+            <Button
               type="button"
               data-testid="sync-figma-btn"
               disabled={figmaSyncing}
               onClick={handleSyncFigma}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               style={{ whiteSpace: 'nowrap' }}
             >
               <Layers size={13} />
               <span>{figmaSyncing ? 'Sincronizando...' : 'Sincronizar Tokens'}</span>
-            </button>
+            </Button>
           </div>
 
           {figmaPack && (
@@ -665,12 +673,13 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                     figmaConnector.allowed_agents.includes('*') ||
                     figmaConnector.allowed_agents.includes(ag.role);
                   return (
-                    <button
+                    <Button
                       key={ag.role}
                       type="button"
                       disabled={savingProvider === 'figma'}
                       onClick={() => handleToggleConnectorAgent(figmaConnector, ag.role)}
-                      className={`btn btn-xs ${enabled ? 'btn-secondary' : 'btn-ghost'}`}
+                      variant={enabled ? 'secondary' : 'ghost'}
+                      size="xs"
                       style={{
                         border: enabled ? '1px solid var(--border-accent)' : '1px solid var(--border-subtle)',
                         color: enabled ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -678,7 +687,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                     >
                       {enabled && <Check size={11} color="var(--accent-color)" />}
                       <span>{ag.label.split(' ')[0]}</span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -712,16 +721,17 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               </div>
             </div>
 
-            <button
+            <Button
               type="button"
               role="switch"
               aria-checked={Boolean(hfConnector?.connected)}
               disabled={savingProvider === 'huggingface'}
               onClick={handleToggleHuggingFace}
-              className={`btn btn-xs ${hfConnector?.connected ? 'btn-secondary' : 'btn-primary'}`}
+              variant={hfConnector?.connected ? 'secondary' : 'primary'}
+              size="xs"
             >
               {hfConnector?.connected ? 'Desconectar' : 'Conectar'}
-            </button>
+            </Button>
           </div>
 
           <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
@@ -754,12 +764,13 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                       ? ag.role === '*'
                       : hfConnector.allowed_agents.includes(ag.role);
                   return (
-                    <button
+                    <Button
                       key={ag.role}
                       type="button"
                       disabled={savingProvider === 'huggingface'}
                       onClick={() => handleToggleConnectorAgent(hfConnector, ag.role)}
-                      className={`btn btn-xs ${enabled ? 'btn-secondary' : 'btn-ghost'}`}
+                      variant={enabled ? 'secondary' : 'ghost'}
+                      size="xs"
                       style={{
                         border: enabled ? '1px solid var(--border-accent)' : '1px solid var(--border-subtle)',
                         color: enabled ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -767,7 +778,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                     >
                       {enabled && <Check size={11} color="var(--accent-color)" />}
                       <span>{ag.label.split(' ')[0]}</span>
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -846,16 +857,17 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                     </p>
                   </div>
 
-                  <button
+                  <Button
                     type="button"
                     onClick={() => setPendingDeleteCs(cs)}
-                    className="btn btn-ghost btn-xs"
+                    variant="ghost"
+                    size="xs"
                     style={{ color: 'var(--danger-text)' }}
                     aria-label={`Remover Context Set '${cs.name}'`}
                   >
                     <Trash2 size={13} />
                     <span>Remover</span>
-                  </button>
+                  </Button>
                 </div>
 
                 {/* Granular per-agent permissions */}
@@ -871,12 +883,13 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                         ? cs.allowed_agents.includes('*')
                         : !cs.allowed_agents.includes('*') && cs.allowed_agents.includes(ag.role);
                     return (
-                      <button
+                      <Button
                         key={ag.role}
                         type="button"
                         onClick={() => handleToggleContextSetAgent(cs, ag.role)}
                         aria-pressed={active}
-                        className={`btn btn-xs ${active ? 'btn-secondary' : 'btn-ghost'}`}
+                        variant={active ? 'secondary' : 'ghost'}
+                        size="xs"
                         style={{
                           border: active ? '1px solid var(--border-accent)' : '1px solid var(--border-subtle)',
                           color: active ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -884,7 +897,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                       >
                         {active && <Check size={11} color="var(--accent-color)" />}
                         <span>{ag.label}</span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -904,13 +917,17 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
         maxWidth="md"
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-            <button type="button" onClick={() => setShowContextModal(false)} className="btn btn-secondary btn-sm">
+            <Button type="button" onClick={() => setShowContextModal(false)}
+              variant="secondary"
+              size="sm">
               Cancelar
-            </button>
-            <button type="submit" form="create-context-set-form" disabled={csSaving} className="btn btn-primary btn-sm">
+            </Button>
+            <Button type="submit" form="create-context-set-form" disabled={csSaving}
+              variant="primary"
+              size="sm">
               <Check size={14} />
               <span>{csSaving ? 'Salvando...' : 'Criar Context Set'}</span>
-            </button>
+            </Button>
           </div>
         }
       >
@@ -999,7 +1016,7 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
               {AGENT_ACCESS_LIST.map((ag) => {
                 const selected = csAllowedAgents.includes(ag.role);
                 return (
-                  <button
+                  <Button
                     key={ag.role}
                     type="button"
                     onClick={() => {
@@ -1014,10 +1031,11 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
                         );
                       }
                     }}
-                    className={`btn btn-xs ${selected ? 'btn-primary' : 'btn-secondary'}`}
+                    variant={selected ? 'primary' : 'secondary'}
+                    size="xs"
                   >
                     {ag.label}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
