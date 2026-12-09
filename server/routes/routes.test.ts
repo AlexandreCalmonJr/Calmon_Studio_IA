@@ -302,6 +302,27 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       assert.equal(meJson.username, 'admin');
     });
 
+    await t.test('3g. Detecção de provedor por chave', async () => {
+      const res = await fetch(`${baseUrl}/models/detect-provider`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ api_key: 'sk-ant-api03-test' }),
+      });
+      assert.equal(res.status, 200);
+      const json = await res.json();
+      assert.equal(json.provider, 'anthropic');
+      assert.equal(json.detected, true);
+
+      const unknownRes = await fetch(`${baseUrl}/models/detect-provider`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ api_key: 'foo-bar' }),
+      });
+      assert.equal(unknownRes.status, 200);
+      const unknownJson = await unknownRes.json();
+      assert.equal(unknownJson.detected, false);
+    });
+
     await t.test('4. Todos os 15 módulos de rotas respondem corretamente para sessão autenticada', async () => {
       // 1. Auth Router
       const meRes = await fetch(`${baseUrl}/auth/me`, { headers: authHeaders });
