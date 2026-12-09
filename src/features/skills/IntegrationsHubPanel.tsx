@@ -333,15 +333,16 @@ export const IntegrationsHubPanel: React.FC<IntegrationsHubPanelProps> = ({
         ]}
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
+            <Button
               type="button"
               onClick={() => setShowContextModal(true)}
-              className={embedded ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}
+              variant={embedded ? 'secondary' : 'primary'}
+              size="sm"
               style={{ whiteSpace: 'nowrap' }}
             >
               <Plus size={14} />
               <span>Novo Context Set</span>
-            </button>
+            </Button>
             <Button
               type="button"
               onClick={loadHub}

@@ -49,6 +49,9 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
   const [enabledModels, setEnabledModels] = useState<string[]>([]);
   const [probeMessage, setProbeMessage] = useState<string | null>(null);
   const [agentAssignments, setAgentAssignments] = useState<Array<{ role: string; model: string }>>([]);
+  const [securityMethod, setSecurityMethod] = useState<'none' | 'password' | 'biometric' | 'face'>('none');
+  const [securityPassword, setSecurityPassword] = useState('');
+  const [securityFallbackPassword, setSecurityFallbackPassword] = useState('');
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -146,6 +149,33 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
           }
         }
         setCloudApiKey('');
+      }
+      if (securityMethod !== 'none') {
+        let body: Record<string, unknown> = { method: securityMethod };
+        if (securityMethod === 'password') {
+          body.password = securityPassword;
+        }
+        if (securityMethod === 'biometric' || securityMethod === 'face') {
+          try {
+            const { registerBiometric } = await import('../../services/security/localSecurity');
+            const reg = await registerBiometric();
+            body.credentialId = reg.credentialId;
+            body.publicKey = reg.publicKey;
+            if (securityFallbackPassword) body.password = securityFallbackPassword;
+          } catch (e: any) {
+            throw new Error(e?.message || 'Falha no registro biométrico.');
+          }
+        }
+        const secRes = await fetch(`${API_BASE}/auth/local-security/setup`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!secRes.ok) {
+          const d = await secRes.json().catch(() => ({}));
+          throw new Error(d.detail || 'Falha ao configurar segurança local.');
+        }
       }
       const response = await fetch(`${API_BASE}/system/onboarding/complete`, { method: 'POST', credentials: 'include' });
       if (!response.ok) throw new Error('O servidor não confirmou a conclusão da configuração.');
@@ -636,6 +666,40 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                     Agentes disponíveis no servidor
                   </span>
                 </div>
+              </div>
+
+              <div>
+                <label>
+                  Segurança local (opcional)
+                  <select
+                    value={securityMethod}
+                    onChange={(e) => setSecurityMethod(e.target.value as any)}
+                    className="calmon-select"
+                  >
+                    <option value="none">Nenhuma (padrão)</option>
+                    <option value="password">Senha / PIN</option>
+                    <option value="biometric">Biometria</option>
+                    <option value="face">Facial</option>
+                  </select>
+                </label>
+                {securityMethod === 'password' && (
+                  <input
+                    type="password"
+                    value={securityPassword}
+                    onChange={(e) => setSecurityPassword(e.target.value)}
+                    placeholder="Senha ou PIN (mín. 4 caracteres)"
+                    className="calmon-input"
+                  />
+                )}
+                {(securityMethod === 'biometric' || securityMethod === 'face') && (
+                  <input
+                    type="password"
+                    value={securityFallbackPassword}
+                    onChange={(e) => setSecurityFallbackPassword(e.target.value)}
+                    placeholder="Senha de fallback (opcional, mín. 4 caracteres)"
+                    className="calmon-input"
+                  />
+                )}
               </div>
             </div>
           )}

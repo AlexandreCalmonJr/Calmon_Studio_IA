@@ -1,0 +1,242 @@
+{
+  "specialized_assistant_intents": [
+    {
+      "category": "Trader e Economia",
+      "intents": [
+        {
+          "name": "check_market_price",
+          "description": "Consultar cotação atual, variação percentual ou histórico de preços de ativos financeiros (ações, índices, ETFs, criptomoedas, commodities, pares de moedas).",
+          "slots": ["asset", "market", "timeframe", "currency"],
+          "examples": [
+            "Qual é a cotação atual do BTC e do S&P 500?",
+            "Quanto variou o par EUR/USD hoje?"
+          ]
+        },
+        {
+          "name": "analyze_chart_or_setup",
+          "description": "Analisar indicadores técnicos, tendências, suportes/resistências, volumes ou cenários de trading para um ativo.",
+          "slots": ["asset", "timeframe", "indicators", "style"],
+          "examples": [
+            "Analisa a tendência do ETH no gráfico de 4 horas com RSI e médias móveis.",
+            "Quais são os níveis de suporte e resistência do ouro hoje?"
+          ]
+        },
+        {
+          "name": "calculate_position_size",
+          "description": "Calcular tamanho de posição, risco por operação, alavancagem, stop loss, take profit ou relação risco/retorno.",
+          "slots": ["account_balance", "risk_percent", "entry_price", "stop_loss", "take_profit", "leverage"],
+          "examples": [
+            "Calcula o tamanho da posição para arriscar 1,5% numa conta de 2.000 euros com stop de 40 ticks.",
+            "Qual é a relação risco/retorno desta entrada?"
+          ]
+        },
+        {
+          "name": "set_price_alert",
+          "description": "Criar, listar ou remover alertas de preço, variação ou indicador técnico para um ativo.",
+          "slots": ["asset", "condition", "target_value", "action"],
+          "examples": [
+            "Avise-me quando o Bitcoin passar dos 95.000 dólares.",
+            "Remove o alerta de preço da NVIDIA."
+          ]
+        },
+        {
+          "name": "check_economic_calendar",
+          "description": "Consultar eventos macroeconómicos, divulgação de dados (inflação, juros, emprego, PIB) e decisões de bancos centrais.",
+          "slots": ["country_or_region", "event_name", "impact_level", "timeframe"],
+          "examples": [
+            "Quais são os dados económicos de alto impacto previstos para hoje?",
+            "Quando sai a próxima decisão de taxa de juro?"
+          ]
+        },
+        {
+          "name": "track_portfolio",
+          "description": "Consultar desempenho, alocação, lucro/prejuízo não realizado ou registar operações/ordens no portfólio.",
+          "slots": ["action", "asset", "quantity", "price", "timeframe"],
+          "examples": [
+            "Qual é o desempenho da minha carteira este mês?",
+            "Regista a compra de 10 unidades do ETF com preço médio de 82 euros."
+          ]
+        },
+        {
+          "name": "explain_macro_or_market_event",
+          "description": "Explicar movimentos de mercado, políticas monetárias, liquidez, fluxo de capital ou termos financeiros e de trading.",
+          "slots": ["topic", "asset_class", "depth"],
+          "examples": [
+            "Como a subida das taxas de juro afeta os ativos de risco?",
+            "Explica a diferença entre liquidez e volatilidade num livro de ofertas."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Saúde",
+      "intents": [
+        {
+          "name": "log_symptom_or_vital",
+          "description": "Registar sintomas, dor, febre, pressão arterial, glicemia, frequência cardíaca ou exames.",
+          "slots": ["metric_or_symptom", "value", "unit", "severity", "datetime", "notes"],
+          "examples": [
+            "Regista uma dor de cabeça leve agora à tarde.",
+            "Anota que a minha pressão arterial ficou em 12 por 8."
+          ]
+        },
+        {
+          "name": "query_health_history",
+          "description": "Consultar registos anteriores de sintomas, sinais vitais, consultas, vacinas ou medicamentos.",
+          "slots": ["record_type", "timeframe", "filter"],
+          "examples": [
+            "Quando foi a minha última consulta médica?",
+            "Mostra os registos de sono e sintomas da última semana."
+          ]
+        },
+        {
+          "name": "manage_health_appointment",
+          "description": "Agendar, consultar, remarcar ou cancelar consultas médicas, exames ou retornos.",
+          "slots": ["action", "specialty", "doctor_or_clinic", "datetime", "notes"],
+          "examples": [
+            "Marca um lembrete para a consulta de clínica geral na terça às 9h30.",
+            "Quais consultas tenho agendadas este mês?"
+          ]
+        },
+        {
+          "name": "general_health_info",
+          "description": "Buscar informações educativas gerais sobre saúde, prevenção, exames ou cuidados básicos (com orientação para avaliação profissional).",
+          "slots": ["topic", "audience", "context"],
+          "examples": [
+            "Quais são os cuidados básicos para prevenir fadiga ocular em longas horas no computador?"
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Bem-Estar",
+      "intents": [
+        {
+          "name": "log_mood_and_energy",
+          "description": "Registar humor, nível de energia, estresse, cansaço ou motivação ao longo do dia.",
+          "slots": ["mood", "energy_level", "stress_level", "datetime", "context"],
+          "examples": [
+            "Regista que estou com energia moderada e um pouco cansado hoje.",
+            "Anota nível de estresse alto após o trabalho."
+          ]
+        },
+        {
+          "name": "start_wellbeing_exercise",
+          "description": "Iniciar ou guiar pausas ativas, respiração, alongamento, relaxamento ou higiene do sono.",
+          "slots": ["exercise_type", "duration", "focus_area", "action"],
+          "examples": [
+            "Guia um exercício de respiração de 3 minutos para relaxar.",
+            "Inicia uma pausa de alongamento para pescoço e costas."
+          ]
+        },
+        {
+          "name": "suggest_wind_down_routine",
+          "description": "Sugerir ou iniciar rotinas de descanso, recuperação mental ou desconexão de telas.",
+          "slots": ["goal", "available_time", "environment"],
+          "examples": [
+            "Sugere uma rotina de 20 minutos para desacelerar antes de dormir."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Localização",
+      "intents": [
+        {
+          "name": "get_current_location",
+          "description": "Consultar a localização atual, endereço aproximado, zona ou contexto geográfico imediato.",
+          "slots": ["detail_level", "include_coordinates"],
+          "examples": [
+            "Onde estou agora?",
+            "Qual é a freguesia ou zona onde me encontro?"
+          ]
+        },
+        {
+          "name": "save_place",
+          "description": "Guardar, renomear, atualizar ou apagar locais favoritos ou frequentes (casa, trabalho, estação, ginásio).",
+          "slots": ["action", "label", "address_or_coords", "category"],
+          "examples": [
+            "Guarda este local como Casa.",
+            "Atualiza o endereço do trabalho."
+          ]
+        },
+        {
+          "name": "set_location_reminder",
+          "description": "Criar ou gerir lembretes condicionados à chegada ou saída de um local específico.",
+          "slots": ["task", "place", "trigger_type", "action"],
+          "examples": [
+            "Lembra-me de comprar pão quando passar pelo supermercado.",
+            "Avisa-me quando eu sair de casa."
+          ]
+        },
+        {
+          "name": "check_distance_and_eta",
+          "description": "Calcular distância, tempo estimado de chegada ou proximidade entre o ponto atual e um destino ou contacto.",
+          "slots": ["origin", "destination", "transport_mode"],
+          "examples": [
+            "A que distância estou da estação mais próxima?",
+            "Quanto tempo falta para chegar ao destino?"
+          ]
+        },
+        {
+          "name": "share_location",
+          "description": "Partilhar localização atual ou previsão de chegada com um contacto ou canal autorizado.",
+          "slots": ["recipient", "duration", "include_eta", "platform"],
+          "examples": [
+            "Partilha a minha localização atual por 1 hora.",
+            "Envia a minha previsão de chegada."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Estudos",
+      "intents": [
+        {
+          "name": "plan_study_schedule",
+          "description": "Criar, ajustar ou consultar um plano de estudos com tópicos, metas, prazos e carga horária.",
+          "slots": ["subjects_or_topics", "timeframe", "daily_hours", "goal", "action"],
+          "examples": [
+            "Monta um cronograma de estudos para a semana dividindo redes, banco de dados e programação.",
+            "Ajusta o meu plano de estudos de hoje para 1 hora."
+          ]
+        },
+        {
+          "name": "log_study_session",
+          "description": "Registar tempo estudado, conteúdo concluído, exercícios feitos ou progresso por disciplina/tópico.",
+          "slots": ["subject", "topic", "duration", "questions_solved", "notes", "date"],
+          "examples": [
+            "Regista 50 minutos de estudo em SQL e modelagem relacional.",
+            "Anota que terminei o capítulo 4 do livro hoje."
+          ]
+        },
+        {
+          "name": "quiz_me",
+          "description": "Aplicar perguntas, testes rápidos, problemas práticos ou avaliação ativa sobre um tema de estudo.",
+          "slots": ["topic", "question_count", "difficulty", "question_type", "answer_input"],
+          "examples": [
+            "Faz 3 perguntas práticas sobre Docker e redes de containers.",
+            "Aplica um mini-teste sobre estruturas de dados."
+          ]
+        },
+        {
+          "name": "review_spaced_repetition",
+          "description": "Iniciar ou gerir revisão espaçada de conteúdos, termos ou conceitos pendentes de fixação.",
+          "slots": ["deck_or_topic", "count", "rating", "action"],
+          "examples": [
+            "O que eu preciso revisar hoje na repetição espaçada?",
+            "Marca este conceito como difícil para revisar mais cedo."
+          ]
+        },
+        {
+          "name": "build_study_guide",
+          "description": "Gerar resumo estruturado, mapa mental em texto, glossário ou ficha de revisão para prova/entrevista.",
+          "slots": ["topic", "format", "focus_points", "length"],
+          "examples": [
+            "Cria um guia de revisão com os pontos essenciais de HTTP, REST e autenticação."
+          ]
+        }
+      ]
+    }
+  ]
+}

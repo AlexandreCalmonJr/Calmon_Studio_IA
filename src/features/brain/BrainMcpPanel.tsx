@@ -225,15 +225,16 @@ export const BrainMcpPanel: React.FC<BrainMcpPanelProps> = ({ onMutated }) => {
                   >
                     Descobrir Ferramentas
                   </Button>
-                  <button
+                  <Button
                     type="button"
                     disabled={busyId === server.id}
                     onClick={() => void handleToggleApproval(server)}
-                    className={server.is_approved ? 'btn btn-secondary btn-xs' : 'btn btn-primary btn-xs'}
+                    variant={server.is_approved ? 'secondary' : 'primary'}
+                    size="xs"
                   >
                     {server.is_approved ? <ShieldOff size={13} /> : <ShieldCheck size={13} />}
                     <span>{server.is_approved ? 'Bloquear' : 'Aprovar'}</span>
-                  </button>
+                  </Button>
                   {!server.is_builtin && (
                     <Button
                       type="button"

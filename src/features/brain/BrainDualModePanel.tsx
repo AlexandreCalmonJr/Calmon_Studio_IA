@@ -49,15 +49,16 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
             <li><strong>IA automática:</strong> Gemini na nuvem + detecção automática de Ollama local se instalado.</li>
             <li><strong>1 comando:</strong> <code>./scripts/start-local-brain.sh</code></li>
           </ul>
-          <button
+          <Button
             type="button"
             onClick={() => setDeployOpts((prev) => ({ ...prev, mode: 'local_sqlite' }))}
-            className={deployOpts.mode === 'local_sqlite' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            variant={deployOpts.mode === 'local_sqlite' ? 'primary' : 'secondary'}
+            size="sm"
             style={{ alignSelf: 'flex-start', marginTop: '4px' }}
           >
             {deployOpts.mode === 'local_sqlite' ? <Check size={14} /> : null}
             <span>Selecionar Padrão Local (SQLite)</span>
-          </button>
+          </Button>
         </section>
 
         <section
@@ -86,15 +87,16 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
             <li><strong>Perfis opcionais:</strong> <code>--profile local-ai</code> (Ollama) e <code>--profile remote</code> (Caddy HTTPS).</li>
             <li><strong>Zero configuração manual:</strong> QR Code pronto para parear o App Android.</li>
           </ul>
-          <button
+          <Button
             type="button"
             onClick={() => setDeployOpts((prev) => ({ ...prev, mode: 'docker_postgres' }))}
-            className={deployOpts.mode === 'docker_postgres' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            variant={deployOpts.mode === 'docker_postgres' ? 'primary' : 'secondary'}
+            size="sm"
             style={{ alignSelf: 'flex-start', marginTop: '4px' }}
           >
             {deployOpts.mode === 'docker_postgres' ? <Check size={14} /> : null}
             <span>Selecionar Padrão Docker (PostgreSQL)</span>
-          </button>
+          </Button>
         </section>
       </div>
 

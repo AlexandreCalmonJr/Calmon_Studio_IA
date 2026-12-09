@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowUp, Bot, MessageSquare, Mic, Sparkles } from 'lucide-react';
 import { Button, Card, CardBody, StatusIndicator, type BadgeTone } from '../../../components/ui';
-import { CalmonSlimeSvg } from '../mascot/CalmonSlimeSvg';
+import { HolographicOrb } from '../mascot/HolographicOrb';
 import type { CalmonAvatarConfig } from '../../../services/assistant/core/calmonAvatarEngine';
 import type { CalmonCoreVisualState, CalmonStateSnapshot } from '../../../services/assistant/core/calmonStateMachine';
 
@@ -42,7 +42,6 @@ export const CalmonCoreHero: React.FC<CalmonCoreHeroProps> = ({
   assistantName,
   headline,
   snapshot,
-  avatarConfig,
   quickPrompt,
   onQuickPromptChange,
   onSubmitPrompt,
@@ -57,16 +56,15 @@ export const CalmonCoreHero: React.FC<CalmonCoreHeroProps> = ({
     <Card className="calmon-core-hero" aria-label="Área central do Calmon Core">
       <CardBody className="calmon-core-hero__body">
         <div className="calmon-core-hero__mascot-col">
-          <CalmonSlimeSvg
+          <HolographicOrb
             state={snapshot.state}
-            avatarConfig={avatarConfig}
             size={136}
             label={`${assistantName} (${snapshot.statusLabel})`}
           />
           {onOpenCustomizer && (
             <Button variant="ghost" size="sm" onClick={onOpenCustomizer}>
               <Sparkles size={13} aria-hidden="true" />
-              Personalizar Slime
+              Personalizar mascote
             </Button>
           )}
         </div>

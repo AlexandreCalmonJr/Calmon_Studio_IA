@@ -1,0 +1,399 @@
+{
+  "assistant_intents": [
+    {
+      "category": "Produtividade e Organização",
+      "intents": [
+        {
+          "name": "create_reminder",
+          "description": "Criar lembretes pontuais ou recorrentes.",
+          "slots": ["task", "datetime", "recurrence"],
+          "examples": [
+            "Lembra-me de pagar a fatura amanhã às 10h.",
+            "Cria um lembrete para tomar água de duas em duas horas."
+          ]
+        },
+        {
+          "name": "set_alarm",
+          "description": "Definir, ativar, desativar ou remover alarmes.",
+          "slots": ["time", "label", "days", "action"],
+          "examples": [
+            "Define um alarme para as 7h da manhã.",
+            "Desativa o alarme das 6h30."
+          ]
+        },
+        {
+          "name": "manage_calendar",
+          "description": "Criar, consultar, alterar ou cancelar eventos na agenda.",
+          "slots": ["action", "title", "datetime", "duration", "attendees"],
+          "examples": [
+            "O que tenho marcado para sexta-feira?",
+            "Marca uma reunião amanhã às 15h sobre o projeto."
+          ]
+        },
+        {
+          "name": "manage_tasks",
+          "description": "Adicionar, listar, alterar ou concluir itens numa lista de tarefas.",
+          "slots": ["action", "item", "list_name", "priority"],
+          "examples": [
+            "Adiciona rever o código à lista de tarefas.",
+            "Marca a tarefa de enviar o relatório como concluída."
+          ]
+        },
+        {
+          "name": "todo_list",
+          "description": "Gerir listas específicas como lista de compras ou pendências.",
+          "slots": ["action", "item", "list_name"],
+          "examples": [
+            "Adiciona café e leite à lista de compras.",
+            "O que está na minha lista de compras?"
+          ]
+        },
+        {
+          "name": "take_note",
+          "description": "Guardar notas rápidas, ideias ou trechos de texto.",
+          "slots": ["content", "title", "tags"],
+          "examples": [
+            "Anota a ideia para o próximo projeto: usar webhooks no backend."
+          ]
+        },
+        {
+          "name": "search_notes",
+          "description": "Pesquisar e recuperar notas guardadas anteriormente.",
+          "slots": ["query", "tag", "date"],
+          "examples": [
+            "Procura nas minhas notas algo sobre arquitetura de microserviços."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Comunicação",
+      "intents": [
+        {
+          "name": "send_message",
+          "description": "Enviar mensagens de texto ou áudio por plataformas como WhatsApp, Telegram ou SMS.",
+          "slots": ["recipient", "message", "platform"],
+          "examples": [
+            "Manda uma mensagem a dizer que estou a chegar.",
+            "Envia no WhatsApp para o João: já cheguei."
+          ]
+        },
+        {
+          "name": "send_email",
+          "description": "Compor e enviar e-mails.",
+          "slots": ["recipient", "subject", "body", "attachments"],
+          "examples": [
+            "Envia um e-mail para o suporte com o assunto erro no servidor."
+          ]
+        },
+        {
+          "name": "read_notifications",
+          "description": "Ler notificações ou mensagens não lidas.",
+          "slots": ["source", "sender", "filter"],
+          "examples": [
+            "Lê as minhas notificações recentes.",
+            "Tenho mensagens não lidas?"
+          ]
+        },
+        {
+          "name": "summarize_messages",
+          "description": "Resumir mensagens ou e-mails recentes.",
+          "slots": ["source", "timeframe", "sender"],
+          "examples": [
+            "Tenho algum e-mail importante hoje?",
+            "Resume os e-mails recebidos esta manhã."
+          ]
+        },
+        {
+          "name": "make_call",
+          "description": "Iniciar chamadas de voz ou vídeo.",
+          "slots": ["recipient", "call_type", "platform"],
+          "examples": [
+            "Liga para a Andressa.",
+            "Faz uma chamada de vídeo para o suporte."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Pesquisa, Conhecimento e Informação",
+      "intents": [
+        {
+          "name": "web_search",
+          "description": "Pesquisar informações atualizadas ou tópicos na web.",
+          "slots": ["query", "language"],
+          "examples": [
+            "Pesquisa na web as novidades da última versão do Python."
+          ]
+        },
+        {
+          "name": "get_answer",
+          "description": "Responder a perguntas gerais, definições, explicações, receitas ou traduções.",
+          "slots": ["question", "topic", "target_language"],
+          "examples": [
+            "Como converter horas em segundos em Python?",
+            "Traduz esta frase para inglês."
+          ]
+        },
+        {
+          "name": "get_weather",
+          "description": "Consultar previsão do tempo atual ou futura.",
+          "slots": ["location", "datetime"],
+          "examples": [
+            "Vai chover hoje à tarde?",
+            "Qual é a temperatura prevista para amanhã?"
+          ]
+        },
+        {
+          "name": "get_news",
+          "description": "Buscar notícias recentes por categoria ou palavra-chave.",
+          "slots": ["topic", "region", "timeframe"],
+          "examples": [
+            "Quais são as principais notícias de tecnologia hoje?"
+          ]
+        },
+        {
+          "name": "calculate",
+          "description": "Executar cálculos matemáticos ou financeiros.",
+          "slots": ["expression", "precision"],
+          "examples": [
+            "Quanto é 15% de 240?",
+            "Calcula 1024 vezes 8."
+          ]
+        },
+        {
+          "name": "convert_units",
+          "description": "Converter unidades de medida, moedas ou fusos horários.",
+          "slots": ["value", "from_unit", "to_unit"],
+          "examples": [
+            "Converte 50 euros para dólares.",
+            "Quantos metros são 2,5 quilómetros?"
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Multimédia e Entretenimento",
+      "intents": [
+        {
+          "name": "play_media",
+          "description": "Reproduzir músicas, álbuns, playlists, podcasts ou vídeos.",
+          "slots": ["query", "media_type", "platform", "artist"],
+          "examples": [
+            "Toca rock dos anos 2000.",
+            "Coloca uma playlist para concentrar."
+          ]
+        },
+        {
+          "name": "control_media",
+          "description": "Controlar a reprodução atual (pausar, retomar, saltar, volume).",
+          "slots": ["action", "volume_level", "step"],
+          "examples": [
+            "Pausa a música.",
+            "Aumenta o volume para 60%."
+          ]
+        },
+        {
+          "name": "identify_media",
+          "description": "Identificar uma música em reprodução ou sugerir conteúdos de entretenimento.",
+          "slots": ["media_type", "genre", "mood"],
+          "examples": [
+            "Que música está a tocar?",
+            "Recomenda um filme de ficção científica."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Navegação e Mobilidade",
+      "intents": [
+        {
+          "name": "get_directions",
+          "description": "Calcular rotas, distâncias e tempos estimados de deslocação.",
+          "slots": ["origin", "destination", "transport_mode"],
+          "examples": [
+            "Quanto tempo demoro até ao centro?",
+            "Traça a rota a pé até à estação."
+          ]
+        },
+        {
+          "name": "find_places",
+          "description": "Encontrar estabelecimentos, serviços ou pontos de interesse próximos.",
+          "slots": ["place_type", "location", "open_now"],
+          "examples": [
+            "Encontra uma farmácia aberta agora perto de mim.",
+            "Onde há um supermercado aqui perto?"
+          ]
+        },
+        {
+          "name": "check_transit",
+          "description": "Consultar horários, linhas ou atrasos de transportes públicos.",
+          "slots": ["origin", "destination", "line", "datetime"],
+          "examples": [
+            "A que horas passa o próximo comboio ou metro?"
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Automação Residencial (Smart Home) e Dispositivos",
+      "intents": [
+        {
+          "name": "control_device",
+          "description": "Ligar, desligar ou ajustar dispositivos conectados.",
+          "slots": ["device", "location", "action", "value"],
+          "examples": [
+            "Desliga a luz da sala.",
+            "Ajusta o brilho da lâmpada para 40%."
+          ]
+        },
+        {
+          "name": "run_routine",
+          "description": "Acionar rotinas ou cenas automatizadas com múltiplas ações.",
+          "slots": ["routine_name", "location"],
+          "examples": [
+            "Ativa o Modo Cinema.",
+            "Executa a rotina de Boa Noite."
+          ]
+        },
+        {
+          "name": "trigger_scene",
+          "description": "Ativar uma cena específica de iluminação ou ambiente.",
+          "slots": ["scene_name", "location"],
+          "examples": [
+            "Ativa a cena de leitura no escritório."
+          ]
+        },
+        {
+          "name": "check_device_status",
+          "description": "Consultar estado, sensores, temperatura ou bateria de dispositivos.",
+          "slots": ["device", "location", "metric"],
+          "examples": [
+            "Qual é a temperatura atual da sala?",
+            "Qual é o nível de bateria do dispositivo?"
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Sistema, Rede e Automação Técnica (Power User)",
+      "intents": [
+        {
+          "name": "execute_command",
+          "description": "Executar comandos de sistema, ações via API ou webhooks.",
+          "slots": ["command", "target_host", "requires_confirmation"],
+          "examples": [
+            "Executa o comando de backup no servidor."
+          ]
+        },
+        {
+          "name": "run_script",
+          "description": "Correr scripts locais ou fluxos automatizados.",
+          "slots": ["script_name", "parameters", "environment"],
+          "examples": [
+            "Corre o script de limpeza de logs."
+          ]
+        },
+        {
+          "name": "system_monitoring",
+          "description": "Verificar métricas de hardware, recursos, serviços ou containers.",
+          "slots": ["metric", "target_host", "service_name"],
+          "examples": [
+            "Como está o uso de memória do servidor?",
+            "Verifica o estado dos containers Docker."
+          ]
+        },
+        {
+          "name": "network_diagnostics",
+          "description": "Executar testes de rede, latência, DNS ou listar dispositivos conectados.",
+          "slots": ["test_type", "target", "interface"],
+          "examples": [
+            "Faz um teste de ping e latência para a rede.",
+            "Quais dispositivos estão ligados ao Wi-Fi?"
+          ]
+        },
+        {
+          "name": "code_helper",
+          "description": "Gerar, refatorar ou explicar trechos de código.",
+          "slots": ["language", "task", "context"],
+          "examples": [
+            "Escreve uma função em TypeScript para validar e-mails."
+          ]
+        },
+        {
+          "name": "debug_assistant",
+          "description": "Analisar logs, stack traces ou erros técnicos e sugerir correções.",
+          "slots": ["error_message", "language", "environment"],
+          "examples": [
+            "Ajuda-me a diagnosticar este erro de conexão recusada."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Conversação e Meta-Intents (Controle do Assistente)",
+      "intents": [
+        {
+          "name": "greeting",
+          "description": "Responder a saudações iniciais.",
+          "slots": ["time_of_day"],
+          "examples": ["Olá, bom dia!"]
+        },
+        {
+          "name": "farewell",
+          "description": "Responder a despedidas ou encerramentos de conversa.",
+          "slots": [],
+          "examples": ["Até logo, obrigado pela ajuda!"]
+        },
+        {
+          "name": "small_talk",
+          "description": "Manter conversa informal e descontraída.",
+          "slots": ["topic"],
+          "examples": ["Como estás hoje?"]
+        },
+        {
+          "name": "help",
+          "description": "Fornecer orientação sobre comandos ou funcionalidades.",
+          "slots": ["topic"],
+          "examples": ["Como posso usar os comandos de automação?"]
+        },
+        {
+          "name": "list_capabilities",
+          "description": "Listar o que o assistente consegue fazer.",
+          "slots": ["category"],
+          "examples": ["O que consegues fazer?"]
+        },
+        {
+          "name": "cancel",
+          "description": "Cancelar uma operação pendente ou fluxo em andamento.",
+          "slots": ["target_action"],
+          "examples": ["Cancela isso."]
+        },
+        {
+          "name": "stop",
+          "description": "Interromper imediatamente uma saída ou execução ativa.",
+          "slots": [],
+          "examples": ["Para agora."]
+        },
+        {
+          "name": "undo",
+          "description": "Reverter a última ação executada quando suportado.",
+          "slots": [],
+          "examples": ["Desfaz a última alteração."]
+        },
+        {
+          "name": "fallback",
+          "description": "Tratar pedidos fora do escopo ou ambíguos com pedido de esclarecimento ou encaminhamento a LLM.",
+          "slots": ["raw_text"],
+          "examples": ["Não percebi bem o que queres dizer; podes reformular?"]
+        },
+        {
+          "name": "unknown",
+          "description": "Classificar entradas sem correspondência clara nas intents conhecidas.",
+          "slots": ["raw_text"],
+          "examples": ["..."]
+        }
+      ]
+    }
+  ]
+}

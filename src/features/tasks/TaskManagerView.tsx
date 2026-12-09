@@ -766,11 +766,25 @@ export const TaskManagerView: React.FC = () => {
                   Tente atualizar após verificar a comunicação com o servidor.
                 </Alert>
               ) : filteredTasks.length === 0 ? (
-                <EmptyState
-                  icon={<ListTodo size={28} />}
-                  title="Nenhuma tarefa encontrada"
-                  description="As tarefas são registadas quando um fluxo é executado no Chat do Calmon Studio."
-                />
+                viewMode === 'kanban' ? (
+                  <EmptyState
+                    icon={<Kanban size={28} />}
+                    title="Quadro vazio"
+                    description="Nenhuma tarefa para montar as colunas de andamento e concluídas."
+                  />
+                ) : viewMode === 'table' ? (
+                  <EmptyState
+                    icon={<TableProperties size={28} />}
+                    title="Tabela vazia"
+                    description="Nenhum registro para auditar."
+                  />
+                ) : (
+                  <EmptyState
+                    icon={<ListTodo size={28} />}
+                    title="Nenhuma tarefa encontrada"
+                    description="As tarefas são registadas quando um fluxo é executado no Chat do Calmon Studio."
+                  />
+                )
               ) : viewMode === 'kanban' ? (
                 <div className="tasks-kanban">
                   <Card>

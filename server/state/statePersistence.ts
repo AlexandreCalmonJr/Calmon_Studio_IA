@@ -313,6 +313,7 @@ export function hydrateStateFromSqlite(
   restoreMapFromNamespace(store, 'agent_versions', state.agentVersions, Array.isArray);
 
   restoreMergedObjectField(store, state, 'push_bridge_config', 'pushBridgeConfig');
+  restoreMergedObjectField(store, state, 'local_security', 'localSecurity');
   restoreMergedObjectField(store, state, 'webhooks_config', 'webhooksConfig');
   restoreMergedObjectField(store, state, 'performance_mode', 'performanceModeState');
 

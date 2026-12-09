@@ -163,6 +163,19 @@ export const serverState = {
     description: 'Validação de contexto, integridade de patch e revisão de segurança antes de alterações críticas.',
   },
   onboardingCompleted: true,
+  localSecurity: {
+    enabled: false,
+    method: 'none' as 'none' | 'password' | 'biometric' | 'face',
+  } as {
+    enabled: boolean;
+    method: 'none' | 'password' | 'biometric' | 'face';
+    passwordSalt?: string;
+    passwordHash?: string;
+    webauthnCredentialId?: string;
+    webauthnPublicKey?: string;
+    challenge?: string;
+    challengeExpiresAt?: string;
+  },
   webhooksConfig: {
     enabled: false,
     discord_url: '',
@@ -894,6 +907,17 @@ export const serverState = {
       allowed_agents: ['calmon_master', 'sentinel_security', 'software_architect'],
       last_synced_at: nowIso(),
       last_sync_summary: 'Sincronizado com a Central de Modelos.',
+    },
+    {
+      id: 'google',
+      name: 'Google',
+      tagline: 'Conecte sua conta Google para música e serviços Google.',
+      connected: false,
+      masked_token: '',
+      target_ref: '',
+      allowed_agents: [],
+      last_synced_at: null,
+      last_sync_summary: 'Pronto para conectar via OAuth.',
     },
   ] as IntegrationConnectorRecord[],
   contextSets: [

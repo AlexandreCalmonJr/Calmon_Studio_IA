@@ -374,14 +374,15 @@ export const MobileCompanionShell: React.FC<MobileCompanionShellProps> = ({ onOp
           </div>
           <div style={{ display: 'flex', gap: '6px' }}>
             {actionAlert.actions.map((act) => (
-              <button
+              <Button
                 key={act.id}
                 type="button"
-                className={act.id === 'authorize' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                variant={act.id === 'authorize' ? 'primary' : 'ghost'}
+                size="sm"
                 onClick={() => void handleNotificationAction(act.id)}
               >
                 {act.label}
-              </button>
+              </Button>
             ))}
           </div>
         </div>

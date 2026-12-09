@@ -696,16 +696,17 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                         {agents.slice(0, 12).map((ag) => {
                           const checked = selectedSkillAgents.includes(ag.role);
                           return (
-                            <button
+                            <Button
                               key={ag.role}
                               type="button"
                               onClick={() => toggleAgentForSkill(ag.role)}
-                              className={checked ? 'btn btn-primary btn-xs' : 'btn btn-ghost btn-xs'}
+                              variant={checked ? 'primary' : 'ghost'}
+                              size="xs"
                               aria-pressed={checked}
                               style={{ fontSize: '0.71rem' }}
                             >
                               {ag.proper_name || getAgentLabel(ag.role)}
-                            </button>
+                            </Button>
                           );
                         })}
                       </div>
