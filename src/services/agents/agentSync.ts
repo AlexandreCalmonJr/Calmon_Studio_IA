@@ -14,7 +14,6 @@ export interface UnifiedDockAgent {
 }
 
 const CORE_DOCK_PRIORITY = [
-  'calmon_master',
   'sentinel_security',
   'english_tutor',
   'research_analyst',
@@ -62,18 +61,20 @@ export function resolveDockAgents(
 ): UnifiedDockAgent[] {
   if (!realAgents || realAgents.length === 0) return [];
 
-  const customAgents = realAgents.filter((a) => a.is_custom);
+  // O assistente é o Maestro: não listar como agente instalável.
+  const visibleAgents = realAgents.filter((a) => a.role !== 'calmon_master');
+  const customAgents = visibleAgents.filter((a) => a.is_custom);
   const customRoles = new Set(customAgents.map((a) => a.role));
 
   const byRole = new Map<string, AgentInfo>();
-  realAgents.forEach((ag) => byRole.set(ag.role, ag));
+  visibleAgents.forEach((ag) => byRole.set(ag.role, ag));
 
   const priorityAgents = CORE_DOCK_PRIORITY
     .map((role) => byRole.get(role))
     .filter((ag): ag is AgentInfo => Boolean(ag && !customRoles.has(ag.role)));
   const priorityRoles = new Set(priorityAgents.map((a) => a.role));
 
-  const remainingAgents = realAgents.filter(
+  const remainingAgents = visibleAgents.filter(
     (ag) => !customRoles.has(ag.role) && !priorityRoles.has(ag.role)
   );
 
