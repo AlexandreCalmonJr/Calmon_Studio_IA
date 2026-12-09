@@ -163,6 +163,19 @@ export const serverState = {
     description: 'Validação de contexto, integridade de patch e revisão de segurança antes de alterações críticas.',
   },
   onboardingCompleted: true,
+  localSecurity: {
+    enabled: false,
+    method: 'none' as 'none' | 'password' | 'biometric' | 'face',
+  } as {
+    enabled: boolean;
+    method: 'none' | 'password' | 'biometric' | 'face';
+    passwordSalt?: string;
+    passwordHash?: string;
+    webauthnCredentialId?: string;
+    webauthnPublicKey?: string;
+    challenge?: string;
+    challengeExpiresAt?: string;
+  },
   webhooksConfig: {
     enabled: false,
     discord_url: '',

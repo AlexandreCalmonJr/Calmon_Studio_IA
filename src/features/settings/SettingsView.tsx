@@ -31,6 +31,9 @@ const GeneralAndAccountSection = lazy(() =>
 const MobileSection = lazy(() =>
   import('./sections/MobileSection').then((m) => ({ default: m.MobileSection })),
 );
+const LocalSecuritySection = lazy(() =>
+  import('./sections/LocalSecuritySection').then((m) => ({ default: m.LocalSecuritySection })),
+);
 const VoiceSection = lazy(() =>
   import('./sections/VoiceSection').then((m) => ({ default: m.VoiceSection })),
 );
@@ -143,6 +146,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         { id: 'profile', label: 'Perfil', icon: User },
         { id: 'billing', label: 'Cobrança', icon: CreditCard },
         { id: 'mobile', label: 'Celular & Mobile', icon: Smartphone },
+        { id: 'local_security', label: 'Segurança Local', icon: ShieldCheck },
       ],
     },
     {
@@ -300,6 +304,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {activeSubTab === 'mobile' && (
               <MobileSection mobileSubMode={mobileSubMode} setMobileSubMode={setMobileSubMode} />
             )}
+
+            {activeSubTab === 'local_security' && <LocalSecuritySection />}
 
             {activeSubTab === 'voice' && (
               <VoiceSection

@@ -67,7 +67,8 @@ interface PublicProfileCard {
 }
 
 export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
-  const [status, setStatus] = useState<'checking' | 'anonymous' | 'authenticated'>('checking');
+  const [status, setStatus] = useState<'checking' | 'locked' | 'anonymous' | 'authenticated'>('checking');
+  const [localSecurity, setLocalSecurity] = useState<{ enabled: boolean; method: string; hasCredential: boolean; credentialId: string | null; hasPasswordFallback: boolean } | null>(null);
   const [primaryTab, setPrimaryTab] = useState<PrimaryTab>('login');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [advancedMode, setAdvancedMode] = useState<AdvancedMode>('admin');
@@ -92,6 +93,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlockError, setUnlockError] = useState('');
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -194,6 +197,19 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
 
   useEffect(() => {
     const bootstrapLocal = async () => {
+      try {
+        const secRes = await apiFetch('/api/v1/auth/local-security', { credentials: 'include' });
+        if (secRes.ok) {
+          const sec = await secRes.json();
+          setLocalSecurity(sec);
+          if (sec?.enabled) {
+            setStatus('locked');
+            return;
+          }
+        }
+      } catch {
+        // ignora; segue fluxo padrão
+      }
       try {
         const res = await apiFetch('/api/v1/auth/local', { method: 'POST', credentials: 'include' });
         if (res.ok) {
@@ -509,6 +525,139 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
       setAccessBusy(false);
     }
   };
+
+  const handleUnlockPassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setUnlockError('');
+    try {
+      const res = await apiFetch('/api/v1/auth/local-security/unlock', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ method: 'password', password: unlockPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Falha ao desbloquear.');
+      if (data.session_token) setClientSessionToken(data.session_token);
+      setUnlockPassword('');
+      const ok = await verifySession();
+      if (!ok) throw new Error('Sessão criada, mas falhou a verificação.');
+    } catch (cause) {
+      setUnlockError(cause instanceof Error ? cause.message : 'Falha ao desbloquear.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUnlockBiometric = async () => {
+    if (!localSecurity?.credentialId) return;
+    setBusy(true);
+    setUnlockError('');
+    try {
+      const chRes = await apiFetch('/api/v1/auth/local-security/challenge', { credentials: 'include' });
+      if (!chRes.ok) throw new Error('Falha ao obter desafio.');
+      const { challenge } = await chRes.json();
+      const { authenticateBiometric } = await import('../../services/security/localSecurity');
+      const assertion = await authenticateBiometric(localSecurity.credentialId, challenge);
+      const res = await apiFetch('/api/v1/auth/local-security/unlock', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          method: localSecurity.method,
+          credentialId: assertion.credentialId,
+          challenge,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Falha ao desbloquear.');
+      if (data.session_token) setClientSessionToken(data.session_token);
+      const ok = await verifySession();
+      if (!ok) throw new Error('Sessão criada, mas falhou a verificação.');
+    } catch (cause) {
+      setUnlockError(cause instanceof Error ? cause.message : 'Falha ao desbloquear.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (status === 'locked') {
+    const method = localSecurity?.method || 'password';
+    return (
+      <main style={styles.screen} className="calmon-auth-screen">
+        <section style={styles.panel} aria-labelledby="unlock-title">
+          <div style={styles.panelInner}>
+            <h1 id="unlock-title" style={styles.title}>Desbloquear Calmon Studio</h1>
+            <p style={styles.muted}>
+              A segurança local está habilitada ({method}). Desbloqueie para continuar.
+            </p>
+            {method === 'password' && (
+              <form onSubmit={handleUnlockPassword} style={styles.form}>
+                <div>
+                  <label style={styles.label} htmlFor="unlock-password">Senha / PIN</label>
+                  <input
+                    id="unlock-password"
+                    type="password"
+                    value={unlockPassword}
+                    onChange={(e) => setUnlockPassword(e.target.value)}
+                    className="calmon-input"
+                    style={styles.input}
+                    required
+                  />
+                </div>
+                {unlockError && (
+                  <div role="alert" style={styles.error}>{unlockError}</div>
+                )}
+                <Button type="submit" disabled={busy} variant="primary" size="lg" block>
+                  {busy ? 'Desbloqueando...' : 'Desbloquear'}
+                </Button>
+              </form>
+            )}
+            {(method === 'biometric' || method === 'face') && (
+              <div style={styles.form}>
+                <p style={styles.mutedSmall}>
+                  Use a biometria/facial do dispositivo para desbloquear.
+                </p>
+                {unlockError && (
+                  <div role="alert" style={styles.error}>{unlockError}</div>
+                )}
+                <Button type="button" disabled={busy} variant="primary" size="lg" block onClick={handleUnlockBiometric}>
+                  {busy ? 'Verificando...' : 'Desbloquear com biometria'}
+                </Button>
+                {localSecurity?.hasPasswordFallback && (
+                  <>
+                    <div style={styles.dividerRow}>
+                      <span style={styles.dividerLine} />
+                      <span style={styles.dividerText}>ou use a senha de fallback</span>
+                      <span style={styles.dividerLine} />
+                    </div>
+                    <form onSubmit={handleUnlockPassword} style={styles.form}>
+                      <div>
+                        <label style={styles.label} htmlFor="unlock-password-fallback">Senha de fallback</label>
+                        <input
+                          id="unlock-password-fallback"
+                          type="password"
+                          value={unlockPassword}
+                          onChange={(e) => setUnlockPassword(e.target.value)}
+                          className="calmon-input"
+                          style={styles.input}
+                          required
+                        />
+                      </div>
+                      <Button type="submit" disabled={busy} variant="secondary" size="lg" block>
+                        {busy ? 'Desbloqueando...' : 'Desbloquear com senha'}
+                      </Button>
+                    </form>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   if (status === 'checking') {
     return (
