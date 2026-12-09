@@ -323,6 +323,29 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       assert.equal(unknownJson.detected, false);
     });
 
+    await t.test('3h. Governança local: autonomia, auditoria e memórias', async () => {
+      const getRes = await fetch(`${baseUrl}/assistant/governance`, { headers: authHeaders });
+      assert.equal(getRes.status, 200);
+      const prefs = await getRes.json();
+      assert.ok(prefs.autonomyLevel);
+      assert.ok(prefs.privacyMode);
+
+      const putRes = await fetch(`${baseUrl}/assistant/governance`, {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ autonomyLevel: 'assisted', privacyMode: 'air_gapped' }),
+      });
+      assert.equal(putRes.status, 200);
+
+      const auditRes = await fetch(`${baseUrl}/assistant/brain/audit`, { headers: authHeaders });
+      assert.equal(auditRes.status, 200);
+      const audit = await auditRes.json();
+      assert.ok(Array.isArray(audit.audit));
+
+      const memRes = await fetch(`${baseUrl}/assistant/brain/memories`, { headers: authHeaders });
+      assert.equal(memRes.status, 200);
+    });
+
     await t.test('4. Todos os 15 módulos de rotas respondem corretamente para sessão autenticada', async () => {
       // 1. Auth Router
       const meRes = await fetch(`${baseUrl}/auth/me`, { headers: authHeaders });
