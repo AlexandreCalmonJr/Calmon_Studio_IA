@@ -46,6 +46,7 @@ import {
 import { ProviderModelSelector } from './ProviderModelSelector';
 import { AgentModelRecommendationsPanel } from './AgentModelRecommendationsPanel';
 import { Button } from '../../components/ui';
+import { apiFetch } from '../../services/chat/sessionTransport';
 
 interface ProviderDraft {
   apiKey: string;
@@ -153,12 +154,25 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
     void loadKeys();
   }, [loadKeys]);
 
-  const handleAutoImport = () => {
+  const handleAutoImport = async () => {
     const key = autoKey.trim();
-    const provider = autoProvider || detectProviderFromKey(key);
     if (!key) {
       setAutoFeedback('Cole uma chave de API para importar.');
       return;
+    }
+    let provider: ExternalProviderSlug | null = autoProvider || detectProviderFromKey(key);
+    try {
+      const res = await apiFetch('/api/v1/models/detect-provider', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: key }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { provider?: string | null };
+        if (data.provider) provider = data.provider as ExternalProviderSlug;
+      }
+    } catch {
+      // fallback para detecção local
     }
     if (!provider) {
       setAutoFeedback('Não foi possível detectar o provedor. Escolha manualmente abaixo.');
@@ -961,7 +975,7 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
             value={autoKey}
             onChange={(e) => setAutoKey(e.target.value)}
           />
-          <Button type="button" variant="primary" size="xs" onClick={handleAutoImport}>
+          <Button type="button" variant="primary" size="xs" onClick={() => void handleAutoImport()}>
             Importar
           </Button>
         </div>
