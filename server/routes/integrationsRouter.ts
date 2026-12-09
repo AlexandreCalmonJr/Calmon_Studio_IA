@@ -545,5 +545,132 @@ export function createIntegrationsRouter(deps: IntegrationsRouterDeps = {}): Rou
     });
   });
 
+  // --- OAuth (GitHub e Google) ---
+  const oauthStates = new Map<string, { provider: string; createdAt: number }>();
+
+  const getBaseUrl = (req: Request) => process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`;
+
+  router.get('/integrations/oauth/github/start', requireAuth, (req: Request, res: Response) => {
+    const clientId = process.env.GITHUB_CLIENT_ID;
+    if (!clientId) {
+      res.status(501).json({ detail: 'GITHUB_CLIENT_ID não configurado no servidor.' });
+      return;
+    }
+    const state = crypto.randomUUID();
+    oauthStates.set(state, { provider: 'github', createdAt: Date.now() });
+    const redirectUri = `${getBaseUrl(req)}/api/v1/integrations/oauth/github/callback`;
+    const url = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=repo&state=${state}`;
+    res.redirect(url);
+  });
+
+  router.get('/integrations/oauth/github/callback', async (req: Request, res: Response) => {
+    const code = String(req.query.code || '');
+    const state = String(req.query.state || '');
+    const entry = oauthStates.get(state);
+    if (!entry || entry.provider !== 'github') {
+      res.status(400).send('State inválido.');
+      return;
+    }
+    oauthStates.delete(state);
+    const clientId = process.env.GITHUB_CLIENT_ID;
+    const clientSecret = process.env.GITHUB_CLIENT_SECRET;
+    if (!clientId || !clientSecret) {
+      res.status(501).send('Credenciais GitHub ausentes.');
+      return;
+    }
+    try {
+      const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code }),
+      });
+      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      const accessToken = tokenJson.access_token;
+      if (!accessToken) {
+        res.status(400).send('Falha ao obter token do GitHub.');
+        return;
+      }
+      serverState.integrationSecrets.set('github', accessToken);
+      const conn = serverState.integrationConnectors.find((c) => c.id === 'github');
+      if (conn) {
+        conn.connected = true;
+        conn.masked_token = maskSecret(accessToken);
+        conn.last_synced_at = nowIso();
+        persistIntegrations();
+      }
+      res.redirect('/settings?tab=integrations&connected=github');
+    } catch (err) {
+      console.error('[OAuth] GitHub callback failed:', err);
+      res.status(500).send('Erro no callback do GitHub.');
+    }
+  });
+
+  router.get('/integrations/oauth/google/start', requireAuth, (req: Request, res: Response) => {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) {
+      res.status(501).json({ detail: 'GOOGLE_CLIENT_ID não configurado no servidor.' });
+      return;
+    }
+    const state = crypto.randomUUID();
+    oauthStates.set(state, { provider: 'google', createdAt: Date.now() });
+    const redirectUri = `${getBaseUrl(req)}/api/v1/integrations/oauth/google/callback`;
+    const url =
+      'https://accounts.google.com/o/oauth2/v2/auth' +
+      `?client_id=${encodeURIComponent(clientId)}` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      '&response_type=code' +
+      '&scope=' + encodeURIComponent('openid email profile') +
+      `&state=${state}`;
+    res.redirect(url);
+  });
+
+  router.get('/integrations/oauth/google/callback', async (req: Request, res: Response) => {
+    const code = String(req.query.code || '');
+    const state = String(req.query.state || '');
+    const entry = oauthStates.get(state);
+    if (!entry || entry.provider !== 'google') {
+      res.status(400).send('State inválido.');
+      return;
+    }
+    oauthStates.delete(state);
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    if (!clientId || !clientSecret) {
+      res.status(501).send('Credenciais Google ausentes.');
+      return;
+    }
+    try {
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+          grant_type: 'authorization_code',
+          redirect_uri: `${getBaseUrl(req)}/api/v1/integrations/oauth/google/callback`,
+        }).toString(),
+      });
+      const tokenJson = (await tokenRes.json()) as { access_token?: string };
+      const accessToken = tokenJson.access_token;
+      if (!accessToken) {
+        res.status(400).send('Falha ao obter token do Google.');
+        return;
+      }
+      serverState.integrationSecrets.set('google', accessToken);
+      const conn = serverState.integrationConnectors.find((c) => c.id === 'google');
+      if (conn) {
+        conn.connected = true;
+        conn.masked_token = maskSecret(accessToken);
+        conn.last_synced_at = nowIso();
+        persistIntegrations();
+      }
+      res.redirect('/settings?tab=integrations&connected=google');
+    } catch (err) {
+      console.error('[OAuth] Google callback failed:', err);
+      res.status(500).send('Erro no callback do Google.');
+    }
+  });
+
   return router;
 }

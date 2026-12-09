@@ -1,0 +1,229 @@
+{
+  "additional_assistant_intents": [
+    {
+      "category": "Finanças Pessoais e Orçamento",
+      "intents": [
+        {
+          "name": "log_expense",
+          "description": "Registar uma despesa ou gasto com valor, categoria e método de pagamento.",
+          "slots": ["amount", "currency", "category", "payment_method", "merchant", "datetime"],
+          "examples": [
+            "Regista um gasto de 18,50 euros no supermercado hoje.",
+            "Gastei 12 euros na farmácia com cartão."
+          ]
+        },
+        {
+          "name": "log_income",
+          "description": "Registar uma receita, pagamento recebido ou entrada de dinheiro.",
+          "slots": ["amount", "currency", "source", "category", "datetime"],
+          "examples": [
+            "Recebi 250 euros de um serviço de suporte técnico hoje."
+          ]
+        },
+        {
+          "name": "check_budget",
+          "description": "Consultar saldo, resumo de gastos, limites de orçamento ou fatura pendente.",
+          "slots": ["category", "timeframe", "account"],
+          "examples": [
+            "Quanto já gastei este mês em alimentação?",
+            "Qual é o meu orçamento restante para lazer?"
+          ]
+        },
+        {
+          "name": "track_bill",
+          "description": "Consultar, agendar ou marcar contas recorrentes e faturas como pagas.",
+          "slots": ["bill_name", "amount", "due_date", "action"],
+          "examples": [
+            "Quando vence a fatura da internet?",
+            "Marca a conta da luz como paga."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Saúde, Bem-Estar e Hábitos",
+      "intents": [
+        {
+          "name": "log_health_metric",
+          "description": "Registar métricas de saúde ou bem-estar (água, sono, peso, treino, humor, refeição).",
+          "slots": ["metric_type", "value", "unit", "datetime", "notes"],
+          "examples": [
+            "Regista que bebi 500 ml de água agora.",
+            "Dormi 7 horas e meia esta noite."
+          ]
+        },
+        {
+          "name": "track_habit",
+          "description": "Marcar conclusão de hábitos diários ou consultar sequência e progresso.",
+          "slots": ["habit_name", "action", "date"],
+          "examples": [
+            "Marca que estudei 1 hora hoje.",
+            "Qual é a minha sequência de leitura esta semana?"
+          ]
+        },
+        {
+          "name": "manage_medication",
+          "description": "Registar toma de medicação ou consultar horários de doses.",
+          "slots": ["medication_name", "dosage", "action", "datetime"],
+          "examples": [
+            "Tomei o comprimido das 20h.",
+            "A que horas é a próxima dose?"
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Estudo, Aprendizagem e Foco",
+      "intents": [
+        {
+          "name": "start_focus_session",
+          "description": "Iniciar ou gerir sessões de foco, Pomodoro ou estudo.",
+          "slots": ["duration", "topic", "mode", "action"],
+          "examples": [
+            "Inicia uma sessão de foco de 45 minutos para estudar arquitetura de sistemas.",
+            "Pausa o temporizador de foco."
+          ]
+        },
+        {
+          "name": "generate_flashcards",
+          "description": "Criar cartões de revisão ou perguntas de prática sobre um tema ou conteúdo.",
+          "slots": ["topic", "source", "count", "difficulty"],
+          "examples": [
+            "Cria 5 perguntas de revisão sobre redes e protocolos TCP/IP."
+          ]
+        },
+        {
+          "name": "explain_concept",
+          "description": "Explicar um conceito em diferentes níveis de profundidade ou com analogias.",
+          "slots": ["concept", "level", "format", "language"],
+          "examples": [
+            "Explica o que é RLS no PostgreSQL de forma simples e prática."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Trabalho, Projetos e Documentos",
+      "intents": [
+        {
+          "name": "manage_project_task",
+          "description": "Criar, atualizar, filtrar ou consultar tarefas e issues num projeto.",
+          "slots": ["project_name", "task_title", "status", "priority", "action"],
+          "examples": [
+            "Cria uma tarefa no projeto Supreme League para revisar as políticas de RLS.",
+            "Quais tarefas estão pendentes no servidor unificado?"
+          ]
+        },
+        {
+          "name": "summarize_content",
+          "description": "Resumir textos, artigos, documentos, páginas web, vídeos ou conversas.",
+          "slots": ["source", "length", "format", "focus_topic"],
+          "examples": [
+            "Resume este artigo em 5 pontos principais.",
+            "Extrai os principais problemas citados neste log."
+          ]
+        },
+        {
+          "name": "draft_content",
+          "description": "Redigir ou estruturar rascunhos de e-mails, mensagens, relatórios, documentação ou posts.",
+          "slots": ["content_type", "topic", "tone", "audience", "length"],
+          "examples": [
+            "Escreve um rascunho de mensagem formal a confirmar uma reunião para amanhã."
+          ]
+        },
+        {
+          "name": "search_files",
+          "description": "Localizar ficheiros, documentos ou anexos guardados localmente ou na nuvem.",
+          "slots": ["query", "file_type", "location", "date"],
+          "examples": [
+            "Encontra o documento com o diagrama da arquitetura lançado este mês."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Compras, Alimentação e Casa",
+      "intents": [
+        {
+          "name": "track_pantry_inventory",
+          "description": "Consultar, adicionar ou reduzir itens de despensa, stock doméstico ou suprimentos.",
+          "slots": ["item", "quantity", "unit", "action"],
+          "examples": [
+            "Acabou o azeite na despensa.",
+            "Temos arroz suficiente para o jantar?"
+          ]
+        },
+        {
+          "name": "get_recipe",
+          "description": "Buscar receitas, sugerir pratos com ingredientes disponíveis ou adaptar porções.",
+          "slots": ["dish_name", "ingredients", "servings", "dietary_filter"],
+          "examples": [
+            "Sugere uma receita rápida com ovos, batata e queijo.",
+            "Adapta esta receita para 4 pessoas."
+          ]
+        },
+        {
+          "name": "compare_products",
+          "description": "Comparar preços, especificações técnicas ou opções de compra de um produto.",
+          "slots": ["product_query", "criteria", "budget"],
+          "examples": [
+            "Compara as diferenças principais entre estes dois modelos de SSD NVMe."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Viagens e Reservas",
+      "intents": [
+        {
+          "name": "check_booking",
+          "description": "Consultar reservas de viagens, alojamento, transportes, consultas ou eventos.",
+          "slots": ["booking_type", "reference", "datetime", "provider"],
+          "examples": [
+            "Quais são os detalhes da minha próxima reserva de viagem?"
+          ]
+        },
+        {
+          "name": "plan_itinerary",
+          "description": "Montar ou ajustar roteiros de viagem, passeios ou agendas de deslocação.",
+          "slots": ["destination", "duration", "preferences", "budget"],
+          "examples": [
+            "Monta um roteiro de um dia com foco em gastronomia e miradouros."
+          ]
+        }
+      ]
+    },
+    {
+      "category": "Segurança, Privacidade e Memória do Assistente",
+      "intents": [
+        {
+          "name": "manage_memory",
+          "description": "Guardar, consultar, atualizar ou apagar preferências e factos lembrados pelo assistente.",
+          "slots": ["action", "key", "value", "scope"],
+          "examples": [
+            "Guarda que prefiro respostas diretas e técnicas.",
+            "Esquece o que te disse sobre este assunto."
+          ]
+        },
+        {
+          "name": "toggle_privacy_mode",
+          "description": "Ativar ou desativar modos de privacidade, histórico, microfone ou câmara.",
+          "slots": ["feature", "state", "duration"],
+          "examples": [
+            "Ativa o modo privado e não guardes este histórico.",
+            "Desliga o microfone de escuta contínua."
+          ]
+        },
+        {
+          "name": "confirm_action",
+          "description": "Confirmar ou recusar uma ação sensível ou destrutiva que exige aprovação.",
+          "slots": ["action_id", "decision"],
+          "examples": [
+            "Sim, podes executar essa ação.",
+            "Não, cancela a execução."
+          ]
+        }
+      ]
+    }
+  ]
+}

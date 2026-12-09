@@ -169,6 +169,32 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
     });
   });
 
+  // Acesso local sem login/senha (apenas loopback). Usado pelo modo local do app.
+  router.post('/auth/local', (req: Request, res: Response) => {
+    const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
+    const rl = serverRateLimit('auth/local', clientIp, RATE_LIMITS.authLogin.limit, RATE_LIMITS.authLogin.windowMs);
+    if (!rl.allowed) {
+      res.status(429).json({ detail: `Muitas tentativas. Tente novamente em ${Math.ceil(rl.retryAfterMs / 1000)}s.` });
+      return;
+    }
+    if (!isBootstrapRequestFromLoopback(req)) {
+      res.status(403).json({ detail: 'Acesso local disponível apenas em localhost.' });
+      return;
+    }
+    const admin = users.get('admin');
+    if (!admin || !admin.is_active) {
+      res.status(503).json({ detail: 'Conta local indisponível.' });
+      return;
+    }
+    const record = createSessionForUser(req, res, admin, store);
+    res.json({
+      status: 'authenticated',
+      user_id: admin.username,
+      role: admin.role,
+      session_token: record.session_id,
+    });
+  });
+
   // Safe public profile selector cards (no credentials or PII exposed)
   router.get('/auth/profiles', (_req: Request, res: Response) => {
     const seen = new Set<string>();

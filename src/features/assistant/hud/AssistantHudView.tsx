@@ -32,7 +32,7 @@ import {
 import { detectWakeWord } from '../../../services/voice/voiceCompanion';
 import { useFocusTrap } from '../../../shared/common/useFocusTrap';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { CalmonSlimeSvg } from '../mascot/CalmonSlimeSvg';
+import { HolographicOrb } from '../mascot/HolographicOrb';
 import type { CalmonCoreVisualState } from '../../../services/assistant/core/calmonStateMachine';
 
 function mapHudStateToSlimeState(state: AssistantCoreState): CalmonCoreVisualState {
@@ -77,6 +77,8 @@ import {
   type MultimodalHudCard,
 } from '../../../services/assistant/hud/assistantHudEngine';
 import { fetchNotebookFolders, type NotebookFolder } from '../../../services/api/notebooks';
+import { fetchAgents, runAgentPlayground } from '../../../services/api/agents';
+import { findIntent, listCapabilitiesText } from '../../../services/assistant/intents/intentCatalog';
 import { useAssistantIdentity } from '../../../context/AssistantIdentityContext';
 import type { SystemResourceUsage } from '../../../services/api/system';
 import { apiFetch } from '../../../services/chat/sessionTransport';
@@ -233,7 +235,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   onSwitchToStudio,
   onSendToMaestro,
 }) => {
-  const { assistantName, setAssistantName, profile } = useAssistantIdentity();
+  const { assistantName, setAssistantName } = useAssistantIdentity();
   const [coreState, setCoreState] = useState<AssistantCoreState>(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'OFFLINE' : 'IDLE'
   );
@@ -248,11 +250,38 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     }
   });
   const isFocusMode = hudDensity === 'focus';
+
+  useEffect(() => {
+    const syncPrefs = () => {
+      try {
+        setHudDensity(localStorage.getItem(getAccountStorageKey('calmon_hud_density')) === 'full' ? 'full' : 'focus');
+      } catch {}
+      setLedStyle(getStoredLedRingStyle());
+      try {
+        setMuted(localStorage.getItem(getAccountStorageKey('calmon_hud_muted')) === '1');
+      } catch {}
+      try {
+        setMicPrivacyLocked(localStorage.getItem(getAccountStorageKey('calmon_mic_privacy_locked')) === '1');
+      } catch {}
+      try {
+        setContinuousWakeWord(localStorage.getItem(getAccountStorageKey('calmon_continuous_wake_word')) === '1');
+      } catch {}
+    };
+    syncPrefs();
+    window.addEventListener('calmon_hud_prefs_changed', syncPrefs);
+    window.addEventListener('storage', syncPrefs);
+    return () => {
+      window.removeEventListener('calmon_hud_prefs_changed', syncPrefs);
+      window.removeEventListener('storage', syncPrefs);
+    };
+  }, []);
+
   const toggleHudDensity = () => {
     setHudDensity((prev) => {
       const next = prev === 'focus' ? 'full' : 'focus';
       try {
         localStorage.setItem(getAccountStorageKey('calmon_hud_density'), next);
+        window.dispatchEvent(new Event('calmon_hud_prefs_changed'));
       } catch {
         // preferência é só conforto visual; falha de storage não bloqueia o HUD
       }
@@ -261,7 +290,13 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   };
   const [audioLevel, setAudioLevel] = useState(0);
   const [micActive, setMicActive] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(() => {
+    try {
+      return localStorage.getItem(getAccountStorageKey('calmon_hud_muted')) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [voiceState, setVoiceState] = useState<'ready' | 'speaking' | 'fallback' | 'error'>('ready');
   const [isSpeakingAudio, setIsSpeakingAudio] = useState(false);
   const [musicTrack, setMusicTrack] = useState<MusicTrack | null>(null);
@@ -278,6 +313,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [activeSessionId, setActiveSessionId] = useState<string>(() =>
     getOrCreateAssistantSessionId()
   );
+  const [reminders, setReminders] = useState<Array<{ id: string; text: string; due: number }>>([]);
+  const reminderTimersRef = useRef<number[]>([]);
   const [sessions, setSessions] = useState<AssistantSessionSummary[]>([]);
   const [showSessionPanel, setShowSessionPanel] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -299,6 +336,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     label: string;
     reversible: boolean;
   } | null>(null);
+  const [agentInteractionLog, setAgentInteractionLog] = useState<
+    { role: 'assistant' | 'agent' | 'user'; text: string }[]
+  >([]);
+  const cancelAgentRef = useRef(false);
   const [disambiguation, setDisambiguation] = useState<MaestroHudResponse['disambiguation'] | null>(
     null
   );
@@ -322,8 +363,20 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [activeFolder, setActiveFolder] = useState<NotebookFolder | null>(null);
   const [pomodoroSeconds, setPomodoroSeconds] = useState(25 * 60);
   const [pomodoroRunning, setPomodoroRunning] = useState(false);
-  const [micPrivacyLocked, setMicPrivacyLocked] = useState(false);
-  const [continuousWakeWord, setContinuousWakeWord] = useState(false);
+  const [micPrivacyLocked, setMicPrivacyLocked] = useState(() => {
+    try {
+      return localStorage.getItem(getAccountStorageKey('calmon_mic_privacy_locked')) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [continuousWakeWord, setContinuousWakeWord] = useState(() => {
+    try {
+      return localStorage.getItem(getAccountStorageKey('calmon_continuous_wake_word')) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [pinVaultLocked, setPinVaultLocked] = useState(false);
   const [showPinSetup, setShowPinSetup] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -357,6 +410,15 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       .catch(() => {
         // modo sem autenticação / offline
       });
+  }, []);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(getAccountStorageKey('calmon_reminders'));
+      if (stored) setReminders(JSON.parse(stored));
+    } catch {
+      // ignore
+    }
   }, []);
 
   useEffect(() => {
@@ -638,6 +700,63 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     [applyAudioDucking, isOnline, muted, stopSpeaking]
   );
 
+  useEffect(() => {
+    reminderTimersRef.current.forEach((id) => window.clearTimeout(id));
+    reminderTimersRef.current = [];
+    const now = Date.now();
+    reminders.forEach((reminder) => {
+      const delay = reminder.due - now;
+      if (delay <= 0) return;
+      const timer = window.setTimeout(() => {
+        const spoken = `Lembrete: ${reminder.text}`;
+        setLiveAssistantCaption(spoken);
+        void speakHudText(spoken);
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          new Notification('Calmon', { body: reminder.text });
+        }
+        setReminders((prev) => prev.filter((item) => item.id !== reminder.id));
+      }, delay);
+      reminderTimersRef.current.push(timer);
+    });
+    try {
+      localStorage.setItem(getAccountStorageKey('calmon_reminders'), JSON.stringify(reminders));
+    } catch {
+      // ignore
+    }
+    return () => {
+      reminderTimersRef.current.forEach((id) => window.clearTimeout(id));
+      reminderTimersRef.current = [];
+    };
+  }, [reminders, speakHudText]);
+
+  useEffect(() => {
+    const today = new Date().toDateString();
+    const last = localStorage.getItem(getAccountStorageKey('calmon_last_briefing_day'));
+    if (last === today) return;
+    const timer = window.setTimeout(async () => {
+      localStorage.setItem(getAccountStorageKey('calmon_last_briefing_day'), today);
+      const greeting = `Bom dia. Sou o ${assistantName}. Em que posso te ajudar hoje?`;
+      setLiveAssistantCaption(greeting);
+      void speakHudText(greeting);
+      if (isOnline) {
+        try {
+          const wRes = await fetch('https://api.open-meteo.com/v1/forecast?latitude=-23.55&longitude=-46.63&current_weather=true', { signal: AbortSignal.timeout(4000) });
+          if (wRes.ok) {
+            const wJson = (await wRes.json()) as { current_weather?: { temperature?: number; windspeed?: number } };
+            if (wJson.current_weather?.temperature !== undefined) {
+              const weather = `Agora estão ${wJson.current_weather.temperature} graus.`;
+              setLiveAssistantCaption(weather);
+              void speakHudText(weather);
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [assistantName, isOnline, speakHudText]);
+
   const stopMusic = useCallback(
     (announce = true) => {
       setMusicTrack(null);
@@ -741,6 +860,13 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (micPrivacyLocked && micActive) {
+      stopAudioMonitor();
+      setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+    }
+  }, [micPrivacyLocked, micActive, isOnline, stopAudioMonitor]);
+
+  useEffect(() => {
     return () => {
       stopAudioMonitor();
       stopSpeaking();
@@ -779,6 +905,357 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       }
 
       const lower = text.toLowerCase();
+
+      // Onda 1: respostas rápidas locais para o assistente pessoal.
+      if (/\b(que horas|hora agora|horário)\b/.test(lower)) {
+        const spoken = `Agora são ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`;
+        setCoreState('SPEAKING');
+        setLiveAssistantCaption(spoken);
+        void speakHudText(spoken);
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      if (/\b(que dia|data de hoje|dia de hoje)\b/.test(lower)) {
+        const spoken = `Hoje é ${new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}.`;
+        setCoreState('SPEAKING');
+        setLiveAssistantCaption(spoken);
+        void speakHudText(spoken);
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      if (/\b(notícias|ultimas notícias|manchetes)\b/.test(lower)) {
+        setCoreState('EXECUTING');
+        setLiveAssistantCaption('Buscando notícias...');
+        try {
+          const res = await apiFetch(`${API_BASE}/assistant/command`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: 'quais as notícias de hoje' }),
+          });
+          if (res.ok) {
+            const json = (await res.json()) as { reply?: string };
+            const spoken = json.reply?.trim() || 'Não consegui obter notícias agora.';
+            setCoreState('SPEAKING');
+            setLiveAssistantCaption(spoken);
+            void speakHudText(spoken);
+          } else {
+            throw new Error('news failed');
+          }
+        } catch {
+          const spoken = 'Não consegui buscar notícias agora.';
+          setCoreState('ERROR');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+        }
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      if (/\b(onde estou|minha localização|localização atual)\b/.test(lower)) {
+        setCoreState('EXECUTING');
+        setLiveAssistantCaption('Obtendo sua localização...');
+        if (!navigator.geolocation) {
+          const spoken = 'Geolocalização não disponível neste dispositivo.';
+          setCoreState('ERROR');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          async (position) => {
+            const { latitude, longitude } = position.coords;
+            try {
+              const wRes = await fetch(
+                `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`,
+                { signal: AbortSignal.timeout(4000) }
+              );
+              if (wRes.ok) {
+                const wJson = (await wRes.json()) as { current_weather?: { temperature?: number; windspeed?: number } };
+                const temp = wJson.current_weather?.temperature;
+                const spoken = `Você está em latitude ${latitude.toFixed(2)}, longitude ${longitude.toFixed(2)}. ${temp !== undefined ? `Agora estão ${temp} graus.` : ''}`;
+                setCoreState('SPEAKING');
+                setLiveAssistantCaption(spoken);
+                void speakHudText(spoken);
+              }
+            } catch {
+              const spoken = `Você está em latitude ${latitude.toFixed(2)}, longitude ${longitude.toFixed(2)}.`;
+              setCoreState('SPEAKING');
+              setLiveAssistantCaption(spoken);
+              void speakHudText(spoken);
+            }
+            setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+          },
+          () => {
+            const spoken = 'Não consegui acessar sua localização. Verifique as permissões.';
+            setCoreState('ERROR');
+            setLiveAssistantCaption(spoken);
+            void speakHudText(spoken);
+            setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+          }
+        );
+        return;
+      }
+
+      if (/\b(clima|previsão do tempo|tempo agora)\b/.test(lower)) {
+        setCoreState('EXECUTING');
+        setLiveAssistantCaption('Consultando o clima agora...');
+        try {
+          const wRes = await fetch(
+            'https://api.open-meteo.com/v1/forecast?latitude=-23.55&longitude=-46.63&current_weather=true',
+            { signal: AbortSignal.timeout(4000) }
+          );
+          if (wRes.ok) {
+            const wJson = (await wRes.json()) as { current_weather?: { temperature?: number; windspeed?: number } };
+            const temp = wJson.current_weather?.temperature;
+            const wind = wJson.current_weather?.windspeed;
+            const spoken =
+              temp !== undefined
+                ? `Agora estão ${temp} graus, com vento de ${wind ?? '--'} quilômetros por hora.`
+                : 'Não consegui obter o clima agora.';
+            setCoreState('SPEAKING');
+            setLiveAssistantCaption(spoken);
+            void speakHudText(spoken);
+          } else {
+            throw new Error('weather failed');
+          }
+        } catch {
+          const spoken = 'Não consegui consultar o clima agora.';
+          setCoreState('ERROR');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+        }
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      if (/\b(lembrete|lembrar)\b/.test(lower)) {
+        if (/\b(listar lembretes|meus lembretes|lembretes ativos)\b/.test(lower)) {
+          const spoken =
+            reminders.length > 0
+              ? `Você tem ${reminders.length} lembrete(s): ${reminders.map((item) => item.text).join('; ')}.`
+              : 'Nenhum lembrete ativo.';
+          setCoreState('SPEAKING');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+          return;
+        }
+
+        const task = text.replace(/lembretes?/i, '').trim() || 'Lembrete';
+        let due = Date.now() + 5 * 60 * 1000;
+        const minuteMatch = lower.match(/em (\d+)\s*minuto/);
+        const hourMatch = lower.match(/em (\d+)\s*hora/);
+        const timeMatch = text.match(/(\d{1,2}):(\d{2})/);
+        if (minuteMatch) {
+          due = Date.now() + Number(minuteMatch[1]) * 60 * 1000;
+        } else if (hourMatch) {
+          due = Date.now() + Number(hourMatch[1]) * 60 * 60 * 1000;
+        } else if (timeMatch) {
+          const next = new Date();
+          next.setHours(Number(timeMatch[1]), Number(timeMatch[2]), 0, 0);
+          if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+          due = next.getTime();
+        }
+
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          void Notification.requestPermission();
+        }
+        setReminders((prev) => [...prev, { id: `rem-${Date.now()}`, text: task, due }]);
+        const spoken = `Lembrete criado para ${new Date(due).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`;
+        setCoreState('SPEAKING');
+        setLiveAssistantCaption(spoken);
+        void speakHudText(spoken);
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      // Onda 2: acesso rápido aos agentes criados.
+      if (/\b(abrir agente|abrir especialista)\b/.test(lower)) {
+        const roleMatch = lower.match(/\b(?:agente|especialista)\s+([a-z0-9_-]+)/);
+        const spoken = roleMatch
+          ? `Abrindo o agente ${roleMatch[1]}.`
+          : 'Abrindo a central de agentes.';
+        setCoreState('SPEAKING');
+        setLiveAssistantCaption(spoken);
+        void speakHudText(spoken);
+        onSwitchToStudio('agents');
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      if (/\b(listar agentes|meus agentes|agentes criados)\b/.test(lower)) {
+        setCoreState('EXECUTING');
+        try {
+          const agents = await fetchAgents();
+          const names = agents.map((agent) => agent.name || agent.role).filter(Boolean);
+          const spoken =
+            names.length > 0
+              ? `Você tem ${names.length} agente(s): ${names.join(', ')}.`
+              : 'Nenhum agente criado ainda.';
+          setCoreState('SPEAKING');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+        } catch {
+          const spoken = 'Não consegui carregar seus agentes agora.';
+          setCoreState('ERROR');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+        }
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      const agentMatch = lower.match(/\b(?:agente|especialista)\s+([a-z0-9_-]+)/);
+      if (agentMatch) {
+        const role = agentMatch[1];
+        const task = text.replace(new RegExp(`(?:agente|especialista)\\s+${role}`, 'i'), '').trim();
+        if (!task) {
+          const spoken = `Qual tarefa você quer executar com o agente ${role}?`;
+          setCoreState('SPEAKING');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+          return;
+        }
+        const sensitive = /\b(delete|remover|apagar|deploy|push|commit)\b/i.test(task);
+        if (sensitive && !window.confirm(`O agente ${role} vai executar uma ação sensível. Continuar?`)) {
+          const spoken = 'Ação cancelada pelo usuário.';
+          setCoreState('SPEAKING');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+          return;
+        }
+
+        cancelAgentRef.current = false;
+        setAgentInteractionLog((prev) => [...prev.slice(-19), { role: 'user', text: `${role}: ${task}` }]);
+        const recentMemory = agentInteractionLog
+          .slice(-4)
+          .map((entry) => `${entry.role}: ${entry.text}`)
+          .join(' | ');
+        const taskWithMemory = recentMemory ? `${task}\nContexto recente: ${recentMemory}` : task;
+
+        setActiveSpecialist({ label: role, reversible: true });
+        setCoreState('EXECUTING');
+        setLiveAssistantCaption(`Chamando o agente ${role}... (status: executando)`);
+        try {
+          if (onSendToMaestro) {
+            const result = await onSendToMaestro(
+              `Use o agente ${role} para: ${taskWithMemory}`,
+              (accumulated) => {
+                if (!accumulated) return;
+                setCoreState('SPEAKING');
+                setLiveAssistantCaption(`${role}: ${accumulated}`);
+              },
+              { sessionId: activeSessionId }
+            );
+            if (cancelAgentRef.current) {
+              setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+              return;
+            }
+            void refreshAssistantSessions();
+            if (result && typeof result === 'object' && result.pendingApproval) {
+              setPendingApproval(result.pendingApproval);
+              setCoreState('WAITING_APPROVAL');
+              return;
+            }
+            const baseReply =
+              (typeof result === 'string' && result.trim()) ||
+              (result && typeof result === 'object' && result.reply?.trim()) ||
+              `${role} concluiu a tarefa.`;
+            const spoken = `${role}: ${baseReply}. Resumo concluído.`;
+            setAgentInteractionLog((prev) => [...prev.slice(-19), { role: 'agent', text: `${role}: ${baseReply}` }]);
+            setCoreState('SPEAKING');
+            setLiveAssistantCaption(spoken);
+            void speakHudText(spoken);
+
+            const delegationMatch = baseReply.match(/(?:chamar|usar)\s+agente\s+([a-z0-9_-]+)\s*[:\-]\s*(.+)/i);
+            if (delegationMatch && onSendToMaestro) {
+              const nextRole = delegationMatch[1];
+              const nextTask = delegationMatch[2].trim();
+              setAgentInteractionLog((prev) => [...prev.slice(-19), { role: 'assistant', text: `Delegando para ${nextRole}: ${nextTask}` }]);
+              const delegated = await onSendToMaestro(`Use o agente ${nextRole} para: ${nextTask}`, (accumulated) => {
+                if (!accumulated) return;
+                setCoreState('SPEAKING');
+                setLiveAssistantCaption(`${nextRole}: ${accumulated}`);
+              }, { sessionId: activeSessionId });
+              const delegatedReply =
+                (typeof delegated === 'string' && delegated.trim()) ||
+                (delegated && typeof delegated === 'object' && delegated.reply?.trim()) ||
+                `${nextRole} concluiu a tarefa.`;
+              const delegatedSpoken = `${nextRole}: ${delegatedReply}`;
+              setAgentInteractionLog((prev) => [...prev.slice(-19), { role: 'agent', text: `${nextRole}: ${delegatedReply}` }]);
+              setCoreState('SPEAKING');
+              setLiveAssistantCaption(delegatedSpoken);
+              void speakHudText(delegatedSpoken);
+            }
+          } else {
+            const result = await runAgentPlayground(role, taskWithMemory);
+            if (cancelAgentRef.current) {
+              setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+              return;
+            }
+            const baseReply = result.response?.trim() || `${role} concluiu a tarefa.`;
+            const spoken = `${role}: ${baseReply}. Resumo concluído.`;
+            setAgentInteractionLog((prev) => [...prev.slice(-19), { role: 'agent', text: `${role}: ${baseReply}` }]);
+            setCoreState('SPEAKING');
+            setLiveAssistantCaption(spoken);
+            void speakHudText(spoken);
+          }
+        } catch {
+          const spoken = `Não consegui executar o agente ${role} agora.`;
+          setCoreState('ERROR');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+        }
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      if (/\b(programar|criar código|refatorar|debug|corrigir código|escrever função)\b/.test(lower)) {
+        if (onSendToMaestro) {
+          setCoreState('EXECUTING');
+          setLiveAssistantCaption('Preparando modo de programação com prévia e aprovação...');
+          const result = await onSendToMaestro(text, (accumulated) => {
+            if (!accumulated) return;
+            setCoreState('SPEAKING');
+            setLiveAssistantCaption(accumulated);
+          }, { sessionId: activeSessionId });
+          void refreshAssistantSessions();
+          if (result && typeof result === 'object' && result.pendingApproval) {
+            setPendingApproval(result.pendingApproval);
+            setCoreState('WAITING_APPROVAL');
+            return;
+          }
+          const spoken =
+            (typeof result === 'string' && result.trim()) ||
+            (result && typeof result === 'object' && result.reply?.trim()) ||
+            'Modo de programação concluído.';
+          setCoreState('SPEAKING');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+          return;
+        }
+      }
+
+      if (/\b(o que consegues fazer|capacidades|o que você pode fazer|ajuda)\b/.test(lower)) {
+        const spoken = listCapabilitiesText();
+        setCoreState('SPEAKING');
+        setLiveAssistantCaption(spoken);
+        void speakHudText(spoken);
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return;
+      }
+
+      const detectedIntent = findIntent(text);
+      if (detectedIntent) {
+        setLiveAssistantCaption(`Intenção detectada: ${detectedIntent.name}.`);
+      }
+
       if (lower.includes('bom dia') || lower.includes('briefing') || lower.includes('resumo do dia')) {
         setIdentityConfirmed(true);
         playHudChime('activation', muted);
@@ -1179,6 +1656,9 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const handleLedChange = (nextStyle: LedRingStyle) => {
     setLedStyle(nextStyle);
     saveStoredLedRingStyle(nextStyle);
+    try {
+      window.dispatchEvent(new Event('calmon_hud_prefs_changed'));
+    } catch {}
   };
 
   const handleFinishOnboarding = async (openFolders = false) => {
@@ -1382,19 +1862,6 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             <span>Ler cards</span>
           </Button>
 
-          <select
-            aria-label="Estilo dos anéis de LED"
-            value={ledStyle}
-            onChange={(e) => handleLedChange(e.target.value as LedRingStyle)}
-            className="calmon-hud-select"
-            style={{ display: isFocusMode ? 'none' : undefined }}
-          >
-            {LED_RING_STYLE_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                LED: {opt.label}
-              </option>
-            ))}
-          </select>
 
           <Button
             type="button"
@@ -1607,13 +2074,12 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 padding: 4,
               }}
             >
-              <CalmonSlimeSvg
+              <HolographicOrb
                 state={
                   identityConfirmed && coreState === 'IDLE'
                     ? 'SUCCESS'
                     : mapHudStateToSlimeState(coreState)
                 }
-                avatarConfig={profile.calmonAvatar}
                 size={152}
                 audioLevel={audioLevel}
                 label={assistantName}
@@ -1818,11 +2284,24 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           )}
 
           {activeSpecialist && (
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'center', marginBottom: '8px' }}>
+            <div className="calmon-hud-agent-bar">
               <span className="calmon-hud-card-badge">Especialista: {activeSpecialist.label}</span>
               <span className="calmon-hud-card-meta">
                 {activeSpecialist.reversible ? 'Ação reversível' : 'Requer autorização'}
               </span>
+              <button className="calmon-hud-chip" type="button" onClick={() => { cancelAgentRef.current = true; setLiveAssistantCaption('Cancelando tarefa do agente...'); }}>
+                Cancelar
+              </button>
+            </div>
+          )}
+
+          {agentInteractionLog.length > 0 && (
+            <div className="calmon-hud-agent-log">
+              {agentInteractionLog.slice(-6).map((entry, index) => (
+                <p key={index}>
+                  {entry.role}: {entry.text}
+                </p>
+              ))}
             </div>
           )}
 
@@ -2401,40 +2880,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           {micActive ? <Mic size={16} /> : <MicOff size={16} />}
         </Button>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={`ds-btn--icon${micPrivacyLocked ? ' ds-btn--badge-warning' : ''}`}
-          onClick={() => {
-            setMicPrivacyLocked((prev) => {
-              const next = !prev;
-              if (next && micActive) {
-                stopAudioMonitor();
-                setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
-              }
-              return next;
-            });
-          }}
-          aria-label={micPrivacyLocked ? 'Desbloquear microfone' : 'Privacidade do microfone'}
-          title={micPrivacyLocked ? 'Privacidade ativa (microfone travado)' : 'Travar microfone (Privacidade)'}
-        >
-          <Lock size={14} />
-        </Button>
 
-        <button
-          type="button"
-          className={`calmon-hud-chip ${continuousWakeWord ? 'is-active' : ''}`}
-          onClick={() => setContinuousWakeWord((w) => !w)}
-          title={`Escuta contínua por "${assistantName}"`}
-          style={{
-            fontSize: '0.72rem',
-            padding: '4px 8px',
-            display: isFocusMode ? 'none' : undefined,
-          }}
-        >
-          {continuousWakeWord ? `Ouvindo "${assistantName}"` : 'Palavra-chave'}
-        </button>
 
         <input
           ref={csvInputRef}
@@ -2530,22 +2976,6 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           </Button>
         )}
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="ds-btn--icon"
-          onClick={() => {
-            setMuted((m) => {
-              if (!m) stopSpeaking();
-              return !m;
-            });
-          }}
-          aria-label={muted ? 'Ativar áudio de resposta' : 'Silenciar áudio de resposta'}
-          title={muted ? 'Ativar áudio' : 'Silenciar áudio'}
-        >
-          {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-        </Button>
 
         <Button
           type="submit"
