@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Button } from '../../../components/ui';
 import {
   Play,
   CheckCircle,
@@ -135,13 +136,14 @@ export const SqlPlaygroundSection: React.FC = () => {
         >
           <AlertCircle size={16} color="var(--danger-color)" style={{ flexShrink: 0 }} />
           <span style={{ flex: 1 }}>{projectsError || databasesError || inspectionError}</span>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-xs"
+            variant="secondary"
+            size="xs"
             onClick={() => (selectedProjectId ? loadDatabasesForProject(selectedProjectId) : loadProjects())}
           >
             Tentar novamente
-          </button>
+          </Button>
         </div>
       )}
 
@@ -241,24 +243,26 @@ export const SqlPlaygroundSection: React.FC = () => {
             Editor de Consultas SQL
           </label>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
               onClick={handleAuditSql}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={auditLoading || !selectedDbPath}
             >
               <Sparkles size={14} />
               <span>{auditLoading ? 'Auditando...' : 'Auditar Performance'}</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={handleExecuteSql}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               disabled={queryLoading || !selectedDbPath}
             >
               <Play size={14} />
               <span>{queryLoading ? 'Executando...' : 'Executar Consulta'}</span>
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -305,9 +309,11 @@ export const SqlPlaygroundSection: React.FC = () => {
                 )}
               </div>
             </div>
-            <button type="button" onClick={() => setAuditResult(null)} className="btn btn-ghost btn-xs">
+            <Button type="button" onClick={() => setAuditResult(null)}
+              variant="ghost"
+              size="xs">
               Fechar
-            </button>
+            </Button>
           </div>
 
           {auditResult.suggestions && auditResult.suggestions.length > 0 && (
@@ -323,7 +329,7 @@ export const SqlPlaygroundSection: React.FC = () => {
                     <code style={{ color: 'var(--accent-light)', fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}>
                       {s.example_sql}
                     </code>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => {
                         if (!navigator.clipboard?.writeText) return;
@@ -335,11 +341,12 @@ export const SqlPlaygroundSection: React.FC = () => {
                           })
                           .catch(() => setInspectionError('Não foi possível copiar a sugestão SQL.'));
                       }}
-                      className={`btn btn-xs ${copiedIndex ? 'btn-success' : 'btn-secondary'}`}
+                      variant={copiedIndex ? 'success' : 'secondary'}
+                      size="xs"
                     >
                       {copiedIndex ? <Check size={12} /> : <Copy size={12} />}
                       <span>{copiedIndex ? 'Copiado' : 'Copiar SQL'}</span>
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))}

@@ -12,6 +12,7 @@ import {
   validateWinget,
 } from '../../services/api/opsCenter';
 import { JsonBlock, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 export const OpsSystemToolsPanel: React.FC = () => {
   const [busy, setBusy] = useState<string | null>(null);
@@ -35,9 +36,10 @@ export const OpsSystemToolsPanel: React.FC = () => {
       <OpsSection title="Validar aplicativo" description="Confere se um executável está na allowlist de inicialização.">
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input className="calmon-input" value={appName} onChange={(e) => setAppName(e.target.value)} placeholder="Ex.: notepad" style={{ flex: '1 1 220px' }} />
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'app' || !appName.trim()}
             onClick={async () => {
               setBusy('app');
@@ -51,7 +53,7 @@ export const OpsSystemToolsPanel: React.FC = () => {
             }}
           >
             Validar
-          </button>
+          </Button>
         </div>
         {appResult !== null && <JsonBlock value={appResult} />}
       </OpsSection>
@@ -60,9 +62,10 @@ export const OpsSystemToolsPanel: React.FC = () => {
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
           <input type="range" min={0} max={100} value={volume} onChange={(e) => setVolume(Number(e.target.value))} aria-label="Volume" />
           <span className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>{volume}%</span>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'volume'}
             onClick={async () => {
               setBusy('volume');
@@ -77,7 +80,7 @@ export const OpsSystemToolsPanel: React.FC = () => {
             }}
           >
             <Volume2 size={13} /> Aplicar
-          </button>
+          </Button>
         </div>
         {volumeResult !== null && <JsonBlock value={volumeResult} />}
       </OpsSection>
@@ -85,9 +88,10 @@ export const OpsSystemToolsPanel: React.FC = () => {
       <OpsSection title="Winget" description="Busca pacotes e valida o identificador antes de instalar.">
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input className="calmon-input" value={wingetQuery} onChange={(e) => setWingetQuery(e.target.value)} placeholder="Ex.: vscode" style={{ flex: '1 1 220px' }} />
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'winget' || !wingetQuery.trim()}
             onClick={async () => {
               setBusy('winget');
@@ -102,7 +106,7 @@ export const OpsSystemToolsPanel: React.FC = () => {
             }}
           >
             <PackageSearch size={13} /> Buscar
-          </button>
+          </Button>
         </div>
         {wingetResults.length > 0 && (
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -116,9 +120,11 @@ export const OpsSystemToolsPanel: React.FC = () => {
                   <code style={{ fontSize: '0.7rem' }}>{id || '—'}</code>
                   <span style={{ color: 'var(--text-muted)' }}>{String(item.Name || item.name || '')}</span>
                   {id && (
-                    <button type="button" className="btn btn-ghost btn-xs" onClick={() => setWingetId(id)}>
+                    <Button type="button"
+                      variant="ghost"
+                      size="xs" onClick={() => setWingetId(id)}>
                       usar ID
-                    </button>
+                    </Button>
                   )}
                 </li>
               );
@@ -127,9 +133,10 @@ export const OpsSystemToolsPanel: React.FC = () => {
         )}
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input className="calmon-input" value={wingetId} onChange={(e) => setWingetId(e.target.value)} placeholder="ID do pacote" style={{ flex: '1 1 220px' }} />
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'validate' || !wingetId.trim()}
             onClick={async () => {
               setBusy('validate');
@@ -143,16 +150,17 @@ export const OpsSystemToolsPanel: React.FC = () => {
             }}
           >
             Validar ID
-          </button>
+          </Button>
         </div>
         {wingetValidation !== null && <JsonBlock value={wingetValidation} />}
       </OpsSection>
 
       <OpsSection title="Bloqueio e diagnóstico" description="Comando de lock da estação e diagnóstico Windows em modo usuário.">
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'lock'}
             onClick={async () => {
               setBusy('lock');
@@ -166,10 +174,11 @@ export const OpsSystemToolsPanel: React.FC = () => {
             }}
           >
             <Lock size={13} /> Comando de bloqueio
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'diagnostics'}
             onClick={async () => {
               setBusy('diagnostics');
@@ -183,7 +192,7 @@ export const OpsSystemToolsPanel: React.FC = () => {
             }}
           >
             <Activity size={13} /> Rodar diagnóstico
-          </button>
+          </Button>
         </div>
         {lockCommand !== null && <JsonBlock value={lockCommand} />}
         {diagnostics !== null && <JsonBlock value={diagnostics} />}
@@ -198,9 +207,10 @@ export const OpsSystemToolsPanel: React.FC = () => {
             placeholder="ID do projeto"
             style={{ flex: '1 1 260px' }}
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'git' || !gitProjectId.trim()}
             onClick={async () => {
               setBusy('git');
@@ -214,7 +224,7 @@ export const OpsSystemToolsPanel: React.FC = () => {
             }}
           >
             <Play size={13} /> Carregar histórico
-          </button>
+          </Button>
         </div>
         {gitHistory !== null && <JsonBlock value={gitHistory} />}
       </OpsSection>
@@ -228,9 +238,10 @@ export const OpsSystemToolsPanel: React.FC = () => {
             placeholder="Caminho relativo do projeto (opcional)"
             style={{ flex: '1 1 260px' }}
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'symbols'}
             onClick={async () => {
               setBusy('symbols');
@@ -244,7 +255,7 @@ export const OpsSystemToolsPanel: React.FC = () => {
             }}
           >
             <Play size={13} /> Indexar
-          </button>
+          </Button>
         </div>
         {symbols !== null && <JsonBlock value={symbols} />}
       </OpsSection>

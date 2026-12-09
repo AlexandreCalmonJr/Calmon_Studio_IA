@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import type { OfficeAgent } from './AgentOfficeView';
 import type { LiveOfficeAgentStatus } from '../../services/api/orchestration';
+import { Button } from '../../components/ui';
 
 interface AgentOfficeCanvasProps {
   agents: OfficeAgent[];
@@ -788,21 +789,24 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
+          <Button
             type="button"
             onClick={handleToggleManualMeeting}
-            className={`btn btn-sm ${manualMeeting ? 'btn-primary' : 'btn-secondary'}`}
+            variant={manualMeeting ? 'primary' : 'secondary'}
+            size="sm"
           >
             {manualMeeting ? 'Dispersar Mesa Redonda' : 'Chamar para Mesa Redonda'}
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
             onClick={() => setIsWandering((prev) => !prev)}
-            className={`btn btn-sm ${isWandering ? 'btn-secondary is-active' : 'btn-ghost'}`}
+            variant={isWandering ? 'secondary' : 'ghost'}
+            size="sm"
+            className={isWandering ? 'is-active' : undefined}
           >
             {isWandering ? 'Pausar Passeio' : 'Passeio Livre'}
-          </button>
+          </Button>
         </div>
       </div>
 

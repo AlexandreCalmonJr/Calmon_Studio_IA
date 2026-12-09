@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, X } from 'lucide-react';
 import { useFocusTrap } from '../../shared/common/useFocusTrap';
+import { Button } from '../../components/ui';
 
 type TourStep = { tab: string; title: string; description: string; permission: string };
 const TOUR_STEPS: TourStep[] = [
@@ -45,14 +46,17 @@ export const GuidedTour: React.FC<Props> = ({ isOpen, permissions, onNavigate, o
     <section className="glass-panel" style={{pointerEvents:'auto',width:'min(100%,560px)',padding:'20px',background:'var(--bg-secondary)',borderColor:'var(--border-accent)',boxShadow:'0 20px 70px rgba(0,0,0,.55)',marginBottom:12}}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}>
         <div style={{display:'flex',alignItems:'center',gap:8,color:'var(--accent-color)',fontSize:'.75rem',fontWeight:700}}><BookOpen size={16}/> TOUR GUIADO · {index+1}/{steps.length}</div>
-        <button type="button" className="btn btn-ghost" aria-label="Fechar tour" onClick={onClose}><X size={17}/></button>
+        <Button type="button"
+          variant="ghost" aria-label="Fechar tour" onClick={onClose}><X size={17}/></Button>
       </div>
       <div style={{height:4,background:'var(--bg-tertiary)',borderRadius:9,overflow:'hidden',marginTop:12}}><div style={{height:'100%',width:`${((index+1)/steps.length)*100}%`,background:'var(--accent-color)',transition:'width .2s'}}/></div>
       <h2 id="calmon-tour-title" style={{color:'var(--text-primary)',fontSize:'1.15rem',margin:'14px 0 7px'}}>{step.title}</h2>
       <p style={{color:'var(--text-secondary)',fontSize:'.86rem',lineHeight:1.6,margin:0}}>{step.description}</p>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,marginTop:18}}>
-        <button type="button" className="btn btn-ghost" onClick={()=>move(index-1)} disabled={index===0}><ArrowLeft size={15}/> Anterior</button>
-        <button type="button" className="btn btn-primary" onClick={()=>move(index+1)}>{index===steps.length-1?'Concluir tour':'Próxima página'} <ArrowRight size={15}/></button>
+        <Button type="button"
+          variant="ghost" onClick={()=>move(index-1)} disabled={index===0}><ArrowLeft size={15}/> Anterior</Button>
+        <Button type="button"
+          variant="primary" onClick={()=>move(index+1)}>{index===steps.length-1?'Concluir tour':'Próxima página'} <ArrowRight size={15}/></Button>
       </div>
     </section>
   </div>;

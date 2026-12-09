@@ -29,6 +29,7 @@ import { useLiveAssistantSession } from '../../hooks/useLiveAssistantSession';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { useOfflineQueue } from '../../shared/network/useOfflineQueue';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 import {
   getVoiceAutoSpeakPref,
   setVoiceAutoSpeakPref,
@@ -782,11 +783,13 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
           {onToggleWakeWord && (
-            <button
+            <Button
               type="button"
               onClick={onToggleWakeWord}
               aria-pressed={wakeWordEnabled}
-              className={`btn btn-icon-sm ${wakeWordEnabled ? 'btn-primary' : 'btn-ghost'}`}
+              variant={wakeWordEnabled ? 'primary' : 'ghost'}
+              size="xs"
+              className="ds-btn--icon"
               title={
                 wakeWordEnabled
                   ? `Mãos-livres ativo ("Ei ${assistantName}")`
@@ -795,25 +798,29 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
               aria-label="Alternar escuta mãos-livres"
             >
               <Sparkles size={13} />
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             type="button"
             onClick={() => {
               const next = !speechOutEnabled;
               setSpeechOutEnabled(next);
               setVoiceAutoSpeakPref(next);
             }}
-            className="btn btn-ghost btn-icon-sm"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             title={speechOutEnabled ? 'Silenciar resposta falada' : 'Ativar resposta falada'}
             aria-label="Alternar áudio de resposta"
           >
             {speechOutEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={() => void toggleDiscreetMode()}
-            className={`btn btn-icon-sm ${live.mode === 'discreet' ? 'btn-secondary is-active' : 'btn-ghost'}`}
+            variant={live.mode === 'discreet' ? 'secondary' : 'ghost'}
+            size="xs"
+            className={live.mode === 'discreet' ? 'ds-btn--icon is-active' : 'ds-btn--icon'}
             title={
               live.mode === 'discreet'
                 ? 'Sair do modo discrição (volta a falar)'
@@ -823,47 +830,54 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
             aria-pressed={live.mode === 'discreet'}
           >
             {live.mode === 'discreet' ? <EyeOff size={14} /> : <Eye size={14} />}
-          </button>
+          </Button>
           {onOpenChat && (
-            <button
+            <Button
               type="button"
               onClick={() => onOpenChat(lastUserPrompt)}
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               title="Continuar no Chat (histórico, câmera e PDF)"
               aria-label="Abrir conversa no Chat"
             >
               <MessageSquare size={13} />
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('calmon:open-voice-calibration'))}
-            className="btn btn-ghost btn-xs"
+            variant="ghost"
+            size="xs"
             title="Calibrar sua voz gravando 3 vezes (Setup de Wake Word)"
             aria-label="Calibrar reconhecimento de voz"
             style={{ fontSize: '0.68rem', padding: '3px 7px' }}
           >
             Calibrar
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={() => setShowLogs((prev) => !prev)}
-            className={`btn btn-icon-sm ${showLogs ? 'btn-secondary is-active' : 'btn-ghost'}`}
+            variant={showLogs ? 'secondary' : 'ghost'}
+            size="xs"
+            className={showLogs ? 'ds-btn--icon is-active' : 'ds-btn--icon'}
             title="Ver log de diagnóstico da voz"
             aria-label="Ver log de diagnóstico da voz"
             aria-pressed={showLogs}
           >
             <Terminal size={13} />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={onClose}
-            className="btn btn-ghost btn-icon-sm"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             title="Fechar (Esc)"
             aria-label="Fechar assistente de voz"
           >
             <X size={14} />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -886,14 +900,15 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
             <span style={{ color: 'var(--accent-light)', fontWeight: 600 }}>Log de Voz (Chromium/Browser)</span>
-            <button
+            <Button
               type="button"
               onClick={() => void probeMicrophoneHardware()}
-              className="btn btn-ghost btn-xs"
+              variant="ghost"
+              size="xs"
               style={{ padding: '2px 6px', fontSize: '0.66rem' }}
             >
               Testar Mic
-            </button>
+            </Button>
           </div>
           {voiceLogs.length === 0 ? (
             <span style={{ color: 'var(--text-muted)' }}>Nenhum evento registrado ainda.</span>
@@ -933,17 +948,19 @@ export const VoiceLiveHudModal: React.FC<VoiceLiveHudModalProps> = ({
           aria-label="Comando rápido de voz ou texto"
           style={s.siriInput}
         />
-        <button
+        <Button
           type="button"
           onClick={() => void handleSendCommand()}
           disabled={processing || !inputText.trim()}
-          className="btn btn-primary btn-icon-sm"
+          variant="primary"
+          size="xs"
+          className="ds-btn--icon"
           title="Enviar comando"
           aria-label="Enviar comando"
           style={{ width: '32px', height: '32px', borderRadius: '999px', flexShrink: 0 }}
         >
           {!isOnline ? <WifiOff size={13} /> : <Send size={13} />}
-        </button>
+        </Button>
       </div>
     </div>
   );

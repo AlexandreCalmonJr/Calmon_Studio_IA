@@ -9,6 +9,7 @@ import {
   testVaultKey,
 } from '../../services/api/models';
 import { humanizeLabel } from '../../types';
+import { Button } from '../../components/ui';
 
 const providers = ['anthropic', 'openai', 'deepseek', 'groq', 'openrouter', 'xai', 'custom'];
 
@@ -230,9 +231,11 @@ export const KeyVaultManager: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '4px' }}>
-          <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+          <Button type="submit"
+            variant="primary"
+            size="sm" disabled={saving}>
             {saving ? 'A guardar…' : 'Guardar no KeyVault'}
-          </button>
+          </Button>
         </div>
       </form>
 
@@ -244,10 +247,12 @@ export const KeyVaultManager: React.FC = () => {
               Gerencie a chave predefinida da conta, teste conectividade ou remova credenciais antigas.
             </p>
           </div>
-          <button className="btn btn-ghost btn-sm" type="button" onClick={() => void load()} disabled={loading}>
+          <Button
+            variant="ghost"
+            size="sm" type="button" onClick={() => void load()} disabled={loading}>
             <RefreshCw size={13} className={loading ? 'spin' : ''} />
             <span>Atualizar</span>
-          </button>
+          </Button>
         </div>
 
         {loading ? (
@@ -298,47 +303,52 @@ export const KeyVaultManager: React.FC = () => {
 
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   {item.owner_user_id && !item.is_default && (
-                    <button
-                      className="btn btn-secondary btn-xs"
+                    <Button
+                      variant="secondary"
+                      size="xs"
                       type="button"
                       onClick={() => void makeDefault(item)}
                     >
                       Usar nas minhas inferências
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    className="btn btn-secondary btn-xs"
+                  <Button
+                    variant="secondary"
+                    size="xs"
                     type="button"
                     disabled={testing === item.key_id}
                     onClick={() => void test(item)}
                   >
                     {testing === item.key_id ? 'A testar…' : 'Testar'}
-                  </button>
+                  </Button>
                   {confirmRemoveId === item.key_id ? (
                     <>
-                      <button
-                        className="btn btn-danger btn-xs"
+                      <Button
+                        variant="danger"
+                        size="xs"
                         type="button"
                         onClick={() => void remove(item)}
                       >
                         Confirmar
-                      </button>
-                      <button
-                        className="btn btn-ghost btn-xs"
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
                         type="button"
                         onClick={() => setConfirmRemoveId(null)}
                       >
                         Cancelar
-                      </button>
+                      </Button>
                     </>
                   ) : (
-                    <button
-                      className="btn btn-danger-ghost btn-xs"
+                    <Button
+                      variant="danger-ghost"
+                      size="xs"
                       type="button"
                       onClick={() => setConfirmRemoveId(item.key_id)}
                     >
                       Remover
-                    </button>
+                    </Button>
                   )}
                 </div>
               </article>

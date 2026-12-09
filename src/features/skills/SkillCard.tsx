@@ -14,6 +14,7 @@ import { SkillInfo, AgentInfo } from '../../types';
 import { ALL_26_AGENTS } from '../../data/agentsCatalog';
 import { resolveSkillDomainLabel } from '../../services/store/domainCatalog';
 import { classifySkillBucket, isCustomSkill } from '../../services/store/unifiedStoreEngine';
+import { Button } from '../../components/ui';
 
 interface SkillCardProps {
   skill: SkillInfo;
@@ -193,60 +194,70 @@ export const SkillCard: React.FC<SkillCardProps> = ({
       {/* Footer Actions */}
       <div className="calmon-store-card__footer">
         {canManageThisSkill ? (
-          <button
+          <Button
             type="button"
             onClick={() => onToggle(skill.id)}
             aria-pressed={isApproved}
-            className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
+            variant="secondary"
+            size="sm"
+            className="calmon-store-card__primary-btn"
             title={isApproved ? 'Habilidade ativa — clique para desativar' : 'Habilidade inativa — clique para ativar'}
           >
             {isApproved ? <CheckCircle size={13} color="var(--success-color)" /> : <XCircle size={13} />}
             <span>{isApproved ? 'Ativa · Desativar' : 'Ativar habilidade'}</span>
-          </button>
+          </Button>
         ) : onViewInstructions ? (
-          <button
+          <Button
             type="button"
             onClick={() => onViewInstructions(skill)}
-            className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
+            variant="secondary"
+            size="sm"
+            className="calmon-store-card__primary-btn"
           >
             <BookOpen size={13} />
             <span>Ver diretrizes</span>
-          </button>
+          </Button>
         ) : null}
 
         {canManageThisSkill && onViewInstructions && (
-          <button
+          <Button
             type="button"
             onClick={() => onViewInstructions(skill)}
-            className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
+            variant="ghost"
+            size="sm"
+            className="calmon-store-card__secondary-btn"
             title="Ver diretrizes e instruções de prompt"
           >
             <span>Diretrizes</span>
-          </button>
+          </Button>
         )}
 
         {canManageThisSkill && (
-          <button
+          <Button
             type="button"
             onClick={() => onEditAgents(skill)}
-            className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
+            variant="ghost"
+            size="sm"
+            className="calmon-store-card__secondary-btn"
             title="Vincular agentes especialistas"
           >
             <Users size={13} />
             <span>Vincular</span>
-          </button>
+          </Button>
         )}
 
         {onDelete && canManageThisSkill && isPrivateSkill && (
-          <button
+          <Button
             type="button"
             onClick={() => onDelete(skill.id, skill.name)}
-            className="btn btn-danger-ghost btn-icon-sm"
+            variant="danger-ghost"
+            size="xs"
+            className="ds-btn--icon"
             title={`Excluir habilidade ${skill.name}`}
             aria-label={`Excluir habilidade ${skill.name}`}
           >
             <Trash2 size={13} />
-          </button>
+          </Button>
         )}
       </div>
     </article>

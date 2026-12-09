@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { Button } from '../../components/ui';
 
 export interface ToastMessage {
   id: string;
@@ -96,17 +97,19 @@ export const ToastContainer: React.FC = () => {
           >
             <Icon size={18} color={color} style={{ flexShrink: 0 }} />
             <span style={{ flex: 1, lineHeight: 1.4 }}>{t.message}</span>
-            <button
+            <Button
               type="button"
               onClick={() => {
                 currentToasts = currentToasts.filter((item) => item.id !== t.id);
                 toastListeners.forEach((fn) => fn(currentToasts));
               }}
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               aria-label="Dispensar notificação"
             >
               <X size={14} />
-            </button>
+            </Button>
           </div>
         );
       })}

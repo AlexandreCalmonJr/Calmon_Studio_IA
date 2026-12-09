@@ -1,5 +1,6 @@
 import React from 'react';
 import { Search, X, Download, Check, Box, Wifi, Cpu } from 'lucide-react';
+import { Button } from '../../components/ui';
 
 interface Props {
   curatedModels: any[];
@@ -70,10 +71,12 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
             <strong>Hugging Face está desconectado.</strong> O Consultor de Hardware redirecionou os agentes para Ollama local + Gemini Online.
           </span>
           {onReconnectHf && (
-            <button type="button" className="btn btn-primary btn-xs" onClick={onReconnectHf}>
+            <Button type="button"
+              variant="primary"
+              size="xs" onClick={onReconnectHf}>
               <Wifi size={12} />
               <span>Reconectar Hugging Face</span>
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -91,23 +94,29 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
             disabled={!hfConnected}
           />
           {searchQuery && (
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               onClick={onClearSearch}
               aria-label="Limpar pesquisa"
             >
               <X size={13} />
-            </button>
+            </Button>
           )}
         </div>
-        <button className="btn btn-primary btn-sm" type="submit" disabled={isSearching || !hfConnected}>
+        <Button
+          variant="primary"
+          size="sm" type="submit" disabled={isSearching || !hfConnected}>
           {isSearching ? 'A pesquisar…' : 'Pesquisar'}
-        </button>
+        </Button>
         {searchQuery && (
-          <button className="btn btn-ghost btn-sm" type="button" onClick={onClearSearch}>
+          <Button
+            variant="ghost"
+            size="sm" type="button" onClick={onClearSearch}>
             Limpar
-          </button>
+          </Button>
         )}
       </form>
 
@@ -238,9 +247,11 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
                 </div>
 
                 {canInstall ? (
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-sm btn-block"
+                    variant="secondary"
+                    size="sm"
+                    block
                     disabled={installed || Boolean(downloadingModelId) || !tag}
                     onClick={() => onInstallModel(tag, name)}
                   >
@@ -248,7 +259,7 @@ export const HuggingFaceHubSection: React.FC<Props> = (props) => {
                     <span>
                       {installed ? 'Já instalado' : downloadingModelId === tag ? 'A instalar…' : 'Instalar no Ollama'}
                     </span>
-                  </button>
+                  </Button>
                 ) : (
                   <small style={{ color: 'var(--text-muted)', fontSize: '0.74rem' }}>
                     Instalação local gerenciada no modo Engenharia / Administrador.

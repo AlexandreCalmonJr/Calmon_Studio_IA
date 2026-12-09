@@ -15,6 +15,7 @@ import {
   type OfflineQueueItem,
 } from '../../services/api/opsCenter';
 import { formatDateTime, JsonBlock, OpsEmpty, OpsError, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 const DomainCardView: React.FC<{ card: DomainCard | null }> = ({ card }) => {
   if (!card) return null;
@@ -139,17 +140,20 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
         description="Ações gravadas no Cérebro Offline aguardando sincronização."
         actions={
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => void load()}>
               <RefreshCw size={13} /> Atualizar
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               disabled={busy === 'sync' || queue.length === 0}
               onClick={() => void handleSyncAll()}
             >
               <Cloud size={13} /> Sincronizar todos
-            </button>
+            </Button>
           </div>
         }
       >
@@ -212,9 +216,11 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
               style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}
             />
           </label>
-          <button type="button" className="btn btn-primary btn-sm" disabled={busy === 'enqueue'} onClick={() => void handleEnqueue()}>
+          <Button type="button"
+            variant="primary"
+            size="sm" disabled={busy === 'enqueue'} onClick={() => void handleEnqueue()}>
             <HardDriveDownload size={13} /> Enfileirar
-          </button>
+          </Button>
         </div>
       </OpsSection>
 
@@ -240,9 +246,10 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
               onChange={(e) => setCacheSource(e.target.value)}
               placeholder="Fonte"
             />
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={busy === 'cache' || !cacheQuestion.trim() || !cacheAnswer.trim()}
               onClick={async () => {
                 setBusy('cache');
@@ -263,7 +270,7 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
               }}
             >
               Gravar cache
-            </button>
+            </Button>
             {cacheResult !== null && <JsonBlock value={cacheResult} />}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -273,9 +280,10 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Pergunta para consultar o cache"
             />
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={busy === 'query' || !question.trim()}
               onClick={async () => {
                 setBusy('query');
@@ -289,7 +297,7 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
               }}
             >
               <Search size={13} /> Consultar
-            </button>
+            </Button>
             {queryHit !== null && <JsonBlock value={queryHit} />}
           </div>
         </div>
@@ -297,9 +305,10 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
 
       <OpsSection title="Domínios" description="Economia (BCB), ciência (OpenAlex) e saúde (Open Food Facts).">
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'selic'}
             onClick={async () => {
               setBusy('selic');
@@ -313,7 +322,7 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
             }}
           >
             <Globe2 size={13} /> Selic agora
-          </button>
+          </Button>
           <input
             className="calmon-input"
             value={scienceQuery}
@@ -321,9 +330,10 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
             placeholder="Buscar artigos (OpenAlex)"
             style={{ flex: '1 1 220px' }}
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'science' || !scienceQuery.trim()}
             onClick={async () => {
               setBusy('science');
@@ -337,7 +347,7 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
             }}
           >
             <Search size={13} /> Ciência
-          </button>
+          </Button>
           <input
             className="calmon-input"
             value={barcode}
@@ -345,9 +355,10 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
             placeholder="Código de barras"
             style={{ width: '150px' }}
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'product' || !barcode.trim()}
             onClick={async () => {
               setBusy('product');
@@ -361,7 +372,7 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
             }}
           >
             Produto
-          </button>
+          </Button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <DomainCardView card={selic} />
@@ -379,9 +390,10 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
             placeholder="Ex.: qual a Selic hoje?"
             style={{ flex: '1 1 280px' }}
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'maestro' || !maestroPrompt.trim()}
             onClick={async () => {
               setBusy('maestro');
@@ -395,7 +407,7 @@ export const OpsOfflineDomainsPanel: React.FC = () => {
             }}
           >
             <Send size={13} /> Rotear
-          </button>
+          </Button>
         </div>
         {maestroResult !== null && <JsonBlock value={maestroResult} />}
       </OpsSection>

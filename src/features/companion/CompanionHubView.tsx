@@ -37,6 +37,7 @@ import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { useOfflineQueue } from '../../shared/network/useOfflineQueue';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 type CompanionTab = 'companion' | 'voice' | 'push' | 'offline';
 
@@ -268,9 +269,11 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
         subtitle={`Comando de voz "Ei ${assistantName}", pareamento PC ↔ Celular via QR Code, Web Push/Telegram e fila offline.`}
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button type="button" onClick={onOpenVoiceHud} className="btn btn-primary btn-sm">
+            <Button type="button" onClick={onOpenVoiceHud}
+              variant="primary"
+              size="sm">
               <Mic size={14} /> Abrir Voz &ldquo;Ei {assistantName}&rdquo;
-            </button>
+            </Button>
             <div className="calmon-segmented" role="tablist" aria-label="Módulos Voz e Companion">
               <button
                 type="button"
@@ -396,14 +399,15 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       <QrCode size={16} color="var(--accent-color)" />
                       <span>Pareamento PC ↔ Celular & Pacote Companion</span>
                     </h2>
-                    <button
+                    <Button
                       type="button"
                       onClick={handleRegenerateQr}
                       disabled={pairingBusy}
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                     >
                       <RefreshCw size={13} /> {pairingBusy ? 'Gerando...' : 'Novo Código'}
-                    </button>
+                    </Button>
                   </div>
 
                   <div style={{ display: 'flex', gap: '18px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -434,15 +438,16 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                         Escaneie no celular PWA ou execute o agente leve em segundo plano no seu PC e no notebook da sua esposa para telemetria real, ponte Ollama e comandos remotos.
                       </p>
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <button
+                        <Button
                           type="button"
                           onClick={handleDownloadCompanionScript}
                           disabled={downloadingScript}
-                          className="btn btn-primary btn-sm"
+                          variant="primary"
+                          size="sm"
                         >
                           <Download size={14} />
                           {downloadingScript ? 'Exportando...' : 'Baixar calmon-companion.mjs'}
-                        </button>
+                        </Button>
                       </div>
                       <code style={{ fontSize: '0.72rem', padding: '6px 9px', borderRadius: '6px', backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
                         node calmon-companion.mjs
@@ -483,14 +488,15 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       aria-label="Comando remoto para o Desktop Companion"
                       style={{ ...s.input, flex: 1, minWidth: '180px' }}
                     />
-                    <button
+                    <Button
                       type="button"
                       onClick={handleSendRemoteCommand}
                       disabled={sendingCmd || !remoteCommandInput.trim()}
-                      className="btn btn-primary btn-sm"
+                      variant="primary"
+                      size="sm"
                     >
                       <Send size={13} /> Enviar
-                    </button>
+                    </Button>
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
@@ -544,24 +550,26 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
 
                         {cmd.status === 'pending_approval' && (
                           <div style={{ display: 'flex', gap: '8px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
-                            <button
+                            <Button
                               type="button"
                               onClick={() => void handleDecideRemoteCommand(cmd.id, 'approve')}
                               disabled={decidingId === cmd.id}
-                              className="btn btn-success btn-sm"
+                              variant="success"
+                              size="sm"
                               style={{ padding: '4px 10px', fontSize: '0.74rem' }}
                             >
                               <Check size={13} /> Aprovar & Executar
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
                               onClick={() => void handleDecideRemoteCommand(cmd.id, 'reject')}
                               disabled={decidingId === cmd.id}
-                              className="btn btn-danger btn-sm"
+                              variant="danger"
+                              size="sm"
                               style={{ padding: '4px 10px', fontSize: '0.74rem' }}
                             >
                               <X size={13} /> Pausar
-                            </button>
+                            </Button>
                           </div>
                         )}
                       </div>
@@ -596,9 +604,11 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                 )}
 
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  <button type="button" onClick={onOpenVoiceHud} className="btn btn-primary btn-sm">
+                  <Button type="button" onClick={onOpenVoiceHud}
+                    variant="primary"
+                    size="sm">
                     <Mic size={14} /> Iniciar Sessão de Voz &ldquo;Ei {assistantName}&rdquo;
-                  </button>
+                  </Button>
                 </div>
               </section>
 
@@ -608,7 +618,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                     {isOnline ? <Wifi size={16} color="var(--success-color)" /> : <WifiOff size={16} color="var(--warning-color)" />}
                     <span>Fila Offline do PWA ({queue.length})</span>
                   </h2>
-                  <button
+                  <Button
                     type="button"
                     onClick={async () => {
                       const res = await syncNow();
@@ -621,10 +631,11 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       void loadAll();
                     }}
                     disabled={syncing || queue.length === 0}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     <RefreshCw size={13} /> {syncing ? 'Sincronizando...' : 'Sincronizar Agora'}
-                  </button>
+                  </Button>
                 </div>
 
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.45 }}>
@@ -640,7 +651,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                     aria-label="Comando para fila offline"
                     style={{ ...s.input, flex: 1 }}
                   />
-                  <button
+                  <Button
                     type="button"
                     onClick={() => {
                       if (!offlineDraft.trim()) return;
@@ -649,10 +660,11 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       notify('Comando gravado na Fila Offline do dispositivo.', 'success');
                     }}
                     disabled={!offlineDraft.trim()}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     Gravar na Fila
-                  </button>
+                  </Button>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -669,9 +681,12 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                             destino: {item.target} · {new Date(item.createdAt).toLocaleTimeString('pt-BR')}
                           </div>
                         </div>
-                        <button type="button" onClick={() => removeCommand(item.id)} className="btn btn-ghost btn-icon-sm" aria-label="Remover item da fila">
+                        <Button type="button" onClick={() => removeCommand(item.id)}
+                          variant="ghost"
+                          size="xs"
+                          className="ds-btn--icon" aria-label="Remover item da fila">
                           <X size={13} />
-                        </button>
+                        </Button>
                       </div>
                     ))
                   )}
@@ -689,9 +704,11 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                     <Bell size={16} color="var(--accent-color)" />
                     <span>Canais Web Push & Ponte Telegram / Webhook</span>
                   </h2>
-                  <button type="button" onClick={handleRequestBrowserPush} className="btn btn-secondary btn-sm">
+                  <Button type="button" onClick={handleRequestBrowserPush}
+                    variant="secondary"
+                    size="sm">
                     {browserPushPerm === 'granted' ? 'Web Push Autorizado' : 'Autorizar Push no Navegador'}
-                  </button>
+                  </Button>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
@@ -773,12 +790,16 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <button type="button" onClick={handleSavePushConfig} disabled={pushBusy} className="btn btn-primary btn-sm">
+                  <Button type="button" onClick={handleSavePushConfig} disabled={pushBusy}
+                    variant="primary"
+                    size="sm">
                     Salvar Canais
-                  </button>
-                  <button type="button" onClick={handleSendTestPush} disabled={pushBusy} className="btn btn-secondary btn-sm">
+                  </Button>
+                  <Button type="button" onClick={handleSendTestPush} disabled={pushBusy}
+                    variant="secondary"
+                    size="sm">
                     <Bell size={13} /> Enviar Push de Teste
-                  </button>
+                  </Button>
                 </div>
               </section>
 
@@ -845,18 +866,24 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                   Atalhos rápidos desenhados para uso no celular: revise aprovações pendentes, trave o Vault Lock ou acione o Kill Switch instantaneamente.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <button type="button" onClick={() => onNavigate('approvals')} className="btn btn-secondary btn-sm" style={{ justifyContent: 'space-between' }}>
+                  <Button type="button" onClick={() => onNavigate('approvals')}
+                    variant="secondary"
+                    size="sm" style={{ justifyContent: 'space-between' }}>
                     <span>Abrir Central de Aprovações Pendentes</span>
                     <Check size={14} />
-                  </button>
-                  <button type="button" onClick={() => onNavigate('security')} className="btn btn-secondary btn-sm" style={{ justifyContent: 'space-between' }}>
+                  </Button>
+                  <Button type="button" onClick={() => onNavigate('security')}
+                    variant="secondary"
+                    size="sm" style={{ justifyContent: 'space-between' }}>
                     <span>Abrir Kira Sentinela, Vault Lock & Kill Switch</span>
                     <Lock size={14} />
-                  </button>
-                  <button type="button" onClick={() => onNavigate('office')} className="btn btn-secondary btn-sm" style={{ justifyContent: 'space-between' }}>
+                  </Button>
+                  <Button type="button" onClick={() => onNavigate('office')}
+                    variant="secondary"
+                    size="sm" style={{ justifyContent: 'space-between' }}>
                     <span>Monitorar Escritório Vivo (Habbo)</span>
                     <Laptop size={14} />
-                  </button>
+                  </Button>
                 </div>
               </section>
             </div>

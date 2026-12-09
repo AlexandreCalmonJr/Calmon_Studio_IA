@@ -7,6 +7,7 @@ import { assignSkillAgents } from '../../api';
 import { notify } from '../../shared/common/Toast';
 import { sortAgentsCustomFirst } from '../../services/agents/agentSync';
 import { buildAgentFilterTabs, resolveAgentCategoryLabel } from '../../services/store/domainCatalog';
+import { Button } from '../../components/ui';
 
 interface SkillAgentModalProps {
   isOpen: boolean;
@@ -120,18 +121,21 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
           </span>
 
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">
+            <Button type="button" onClick={onClose}
+              variant="secondary"
+              size="sm">
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={handleSave}
               disabled={saving}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               {saving ? <RefreshCw size={14} className="spin" /> : <Check size={14} />}
               <span className="calmon-tabular">Salvar Vinculação ({selectedAgents.length})</span>
-            </button>
+            </Button>
           </div>
         </div>
       }
@@ -150,15 +154,17 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
               className="calmon-search-box__input"
             />
             {search && (
-              <button
+              <Button
                 type="button"
                 onClick={() => setSearch('')}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 aria-label="Limpar busca de especialistas"
                 style={{ width: '24px', height: '24px' }}
               >
                 <X size={13} />
-              </button>
+              </Button>
             )}
           </div>
 
@@ -188,22 +194,24 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
             </div>
 
             <div style={{ display: 'flex', gap: '6px' }}>
-              <button
+              <Button
                 type="button"
                 onClick={handleSelectAllFiltered}
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
               >
                 <CheckSquare size={12} />
                 <span>Marcar Filtrados</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={handleDeselectAllFiltered}
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
               >
                 <Square size={12} />
                 <span>Desmarcar Filtrados</span>
-              </button>
+              </Button>
             </div>
           </div>
         </div>

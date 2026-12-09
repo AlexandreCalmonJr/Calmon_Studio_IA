@@ -40,6 +40,7 @@ import { canDeleteConversationCard, filterOutDeletedSession } from '../../servic
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { notify } from '../../shared/common/Toast';
 import { emitAppEvent, subscribeAppEvent } from '../../shared/state/appBus';
+import { Button, IconButton } from '../../components/ui';
 
 export type RailAgentsMode = 'auto' | 'always' | 'never';
 
@@ -103,6 +104,12 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const renameFolderInputRef = useRef<HTMLInputElement>(null);
+
+  // Move o foco para o campo de renomear pasta quando ele aparece
+  useEffect(() => {
+    if (renamingFolderId) renameFolderInputRef.current?.focus();
+  }, [renamingFolderId]);
 
   const loadMyAgents = useCallback(async () => {
     try {
@@ -528,29 +535,31 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
 
         {!isQuickShortcut && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
-            <button
+            <IconButton
               type="button"
-              onClick={(e) => void handleTogglePin(session, e)}
-              className={`btn btn-ghost btn-icon-sm ${session.pinned ? 'is-active' : ''}`}
+              onClick={(e: React.MouseEvent) => void handleTogglePin(session, e)}
+              size="xs"
+              className={session.pinned ? 'is-active' : undefined}
               title={session.pinned ? 'Desafixar conversa' : 'Fixar conversa'}
               aria-label={session.pinned ? `Desafixar ${session.title}` : `Fixar ${session.title}`}
-            >
-              <Pin size={11} color={session.pinned ? 'var(--accent-light)' : undefined} />
-            </button>
+              icon={<Pin size={11} color={session.pinned ? 'var(--accent-light)' : undefined} />}
+            />
 
-            <button
+            <Button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setRenameDraft(session.title);
                 setRenamingSessionId(session.id);
               }}
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               title="Renomear conversa"
               aria-label={`Renomear conversa ${session.title}`}
             >
               <Pencil size={11} />
-            </button>
+            </Button>
 
             {folders.length > 0 && (
               <select
@@ -580,18 +589,20 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
             )}
 
             {canDelete && (
-              <button
+              <Button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   setSessionToDelete(session.id);
                 }}
-                className="btn btn-danger-ghost btn-icon-sm openbot-card-delete-btn"
+                variant="danger-ghost"
+                size="xs"
+                className="ds-btn--icon openbot-card-delete-btn"
                 title="Excluir conversa"
                 aria-label={`Excluir conversa ${session.title}`}
               >
                 <Trash2 size={11} />
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -637,15 +648,17 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
             />
           </div>
 
-          <button
+          <Button
             type="button"
             onClick={onNewChat}
-            className="btn btn-secondary btn-icon"
+            variant="secondary"
+            size="sm"
+            className="ds-btn--icon"
             title="Iniciar novo chat"
             aria-label="Iniciar novo chat"
           >
             <Plus size={15} />
-          </button>
+          </Button>
         </div>
 
         {/* Scrollable Content */}
@@ -666,16 +679,17 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                 Projetos do Estúdio
               </span>
               {onOpenStudioProjectModal && (
-                <button
+                <Button
                   type="button"
                   onClick={() => onOpenStudioProjectModal(null)}
-                  className="btn btn-ghost btn-xs"
+                  variant="ghost"
+                  size="xs"
                   aria-label="Novo projeto do estúdio"
                   title="Criar Projeto com instruções permanentes e RAG"
                 >
                   <Plus size={11} />
                   <span>Novo</span>
-                </button>
+                </Button>
               )}
             </div>
 
@@ -734,15 +748,17 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                       </span>
                     </button>
                     {onOpenStudioProjectModal && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => onOpenStudioProjectModal(proj)}
-                        className="btn btn-ghost btn-icon-sm"
+                        variant="ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         aria-label={`Configurar projeto ${proj.name}`}
                         title="Configurar instruções e documentos"
                       >
                         <Settings2 size={11} />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 );
@@ -756,16 +772,17 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
               <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                 Pastas
               </span>
-              <button
+              <Button
                 type="button"
                 onClick={() => setCreatingFolder((prev) => !prev)}
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 aria-label="Criar nova pasta de conversas"
                 title="Criar pasta"
               >
                 <FolderPlus size={11} />
                 <span>Nova</span>
-              </button>
+              </Button>
             </div>
 
             {creatingFolder && (
@@ -779,9 +796,11 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                   className="calmon-input"
                   style={{ flex: 1, fontSize: '0.76rem', padding: '4px 7px' }}
                 />
-                <button type="submit" className="btn btn-primary btn-xs" aria-label="Salvar nova pasta">
+                <Button type="submit"
+                  variant="primary"
+                  size="xs" aria-label="Salvar nova pasta">
                   <Check size={12} />
-                </button>
+                </Button>
               </form>
             )}
 
@@ -801,7 +820,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                       >
                         <input
                           type="text"
-                          autoFocus
+                          ref={renameFolderInputRef}
                           value={renameFolderDraft}
                           aria-label={`Novo nome da pasta ${folder.name}`}
                           onChange={(e) => setRenameFolderDraft(e.target.value)}
@@ -811,23 +830,27 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                           className="calmon-input"
                           style={{ fontSize: '0.76rem', padding: '2px 6px', flex: 1 }}
                         />
-                        <button
+                        <Button
                           type="submit"
-                          className="btn btn-ghost btn-icon-sm"
+                          variant="ghost"
+                          size="xs"
+                          className="ds-btn--icon"
                           aria-label="Salvar nome da pasta"
                           title="Salvar"
                         >
                           <Check size={11} />
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
                           onClick={() => setRenamingFolderId(null)}
-                          className="btn btn-ghost btn-icon-sm"
+                          variant="ghost"
+                          size="xs"
+                          className="ds-btn--icon"
                           aria-label="Cancelar renomeação"
                           title="Cancelar"
                         >
                           <X size={11} />
-                        </button>
+                        </Button>
                       </form>
                     ) : (
                       <button
@@ -861,28 +884,32 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                       </button>
                     )}
                     {renamingFolderId !== folder.id && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => {
                           setRenamingFolderId(folder.id);
                           setRenameFolderDraft(folder.name);
                         }}
-                        className="btn btn-ghost btn-icon-sm"
+                        variant="ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         aria-label={`Renomear pasta ${folder.name}`}
                         title="Renomear pasta"
                       >
                         <Pencil size={11} />
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
                       type="button"
                       onClick={() => void handleDeleteFolder(folder.id, folder.name)}
-                      className="btn btn-danger-ghost btn-icon-sm"
+                      variant="danger-ghost"
+                      size="xs"
+                      className="ds-btn--icon"
                       aria-label={`Excluir pasta ${folder.name}`}
                       title="Excluir pasta"
                     >
                       <Trash2 size={11} />
-                    </button>
+                    </Button>
                   </div>
                   {!isFolderCollapsed && (
                     <div style={{ paddingLeft: '10px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -934,12 +961,13 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                   const roleLabel =
                     hit.role === 'user' ? 'Você' : hit.role === 'assistant' ? 'Calmon IA' : 'Ferramenta';
                   return (
-                    <button
+                    <Button
                       key={hit.session_id}
                       type="button"
                       data-testid="chat-content-search-hit"
                       onClick={() => onSelectSession(hit.session_id, hit.title)}
-                      className="btn btn-ghost btn-block"
+                      variant="ghost"
+                      block
                       style={{
                         display: 'flex',
                         flexDirection: 'column',
@@ -973,7 +1001,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                       >
                         {roleLabel} · {hit.snippet}
                       </span>
-                    </button>
+                    </Button>
                   );
                 })
               )}
@@ -988,15 +1016,16 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
               </span>
 
               <div style={{ position: 'relative' }}>
-                <button
+                <Button
                   type="button"
                   onClick={() => setShowModeMenu((prev) => !prev)}
-                  className="btn btn-ghost btn-xs"
+                  variant="ghost"
+                  size="xs"
                   title="Configurar sugestões de agentes"
                 >
                   <span>{agentsMode === 'auto' ? 'Auto' : agentsMode === 'always' ? 'Agentes' : 'Limpo'}</span>
                   <ChevronDown size={11} />
-                </button>
+                </Button>
 
                 {showModeMenu && (
                   <div
@@ -1021,18 +1050,21 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                       { id: 'always' as RailAgentsMode, title: 'Seção Separada', desc: 'Sempre visível abaixo' },
                       { id: 'never' as RailAgentsMode, title: 'Modo Limpo', desc: 'Apenas conversas reais' },
                     ]).map((opt) => (
-                      <button
+                      <Button
                         key={opt.id}
                         type="button"
                         onClick={() => handleSetMode(opt.id)}
-                        className={`btn btn-ghost btn-sm btn-block btn-between ${agentsMode === opt.id ? 'is-active' : ''}`}
+                        variant="ghost"
+                        size="sm"
+                        block
+                        className={`ds-btn--between ${agentsMode === opt.id ? 'is-active' : ''}`}
                       >
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
                           <span style={{ fontWeight: 600 }}>{opt.title}</span>
                           <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>{opt.desc}</span>
                         </div>
                         {agentsMode === opt.id && <Check size={13} color="var(--accent-light)" />}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 )}
@@ -1054,9 +1086,11 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                   <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
                     Nenhuma conversa recente
                   </span>
-                  <button type="button" onClick={onNewChat} className="btn btn-primary btn-xs">
+                  <Button type="button" onClick={onNewChat}
+                    variant="primary"
+                    size="xs">
                     + Novo Chat
-                  </button>
+                  </Button>
                 </div>
               ) : (
                 <>

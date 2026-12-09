@@ -18,6 +18,7 @@ import {
   type VersionCheckReport,
 } from '../../services/api/packs';
 import { resolvePackageCacheStatusMeta } from '../../services/store/packageVersionEngine';
+import { Button } from '../../components/ui';
 
 interface PackStudioUpdatesPanelProps {
   onUpdateApplied?: (res: ApplyPackageUpdateResponse) => void;
@@ -150,21 +151,23 @@ export const PackStudioUpdatesPanel: React.FC<PackStudioUpdatesPanelProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => void loadReport()}
             disabled={loading || busyKey !== null}
             data-testid="pack-studio-refresh-updates-btn"
           >
             {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
             <span>Verificar</span>
-          </button>
+          </Button>
 
           {totalUpdates > 0 && (
-            <button
+            <Button
               type="button"
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               disabled={busyKey !== null}
               onClick={() => void handleApply('all')}
               data-testid="pack-studio-update-all-btn"
@@ -177,7 +180,7 @@ export const PackStudioUpdatesPanel: React.FC<PackStudioUpdatesPanelProps> = ({
               <span>
                 {busyKey === 'all' ? 'Atualizando...' : `Atualizar Todos (${totalUpdates})`}
               </span>
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -573,9 +576,10 @@ export const PackStudioUpdatesPanel: React.FC<PackStudioUpdatesPanelProps> = ({
                           }}
                         >
                           {pkg.has_update ? (
-                            <button
+                            <Button
                               type="button"
-                              className="btn btn-primary btn-sm"
+                              variant="primary"
+                              size="sm"
                               disabled={busyKey !== null}
                               aria-label={`Atualizar pacote ${pkg.name}`}
                               data-testid={`update-pack-btn-${pkg.pack_id}`}
@@ -587,7 +591,7 @@ export const PackStudioUpdatesPanel: React.FC<PackStudioUpdatesPanelProps> = ({
                                 <ArrowUpCircle size={13} />
                               )}
                               <span>{isUpdating ? 'Atualizando...' : 'Atualizar pacote'}</span>
-                            </button>
+                            </Button>
                           ) : pkg.installed ? (
                             <span
                               style={{
@@ -696,9 +700,10 @@ export const PackStudioUpdatesPanel: React.FC<PackStudioUpdatesPanelProps> = ({
                               : ` · ${ag.preferred_model}`}
                           </div>
                         </div>
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-secondary btn-sm"
+                          variant="secondary"
+                          size="sm"
                           style={{ flexShrink: 0 }}
                           disabled={busyKey !== null}
                           aria-label={`Atualizar agente ${ag.proper_name}`}
@@ -711,7 +716,7 @@ export const PackStudioUpdatesPanel: React.FC<PackStudioUpdatesPanelProps> = ({
                             <ArrowUpCircle size={13} />
                           )}
                           <span>{isUpdating ? 'Atualizando...' : 'Atualizar agente'}</span>
-                        </button>
+                        </Button>
                       </div>
                       <p
                         style={{

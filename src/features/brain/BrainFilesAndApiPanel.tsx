@@ -5,6 +5,7 @@ import {
   type GeneratedServerArtifact,
 } from '../../services/brain/brainArchitectureEngine';
 import type { BrainSchemaResponse } from '../../services/api/brainServer';
+import { Button } from '../../components/ui';
 
 export interface BrainFilesPanelProps {
   serverFiles: GeneratedServerArtifact[];
@@ -114,14 +115,15 @@ export const BrainFilesPanel: React.FC<BrainFilesPanelProps> = ({
               {activeFile.description}
             </div>
           </div>
-          <button
+          <Button
             type="button"
             onClick={() => void onCopy(activeFile.content, `srv-${activeFile.path}`)}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
           >
             {copiedKey === `srv-${activeFile.path}` ? <Check size={13} /> : <Copy size={13} />}
             <span>{copiedKey === `srv-${activeFile.path}` ? 'Copiado' : 'Copiar arquivo'}</span>
-          </button>
+          </Button>
         </div>
         <pre
           style={{

@@ -40,6 +40,7 @@ import type {
   WorkflowTemplateItem,
 } from '../../services/api/orchestration';
 import { validateCronSchedule } from '../../services/agents/multiOrchestrator';
+import { Button } from '../../components/ui';
 
 export interface WorkflowNode {
   id: string;
@@ -496,16 +497,17 @@ export const WorkflowCanvasView: React.FC = () => {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}>
           <div style={{ position: 'relative' }}>
-            <button
+            <Button
               type="button"
               onClick={() => setTitleDropdownOpen((p) => !p)}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
             >
               <span style={{ fontWeight: 600, maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {workflowTitle}
               </span>
               <ChevronDown size={14} color="var(--text-muted)" />
-            </button>
+            </Button>
 
             {titleDropdownOpen && (
               <div
@@ -522,21 +524,24 @@ export const WorkflowCanvasView: React.FC = () => {
               >
                 <div className="calmon-popover__label">Fluxos salvos ({workflows.length})</div>
                 {workflows.map((wf) => (
-                  <button
+                  <Button
                     key={wf.id}
                     type="button"
                     onClick={() => {
                       applyWorkflowToCanvas(wf);
                       setTitleDropdownOpen(false);
                     }}
-                    className={`btn btn-ghost btn-sm btn-block btn-start ${wf.id === activeWorkflowId ? 'is-active' : ''}`}
+                    variant="ghost"
+                    size="sm"
+                    block
+                    className={wf.id === activeWorkflowId ? 'ds-btn--start is-active' : 'ds-btn--start'}
                     style={{ justifyContent: 'space-between' }}
                   >
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{wf.title}</span>
                     <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                       {wf.nodes.length} nós
                     </span>
-                  </button>
+                  </Button>
                 ))}
                 <div style={{ height: '1px', background: 'var(--border-color)', margin: '6px 0' }} />
 
@@ -560,36 +565,46 @@ export const WorkflowCanvasView: React.FC = () => {
                       style={{ fontSize: '0.8rem', padding: '6px 9px' }}
                     />
                     <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-                      <button type="button" className="btn btn-ghost btn-xs" onClick={() => setIsRenamingTitle(false)}>
+                      <Button type="button"
+                        variant="ghost"
+                        size="xs" onClick={() => setIsRenamingTitle(false)}>
                         Cancelar
-                      </button>
-                      <button type="submit" className="btn btn-primary btn-xs">
+                      </Button>
+                      <Button type="submit"
+                        variant="primary"
+                        size="xs">
                         Aplicar
-                      </button>
+                      </Button>
                     </div>
                   </form>
                 ) : (
-                  <button
+                  <Button
                     type="button"
                     onClick={() => {
                       setRenameDraft(workflowTitle);
                       setIsRenamingTitle(true);
                     }}
-                    className="btn btn-ghost btn-sm btn-block btn-start"
+                    variant="ghost"
+                    size="sm"
+                    block
+                    className="ds-btn--start"
                   >
                     Renomear fluxo atual
-                  </button>
+                  </Button>
                 )}
 
                 {activeWorkflowId && (
-                  <button
+                  <Button
                     type="button"
                     onClick={handleDeleteWorkflow}
-                    className="btn btn-danger-ghost btn-sm btn-block btn-start"
+                    variant="danger-ghost"
+                    size="sm"
+                    block
+                    className="ds-btn--start"
                   >
                     <Trash2 size={13} />
                     <span>Excluir este fluxo</span>
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -640,56 +655,63 @@ export const WorkflowCanvasView: React.FC = () => {
         <div />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <button
+          <Button
             type="button"
             onClick={() => setShowTemplates((p) => !p)}
-            className={`btn btn-sm ${showTemplates ? 'btn-secondary is-active' : 'btn-ghost'}`}
+            variant={showTemplates ? 'secondary' : 'ghost'}
+            size="sm"
+            className={showTemplates ? 'is-active' : undefined}
           >
             <LayoutTemplate size={14} />
             <span>Templates ({templates.length})</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
             onClick={() => setShowRunLog((p) => !p)}
-            className={`btn btn-sm ${showRunLog ? 'btn-secondary is-active' : 'btn-ghost'}`}
+            variant={showRunLog ? 'secondary' : 'ghost'}
+            size="sm"
+            className={showRunLog ? 'is-active' : undefined}
           >
             <History size={14} />
             <span>Execuções ({runs.length})</span>
-          </button>
+          </Button>
 
           {selectedNodeId && (
-            <button
+            <Button
               type="button"
               onClick={handleDeleteSelected}
-              className="btn btn-danger-ghost btn-sm"
+              variant="danger-ghost"
+              size="sm"
               title="Excluir nó selecionado"
             >
               <Trash2 size={14} />
               <span>Excluir Nó</span>
-            </button>
+            </Button>
           )}
 
-          <button
+          <Button
             type="button"
             onClick={handleSaveWorkflow}
             disabled={savingFlow}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
           >
             {savingFlow ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
             <span>Salvar</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
             data-testid="run-workflow-now-btn"
             onClick={handleRunWorkflow}
             disabled={runningFlow}
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
           >
             {runningFlow ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} fill="currentColor" />}
             <span>{runningFlow ? 'Executando...' : 'Executar Agora'}</span>
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -730,15 +752,16 @@ export const WorkflowCanvasView: React.FC = () => {
           className="calmon-input"
           style={{ flex: '1 1 320px', fontSize: '0.82rem', padding: '8px 12px' }}
         />
-        <button
+        <Button
           type="submit"
           data-testid="generate-workflow-btn"
           disabled={generatingFlow}
-          className="btn btn-primary btn-sm"
+          variant="primary"
+          size="sm"
         >
           {generatingFlow ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
           <span>{generatingFlow ? 'Montando fluxo...' : 'Gerar Fluxo'}</span>
-        </button>
+        </Button>
       </form>
 
       {/* Galeria de Templates (1-Click) */}
@@ -982,46 +1005,60 @@ export const WorkflowCanvasView: React.FC = () => {
               userSelect: 'none',
             }}
           >
-            <button type="button" onClick={handleZoomOut} className="btn btn-ghost btn-icon-sm" aria-label="Reduzir zoom">
+            <Button type="button" onClick={handleZoomOut}
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon" aria-label="Reduzir zoom">
               <ZoomOut size={15} />
-            </button>
-            <button type="button" onClick={handleResetZoom} className="btn btn-ghost btn-xs calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
+            </Button>
+            <Button type="button" onClick={handleResetZoom}
+              variant="ghost"
+              size="xs"
+              className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
               {zoom}%
-            </button>
-            <button type="button" onClick={handleZoomIn} className="btn btn-ghost btn-icon-sm" aria-label="Aumentar zoom">
+            </Button>
+            <Button type="button" onClick={handleZoomIn}
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon" aria-label="Aumentar zoom">
               <ZoomIn size={15} />
-            </button>
+            </Button>
 
             <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--border-color)' }} />
 
-            <button
+            <Button
               type="button"
               onClick={() => setActiveTool('select')}
-              className={`btn btn-icon-sm ${activeTool === 'select' ? 'btn-secondary is-active' : 'btn-ghost'}`}
+              variant={activeTool === 'select' ? 'secondary' : 'ghost'}
+              size="xs"
+              className={activeTool === 'select' ? 'ds-btn--icon is-active' : 'ds-btn--icon'}
               aria-label="Ferramenta Seleção"
             >
               <MousePointer2 size={15} />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => setActiveTool('pan')}
-              className={`btn btn-icon-sm ${activeTool === 'pan' ? 'btn-secondary is-active' : 'btn-ghost'}`}
+              variant={activeTool === 'pan' ? 'secondary' : 'ghost'}
+              size="xs"
+              className={activeTool === 'pan' ? 'ds-btn--icon is-active' : 'ds-btn--icon'}
               aria-label="Ferramenta Arrastar Canvas"
             >
               <Hand size={15} />
-            </button>
+            </Button>
 
             <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--border-color)' }} />
 
             <div style={{ position: 'relative' }}>
-              <button
+              <Button
                 type="button"
                 onClick={() => setAddNodeMenuOpen((p) => !p)}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 <Plus size={14} />
                 <span>Adicionar nó</span>
-              </button>
+              </Button>
 
               {addNodeMenuOpen && (
                 <div
@@ -1029,27 +1066,33 @@ export const WorkflowCanvasView: React.FC = () => {
                   style={{ position: 'absolute', bottom: '44px', right: 0, width: '260px', maxHeight: '320px', overflowY: 'auto', zIndex: 60 }}
                 >
                   <div className="calmon-popover__label">Adicionar ao fluxo</div>
-                  <button
+                  <Button
                     type="button"
                     onClick={() => handleAddNode('trigger', 'Agendamento Automático', `Executa conforme agenda (${scheduleCron})`, 'clock')}
-                    className="btn btn-ghost btn-sm btn-block btn-start"
+                    variant="ghost"
+                    size="sm"
+                    block
+                    className="ds-btn--start"
                   >
                     <Clock size={14} color="var(--accent-light)" />
                     <span>Gatilho: Agendamento</span>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
                     onClick={() => handleAddNode('action', 'Salvar Resultado & Avisar', 'Gera entregável e salva no seu Cérebro', 'sparkles')}
-                    className="btn btn-ghost btn-sm btn-block btn-start"
+                    variant="ghost"
+                    size="sm"
+                    block
+                    className="ds-btn--start"
                   >
                     <Sparkles size={14} color="#fbbf24" />
                     <span>Ação: Entregável + Notificação</span>
-                  </button>
+                  </Button>
                   <div className="calmon-popover__label" style={{ marginTop: '6px' }}>
                     Agentes instalados ({installedAgents.length})
                   </div>
                   {(installedAgents.length > 0 ? installedAgents.slice(0, 10) : []).map((ag) => (
-                    <button
+                    <Button
                       key={ag.role}
                       type="button"
                       onClick={() =>
@@ -1061,13 +1104,16 @@ export const WorkflowCanvasView: React.FC = () => {
                           ag.role
                         )
                       }
-                      className="btn btn-ghost btn-sm btn-block btn-start"
+                      variant="ghost"
+                      size="sm"
+                      block
+                      className="ds-btn--start"
                     >
                       <Bot size={14} color="var(--accent-light)" />
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {ag.name || ag.role}
                       </span>
-                    </button>
+                    </Button>
                   ))}
                 </div>
               )}
@@ -1101,14 +1147,16 @@ export const WorkflowCanvasView: React.FC = () => {
               }}
             >
               <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>Editar Passo do Fluxo</strong>
-              <button
+              <Button
                 type="button"
                 onClick={() => setSelectedNodeId(null)}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 aria-label="Fechar editor de passo"
               >
                 <X size={15} />
-              </button>
+              </Button>
             </div>
 
             <div style={{ padding: '14px 14px calc(14px + var(--calmon-dock-clearance, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -1208,24 +1256,26 @@ export const WorkflowCanvasView: React.FC = () => {
               </div>
 
               <div style={{ display: 'flex', gap: '8px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
-                <button
+                <Button
                   type="button"
                   onClick={handleSaveWorkflow}
                   disabled={savingFlow}
-                  className="btn btn-primary btn-sm"
+                  variant="primary"
+                  size="sm"
                   style={{ flex: 1 }}
                 >
                   <Save size={13} />
                   <span>Salvar Fluxo</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={handleDeleteSelected}
-                  className="btn btn-danger-ghost btn-sm"
+                  variant="danger-ghost"
+                  size="sm"
                   aria-label="Excluir passo selecionado"
                 >
                   <Trash2 size={13} />
-                </button>
+                </Button>
               </div>
             </div>
           </aside>
@@ -1257,14 +1307,16 @@ export const WorkflowCanvasView: React.FC = () => {
               }}
             >
               <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>Log de Execução Real</strong>
-              <button
+              <Button
                 type="button"
                 onClick={() => setShowRunLog(false)}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 aria-label="Fechar log de execução"
               >
                 <X size={15} />
-              </button>
+              </Button>
             </div>
 
             <div style={{ padding: '14px 14px calc(14px + var(--calmon-dock-clearance, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -1350,18 +1402,20 @@ export const WorkflowCanvasView: React.FC = () => {
                 <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)' }}>Histórico recente</span>
                   {runs.slice(0, 5).map((r) => (
-                    <button
+                    <Button
                       key={r.id}
                       type="button"
                       onClick={() => setActiveRun(r)}
-                      className={`btn btn-ghost btn-xs btn-start ${activeRun?.id === r.id ? 'is-active' : ''}`}
+                      variant="ghost"
+                      size="xs"
+                      className={activeRun?.id === r.id ? 'ds-btn--start is-active' : 'ds-btn--start'}
                       style={{ justifyContent: 'space-between', border: '1px solid var(--border-subtle)', padding: '6px 8px' }}
                     >
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.workflow_title}</span>
                       <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
                         {r.steps.length} etapas
                       </span>
-                    </button>
+                    </Button>
                   ))}
                 </div>
               )}

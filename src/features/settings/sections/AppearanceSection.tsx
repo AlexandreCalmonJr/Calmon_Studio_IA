@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Palette } from 'lucide-react';
 import { PageHeader } from '../../../shared/layout/PageHeader';
+import { Button } from '../../../components/ui';
 import { notify } from '../../../shared/common/Toast';
 import { getAccountStorageKey } from '../../../services/security/accountScope';
 import {
@@ -219,12 +220,13 @@ export const AppearanceSection: React.FC = () => {
         <h3 className="calmon-settings-section__title">Cor de Destaque (Accent)</h3>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           {ACCENT_CATALOG.map((c) => (
-            <button
+            <Button
               key={c.id}
               type="button"
               data-accent-choice={c.id}
               onClick={() => updateThemePref({ accentColor: c.id }, `Cor de destaque: ${c.name}.`)}
-              className={`btn btn-sm ${accentColor === c.id ? 'btn-primary' : 'btn-secondary'}`}
+              variant={accentColor === c.id ? 'primary' : 'secondary'}
+              size="sm"
               aria-pressed={accentColor === c.id}
             >
               <span
@@ -239,7 +241,7 @@ export const AppearanceSection: React.FC = () => {
                 }}
               />
               <span>{c.name}</span>
-            </button>
+            </Button>
           ))}
         </div>
       </section>

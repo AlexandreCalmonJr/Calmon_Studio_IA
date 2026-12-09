@@ -12,6 +12,7 @@ import {
   type ProactivityStatus,
 } from '../../services/api/opsCenter';
 import { JsonBlock, OpsEmpty, OpsError, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 export const OpsProactivityPanel: React.FC = () => {
   const [status, setStatus] = useState<ProactivityStatus | null>(null);
@@ -82,9 +83,11 @@ export const OpsProactivityPanel: React.FC = () => {
         title="Preferências"
         description="Controle quando o assistente pode sugerir ações proativamente."
         actions={
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+          <Button type="button"
+            variant="secondary"
+            size="sm" onClick={() => void load()}>
             <RefreshCw size={13} /> Atualizar
-          </button>
+          </Button>
         }
       >
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -139,9 +142,10 @@ export const OpsProactivityPanel: React.FC = () => {
               style={{ width: '90px' }}
             />
           </label>
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'save'}
             onClick={() =>
               void save(
@@ -155,15 +159,16 @@ export const OpsProactivityPanel: React.FC = () => {
             }
           >
             Salvar
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'save'}
             onClick={() => void save({ enabled: !prefs.enabled }, prefs.enabled ? 'Proatividade desligada.' : 'Proatividade ligada.')}
           >
             {prefs.enabled ? 'Desligar' : 'Ligar'}
-          </button>
+          </Button>
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -179,9 +184,10 @@ export const OpsProactivityPanel: React.FC = () => {
               style={{ width: '120px' }}
             />
           </label>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'snooze'}
             onClick={async () => {
               setBusy('snooze');
@@ -197,10 +203,11 @@ export const OpsProactivityPanel: React.FC = () => {
             }}
           >
             <Clock size={13} /> Silenciar
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={busy === 'tick'}
             onClick={async () => {
               setBusy('tick');
@@ -217,7 +224,7 @@ export const OpsProactivityPanel: React.FC = () => {
             }}
           >
             <Sparkles size={13} /> Executar ciclo
-          </button>
+          </Button>
         </div>
       </OpsSection>
 
@@ -241,14 +248,15 @@ export const OpsProactivityPanel: React.FC = () => {
               placeholder="Contexto opcional"
             />
           </label>
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={busy === 'queue' || !title.trim()}
             onClick={() => void handleQueue()}
           >
             <Plus size={13} /> Enfileirar
-          </button>
+          </Button>
         </div>
 
         {queue && queue.candidates.length > 0 ? (

@@ -20,6 +20,7 @@ import { PageHeader } from '../../shared/layout/PageHeader';
 import { HardwareSpecsCards } from './HardwareSpecsCards';
 import { OllamaPerformancePanel } from './OllamaPerformancePanel';
 import { InstalledModelsEvaluation } from './InstalledModelsEvaluation';
+import { Button } from '../../components/ui';
 
 interface HardwareAdvisorViewProps {
   embedded?: boolean;
@@ -197,9 +198,11 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
             O diagnóstico e as configurações globais do equipamento estão disponíveis apenas para administradores.
           </p>
           <div>
-            <button type="button" onClick={loadProfile} className="btn btn-secondary btn-sm">
+            <Button type="button" onClick={loadProfile}
+              variant="secondary"
+              size="sm">
               Tentar novamente
-            </button>
+            </Button>
           </div>
         </section>
       </div>
@@ -227,15 +230,16 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
             gpu.has_dedicated_gpu ? 'GPU Dedicada' : 'Gráficos Integrados',
           ]}
           actions={
-            <button
+            <Button
               type="button"
               onClick={loadProfile}
               disabled={loading}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
             >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
               <span>{loading ? 'Diagnosticando…' : 'Reescanear Hardware'}</span>
-            </button>
+            </Button>
           }
         />
       )}
@@ -292,15 +296,16 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start', maxWidth: '300px' }}>
-            <button
+            <Button
               type="button"
               onClick={handleApplyOptimal}
               disabled={applying}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               <Zap size={14} />
               <span>{applying ? 'Aplicando otimização…' : 'Aplicar Otimização Recomendada'}</span>
-            </button>
+            </Button>
             <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
               Aplica os modelos recomendados pelo diagnóstico e atualiza as configurações globais dos agentes.
             </span>

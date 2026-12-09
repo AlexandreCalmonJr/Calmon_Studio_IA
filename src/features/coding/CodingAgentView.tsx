@@ -35,6 +35,7 @@ import { apiFetch } from '../../services/chat/sessionTransport';
 import { getOperationLabel, getProjectTypeLabel, getRiskLabel, getToolLabel } from '../../types';
 import { IdeWorkspacePanel } from './IdeWorkspacePanel';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 type Mode = 'plan' | 'ask' | 'auto';
 
@@ -565,16 +566,22 @@ export const CodingAgentView: React.FC = () => {
             </div>
             {activeSurface === 'terminal' && (
               <>
-                <button type="button" onClick={handleDownloadLog} className="btn btn-secondary btn-sm" disabled={entries.length === 0}>
+                <Button type="button" onClick={handleDownloadLog}
+                  variant="secondary"
+                  size="sm" disabled={entries.length === 0}>
                   <Download size={14} /> Exportar log
-                </button>
-                <button type="button" onClick={handleNewSession} className="btn btn-secondary btn-sm" disabled={running}>
+                </Button>
+                <Button type="button" onClick={handleNewSession}
+                  variant="secondary"
+                  size="sm" disabled={running}>
                   Nova sessão
-                </button>
+                </Button>
                 {canClearHistory && (
-                  <button type="button" onClick={handleClearHistory} className="btn btn-secondary btn-sm" disabled={running}>
+                  <Button type="button" onClick={handleClearHistory}
+                    variant="secondary"
+                    size="sm" disabled={running}>
                     Limpar histórico
-                  </button>
+                  </Button>
                 )}
             </>
           )}
@@ -662,10 +669,12 @@ export const CodingAgentView: React.FC = () => {
       {/* Ferramentas */}
       <div style={styles.toolsCard}>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <button
+          <Button
             type="button"
             onClick={() => setShowTools((v) => !v)}
-            className="btn btn-ghost btn-sm btn-between"
+            variant="ghost"
+            size="sm"
+            className="ds-btn--between"
             style={{ flex: 1 }}
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -673,17 +682,18 @@ export const CodingAgentView: React.FC = () => {
               Ferramentas disponíveis ({tools.length})
             </span>
             {showTools ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-          </button>
-          {canReloadMcp && <button
+          </Button>
+          {canReloadMcp && <Button
             type="button"
             onClick={handleReloadMcp}
             disabled={mcpBusy}
             title="Recarregar servidores MCP e redescobrir ferramentas"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
           >
             <RefreshCw size={14} color="var(--accent-color)" className={mcpBusy ? 'spin' : undefined} />
             {mcpBusy ? 'Recarregando...' : 'Recarregar MCP'}
-          </button>}
+          </Button>}
         </div>
         {showTools && (
           <div style={{ marginTop: '10px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '8px' }}>
@@ -756,22 +766,24 @@ export const CodingAgentView: React.FC = () => {
               </div>
             </div>
             {canDecideApproval ? <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <button
+              <Button
                 type="button"
                 onClick={() => handleDecision('reject')}
                 disabled={approvalBusy}
-                className="btn btn-danger btn-sm"
+                variant="danger"
+                size="sm"
               >
                 <X size={15} /> Recusar
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => handleDecision('approve')}
                 disabled={approvalBusy}
-                className="btn btn-success btn-sm"
+                variant="success"
+                size="sm"
               >
                 <Check size={15} /> Aprovar
-              </button>
+              </Button>
             </div> : <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>A decisão exige uma sessão com permissão de aprovação.</span>}
           </div>
           {pendingApproval.affected_resources.length > 0 && (
@@ -810,13 +822,19 @@ export const CodingAgentView: React.FC = () => {
           disabled={running}
         />
         {running ? (
-          <button type="button" onClick={handleStop} className="btn btn-danger btn-icon-lg" title="Interromper execução" aria-label="Interromper execução">
+          <Button type="button" onClick={handleStop}
+            variant="danger"
+            size="lg"
+            className="ds-btn--icon" title="Interromper execução" aria-label="Interromper execução">
             <Square size={17} />
-          </button>
+          </Button>
         ) : (
-          <button type="button" onClick={handleSubmit} className="btn btn-primary btn-icon-lg" title="Executar agente" aria-label="Executar agente">
+          <Button type="button" onClick={handleSubmit}
+            variant="primary"
+            size="lg"
+            className="ds-btn--icon" title="Executar agente" aria-label="Executar agente">
             <Play size={18} />
-          </button>
+          </Button>
         )}
       </div> : <div className="glass-panel" style={{ padding: '16px', color: 'var(--text-secondary)' }}>{roleLoaded ? 'O seu perfil tem acesso de consulta ao Coding Agent, mas não pode iniciar execuções.' : 'Verificando permissões do Coding Agent…'}</div>}
 

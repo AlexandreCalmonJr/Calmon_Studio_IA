@@ -46,6 +46,7 @@ import {
 } from '../../services/api/androidApp';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 type AndroidHubTab = 'pairing' | 'customize' | 'files' | 'guide';
 
@@ -315,15 +316,16 @@ export const AndroidMobileHubView: React.FC = () => {
         subtitle="Conecte seu celular por QR Code e baixe o projeto Capacitor 6 + Kotlin pronto para gerar o APK/AAB."
         actions={
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
-            <button
+            <Button
               type="button"
               disabled={downloadingZip}
               onClick={() => void handleDownloadAndroidZip()}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               {downloadingZip ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
               <span>Baixar Projeto Android (.zip)</span>
-            </button>
+            </Button>
             <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
               {files.length || 10} arquivos · {formatKb(zipSizeBytes)} · {packageId}
             </span>
@@ -400,15 +402,16 @@ export const AndroidMobileHubView: React.FC = () => {
                   Abra o {appName} no Android e aponte a câmera para conectar com token revogável.
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
                 disabled={pairingBusy}
                 onClick={() => void handleRegenerateQr()}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 <RefreshCw size={13} className={pairingBusy ? 'spin' : ''} />
                 <span>Novo QR</span>
-              </button>
+              </Button>
             </div>
 
             <div
@@ -517,15 +520,16 @@ export const AndroidMobileHubView: React.FC = () => {
                   placeholder="Ex.: Galaxy S24 / Pixel 9"
                 />
               </div>
-              <button
+              <Button
                 type="submit"
                 disabled={confirmBusy || !pairing?.pairing_code}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 style={{ alignSelf: 'flex-start' }}
               >
                 {confirmBusy ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
                 <span>Confirmar Pareamento com Código Atual</span>
-              </button>
+              </Button>
             </form>
           </section>
 
@@ -613,16 +617,17 @@ export const AndroidMobileHubView: React.FC = () => {
                       </div>
                     </div>
 
-                    <button
+                    <Button
                       type="button"
                       disabled={revokingId === dev.id}
                       onClick={() => void handleRevokeDevice(dev)}
-                      className="btn btn-danger-ghost btn-sm"
+                      variant="danger-ghost"
+                      size="sm"
                       title="Revogar acesso deste aparelho"
                     >
                       {revokingId === dev.id ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
                       <span>Revogar</span>
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -763,24 +768,26 @@ export const AndroidMobileHubView: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <button
+              <Button
                 type="button"
                 disabled={previewLoading}
                 onClick={() => void handleRebuildArtifacts()}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
               >
                 {previewLoading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
                 <span>Atualizar Prévia &amp; Artefatos Android</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 disabled={downloadingZip}
                 onClick={() => void handleDownloadAndroidZip()}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 <Download size={14} />
                 <span>Baixar .zip atualizado</span>
-              </button>
+              </Button>
             </div>
           </section>
 
@@ -929,14 +936,15 @@ export const AndroidMobileHubView: React.FC = () => {
                     {activeFile.description}
                   </div>
                 </div>
-                <button
+                <Button
                   type="button"
                   onClick={() => void handleCopy(activeFile.content, `file-${activeFile.path}`)}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                 >
                   {copiedKey === `file-${activeFile.path}` ? <Check size={13} /> : <Copy size={13} />}
                   <span>{copiedKey === `file-${activeFile.path}` ? 'Copiado' : 'Copiar arquivo'}</span>
-                </button>
+                </Button>
               </div>
               <pre
                 style={{
@@ -1048,15 +1056,17 @@ export const AndroidMobileHubView: React.FC = () => {
                           {cmd}
                         </code>
                       </div>
-                      <button
+                      <Button
                         type="button"
                         onClick={() => void handleCopy(cmd, key)}
-                        className="btn btn-ghost btn-icon-sm"
+                        variant="ghost"
+                        size="xs"
+                        className="ds-btn--icon"
                         title="Copiar comando"
                         aria-label={`Copiar ${cmd}`}
                       >
                         {copiedKey === key ? <Check size={13} color="var(--success-color)" /> : <Copy size={13} />}
-                      </button>
+                      </Button>
                     </div>
                   );
                 })}

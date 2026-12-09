@@ -1,4 +1,5 @@
 import React from 'react';
+import { Button } from '../../components/ui';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -117,28 +118,30 @@ export const BrainUpdatesPanel: React.FC<BrainUpdatesPanelProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-          <button
+          <Button
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             data-testid="brain-check-updates-btn"
           >
             {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
             <span>{loading ? 'Verificando...' : 'Verificar versões'}</span>
-          </button>
+          </Button>
 
           {canManagePacks && onOpenPackStudio ? (
-            <button
+            <Button
               type="button"
               onClick={onOpenPackStudio}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               data-testid="brain-open-pack-studio-btn"
             >
               <Sparkles size={14} />
               <span>Atualizar no Estúdio de Pacotes</span>
               <ArrowUpRight size={14} />
-            </button>
+            </Button>
           ) : (
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
               Apenas administradores podem aplicar updates no Estúdio de Pacotes.

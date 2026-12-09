@@ -17,6 +17,7 @@ import { PageHeader } from '../../shared/layout/PageHeader';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { AGENT_TEMPLATE_LIBRARY, canUninstallAgent } from '../../services/agents/agentTemplates';
+import { Button } from '../../components/ui';
 import {
   fetchAllAgentCores,
   PACKS_UPDATED_EVENT,
@@ -168,47 +169,57 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
         ]}
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
               onClick={loadAgents}
               disabled={loading}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
             >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
               <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-            </button>
-            <button type="button" onClick={openCreateModal} className="btn btn-secondary btn-sm">
+            </Button>
+            <Button type="button" onClick={openCreateModal}
+              variant="secondary"
+              size="sm">
               <Plus size={14} />
               <span>Criar do zero</span>
-            </button>
+            </Button>
             {onOpenArchitecture && (
-              <button type="button" onClick={onOpenArchitecture} className="btn btn-secondary btn-sm">
+              <Button type="button" onClick={onOpenArchitecture}
+                variant="secondary"
+                size="sm">
                 <Compass size={14} />
                 <span>Agente de Arquitetura</span>
-              </button>
+              </Button>
             )}
             {onOpenPackStore && (
-              <button type="button" onClick={onOpenPackStore} className="btn btn-secondary btn-sm">
+              <Button type="button" onClick={onOpenPackStore}
+                variant="secondary"
+                size="sm">
                 <Package size={14} />
                 <span>Loja de Pacotes</span>
-              </button>
+              </Button>
             )}
             {onOpenGitHubImport && (
-              <button type="button" onClick={onOpenGitHubImport} className="btn btn-secondary btn-sm">
+              <Button type="button" onClick={onOpenGitHubImport}
+                variant="secondary"
+                size="sm">
                 <GitBranch size={14} />
                 <span>Importar do GitHub</span>
-              </button>
+              </Button>
             )}
-            <button
+            <Button
               type="button"
               onClick={() => setSection(section === 'store' ? 'installed' : 'store')}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               <Store size={14} />
               <span>
                 {section === 'store' ? 'Ver meus instalados' : 'Loja de Agentes Prontos'}
               </span>
-            </button>
+            </Button>
           </div>
         }
       />
@@ -255,9 +266,11 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
       {loadError && (
         <div role="alert" className="calmon-error-banner" style={{ justifyContent: 'space-between' }}>
           <span>Não foi possível carregar os agentes: {loadError}</span>
-          <button type="button" onClick={loadAgents} className="btn btn-ghost btn-xs">
+          <Button type="button" onClick={loadAgents}
+            variant="ghost"
+            size="xs">
             Tentar novamente
-          </button>
+          </Button>
         </div>
       )}
 
@@ -294,15 +307,17 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
                 className="calmon-search-box__input"
               />
               {search && (
-                <button
+                <Button
                   type="button"
                   onClick={() => setSearch('')}
-                  className="btn btn-ghost btn-icon-sm"
+                  variant="ghost"
+                  size="xs"
+                  className="ds-btn--icon"
                   aria-label="Limpar busca"
                   style={{ width: '22px', height: '22px', padding: 0 }}
                 >
                   <X size={12} />
-                </button>
+                </Button>
               )}
             </div>
 
@@ -338,23 +353,25 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
                   : 'Nenhum especialista corresponde aos filtros selecionados.'}
               </p>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                <button
+                <Button
                   type="button"
                   onClick={() => {
                     setSearch('');
                     setCategoryFilter('all');
                   }}
-                  className="btn btn-secondary btn-xs"
+                  variant="secondary"
+                  size="xs"
                 >
                   Limpar filtros
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={() => setSection('store')}
-                  className="btn btn-primary btn-xs"
+                  variant="primary"
+                  size="xs"
                 >
                   Explorar Loja de Agentes Prontos
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -568,47 +585,53 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
                   flexWrap: 'wrap',
                 }}
               >
-                <button
+                <Button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                   style={{ flex: '1 1 82px' }}
                   onClick={() => setSelectedCoreAgent(agent)}
                   aria-label={`Configurar núcleo de ${properName} (${handleLabel})`}
                 >
                   <Cpu size={13} />
                   <span>Núcleo</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                   style={{ flex: '1 1 88px' }}
                   onClick={() => setSelectedSkillsAgent(agent)}
                 >
                   <BookOpen size={13} />
                   <span>Habilidades</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                   style={{ flex: '1 1 78px' }}
                   onClick={() => openEditModal(agent)}
                 >
                   <SlidersHorizontal size={13} />
                   <span>Editar</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  variant="primary"
+                  size="sm"
                   style={{ flex: '1 1 78px' }}
                   onClick={() => setSelectedPlaygroundAgent(agent)}
                 >
                   <Play size={13} />
                   <span>Testar</span>
-                </button>
+                </Button>
                 {canUninstallAgent(agent) && (
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-ghost btn-icon-sm"
+                    variant="ghost"
+                    size="xs"
+                    className="ds-btn--icon"
                     style={{
                       color: '#f87171',
                       borderColor: 'rgba(239, 68, 68, 0.28)',
@@ -619,7 +642,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
                     onClick={() => setPendingUninstall(agent)}
                   >
                     <Trash2 size={14} />
-                  </button>
+                  </Button>
                 )}
               </div>
             </article>

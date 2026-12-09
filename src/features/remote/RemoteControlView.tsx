@@ -39,6 +39,7 @@ import {
 } from '../../services/mobile/localMobileAi';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface RemoteStatus {
   online: boolean;
@@ -379,12 +380,16 @@ export const RemoteControlView: React.FC = () => {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => sendClick('left')}>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => sendClick('left')}>
               Clique Esquerdo
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => sendClick('right')}>
+            </Button>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => sendClick('right')}>
               Clique Direito
-            </button>
+            </Button>
           </div>
 
           <form onSubmit={sendKeyboardText} style={{ display: 'flex', gap: '8px' }}>
@@ -396,9 +401,11 @@ export const RemoteControlView: React.FC = () => {
               className="input"
               style={{ flex: 1 }}
             />
-            <button type="submit" className="btn btn-primary btn-sm" aria-label="Enviar texto para o computador">
+            <Button type="submit"
+              variant="primary"
+              size="sm" aria-label="Enviar texto para o computador">
               <Send size={13} />
-            </button>
+            </Button>
           </form>
         </section>
 
@@ -420,53 +427,68 @@ export const RemoteControlView: React.FC = () => {
           </strong>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('previous')}
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => void sendMedia('previous')}
               aria-label="Faixa anterior">
               <SkipBack size={14} />
-            </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void sendMedia('play_pause')}
+            </Button>
+            <Button type="button"
+              variant="primary"
+              size="sm" onClick={() => void sendMedia('play_pause')}
               aria-label="Reproduzir ou pausar mídia">
               <Play size={13} />
               <Pause size={13} />
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('next')}
+            </Button>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => void sendMedia('next')}
               aria-label="Próxima faixa">
               <SkipForward size={14} />
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('volume_down')}>
+            </Button>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => void sendMedia('volume_down')}>
               Vol -
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('volume_mute')}
+            </Button>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => void sendMedia('volume_mute')}
               aria-label="Silenciar ou ativar volume">
               <VolumeX size={14} />
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void sendMedia('volume_up')}>
+            </Button>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => void sendMedia('volume_up')}>
               Vol +
-            </button>
+            </Button>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={busyAction === 'lock_screen'}
               onClick={() => void runSystemAction('lock_screen', false)}
             >
               <Lock size={13} />
               <span>Bloquear PC</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={busyAction === 'power_sleep'}
               onClick={() => void runSystemAction('power_sleep', true)}
             >
               <Power size={13} />
               <span>Suspender (Biometria)</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               onClick={async () => {
                 const res = await fetch(`${getApiBase()}/remote/screen-peek`, { credentials: 'include' });
                 if (res.ok) {
@@ -479,10 +501,11 @@ export const RemoteControlView: React.FC = () => {
             >
               <Monitor size={13} />
               <span>Ver Tela do PC</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               onClick={async () => {
                 const res = await fetch(`${getApiBase()}/remote/ring`, { method: 'POST', credentials: 'include' });
                 if (res.ok) notify('Sinal enviado para tocar o celular!', 'success');
@@ -490,7 +513,7 @@ export const RemoteControlView: React.FC = () => {
             >
               <Smartphone size={13} />
               <span>Tocar Celular</span>
-            </button>
+            </Button>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
@@ -500,10 +523,11 @@ export const RemoteControlView: React.FC = () => {
               { id: 'next', label: 'Slide ▶' },
               { id: 'exit', label: 'Esc' },
             ].map((s) => (
-              <button
+              <Button
                 key={s.id}
                 type="button"
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 onClick={async () => {
                   await fetch(`${getApiBase()}/remote/slides`, {
                     method: 'POST',
@@ -514,7 +538,7 @@ export const RemoteControlView: React.FC = () => {
                 }}
               >
                 {s.label}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -535,9 +559,10 @@ export const RemoteControlView: React.FC = () => {
               className="input"
               style={{ flex: 1, fontSize: '0.74rem' }}
             />
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               onClick={async () => {
                 const res = await fetch(`${getApiBase()}/remote/wol`, {
                   method: 'POST',
@@ -550,7 +575,7 @@ export const RemoteControlView: React.FC = () => {
               }}
             >
               WOL
-            </button>
+            </Button>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
@@ -568,12 +593,16 @@ export const RemoteControlView: React.FC = () => {
               style={{ resize: 'vertical' }}
             />
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void pullClipboardFromPc()}>
+              <Button type="button"
+                variant="secondary"
+                size="sm" onClick={() => void pullClipboardFromPc()}>
                 Ler do PC
-              </button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => void syncClipboardToPc()}>
+              </Button>
+              <Button type="button"
+                variant="primary"
+                size="sm" onClick={() => void syncClipboardToPc()}>
                 Enviar ao PC
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -600,24 +629,26 @@ export const RemoteControlView: React.FC = () => {
               <label htmlFor="remote-paired-host-url" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                 Endereço do PC Pareado
               </label>
-              <button
+              <Button
                 type="button"
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 onClick={() => void handleDiscoverLan()}
                 style={{ fontSize: '0.7rem', gap: '4px' }}
               >
                 <Radar size={12} />
                 <span>Buscar no Wi-Fi</span>
-              </button>
+              </Button>
             </div>
 
             {discoveredHosts.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                 {discoveredHosts.map((h) => (
-                  <button
+                  <Button
                     key={h.ip}
                     type="button"
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                     onClick={() => {
                       setHostUrl(h.url);
                       setPairedHostUrl(h.url);
@@ -625,7 +656,7 @@ export const RemoteControlView: React.FC = () => {
                     }}
                   >
                     {h.hostname} ({h.ip})
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}
@@ -640,9 +671,10 @@ export const RemoteControlView: React.FC = () => {
                 className="input"
                 style={{ flex: 1 }}
               />
-              <button
+              <Button
                 type="button"
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
                 onClick={() => {
                   const saved = setPairedHostUrl(hostUrl);
                   notify(saved ? `Host salvo: ${saved}` : 'Host limpo (usando origem local).', 'success');
@@ -650,18 +682,19 @@ export const RemoteControlView: React.FC = () => {
               >
                 <Monitor size={13} />
                 <span>Salvar</span>
-              </button>
+              </Button>
             </div>
           </div>
 
           {isNativeMobileRuntime() && (
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               onClick={() => void handleToggleForegroundBridge()}
             >
               {bridgeActive ? 'Desativar Ponte em 2º Plano' : 'Ativar Ponte em 2º Plano (Android)'}
-            </button>
+            </Button>
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -683,19 +716,21 @@ export const RemoteControlView: React.FC = () => {
                 </option>
               ))}
             </select>
-            <button
+            <Button
               type="button"
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               disabled={downloadingModel}
               onClick={() => void handleDownloadOfflineModel()}
             >
               <Download size={13} />
               <span>{downloadingModel ? 'Baixando GGUF...' : 'Baixar Modelo Offline (.gguf)'}</span>
-            </button>
+            </Button>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 onClick={async () => {
                   const synced = await syncDeltaWithDesktop(getApiBase());
                   if (synced) {
@@ -710,10 +745,11 @@ export const RemoteControlView: React.FC = () => {
               >
                 <RefreshCw size={13} />
                 <span>Sincronizar PC</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 onClick={async () => {
                   const upd = await checkAppUpdateNative();
                   if (!upd) {
@@ -730,7 +766,7 @@ export const RemoteControlView: React.FC = () => {
               >
                 <Download size={13} />
                 <span>Atualizar APK</span>
-              </button>
+              </Button>
             </div>
           </div>
 

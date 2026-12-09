@@ -8,6 +8,7 @@ import {
 } from '../../services/api/models';
 import type { ProviderCard } from './HybridGatewayConfig';
 import { HybridGatewayConfig } from './HybridGatewayConfig';
+import { Button } from '../../components/ui';
 
 interface HybridConfigResponse {
   provider_name?: string;
@@ -170,10 +171,12 @@ export const HybridGatewayPanel: React.FC = () => {
         <div role="alert" className="jarvis-error-banner">
           <AlertCircle size={15} />
           <span>{loadError}</span>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void loadConfig()}>
+          <Button type="button"
+            variant="ghost"
+            size="sm" onClick={() => void loadConfig()}>
             <RefreshCw size={13} />
             Tentar novamente
-          </button>
+          </Button>
         </div>
       )}
       <HybridGatewayConfig

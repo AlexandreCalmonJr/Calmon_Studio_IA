@@ -21,6 +21,7 @@ import { createAgent, deleteAgent } from '../../services/api/agents';
 import { Modal } from '../../shared/common/Modal';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface AgentTemplatePreviewModalProps {
   template: AgentTemplate | null;
@@ -138,32 +139,32 @@ export const AgentTemplatePreviewModal: React.FC<AgentTemplatePreviewModalProps>
             flexWrap: 'wrap',
           }}
         >
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary"
+            variant="secondary"
             onClick={onClose}
             disabled={busy}
           >
             Fechar
-          </button>
+          </Button>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {isInstalled && installedAgent && allowUninstall && (
-              <button
+              <Button
                 type="button"
-                className="btn btn-danger"
+                variant="danger"
                 onClick={handleUninstall}
                 disabled={busy}
               >
                 <Trash2 size={14} />
                 <span>{busy ? 'Removendo...' : 'Desinstalar agente'}</span>
-              </button>
+              </Button>
             )}
 
             {isInstalled && installedAgent && onOpenChat && (
-              <button
+              <Button
                 type="button"
-                className="btn btn-primary"
+                variant="primary"
                 onClick={() => {
                   onOpenChat(installedAgent);
                   onClose();
@@ -171,13 +172,13 @@ export const AgentTemplatePreviewModal: React.FC<AgentTemplatePreviewModalProps>
               >
                 <MessageSquare size={14} />
                 <span>Conversar com {template.proper_name}</span>
-              </button>
+              </Button>
             )}
 
             {!isInstalled && (
-              <button
+              <Button
                 type="button"
-                className="btn btn-primary"
+                variant="primary"
                 onClick={handleInstall}
                 disabled={busy}
               >
@@ -187,7 +188,7 @@ export const AgentTemplatePreviewModal: React.FC<AgentTemplatePreviewModalProps>
                     ? 'Instalando...'
                     : `Instalar ${template.proper_name} (${selectedSkillIds.length} habilidades)`}
                 </span>
-              </button>
+              </Button>
             )}
           </div>
         </div>

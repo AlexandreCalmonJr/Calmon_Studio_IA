@@ -29,6 +29,7 @@ import { BrainMapPanel } from './BrainMapPanel';
 import { AssistantFederationPanel } from './AssistantFederationPanel';
 import { SkillsCatalogPanel } from '../skills/SkillsCatalogPanel';
 import { NotebookWorkspaceView } from '../notebooks/NotebookWorkspaceView';
+import { Button } from '../../components/ui';
 
 type KnowledgeTabId = 'skills' | 'brain' | 'documents' | 'notebooks' | 'assistants';
 
@@ -242,48 +243,53 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
               )}
 
               {canManageKnowledge && (
-                <button
+                <Button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploadingFile}
-                  className="btn btn-primary btn-sm"
+                  variant="primary"
+                  size="sm"
                 >
                   <Upload size={14} />
                   <span>{uploadingFile ? 'Indexando…' : 'Upload de Arquivo'}</span>
-                </button>
+                </Button>
               )}
 
               {canManageKnowledge && (
-                <button
+                <Button
                   type="button"
                   onClick={() => setShowFolderModal(true)}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                 >
                   <FolderPlus size={14} />
                   <span>Indexar Pasta</span>
-                </button>
+                </Button>
               )}
 
               {canManageKnowledge && (
-                <button
+                <Button
                   type="button"
                   onClick={() => setShowTextModal(true)}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                 >
                   <Plus size={14} />
                   <span>Nova Anotação</span>
-                </button>
+                </Button>
               )}
 
-              <button
+              <Button
                 type="button"
                 onClick={loadDocuments}
-                className="btn btn-ghost btn-icon"
+                variant="ghost"
+                size="sm"
+                className="ds-btn--icon"
                 title="Atualizar lista"
                 aria-label="Atualizar lista"
               >
                 <RefreshCw size={14} className={loading ? 'spin' : ''} />
-              </button>
+              </Button>
             </div>
           ) : undefined
         }
