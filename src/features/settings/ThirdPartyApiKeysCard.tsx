@@ -75,6 +75,9 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
   const [showSecondary, setShowSecondary] = useState(false);
   const [validateBeforeSave, setValidateBeforeSave] = useState(true);
   const [scrubbedCount, setScrubbedCount] = useState(0);
+  const [autoKey, setAutoKey] = useState('');
+  const [autoProvider, setAutoProvider] = useState<ExternalProviderSlug | null>(null);
+  const [autoFeedback, setAutoFeedback] = useState('');
   const [drafts, setDrafts] = useState<Record<string, ProviderDraft>>({});
   const [busyMap, setBusyMap] = useState<Record<string, 'save' | 'ping_and_save' | 'test' | 'default' | 'delete' | null>>({});
   const [feedbackMap, setFeedbackMap] = useState<Record<string, ProviderFeedback | null>>({});
@@ -82,6 +85,24 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
   const [probingAllHealth, setProbingAllHealth] = useState(false);
 
   const webCryptoReady = useMemo(() => isWebCryptoAvailable(), []);
+
+  const detectProviderFromKey = useCallback((key: string): ExternalProviderSlug | null => {
+    const k = key.trim().toLowerCase();
+    if (!k) return null;
+    if (k.startsWith('sk-ant-')) return 'anthropic';
+    if (k.startsWith('sk-or-')) return 'openrouter';
+    if (k.startsWith('gsk_')) return 'groq';
+    if (k.startsWith('xai-') || k.startsWith('xai_')) return 'xai';
+    if (k.startsWith('sk-')) return 'openai';
+    if (k.startsWith('nvapi-')) return 'nvidia';
+    // DeepSeek keys commonly start with sk- too; keep openai as default for sk-
+    return null;
+  }, []);
+
+  useEffect(() => {
+    setAutoProvider(detectProviderFromKey(autoKey));
+    setAutoFeedback('');
+  }, [autoKey, detectProviderFromKey]);
 
   const syncDraftsFromResponse = useCallback((data: SessionProviderKeysResponse) => {
     setDrafts((prev) => {
@@ -131,6 +152,27 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
     if (cleaned > 0) setScrubbedCount(cleaned);
     void loadKeys();
   }, [loadKeys]);
+
+  const handleAutoImport = () => {
+    const key = autoKey.trim();
+    const provider = autoProvider || detectProviderFromKey(key);
+    if (!key) {
+      setAutoFeedback('Cole uma chave de API para importar.');
+      return;
+    }
+    if (!provider) {
+      setAutoFeedback('Não foi possível detectar o provedor. Escolha manualmente abaixo.');
+      return;
+    }
+    const item = (vaultState?.providers || []).find((p) => p.provider === provider);
+    if (!item) {
+      setAutoFeedback('Provedor detectado não está disponível nesta sessão.');
+      return;
+    }
+    updateDraft(provider, { apiKey: key, showKey: false });
+    setAutoFeedback(`Chave importada para ${item.name}. Revise e salve.`);
+    setAutoKey('');
+  };
 
   const updateDraft = (provider: ExternalProviderSlug, patch: Partial<ProviderDraft>) => {
     setDrafts((prev) => ({
@@ -906,6 +948,27 @@ export const ThirdPartyApiKeysCard: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      <div className="calmon-settings-card">
+        <div className="calmon-settings-subcard">
+          <KeyRound size={15} />
+          <strong>Importação automática de chave</strong>
+        </div>
+        <div className="calmon-settings-subcard">
+          <input
+            type="password"
+            className="calmon-input"
+            placeholder="Cole sua chave de API (detecção automática do provedor)"
+            value={autoKey}
+            onChange={(e) => setAutoKey(e.target.value)}
+          />
+          <Button type="button" variant="primary" size="xs" onClick={handleAutoImport}>
+            Importar
+          </Button>
+        </div>
+        {autoProvider && <span>Provedor detectado: {autoProvider}</span>}
+        {autoFeedback && <span>{autoFeedback}</span>}
+      </div>
+
       <div className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 280px', minWidth: 0 }}>
