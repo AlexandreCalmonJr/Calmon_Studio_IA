@@ -1456,14 +1456,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
                     >
                       Redefinir senha
                     </Button>
-                    <button
+                    <Button
                       type="button"
                       disabled={accessBusy}
                       onClick={() => void toggleUser(user)}
-                      className={user.is_active ? 'btn btn-danger btn-sm' : 'btn btn-secondary btn-sm'}
+                      variant={user.is_active ? 'danger' : 'secondary'}
+                      size="sm"
                     >
                       {user.is_active ? 'Desativar' : 'Ativar'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))}

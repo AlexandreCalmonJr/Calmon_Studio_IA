@@ -366,17 +366,18 @@ export const AndroidMobileHubView: React.FC = () => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
-            <button
+            <Button
               key={tab.id}
               type="button"
               role="tab"
               aria-selected={active}
               onClick={() => setActiveTab(tab.id)}
-              className={active ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+              variant={active ? 'primary' : 'secondary'}
+              size="sm"
             >
               <Icon size={14} />
               <span>{tab.label}</span>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -874,12 +875,14 @@ export const AndroidMobileHubView: React.FC = () => {
               const fileName = slashIdx >= 0 ? file.path.slice(slashIdx + 1) : file.path;
               const dirPath = slashIdx >= 0 ? file.path.slice(0, slashIdx) : '';
               return (
-                <button
+                <Button
                   key={file.path}
                   type="button"
                   title={file.path}
                   onClick={() => setSelectedFilePath(file.path)}
-                  className={selected ? 'btn btn-primary btn-sm btn-start' : 'btn btn-ghost btn-sm btn-start'}
+                  variant={selected ? 'primary' : 'ghost'}
+                  size="sm"
+                  className="ds-btn--start"
                   style={{
                     fontFamily: 'var(--font-mono)',
                     fontSize: '0.74rem',
@@ -909,7 +912,7 @@ export const AndroidMobileHubView: React.FC = () => {
                       </span>
                     )}
                   </span>
-                </button>
+                </Button>
               );
             })}
           </div>

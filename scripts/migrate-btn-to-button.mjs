@@ -217,6 +217,7 @@ for (const root of targets) {
       const tag = src.slice(index, end + 1);
       const literal = tag.match(/className="([^"]*)"/);
       const template = tag.match(/className=\{`([^`]*)`\}/s);
+      const ternary = tag.match(/className=\{\s*([^{}`]+?)\s*\?\s*'([^']*)'\s*:\s*'([^']*)'\s*\}/s);
       let classes;
       let attrs;
       if (literal) {
@@ -251,6 +252,19 @@ for (const root of targets) {
           index = end + 1;
           continue;
         }
+      } else if (ternary) {
+        const legA = ternary[2].split(/\s+/).filter(Boolean);
+        const legB = ternary[3].split(/\s+/).filter(Boolean);
+        if (legA[0] !== 'btn' || legB[0] !== 'btn') {
+          index = end + 1;
+          continue;
+        }
+        attrs = buildAttrs(full, [], { cond: ternary[1].trim(), a: legA.slice(1).join(' '), b: legB.slice(1).join(' ') }, warn);
+        if (!attrs) {
+          leftovers.push(full);
+          index = end + 1;
+          continue;
+        }
       } else {
         index = end + 1;
         continue;
@@ -269,7 +283,7 @@ for (const root of targets) {
       const pad = `${baseIndent}  `;
       const newTag = tag
         .replace(/^<button/, '<Button')
-        .replace(/\s*className=(?:"[^"]*"|\{`[\s\S]*?`\})/, `\n${pad}${attrs.join(`\n${pad}`)}`);
+        .replace(/\s*className=(?:"[^"]*"|\{`[\s\S]*?`\}|\{[^{}]*\})/, `\n${pad}${attrs.join(`\n${pad}`)}`);
       src = src.slice(0, index) + newTag + src.slice(end + 1, close) + '</Button>' + src.slice(close + 9);
       changed += 1;
       total += 1;

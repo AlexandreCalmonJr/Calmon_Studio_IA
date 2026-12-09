@@ -710,13 +710,14 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
-            <button
+            <Button
               key={tab.id}
               type="button"
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
-              className={isActive ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+              variant={isActive ? 'primary' : 'secondary'}
+              size="sm"
             >
               <Icon size={14} />
               <span>{tab.label}</span>
@@ -736,7 +737,7 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
                   {tab.badgeCount}
                 </span>
               )}
-            </button>
+            </Button>
           );
         })}
       </div>

@@ -723,52 +723,57 @@ export const AppBuilderView: React.FC = () => {
             }}
           >
             <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap' }}>
-              <button
+              <Button
                 type="button"
                 onClick={() => setInnerTab('preview')}
-                className={innerTab === 'preview' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                variant={innerTab === 'preview' ? 'primary' : 'ghost'}
+                size="sm"
               >
                 <Play size={14} />
                 <span>Prévia Interativa</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => setInnerTab('files')}
-                className={innerTab === 'files' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                variant={innerTab === 'files' ? 'primary' : 'ghost'}
+                size="sm"
               >
                 <Code2 size={14} />
                 <span>Arquivos do Projeto ({activeApp.files.length})</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => setInnerTab('guide')}
-                className={innerTab === 'guide' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'}
+                variant={innerTab === 'guide' ? 'primary' : 'ghost'}
+                size="sm"
               >
                 <BookOpen size={14} />
                 <span>Guia Passo a Passo (.apk / .exe)</span>
-              </button>
+              </Button>
             </div>
 
             {innerTab === 'preview' && (
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                <button
+                <Button
                   type="button"
                   onClick={() => setPreviewViewport('mobile')}
-                  className={previewViewport === 'mobile' ? 'btn btn-secondary btn-sm' : 'btn btn-ghost btn-sm'}
+                  variant={previewViewport === 'mobile' ? 'secondary' : 'ghost'}
+                  size="sm"
                   aria-pressed={previewViewport === 'mobile'}
                 >
                   <Smartphone size={14} />
                   <span>Celular Android</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={() => setPreviewViewport('desktop')}
-                  className={previewViewport === 'desktop' ? 'btn btn-secondary btn-sm' : 'btn btn-ghost btn-sm'}
+                  variant={previewViewport === 'desktop' ? 'secondary' : 'ghost'}
+                  size="sm"
                   aria-pressed={previewViewport === 'desktop'}
                 >
                   <Monitor size={14} />
                   <span>Janela Windows</span>
-                </button>
+                </Button>
                 <Button
                   type="button"
                   onClick={() => setIframeKey((k) => k + 1)}
@@ -935,11 +940,13 @@ export const AppBuilderView: React.FC = () => {
                   {activeApp.files.map((file) => {
                     const selected = activeFile?.path === file.path;
                     return (
-                      <button
+                      <Button
                         key={file.path}
                         type="button"
                         onClick={() => setSelectedFilePath(file.path)}
-                        className={selected ? 'btn btn-primary btn-sm btn-start' : 'btn btn-ghost btn-sm btn-start'}
+                        variant={selected ? 'primary' : 'ghost'}
+                        size="sm"
+                        className="ds-btn--start"
                         style={{
                           fontFamily: 'var(--font-mono)',
                           fontSize: '0.75rem',
@@ -951,7 +958,7 @@ export const AppBuilderView: React.FC = () => {
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {file.path}
                         </span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>

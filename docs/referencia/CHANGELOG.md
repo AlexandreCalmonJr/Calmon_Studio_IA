@@ -1,5 +1,30 @@
 # Changelog — Calmon Studio
 
+## Auditoria de páginas + correção de escrita (2026-12-09)
+
+### Correção
+- `server/state/authSessionManager.ts`: a verificação de origem da sessão
+  passou a ler `x-forwarded-host` e a exigir o token double-submit. Antes,
+  proxies que reescrevem o `Host` faziam toda escrita autenticada devolver 403.
+
+### Migração de botão (resto)
+- 18 botões em 11 arquivos que usavam `className={cond ? 'btn ...' : 'btn ...'}`
+  direto no JSX. O script passou a tratar esse formato.
+
+### Documentação
+- Novo `docs/referencia/AUDITORIA_PAGINAS_2026-12-09.md` com as 35 rotas.
+- Novo `docs/referencia/PLANO_TRATATIVA_ERROS.md` com as 3 ondas.
+
+### Ambiente
+- Sidecar Python instalado (`.venv`, perfil core). `/health` em 8001 responde
+  `online`, e as telas de voz/companion saem do estado offline.
+
+### Layout (onda 2)
+- `.calmon-page-header__main` ganhou largura mínima de 320px; as abas do
+  `/models` descem de linha em vez de espremer o título.
+- Cartões da `/store`: título em até 2 linhas e botão de instalar com quebra de
+  texto, sem encostar em "Detalhes".
+
 ## Migração de botão concluída + script (2026-12-09)
 
 ### Script
@@ -200,6 +225,11 @@
 ### Testes
 - Novos: `offlineBrainEngine.test.ts`, `providerVaultHelpers.test.ts`, `modelRouting.test.ts`, `modelCapabilities.test.ts`, `spreadsheetServer.test.ts`, `mediaRouter.test.ts`, `agentFallback.test.ts`.
 - `npm run test:server`: 253/253 · `npm run typecheck`: limpo.
+
+## Unreleased (2026-12-09)
+
+### Auditoria e tratativa de erros
+- **Onda 3:** vazio por modo em `/tasks`; caminho de liberação de módulo validado; teste de origem CSRF; script `scripts/audit-pages.mjs` (`npm run audit:pages`).
 
 ## v3.2.0 (2026-11-27)
 
