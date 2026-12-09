@@ -88,6 +88,18 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
     res.json(workerHardware ? { ...advisor, worker_hardware: workerHardware } : advisor);
   });
 
+  router.post('/models/detect-provider', requireAuth, (req: Request, res: Response) => {
+    const key = String(req.body?.api_key || '').trim().toLowerCase();
+    let provider: string | null = null;
+    if (key.startsWith('sk-ant-')) provider = 'anthropic';
+    else if (key.startsWith('sk-or-')) provider = 'openrouter';
+    else if (key.startsWith('gsk_')) provider = 'groq';
+    else if (key.startsWith('xai-') || key.startsWith('xai_')) provider = 'xai';
+    else if (key.startsWith('nvapi-')) provider = 'nvidia';
+    else if (key.startsWith('sk-')) provider = 'openai';
+    res.json({ provider, detected: Boolean(provider) });
+  });
+
   router.put('/models/hardware', requireAuth, async (req: Request, res: Response) => {
     const incomingActive = req.body?.active_profile_id ? String(req.body.active_profile_id) : undefined;
     const incomingProfile = req.body?.profile;
