@@ -27,6 +27,7 @@ import type { BrainLayer, BrainMemoryItem, BrainSearchHit } from '../../services
 import { notify } from '../../shared/common/Toast';
 import { Modal } from '../../shared/common/Modal';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
+import { Button } from '../../components/ui';
 
 const LAYER_LABELS: Record<BrainLayer, string> = {
   private: 'Privada',
@@ -283,12 +284,13 @@ export const BrainMapPanel: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <button
+          <Button
             type="button"
             role="switch"
             aria-checked={autoDistill}
             onClick={handleToggleAutoDistill}
-            className={`btn btn-sm ${autoDistill ? 'btn-secondary' : 'btn-ghost'}`}
+            variant={autoDistill ? 'secondary' : 'ghost'}
+            size="sm"
             style={{
               border: autoDistill ? '1px solid var(--border-accent)' : '1px solid var(--border-color)',
               whiteSpace: 'nowrap',
@@ -296,17 +298,18 @@ export const BrainMapPanel: React.FC = () => {
           >
             <Brain size={14} color={autoDistill ? 'var(--accent-color)' : 'var(--text-muted)'} />
             <span>Auto-destilar: {autoDistill ? 'Ativo' : 'Pausado'}</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
             onClick={openCreateModal}
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             style={{ whiteSpace: 'nowrap' }}
           >
             <Plus size={14} />
             <span>Nova Memória</span>
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -414,33 +417,38 @@ export const BrainMapPanel: React.FC = () => {
                 </button>
               )}
             </div>
-            <button type="submit" className="btn btn-secondary btn-sm" style={{ height: '36px', whiteSpace: 'nowrap' }}>
+            <Button type="submit"
+              variant="secondary"
+              size="sm" style={{ height: '36px', whiteSpace: 'nowrap' }}>
               Buscar
-            </button>
+            </Button>
           </form>
 
-          <button
+          <Button
             type="button"
             onClick={() => setPinnedOnly((p) => !p)}
             aria-pressed={pinnedOnly}
-            className={`btn btn-sm ${pinnedOnly ? 'btn-primary' : 'btn-secondary'}`}
+            variant={pinnedOnly ? 'primary' : 'secondary'}
+            size="sm"
             style={{ height: '36px', whiteSpace: 'nowrap' }}
             title="Filtrar apenas regras fixadas"
           >
             <Pin size={13} />
             <span>Fixadas ({counts.pinned})</span>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
             onClick={() => loadMemories()}
-            className="btn btn-ghost btn-icon"
+            variant="ghost"
+            size="sm"
+            className="ds-btn--icon"
             aria-label="Atualizar memórias"
             title="Atualizar memórias"
             style={{ height: '36px', width: '36px' }}
           >
             <RefreshCw size={14} className={loading ? 'spin' : ''} />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -487,10 +495,12 @@ export const BrainMapPanel: React.FC = () => {
               ? `Nenhum registro corresponde semanticamente a "${appliedQuery}". Tente termos mais amplos ou limpe o filtro.`
               : 'Crie uma nova memória ou converse no chat para que o Segundo Cérebro destile aprendizados automaticamente.'}
           </p>
-          <button type="button" onClick={openCreateModal} className="btn btn-primary btn-sm" style={{ marginTop: '4px' }}>
+          <Button type="button" onClick={openCreateModal}
+            variant="primary"
+            size="sm" style={{ marginTop: '4px' }}>
             <Plus size={14} />
             <span>Registrar primeira memória</span>
-          </button>
+          </Button>
         </div>
       ) : (
         <div
@@ -598,52 +608,56 @@ export const BrainMapPanel: React.FC = () => {
 
                   {/* Direct 1-click actions */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, flexWrap: 'wrap' }}>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => handleTogglePin(memory)}
-                      className="btn btn-ghost btn-xs"
+                      variant="ghost"
+                      size="xs"
                       aria-label={memory.pinned ? `Desafixar regra '${memory.title}'` : `Fixar regra '${memory.title}'`}
                       title={memory.pinned ? 'Desafixar regra permanente' : 'Fixar como regra permanente'}
                     >
                       {memory.pinned ? <PinOff size={13} /> : <Pin size={13} />}
                       <span>{memory.pinned ? 'Desafixar' : 'Fixar'}</span>
-                    </button>
+                    </Button>
 
                     {memory.layer !== 'household' && (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => handlePromoteToHousehold(memory)}
-                        className="btn btn-ghost btn-xs"
+                        variant="ghost"
+                        size="xs"
                         aria-label={`Compartilhar '${memory.title}' com a casa`}
                         title="Promover para a Memória Compartilhada da Casa"
                       >
                         <Home size={13} />
                         <span>Compartilhar c/ Casa</span>
-                      </button>
+                      </Button>
                     )}
 
-                    <button
+                    <Button
                       type="button"
                       onClick={() => openEditModal(memory)}
-                      className="btn btn-ghost btn-xs"
+                      variant="ghost"
+                      size="xs"
                       aria-label={`Editar '${memory.title}'`}
                       title="Editar memória"
                     >
                       <Edit3 size={13} />
                       <span>Editar</span>
-                    </button>
+                    </Button>
 
-                    <button
+                    <Button
                       type="button"
                       onClick={() => setPendingDelete(memory)}
-                      className="btn btn-ghost btn-xs"
+                      variant="ghost"
+                      size="xs"
                       style={{ color: 'var(--danger-color, #f87171)' }}
                       aria-label={`Esquecer '${memory.title}'`}
                       title="Esquecer esta memória"
                     >
                       <Trash2 size={13} />
                       <span>Esquecer</span>
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -709,18 +723,21 @@ export const BrainMapPanel: React.FC = () => {
         maxWidth="md"
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-            <button type="button" onClick={() => setShowEditorModal(false)} className="btn btn-secondary btn-sm">
+            <Button type="button" onClick={() => setShowEditorModal(false)}
+              variant="secondary"
+              size="sm">
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               form="brain-memory-form"
               disabled={saving}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               <Check size={14} />
               <span>{saving ? 'Salvando...' : editingMemory ? 'Salvar Alterações' : 'Gravar no Cérebro'}</span>
-            </button>
+            </Button>
           </div>
         }
       >

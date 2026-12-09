@@ -6,6 +6,7 @@ import { AgentInfo, SkillInfo } from '../../types';
 import { fetchSkills } from '../../api';
 import { updateAgentSkills } from '../../services/api/agents';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface AgentSkillsModalProps {
   isOpen: boolean;
@@ -113,18 +114,21 @@ export const AgentSkillsModal: React.FC<AgentSkillsModalProps> = ({
             {skills.length} habilidades
           </span>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">
+            <Button type="button" onClick={onClose}
+              variant="secondary"
+              size="sm">
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={handleSave}
               disabled={saving || loading}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               {saving ? <RefreshCw size={14} className="spin" /> : <Check size={14} />}
               <span className="calmon-tabular">Salvar habilidades ({selectedSkillIds.length})</span>
-            </button>
+            </Button>
           </div>
         </div>
       }
@@ -141,15 +145,17 @@ export const AgentSkillsModal: React.FC<AgentSkillsModalProps> = ({
             className="calmon-search-box__input"
           />
           {search && (
-            <button
+            <Button
               type="button"
               onClick={() => setSearch('')}
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               aria-label="Limpar busca de habilidades"
               style={{ width: '24px', height: '24px' }}
             >
               <X size={13} />
-            </button>
+            </Button>
           )}
         </div>
 

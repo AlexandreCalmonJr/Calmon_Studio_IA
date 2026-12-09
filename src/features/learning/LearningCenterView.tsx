@@ -26,6 +26,7 @@ import type { AgentInfo } from '../../types';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 type GuideItem = {
   id: string;
@@ -388,15 +389,17 @@ export const LearningCenterView: React.FC<Props> = ({
               style={{ fontSize: '0.8rem', padding: '5px 0' }}
             />
             {query && (
-              <button
+              <Button
                 type="button"
                 onClick={() => setQuery('')}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 aria-label="Limpar busca"
                 style={{ width: '22px', height: '22px', padding: 0 }}
               >
                 <X size={12} />
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -478,14 +481,16 @@ export const LearningCenterView: React.FC<Props> = ({
         </nav>
 
         <div className="calmon-settings-nav__footer">
-          <button
+          <Button
             type="button"
             onClick={onStartTour}
-            className="btn btn-secondary btn-sm btn-block"
+            variant="secondary"
+            size="sm"
+            block
           >
             <Compass size={13} />
             <span>Iniciar Tour Guiado</span>
-          </button>
+          </Button>
         </div>
       </aside>
 
@@ -549,18 +554,24 @@ export const LearningCenterView: React.FC<Props> = ({
               <section className="calmon-settings-section">
                 <h3 className="calmon-settings-section__title">Acesso Rápido</h3>
                 <div className="calmon-settings-card" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: '10px' }}>
-                  <button type="button" onClick={() => setCurrentSubTab('guides')} className="btn btn-primary btn-sm">
+                  <Button type="button" onClick={() => setCurrentSubTab('guides')}
+                    variant="primary"
+                    size="sm">
                     <BookOpen size={14} />
                     <span>Ver Guias Rápidos</span>
-                  </button>
-                  <button type="button" onClick={() => onNavigate('skills')} className="btn btn-secondary btn-sm">
+                  </Button>
+                  <Button type="button" onClick={() => onNavigate('skills')}
+                    variant="secondary"
+                    size="sm">
                     <Store size={14} />
                     <span>Abrir Loja &amp; Habilidades</span>
-                  </button>
-                  <button type="button" onClick={() => onOpenProfile?.()} className="btn btn-secondary btn-sm">
+                  </Button>
+                  <Button type="button" onClick={() => onOpenProfile?.()}
+                    variant="secondary"
+                    size="sm">
                     <Smartphone size={14} />
                     <span>Personalizar Perfil e Voz</span>
-                  </button>
+                  </Button>
                 </div>
               </section>
             </>
@@ -574,10 +585,12 @@ export const LearningCenterView: React.FC<Props> = ({
                 title={`Seus Agentes Instalados (${installedAgents.length})`}
                 subtitle="Estes são os agentes ativos no seu hub agora. Clique em Conversar ou instale novos na Loja."
                 actions={
-                  <button type="button" onClick={() => onNavigate('skills')} className="btn btn-primary btn-sm">
+                  <Button type="button" onClick={() => onNavigate('skills')}
+                    variant="primary"
+                    size="sm">
                     <Store size={14} />
                     <span>Explorar Loja de Agentes</span>
-                  </button>
+                  </Button>
                 }
               />
 
@@ -610,13 +623,14 @@ export const LearningCenterView: React.FC<Props> = ({
                             </span>
                           </div>
                         </div>
-                        <button
+                        <Button
                           type="button"
                           onClick={() => startChatWithAgent(agent)}
-                          className="btn btn-secondary btn-xs"
+                          variant="secondary"
+                          size="xs"
                         >
                           Conversar
-                        </button>
+                        </Button>
                       </div>
                       <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
                         {agent.mission || 'Agente especialista pronto para ajudar nas suas conversas.'}
@@ -701,9 +715,11 @@ export const LearningCenterView: React.FC<Props> = ({
               {activeGuide ? (
                 <div className="calmon-settings-card" style={{ gap: '16px' }}>
                   <div>
-                    <button type="button" onClick={() => setSelectedGuideId(null)} className="btn btn-ghost btn-xs">
+                    <Button type="button" onClick={() => setSelectedGuideId(null)}
+                      variant="ghost"
+                      size="xs">
                       ← Todos os guias
-                    </button>
+                    </Button>
                   </div>
                   <div>
                     <div style={{ fontSize: '0.73rem', color: 'var(--accent-light)', fontWeight: 600 }}>
@@ -724,24 +740,26 @@ export const LearningCenterView: React.FC<Props> = ({
                     </ol>
                   </div>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => toggleGuide(activeGuide.id)}
-                      className={`btn btn-sm ${completed.includes(activeGuide.id) ? 'btn-success' : 'btn-primary'}`}
+                      variant={completed.includes(activeGuide.id) ? 'success' : 'primary'}
+                      size="sm"
                     >
                       {completed.includes(activeGuide.id) ? 'Concluído ✓' : 'Marcar como Concluído'}
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
                       onClick={() => {
                         if (activeGuide.targetTab === 'profile') onOpenProfile?.();
                         else onNavigate(activeGuide.targetTab);
                       }}
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                     >
                       Testar agora
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
                       onClick={() => {
                         try {
@@ -752,10 +770,11 @@ export const LearningCenterView: React.FC<Props> = ({
                         } catch {}
                         onNavigate('chat');
                       }}
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                     >
                       Perguntar ao {assistantName}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ) : (
@@ -786,13 +805,14 @@ export const LearningCenterView: React.FC<Props> = ({
                           {guide.description}
                         </p>
                         <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-                          <button
+                          <Button
                             type="button"
                             onClick={() => setSelectedGuideId(guide.id)}
-                            className="btn btn-ghost btn-xs"
+                            variant="ghost"
+                            size="xs"
                           >
                             Ler guia →
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     );

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../../shared/common/Modal';
+import { Button } from '../../components/ui';
 import {
   AgentInfo,
   AgentMemoryItem,
@@ -208,9 +209,10 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '10px', flexWrap: 'wrap' }}>
           <div>
             {onOpenPlayground && (
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 onClick={() => {
                   onClose();
                   onOpenPlayground(agent);
@@ -218,23 +220,26 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
               >
                 <Sparkles size={14} color="var(--accent-light)" />
                 <span>Abrir no Playground</span>
-              </button>
+              </Button>
             )}
           </div>
           <div style={{ display: 'flex', gap: '10px' }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+            <Button type="button"
+              variant="ghost"
+              size="sm" onClick={onClose}>
               Fechar
-            </button>
+            </Button>
             {activeTab === 'config' && (
-              <button
+              <Button
                 type="button"
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
                 onClick={handleSaveConfig}
                 disabled={savingConfig}
               >
                 <Save size={14} />
                 <span>{savingConfig ? 'Salvando…' : 'Salvar Alterações'}</span>
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -285,15 +290,16 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                   Modelo de IA Preferencial
                 </label>
                 {preferredModel !== 'auto_hybrid' && (
-                  <button
+                  <Button
                     type="button"
                     onClick={() => setPreferredModel('auto_hybrid')}
-                    className="btn btn-ghost btn-xs"
+                    variant="ghost"
+                    size="xs"
                     title="Restaurar para o roteamento híbrido dinâmico padrão"
                   >
                     <Sparkles size={12} />
                     <span>Usar Padrão Híbrido</span>
-                  </button>
+                  </Button>
                 )}
               </div>
               <select
@@ -537,14 +543,15 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                 className="calmon-input"
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button
+                <Button
                   type="submit"
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                   disabled={addingMemory || !newKey.trim() || !newContent.trim()}
                 >
                   <Plus size={14} />
                   <span>{addingMemory ? 'Salvando…' : 'Adicionar Aprendizado'}</span>
-                </button>
+                </Button>
               </div>
             </form>
 
@@ -578,15 +585,17 @@ export const AgentDetailModal: React.FC<AgentDetailModalProps> = ({
                       </div>
                       <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{m.content}</span>
                     </div>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => handleDeleteMemory(m.id)}
-                      className="btn btn-danger-ghost btn-icon-sm"
+                      variant="danger-ghost"
+                      size="xs"
+                      className="ds-btn--icon"
                       title="Excluir memória"
                       aria-label="Excluir memória"
                     >
                       <Trash2 size={14} />
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>

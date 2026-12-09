@@ -36,6 +36,7 @@ import {
 import { fetchAgents } from '../../api';
 import { AgentInfo, getAgentLabel } from '../../types';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface GitHubImporterViewProps {
   onNavigate?: (tab: string) => void;
@@ -230,10 +231,10 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                   onChange={(e) => setRepoUrl(e.target.value)}
                 />
               </div>
-              <button
+              <Button
                 type="submit"
                 disabled={inspecting}
-                className="btn btn-primary"
+                variant="primary"
                 style={{ minWidth: '195px', justifyContent: 'center' }}
               >
                 {inspecting ? (
@@ -247,7 +248,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     <span>Ler e Analisar</span>
                   </>
                 )}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -266,7 +267,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                 Testar com 1 clique:
               </span>
               {examples.map((ex) => (
-                <button
+                <Button
                   key={ex.label}
                   type="button"
                   disabled={inspecting}
@@ -274,12 +275,13 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     setRepoUrl(ex.url);
                     void runInspection(ex.url);
                   }}
-                  className="btn btn-secondary btn-xs"
+                  variant="secondary"
+                  size="xs"
                   title={ex.hint}
                   style={{ fontFamily: 'var(--font-mono)', fontSize: '0.73rem' }}
                 >
                   {ex.label}
-                </button>
+                </Button>
               ))}
             </div>
 
@@ -439,7 +441,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
               href={activeInspection.canonicalUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-secondary btn-sm"
+              className="ds-btn ds-btn--secondary ds-btn--sm"
               style={{ textDecoration: 'none' }}
             >
               <ExternalLink size={14} />
@@ -599,7 +601,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                   <span>{lastResultMessage.text}</span>
                 </div>
                 {onNavigate && (
-                  <button
+                  <Button
                     type="button"
                     onClick={() =>
                       onNavigate(
@@ -610,7 +612,8 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                             : 'knowledge'
                       )
                     }
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                   >
                     <span>
                       Abrir em{' '}
@@ -621,7 +624,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                           : 'Base de Conhecimento'}
                     </span>
                     <ArrowRight size={13} />
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -709,11 +712,13 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     </div>
                   </div>
 
-                  <button
+                  <Button
                     type="button"
                     disabled={incorporatingMode !== null}
                     onClick={() => void handleIncorporate('skill')}
-                    className="btn btn-primary btn-sm btn-block"
+                    variant="primary"
+                    size="sm"
+                    block
                     style={{ justifyContent: 'center' }}
                   >
                     {incorporatingMode === 'skill' ? (
@@ -722,7 +727,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                       <Layers size={14} />
                     )}
                     <span>Aprovar e Criar Habilidade</span>
-                  </button>
+                  </Button>
                 </div>
 
                 {/* Card 2: Novo Agente */}
@@ -771,11 +776,13 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     </div>
                   </div>
 
-                  <button
+                  <Button
                     type="button"
                     disabled={incorporatingMode !== null}
                     onClick={() => void handleIncorporate('agent')}
-                    className="btn btn-secondary btn-sm btn-block"
+                    variant="secondary"
+                    size="sm"
+                    block
                     style={{ justifyContent: 'center' }}
                   >
                     {incorporatingMode === 'agent' ? (
@@ -784,7 +791,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                       <Bot size={14} />
                     )}
                     <span>Aprovar e Criar Agente</span>
-                  </button>
+                  </Button>
                 </div>
 
                 {/* Card 3: Base de Conhecimento */}
@@ -823,11 +830,13 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     </div>
                   </div>
 
-                  <button
+                  <Button
                     type="button"
                     disabled={incorporatingMode !== null}
                     onClick={() => void handleIncorporate('knowledge')}
-                    className="btn btn-secondary btn-sm btn-block"
+                    variant="secondary"
+                    size="sm"
+                    block
                     style={{ justifyContent: 'center' }}
                   >
                     {incorporatingMode === 'knowledge' ? (
@@ -836,7 +845,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                       <Database size={14} />
                     )}
                     <span>Aprovar e Indexar Conhecimento</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

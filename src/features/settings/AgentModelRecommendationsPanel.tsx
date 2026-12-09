@@ -7,6 +7,7 @@ import {
 } from '../../services/providers/modelRecommendationEngine';
 import { applyAgentModelRecommendations } from '../../services/api/models';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface AgentModelRecommendationsPanelProps {
   discoveredModels: string[];
@@ -119,9 +120,10 @@ export const AgentModelRecommendationsPanel: React.FC<AgentModelRecommendationsP
           <span>Sugestão automática de modelos por Agente — deseja aplicar?</span>
         </div>
         {showApplyButton && (
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-xs"
+            variant="primary"
+            size="xs"
             disabled={applying || currentAssignments.length === 0}
             onClick={() => void handleApply()}
           >
@@ -131,7 +133,7 @@ export const AgentModelRecommendationsPanel: React.FC<AgentModelRecommendationsP
               : appliedCount !== null
                 ? `Aplicado (${appliedCount} agentes)`
                 : 'Aplicar aos Agentes'}
-          </button>
+          </Button>
         )}
       </div>
 

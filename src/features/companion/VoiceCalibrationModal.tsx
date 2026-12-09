@@ -22,6 +22,7 @@ import {
 import { setWakeWordEnabledPref } from '../../hooks/useWakeWordListener';
 import { transcribeVoiceAudio } from '../../services/api';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 export interface VoiceCalibrationModalProps {
   isOpen: boolean;
@@ -609,15 +610,17 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
               </div>
             </div>
           </div>
-          <button
+          <Button
             type="button"
             onClick={handleClose}
-            className="btn btn-icon-sm btn-ghost"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             style={{ color: 'var(--text-secondary)' }}
             aria-label="Fechar calibração"
           >
             <X size={16} />
-          </button>
+          </Button>
         </div>
 
         {/* Indicador das 3 Etapas */}
@@ -742,22 +745,24 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
                       <span>{permissionError}</span>
                     </div>
                     <div style={{ display: 'flex', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
-                      <button
+                      <Button
                         type="button"
                         onClick={() => handleManualSubmit(currentDef.getPrompt(assistantName))}
-                        className="btn btn-primary btn-sm"
+                        variant="primary"
+                        size="sm"
                         style={{ fontSize: '0.74rem', padding: '4px 10px' }}
                       >
                         Validar &ldquo;{currentDef.getPrompt(assistantName)}&rdquo; e Avançar
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
                         onClick={handleRetryStep}
-                        className="btn btn-secondary btn-sm"
+                        variant="secondary"
+                        size="sm"
                         style={{ fontSize: '0.74rem', padding: '4px 10px' }}
                       >
                         Tentar Reconectar
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ) : stepPassed ? (
@@ -797,16 +802,17 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
                     style={styles.textInput}
                     aria-label="Entrada de texto alternativa para calibração"
                   />
-                  <button
+                  <Button
                     type="button"
                     onClick={() => handleManualSubmit(manualInput)}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                     style={{ gap: '4px', whiteSpace: 'nowrap' }}
                     title="Validar texto digitado para esta etapa"
                   >
                     <Send size={13} />
                     <span>Validar</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -854,38 +860,41 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
           {currentStep <= 3 ? (
             <>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                <button
+                <Button
                   type="button"
                   onClick={handleRetryStep}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                   title="Tentar falar a frase novamente nesta etapa"
                   style={{ gap: '5px' }}
                 >
                   <RotateCcw size={13} />
                   <span>{listening ? 'Reiniciar microfone' : 'Ativar microfone'}</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={() => void handleOfflineFallbackRecord()}
                   disabled={offlineRecording}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                   title="Gravar 3,5s localmente e transcrever pelo servidor/Whisper sem depender do Google"
                   style={{ gap: '5px' }}
                 >
                   <Mic size={13} />
                   <span>{offlineRecording ? 'Gravando...' : 'Gravar Offline'}</span>
-                </button>
+                </Button>
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
-                <button
+                <Button
                   type="button"
                   onClick={handleClose}
-                  className="btn btn-ghost btn-sm"
+                  variant="ghost"
+                  size="sm"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   Cancelar
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={() => {
                     playCalibrationSound('step');
@@ -897,32 +906,35 @@ export const VoiceCalibrationModal: React.FC<VoiceCalibrationModalProps> = ({
                       handleFinishCalibration();
                     }
                   }}
-                  className="btn btn-secondary btn-sm"
+                  variant="secondary"
+                  size="sm"
                   title="Pular esta etapa se já tiver permissão concedida"
                 >
                   Avançar manual
-                </button>
+                </Button>
               </div>
             </>
           ) : (
             <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
-              <button
+              <Button
                 type="button"
                 onClick={handleReset}
-                className="btn btn-ghost btn-sm"
+                variant="ghost"
+                size="sm"
                 style={{ color: 'var(--text-secondary)', gap: '5px' }}
               >
                 <RotateCcw size={13} />
                 <span>Calibrar novamente</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={handleClose}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
                 style={{ fontWeight: 700, padding: '7px 20px' }}
               >
                 Concluir e Usar calmon
-              </button>
+              </Button>
             </div>
           )}
         </div>

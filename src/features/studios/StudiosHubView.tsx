@@ -10,6 +10,7 @@ import {
 import type { StudioModulePreferenceItem } from '../../types';
 import { notify } from '../../shared/common/Toast';
 import { PageHeader } from '../../shared/layout/PageHeader';
+import { Button } from '../../components/ui';
 
 interface StudiosHubViewProps {
   onNavigate: (tabId: string) => void;
@@ -247,11 +248,12 @@ export const StudiosHubView: React.FC<StudiosHubViewProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {quickFocusModules.map(({ mod, pref }) => (
-              <button
+              <Button
                 key={mod.id}
                 type="button"
                 onClick={() => handleOpenModule(mod.id)}
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
                 style={{ gap: '7px', padding: '6px 10px' }}
               >
                 <NavIcon iconKey={mod.iconKey} size={13} color={mod.color} />
@@ -261,7 +263,7 @@ export const StudiosHubView: React.FC<StudiosHubViewProps> = ({
                     {pref.open_count}x
                   </span>
                 )}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -270,34 +272,37 @@ export const StudiosHubView: React.FC<StudiosHubViewProps> = ({
       {/* Category Filter Row + Modo Foco */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <button
+          <Button
             type="button"
             onClick={() => setSelectedCategory('all')}
-            className={`btn btn-xs ${selectedCategory === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+            variant={selectedCategory === 'all' ? 'primary' : 'secondary'}
+            size="xs"
           >
             Todos os estúdios
-          </button>
+          </Button>
           {HUB_CATEGORIES.map((cat) => (
-            <button
+            <Button
               key={cat.id}
               type="button"
               onClick={() => setSelectedCategory(cat.id)}
-              className={`btn btn-xs ${selectedCategory === cat.id ? 'btn-primary' : 'btn-secondary'}`}
+              variant={selectedCategory === cat.id ? 'primary' : 'secondary'}
+              size="xs"
             >
               {cat.title}
-            </button>
+            </Button>
           ))}
         </div>
 
-        <button
+        <Button
           type="button"
           aria-pressed={focusMode}
           onClick={() => setFocusMode((prev) => !prev)}
-          className={`btn btn-xs ${focusMode ? 'btn-primary' : 'btn-secondary'}`}
+          variant={focusMode ? 'primary' : 'secondary'}
+          size="xs"
         >
           <Focus size={13} />
           <span>{focusMode ? 'Modo Foco ativo' : 'Modo Foco'}</span>
-        </button>
+        </Button>
       </div>
 
       {/* Categorized Grid */}
@@ -323,13 +328,14 @@ export const StudiosHubView: React.FC<StudiosHubViewProps> = ({
               : `Nenhum estúdio encontrado para "${query}".`}
           </span>
           {focusMode && (
-            <button
+            <Button
               type="button"
               onClick={() => setFocusMode(false)}
-              className="btn btn-secondary btn-xs"
+              variant="secondary"
+              size="xs"
             >
               Mostrar todos os estúdios
-            </button>
+            </Button>
           )}
         </div>
       ) : (
@@ -429,16 +435,18 @@ export const StudiosHubView: React.FC<StudiosHubViewProps> = ({
                               {openCount}x
                             </span>
                           )}
-                          <button
+                          <Button
                             type="button"
                             onClick={() => void handleToggleFavorite(mod)}
                             aria-label={isFav ? `Remover ${mod.label} dos favoritos` : `Favoritar ${mod.label}`}
                             aria-pressed={isFav}
-                            className="btn btn-ghost btn-icon-sm"
+                            variant="ghost"
+                            size="xs"
+                            className="ds-btn--icon"
                             style={{ color: isFav ? '#f59e0b' : 'var(--text-muted)' }}
                           >
                             <Star size={14} fill={isFav ? '#f59e0b' : 'none'} />
-                          </button>
+                          </Button>
                         </div>
                       </div>
 

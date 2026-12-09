@@ -24,6 +24,7 @@ import {
 } from '../../services/agents/agentCoreEngine';
 import { saveAgentCore, type AgentCoreEnvelope } from '../../services/api/packs';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface AgentSchemaModeViewProps {
   agents: AgentInfo[];
@@ -434,9 +435,10 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
               </div>
 
               <div className="calmon-schema-disclosure-row">
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  variant="ghost"
+                  size="sm"
                   aria-expanded={showMarkdown}
                   onClick={() =>
                     setMarkdownOpenMap((prev) => ({ ...prev, [agent.role]: !prev[agent.role] }))
@@ -444,10 +446,11 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                 >
                   <FileText size={14} />
                   <span>{showMarkdown ? 'Ocultar SOUL & MEMORY' : 'Editar SOUL.md & MEMORY.md'}</span>
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  variant="ghost"
+                  size="sm"
                   aria-expanded={showJson}
                   onClick={() =>
                     setJsonPreviewMap((prev) => ({ ...prev, [agent.role]: !prev[agent.role] }))
@@ -455,16 +458,17 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                 >
                   <Code2 size={14} />
                   <span>{showJson ? 'Ocultar JSON' : 'Ver JSON do Schema'}</span>
-                </button>
+                </Button>
                 {onOpenFullInspector && (
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => onOpenFullInspector(agent)}
                   >
                     <SlidersHorizontal size={14} />
                     <span>Inspetor Completo</span>
-                  </button>
+                  </Button>
                 )}
               </div>
 
@@ -531,19 +535,21 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
 
                 <div className="calmon-schema-footer-actions">
                   {isDirty && (
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-ghost btn-sm"
+                      variant="ghost"
+                      size="sm"
                       disabled={isSaving}
                       onClick={() => handleResetCard(agent)}
                     >
                       <RotateCcw size={14} />
                       <span>Descartar</span>
-                    </button>
+                    </Button>
                   )}
-                  <button
+                  <Button
                     type="button"
-                    className={`btn btn-sm ${isDirty ? 'btn-primary' : 'btn-secondary'}`}
+                    variant={isDirty ? 'primary' : 'secondary'}
+                    size="sm"
                     disabled={isSaving}
                     aria-label={`Salvar schema de ${displayName} (${handle})`}
                     onClick={() => void handleSaveCard(agent)}
@@ -556,7 +562,7 @@ export const AgentSchemaModeView: React.FC<AgentSchemaModeViewProps> = ({
                       <Check size={14} />
                     )}
                     <span>{isSaving ? 'Salvando...' : 'Salvar Schema'}</span>
-                  </button>
+                  </Button>
                 </div>
               </footer>
             </article>

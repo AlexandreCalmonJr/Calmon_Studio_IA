@@ -515,15 +515,16 @@ export const Overview: React.FC<OverviewProps> = ({
                 · 3 caminhos para aproveitar o workspace
               </span>
             </div>
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost btn-xs"
+              variant="ghost"
+              size="xs"
               onClick={handleDismissOnboarding}
               aria-label="Ocultar guia de primeiros passos"
             >
               <X size={13} />
               <span>Ocultar</span>
-            </button>
+            </Button>
           </div>
 
           <div className="calmon-onboarding-strip">
@@ -832,14 +833,15 @@ export const Overview: React.FC<OverviewProps> = ({
                   </p>
                 </div>
                 {pendingCount > 0 && onNavigate && (
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                     onClick={() => onNavigate('approvals')}
                   >
                     Revisar
                     <ArrowRight size={12} />
-                  </button>
+                  </Button>
                 )}
               </div>
 

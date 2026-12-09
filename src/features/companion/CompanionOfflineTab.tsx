@@ -1,6 +1,7 @@
 import React from 'react';
 import { RefreshCw, ShieldAlert, Smartphone, Trash2, WifiOff } from 'lucide-react';
 import type { OfflineCommandItem } from '../../services/voice/voiceCompanion';
+import { Button } from '../../components/ui';
 
 interface CompanionOfflineTabProps {
   isOnline: boolean;
@@ -66,9 +67,11 @@ export const CompanionOfflineTab: React.FC<CompanionOfflineTabProps> = ({
             className="input"
             style={{ flex: 1 }}
           />
-          <button type="submit" className="btn btn-secondary btn-sm">
+          <Button type="submit"
+            variant="secondary"
+            size="sm">
             Adicionar
-          </button>
+          </Button>
         </form>
 
         {queue.length > 0 && (
@@ -88,37 +91,40 @@ export const CompanionOfflineTab: React.FC<CompanionOfflineTabProps> = ({
                 }}
               >
                 <span>{item.text}</span>
-                <button
+                <Button
                   type="button"
-                  className="btn btn-ghost btn-xs"
+                  variant="ghost"
+                  size="xs"
                   onClick={() => onRemoveCommand(item.id)}
                   aria-label="Remover comando offline"
                 >
                   <Trash2 size={13} />
-                </button>
+                </Button>
               </div>
             ))}
           </div>
         )}
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={!isOnline || syncing || queue.length === 0}
             onClick={() => void onSyncNow()}
           >
             <RefreshCw size={13} />
             <span>{syncing ? 'Sincronizando...' : 'Sincronizar Fila'}</span>
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => onNavigate('remote')}
           >
             <ShieldAlert size={13} />
             <span>Abrir Controle Remoto</span>
-          </button>
+          </Button>
         </div>
       </section>
     </div>

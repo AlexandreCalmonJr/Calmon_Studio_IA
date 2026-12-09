@@ -1,6 +1,7 @@
 import React from 'react';
 import { Layers, ChevronDown, ChevronUp } from 'lucide-react';
 import { getAgentLabel, getModelLabel } from '../../types';
+import { Button } from '../../components/ui';
 
 interface InferenceHistoryTableProps {
   recentInferences: any[];
@@ -24,15 +25,16 @@ export const InferenceHistoryTable: React.FC<InferenceHistoryTableProps> = ({
             Últimas chamadas a modelos LLM ({recentInferences.length})
           </h3>
         </div>
-        <button
+        <Button
           type="button"
           onClick={onToggleTable}
-          className="btn btn-ghost btn-xs"
+          variant="ghost"
+          size="xs"
           aria-expanded={showTable}
         >
           <span>{showTable ? 'Ocultar' : 'Exibir detalhes'}</span>
           {showTable ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-        </button>
+        </Button>
       </div>
 
       {showTable && (

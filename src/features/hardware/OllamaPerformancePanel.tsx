@@ -1,5 +1,6 @@
 import React from 'react';
 import { Sliders, Battery, BatteryCharging, CheckCircle2, Cpu, Zap, Scale, Leaf, Info } from 'lucide-react';
+import { Button } from '../../components/ui';
 
 interface OllamaPerformancePanelProps {
   perfProfile: any;
@@ -192,15 +193,16 @@ export const OllamaPerformancePanel: React.FC<OllamaPerformancePanelProps> = ({
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <button
+        <Button
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="btn btn-primary btn-sm"
+          variant="primary"
+          size="sm"
         >
           <CheckCircle2 size={14} />
           <span>{saving ? 'Salvando…' : 'Salvar Preferências de Desempenho'}</span>
-        </button>
+        </Button>
       </div>
     </section>
   );

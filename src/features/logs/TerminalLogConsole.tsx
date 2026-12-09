@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useMemo } from 'react';
 import { Terminal, Search, ArrowDown, X } from 'lucide-react';
 import { filterServerLogs, type ServerLogRecord } from '../../services/system/logExportEngine';
+import { Button } from '../../components/ui';
 
 interface TerminalLogConsoleProps {
   logs: ServerLogRecord[];
@@ -117,27 +118,30 @@ export const TerminalLogConsole: React.FC<TerminalLogConsoleProps> = ({
               style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)', padding: '5px 0' }}
             />
             {searchFilter && (
-              <button
+              <Button
                 type="button"
                 onClick={() => setSearchFilter('')}
-                className="btn btn-ghost btn-icon-sm"
+                variant="ghost"
+                size="xs"
+                className="ds-btn--icon"
                 aria-label="Limpar filtro de logs"
               >
                 <X size={12} />
-              </button>
+              </Button>
             )}
           </div>
 
-          <button
+          <Button
             type="button"
             onClick={() => setAutoScroll(!autoScroll)}
-            className={`btn btn-xs ${autoScroll ? 'btn-success' : 'btn-ghost'}`}
+            variant={autoScroll ? 'success' : 'ghost'}
+            size="xs"
             aria-pressed={autoScroll}
             title="Rolar automaticamente para a mensagem mais recente"
           >
             <ArrowDown size={12} />
             <span>Auto-Scroll</span>
-          </button>
+          </Button>
         </div>
       </div>
 

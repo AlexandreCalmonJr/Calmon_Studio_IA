@@ -16,6 +16,7 @@ import {
   setWakeWordEnabledPref,
 } from '../../../hooks/useWakeWordListener';
 import { renderSettingToggle, useGeneralSettings } from './settingsUiHelpers';
+import { Button } from '../../../components/ui';
 
 export interface GeneralAndAccountSectionProps {
   activeSubTab: 'general' | 'profile' | 'notifications' | 'billing';
@@ -228,15 +229,16 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
           title="Perfil & Identidade do Assistente"
           subtitle="Personalize seu nome, como chamar o assistente por voz e o estilo ideal de resposta."
           actions={
-            <button
+            <Button
               type="button"
               onClick={handleSaveProfile}
               disabled={savingProfile}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               <Save size={14} />
               <span>{savingProfile ? 'Salvando…' : 'Salvar Perfil'}</span>
-            </button>
+            </Button>
           }
         />
 
@@ -282,7 +284,7 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
               </div>
             </div>
 
-            <button
+            <Button
               type="button"
               onClick={() => {
                 const clean = normalizeAssistantName(profile.assistantName);
@@ -299,11 +301,12 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
                   notify(`Prévia: "Ei ${clean}, como posso ajudar?"`, 'info');
                 }
               }}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
             >
               <Volume2 size={14} color="var(--accent-light)" />
               <span>Ouvir saudação</span>
-            </button>
+            </Button>
           </div>
         </section>
 
@@ -317,7 +320,7 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
             </p>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
               {ASSISTANT_NAME_PRESETS.map((preset) => (
-                <button
+                <Button
                   key={preset.name}
                   type="button"
                   onClick={() => {
@@ -325,14 +328,14 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
                     void identity.setAssistantName(preset.name);
                     notify(`Assistente renomeado para ${preset.name}.`, 'success');
                   }}
-                  className={`btn btn-xs ${
-                    normalizeAssistantName(profile.assistantName) === preset.name
-                      ? 'btn-secondary is-active'
-                      : 'btn-ghost'
-                  }`}
+                  variant={normalizeAssistantName(profile.assistantName) === preset.name ? 'secondary' : 'ghost'}
+                  size="xs"
+                  className={
+                    normalizeAssistantName(profile.assistantName) === preset.name ? 'is-active' : undefined
+                  }
                 >
                   {preset.name}
-                </button>
+                </Button>
               ))}
             </div>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -346,17 +349,18 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
                 style={{ flex: 1, minWidth: '200px' }}
                 placeholder="Ex: calmon, Luna, João, Maria..."
               />
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   const clean = normalizeAssistantName(profile.assistantName);
                   void identity.setAssistantName(clean);
                   notify(`Assistente renomeado para ${clean}.`, 'success');
                 }}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 Aplicar nome
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -669,21 +673,23 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
 
         {onNavigate && (
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }}>
-            <button
+            <Button
               type="button"
               onClick={() => onNavigate('models')}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
             >
               <CreditCard size={14} />
               <span>Gerenciar Provedores & Chaves Privadas</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => onNavigate('usage')}
-              className="btn btn-ghost btn-sm"
+              variant="ghost"
+              size="sm"
             >
               <span>Abrir Relatório de Uso & Custos</span>
-            </button>
+            </Button>
           </div>
         )}
       </section>

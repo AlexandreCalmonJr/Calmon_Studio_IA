@@ -16,6 +16,7 @@ import {
 } from '../../services/api/system';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { TeamQuotasSection } from './TeamQuotasSection';
+import { Button } from '../../components/ui';
 
 type Metric = 'Custo' | 'Tokens' | 'Latência';
 type OpenMenu = 'agent' | 'metric' | 'period' | null;
@@ -353,16 +354,17 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
             `${formatInteger(totals.inferences)} inferências (${selectedPeriod})`,
           ]}
           actions={
-            <button
+            <Button
               type="button"
               onClick={() => void refresh()}
               disabled={loading}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
               aria-label="Atualizar telemetria"
             >
               <RefreshCw size={14} className={loading ? 'spin' : ''} />
               <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-            </button>
+            </Button>
           }
         />
       )}
@@ -372,17 +374,19 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           {/* Filtro Agente */}
           <div style={{ position: 'relative' }}>
-            <button
+            <Button
               type="button"
               onClick={() => setOpenMenu((prev) => (prev === 'agent' ? null : 'agent'))}
               aria-expanded={openMenu === 'agent'}
               aria-haspopup="menu"
-              className={`btn btn-secondary btn-xs ${openMenu === 'agent' ? 'is-active' : ''}`}
+              variant="secondary"
+              size="xs"
+              className={openMenu === 'agent' ? 'is-active' : undefined}
             >
               <span style={{ color: 'var(--text-muted)' }}>Agente:</span>
               <span>{selectedAgent}</span>
               <ChevronDown size={12} />
-            </button>
+            </Button>
 
             {openMenu === 'agent' && (
               <div
@@ -400,7 +404,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
               >
                 <div className="calmon-popover__label">Filtrar por especialista</div>
                 {agentOptions.map((agent) => (
-                  <button
+                  <Button
                     key={agent}
                     type="button"
                     role="menuitem"
@@ -408,10 +412,13 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
                       setSelectedAgent(agent);
                       setOpenMenu(null);
                     }}
-                    className={`btn btn-ghost btn-xs btn-block btn-start ${selectedAgent === agent ? 'is-active' : ''}`}
+                    variant="ghost"
+                    size="xs"
+                    block
+                    className={selectedAgent === agent ? 'ds-btn--start is-active' : 'ds-btn--start'}
                   >
                     {agent}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}
@@ -419,17 +426,19 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
 
           {/* Filtro Métrica */}
           <div style={{ position: 'relative' }}>
-            <button
+            <Button
               type="button"
               onClick={() => setOpenMenu((prev) => (prev === 'metric' ? null : 'metric'))}
               aria-expanded={openMenu === 'metric'}
               aria-haspopup="menu"
-              className={`btn btn-secondary btn-xs ${openMenu === 'metric' ? 'is-active' : ''}`}
+              variant="secondary"
+              size="xs"
+              className={openMenu === 'metric' ? 'is-active' : undefined}
             >
               <span style={{ color: 'var(--text-muted)' }}>Métrica:</span>
               <span>{selectedMetric}</span>
               <ChevronDown size={12} />
-            </button>
+            </Button>
 
             {openMenu === 'metric' && (
               <div
@@ -445,7 +454,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
               >
                 <div className="calmon-popover__label">Série temporal</div>
                 {(['Custo', 'Tokens', 'Latência'] as Metric[]).map((metric) => (
-                  <button
+                  <Button
                     key={metric}
                     type="button"
                     role="menuitem"
@@ -453,10 +462,13 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
                       setSelectedMetric(metric);
                       setOpenMenu(null);
                     }}
-                    className={`btn btn-ghost btn-xs btn-block btn-start ${selectedMetric === metric ? 'is-active' : ''}`}
+                    variant="ghost"
+                    size="xs"
+                    block
+                    className={selectedMetric === metric ? 'ds-btn--start is-active' : 'ds-btn--start'}
                   >
                     {metric}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}
@@ -464,17 +476,19 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
 
           {/* Filtro Período */}
           <div style={{ position: 'relative' }}>
-            <button
+            <Button
               type="button"
               onClick={() => setOpenMenu((prev) => (prev === 'period' ? null : 'period'))}
               aria-expanded={openMenu === 'period'}
               aria-haspopup="menu"
-              className={`btn btn-secondary btn-xs ${openMenu === 'period' ? 'is-active' : ''}`}
+              variant="secondary"
+              size="xs"
+              className={openMenu === 'period' ? 'is-active' : undefined}
             >
               <span style={{ color: 'var(--text-muted)' }}>Período:</span>
               <span>{selectedPeriod}</span>
               <ChevronDown size={12} />
-            </button>
+            </Button>
 
             {openMenu === 'period' && (
               <div
@@ -490,7 +504,7 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
               >
                 <div className="calmon-popover__label">Janela de análise</div>
                 {Object.keys(PERIOD_DAYS).map((period) => (
-                  <button
+                  <Button
                     key={period}
                     type="button"
                     role="menuitem"
@@ -498,10 +512,13 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
                       setSelectedPeriod(period);
                       setOpenMenu(null);
                     }}
-                    className={`btn btn-ghost btn-xs btn-block btn-start ${selectedPeriod === period ? 'is-active' : ''}`}
+                    variant="ghost"
+                    size="xs"
+                    block
+                    className={selectedPeriod === period ? 'ds-btn--start is-active' : 'ds-btn--start'}
                   >
                     {period}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}

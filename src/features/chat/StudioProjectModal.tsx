@@ -12,6 +12,7 @@ import {
 import { StudioProjectItem, StudioProjectDocumentItem } from '../../types';
 import { FormattedChatModel } from '../../services/chat/chatModels';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface StudioProjectModalProps {
   isOpen: boolean;
@@ -320,14 +321,16 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
               </p>
             </div>
           </div>
-          <button
+          <Button
             type="button"
             onClick={onClose}
-            className="btn btn-ghost btn-icon-sm"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             aria-label="Fechar modal de projeto"
           >
             <X size={16} />
-          </button>
+          </Button>
         </div>
 
         {/* Form Body */}
@@ -439,7 +442,7 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
                 Base vetorial do projeto ({documents.length})
               </span>
               <label
-                className="btn btn-secondary btn-xs"
+                className="ds-btn ds-btn--secondary ds-btn--xs"
                 style={{ cursor: uploadingFile ? 'wait' : 'pointer', opacity: uploadingFile ? 0.7 : 1 }}
               >
                 {uploadingFile ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
@@ -475,15 +478,16 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
                 style={{ fontSize: '0.78rem', padding: '7px 9px', resize: 'vertical' }}
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button
+                <Button
                   type="button"
                   onClick={handleAddDocument}
                   disabled={addingDoc || !docTitle.trim() || !docContent.trim()}
-                  className="btn btn-secondary btn-xs"
+                  variant="secondary"
+                  size="xs"
                 >
                   {addingDoc ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
                   <span>Anexar documento ao projeto</span>
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -520,14 +524,16 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
                           : ''}
                       </span>
                     </div>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => handleRemoveDocument(doc.id)}
-                      className="btn btn-danger-ghost btn-icon-sm"
+                      variant="danger-ghost"
+                      size="xs"
+                      className="ds-btn--icon"
                       aria-label={`Remover documento ${doc.title}`}
                     >
                       <Trash2 size={12} />
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -551,24 +557,29 @@ export const StudioProjectModal: React.FC<StudioProjectModalProps> = ({
           >
             <div>
               {activeId && (
-                <button
+                <Button
                   type="button"
                   onClick={handleDeleteProject}
-                  className="btn btn-danger-ghost btn-sm"
+                  variant="danger-ghost"
+                  size="sm"
                 >
                   <Trash2 size={14} />
                   <span>Excluir projeto</span>
-                </button>
+                </Button>
               )}
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">
+              <Button type="button" onClick={onClose}
+                variant="secondary"
+                size="sm">
                 Cancelar
-              </button>
-              <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+              </Button>
+              <Button type="submit" disabled={saving}
+                variant="primary"
+                size="sm">
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
                 <span>{saving ? 'Salvando…' : 'Salvar projeto'}</span>
-              </button>
+              </Button>
             </div>
           </div>
         </form>

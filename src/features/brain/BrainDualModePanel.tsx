@@ -1,5 +1,6 @@
 import React from 'react';
 import { Check, Cloud, Download, HardDrive } from 'lucide-react';
+import { Button } from '../../components/ui';
 import {
   SERVER_LANGUAGE_COMPARISON,
   type BrainDeploymentOptions,
@@ -108,15 +109,16 @@ export const BrainDualModePanel: React.FC<BrainDualModePanelProps> = ({
               As alterações abaixo atualizam instantaneamente o <code>docker-compose.yml</code>, <code>.env.example</code> e o script local na aba Arquivos.
             </p>
           </div>
-          <button
+          <Button
             type="button"
             disabled={downloadingZip}
             onClick={() => void onDownloadBundleZip()}
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
           >
             <Download size={14} />
             <span>Baixar Pacote Personalizado (.zip)</span>
-          </button>
+          </Button>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>

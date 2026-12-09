@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { Button } from '../../components/ui';
 
 /**
  * Aviso de erro com ação de repetir.
@@ -30,10 +31,12 @@ export const ErrorBanner: React.FC<{
       <span>{message}</span>
     </div>
     {onRetry && (
-      <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
+      <Button type="button"
+        variant="secondary"
+        size="sm" onClick={onRetry}>
         <RefreshCw size={13} />
         <span>Tentar novamente</span>
-      </button>
+      </Button>
     )}
   </div>
 );

@@ -1066,14 +1066,6 @@
   margin-top: 2px;
 }
 
-.chat-message__deliverable-card button.btn-primary {
-  flex-shrink: 0;
-}
-
-.chat-message__deliverable-card button.btn-sm {
-  flex-shrink: 0;
-}
-
 .chat-message__project-card {
   margin-top: 16px;
   padding: 14px 18px;

@@ -40,6 +40,7 @@ import {
 } from '../../services/api/brainServer';
 import { hubStore } from '../../services/store/hubStore';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 export const BrainInfraRuntimePanel: React.FC = () => {
   const [diag, setDiag] = useState<InfrastructureDiagnosticsResponse | null>(null);
@@ -286,23 +287,25 @@ export const BrainInfraRuntimePanel: React.FC = () => {
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => setShowPgDdl((v) => !v)}
           >
             <Database size={14} />
             <span>{showPgDdl ? 'Ocultar DDL pgvector' : 'Ver DDL PostgreSQL + pgvector'}</span>
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             disabled={probing}
             onClick={() => void loadAll(true)}
           >
             <RefreshCw size={14} className={probing ? 'spin' : undefined} />
             <span>{probing ? 'Sondando...' : 'Sondar Drivers & MCPs'}</span>
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -333,15 +336,16 @@ export const BrainInfraRuntimePanel: React.FC = () => {
                 : `busy_timeout ${diag.database.sqlite_busy_timeout_ms} ms · ${diag.database.composite_indexes_count} índices · ${diag.database.recoverable_runs_count} retomável(is)`}
             </div>
             {diag.database.postgres_configured && (
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
                 style={{ marginTop: '8px' }}
                 disabled={migratingPg}
                 onClick={() => void handleMigratePostgres()}
               >
                 <span>{migratingPg ? 'Aplicando DDL...' : 'Aplicar Schema pgvector'}</span>
-              </button>
+              </Button>
             )}
           </div>
 
@@ -477,15 +481,16 @@ export const BrainInfraRuntimePanel: React.FC = () => {
                 border: '1px solid var(--border-color)',
               }}
             />
-            <button
+            <Button
               type="button"
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               disabled={runningSandbox}
               onClick={() => void handleExecSandbox()}
             >
               <Play size={13} />
               <span>{runningSandbox ? 'Executando...' : 'Executar'}</span>
-            </button>
+            </Button>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '180px', overflowY: 'auto' }}>
             {sandboxSessions.length === 0 ? (
@@ -531,26 +536,28 @@ export const BrainInfraRuntimePanel: React.FC = () => {
               <span>Agendador 24/7 ({jobs.length})</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <button
+              <Button
                 type="button"
                 data-testid="scheduler-tick-btn"
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
                 disabled={tickingDaemon}
                 onClick={() => void handleTickScheduler()}
               >
                 <RefreshCw size={12} className={tickingDaemon ? 'spin' : undefined} />
                 <span>{tickingDaemon ? 'Verificando...' : 'Verificar fila'}</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 data-testid="scheduler-toggle-btn"
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 onClick={() => void handleToggleDaemon()}
                 title={daemon?.running ? 'Pausar motor 24/7' : 'Ativar motor 24/7'}
               >
                 {daemon?.running ? <Pause size={12} /> : <Play size={12} />}
                 <span>{daemon?.running ? 'Pausar' : 'Ativar'}</span>
-              </button>
+              </Button>
             </div>
           </div>
           {daemon && (
@@ -597,10 +604,12 @@ export const BrainInfraRuntimePanel: React.FC = () => {
               aria-label="Objetivo da rotina agendada"
               style={{ gridColumn: '1 / -1', padding: '7px 10px', borderRadius: '8px', fontSize: '0.78rem', backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}
             />
-            <button type="submit" className="btn btn-secondary btn-sm" disabled={savingJob} style={{ gridColumn: '1 / -1', justifyContent: 'center' }}>
+            <Button type="submit"
+              variant="secondary"
+              size="sm" disabled={savingJob} style={{ gridColumn: '1 / -1', justifyContent: 'center' }}>
               <Plus size={13} />
               <span>{savingJob ? 'Salvando...' : 'Adicionar rotina persistente'}</span>
-            </button>
+            </Button>
           </form>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -630,12 +639,16 @@ export const BrainInfraRuntimePanel: React.FC = () => {
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                    <button type="button" className="btn btn-ghost btn-xs" onClick={() => void handleRunJobNow(job.id)} title="Executar agora">
+                    <Button type="button"
+                      variant="ghost"
+                      size="xs" onClick={() => void handleRunJobNow(job.id)} title="Executar agora">
                       <Play size={12} />
-                    </button>
-                    <button type="button" className="btn btn-danger-ghost btn-xs" onClick={() => void handleDeleteJob(job.id)} title="Remover rotina">
+                    </Button>
+                    <Button type="button"
+                      variant="danger-ghost"
+                      size="xs" onClick={() => void handleDeleteJob(job.id)} title="Remover rotina">
                       <Trash2 size={12} />
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))
@@ -690,10 +703,12 @@ export const BrainInfraRuntimePanel: React.FC = () => {
               aria-label="Identificador externo do chat"
               style={{ gridColumn: '1 / -1', padding: '7px 10px', borderRadius: '8px', fontSize: '0.78rem', fontFamily: 'var(--font-mono)', backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}
             />
-            <button type="submit" className="btn btn-secondary btn-sm" disabled={savingChan} style={{ gridColumn: '1 / -1', justifyContent: 'center' }}>
+            <Button type="submit"
+              variant="secondary"
+              size="sm" disabled={savingChan} style={{ gridColumn: '1 / -1', justifyContent: 'center' }}>
               <Plus size={13} />
               <span>{savingChan ? 'Vinculando...' : 'Conectar canal com isolamento de conta'}</span>
-            </button>
+            </Button>
           </form>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -728,20 +743,23 @@ export const BrainInfraRuntimePanel: React.FC = () => {
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                      <button
+                      <Button
                         type="button"
                         data-testid={`channel-test-reply-${b.id}`}
-                        className="btn btn-ghost btn-xs"
+                        variant="ghost"
+                        size="xs"
                         disabled={testingBindingId === b.id}
                         onClick={() => void handleTestOutbound(b.id)}
                         title="Testar envio de resposta de saída"
                       >
                         <Send size={12} />
                         <span>{testingBindingId === b.id ? '...' : 'Testar envio'}</span>
-                      </button>
-                      <button type="button" className="btn btn-danger-ghost btn-xs" onClick={() => void handleDeleteBinding(b.id)} title="Desconectar canal">
+                      </Button>
+                      <Button type="button"
+                        variant="danger-ghost"
+                        size="xs" onClick={() => void handleDeleteBinding(b.id)} title="Desconectar canal">
                         <Trash2 size={12} />
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 );

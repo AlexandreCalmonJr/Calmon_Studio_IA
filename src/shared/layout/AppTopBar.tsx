@@ -15,6 +15,7 @@ import { DynamicIsland } from '../navigation/DynamicIsland';
 import { LaunchpadGlyph } from '../navigation/NavIcon';
 import type { SystemResourceUsage } from '../../services/api/system';
 import type { ThemeMode } from '../../services/system/themeEngine';
+import { Button } from '../../components/ui';
 
 export interface AppTopBarProps {
   isSidebarHidden: boolean;
@@ -64,27 +65,31 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
   <header className="calmon-topbar">
     {/* Esquerda: Toggle Sidebar + Launchpad + Breadcrumb Contextual */}
     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-      <button
+      <Button
         type="button"
         onClick={onToggleSidebar}
-        className={`btn btn-ghost btn-icon ${isSidebarHidden ? 'is-active' : ''}`}
+        variant="ghost"
+        size="sm"
+        className={`ds-btn--icon ${isSidebarHidden ? 'is-active' : ''}`}
         title={isSidebarHidden ? 'Mostrar barra lateral (Ctrl+B)' : 'Alternar barra lateral (Ctrl+B)'}
         aria-label={isSidebarHidden ? 'Mostrar barra lateral' : 'Alternar barra lateral'}
       >
         <PanelLeft size={16} />
-      </button>
+      </Button>
 
       {(!isSimpleMode || isSidebarHidden) && (
-        <button
+        <Button
           type="button"
           onClick={onToggleLaunchpad}
-          className={`btn btn-ghost btn-icon ${launchpadOpen ? 'is-active' : ''}`}
+          variant="ghost"
+          size="sm"
+          className={`ds-btn--icon ${launchpadOpen ? 'is-active' : ''}`}
           title="Abrir Launchpad de Módulos (Ctrl+Shift+L)"
           aria-label="Abrir Launchpad de Módulos"
           aria-pressed={launchpadOpen}
         >
           <LaunchpadGlyph size={16} />
-        </button>
+        </Button>
       )}
 
       <div
@@ -138,10 +143,11 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
         </div>
       )}
 
-      <button
+      <Button
         type="button"
         onClick={onOpenCommandPalette}
-        className="btn btn-secondary btn-sm"
+        variant="secondary"
+        size="sm"
         title="Paleta de Comandos (Ctrl+K)"
       >
         <Search size={13} />
@@ -160,58 +166,68 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
         >
           Ctrl K
         </kbd>
-      </button>
+      </Button>
 
       {pendingApprovalsCount > 0 && !isSimpleMode && (
-        <button
+        <Button
           type="button"
           onClick={() => onNavigate('approvals')}
-          className="btn btn-sm badge-warning tabular-nums"
+          variant="ghost"
+          size="sm"
+          className="ds-btn--badge-warning tabular-nums"
           title="Aprovações pendentes"
         >
           <ShieldAlert size={13} />
           <span>{pendingApprovalsCount}</span>
-        </button>
+        </Button>
       )}
 
-      <button
+      <Button
         type="button"
-        className="btn btn-secondary btn-sm hide-mobile"
+        variant="secondary"
+        size="sm"
+        className="hide-mobile"
         title="Abrir Modo Assistente (Núcleo C)"
         aria-label="Abrir Modo Assistente"
         onClick={() => onNavigate('assistant')}
       >
         <Sparkles size={14} />
         <span className="calmon-topbar-hide-narrow">Assistente</span>
-      </button>
+      </Button>
 
-      <button
+      <Button
         type="button"
-        className="btn btn-primary btn-sm hide-mobile"
+        variant="primary"
+        size="sm"
+        className="hide-mobile"
         title="Novo chat"
         aria-label="Novo chat"
         onClick={onNewChat}
       >
         <Plus size={14} />
         <span className="calmon-topbar-hide-narrow">Novo chat</span>
-      </button>
+      </Button>
 
       {!isSimpleMode && (
-        <button
+        <Button
           type="button"
-          className={`btn btn-ghost btn-icon hide-mobile ${showAgentDock ? 'is-active' : ''}`}
+          variant="ghost"
+          size="sm"
+          className={`ds-btn--icon hide-mobile ${showAgentDock ? 'is-active' : ''}`}
           onClick={onToggleAgentDock}
           title={showAgentDock ? 'Ocultar Dock macOS' : 'Mostrar Dock macOS'}
           aria-label={showAgentDock ? 'Ocultar Dock macOS' : 'Mostrar Dock macOS'}
           aria-pressed={showAgentDock}
         >
           <PanelBottom size={16} />
-        </button>
+        </Button>
       )}
 
-      <button
+      <Button
         type="button"
-        className="btn btn-ghost btn-icon"
+        variant="ghost"
+        size="sm"
+        className="ds-btn--icon"
         onClick={onCycleTheme}
         data-theme-quick-toggle="true"
         title={themeQuickLabel}
@@ -224,27 +240,31 @@ export const AppTopBar: React.FC<AppTopBarProps> = ({
         ) : (
           <Moon size={16} />
         )}
-      </button>
+      </Button>
 
-      <button
+      <Button
         type="button"
-        className="btn btn-ghost btn-icon"
+        variant="ghost"
+        size="sm"
+        className="ds-btn--icon"
         onClick={() => onNavigate('learning')}
         title="Ajuda contextual e tutoriais"
         aria-label="Abrir ajuda contextual"
       >
         <CircleHelp size={16} />
-      </button>
+      </Button>
 
-      <button
+      <Button
         type="button"
         onClick={onOpenProfileModal}
         aria-label="Perfil do usuário"
-        className="btn btn-secondary btn-icon"
+        variant="secondary"
+        size="sm"
+        className="ds-btn--icon"
         title="Perfil e Configurações"
       >
         {avatarText}
-      </button>
+      </Button>
     </div>
   </header>
 );

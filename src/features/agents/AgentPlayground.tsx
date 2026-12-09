@@ -8,6 +8,7 @@ import {
 } from '../../services/api/agents';
 import { fetchWorkspaceProjects } from '../../services/api/workspace';
 import { MarkdownMessage } from '../chat/MarkdownMessage';
+import { Button } from '../../components/ui';
 import {
   Sparkles,
   Send,
@@ -329,16 +330,18 @@ export const AgentPlayground: React.FC<AgentPlaygroundProps> = ({
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <button type="button" className="btn btn-secondary" onClick={handleClear} disabled={messages.length === 0}>
+            <Button type="button"
+              variant="secondary" onClick={handleClear} disabled={messages.length === 0}>
               Limpar Sessão
-            </button>
+            </Button>
             <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
               Ferramentas permitidas: {agent.allowed_tools?.length || 0}
             </span>
           </div>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <Button type="button"
+            variant="secondary" onClick={onClose}>
             Fechar Console
-          </button>
+          </Button>
         </div>
       }
     >
@@ -766,24 +769,24 @@ export const AgentPlayground: React.FC<AgentPlaygroundProps> = ({
           />
 
           {running ? (
-            <button
+            <Button
               type="button"
-              className="btn btn-danger"
+              variant="danger"
               onClick={handleStop}
               title="Interromper execução"
             >
               <Square size={14} />
               Parar
-            </button>
+            </Button>
           ) : (
-            <button
+            <Button
               type="submit"
-              className="btn btn-primary"
+              variant="primary"
               disabled={!inputPrompt.trim()}
             >
               <Send size={15} />
               Enviar
-            </button>
+            </Button>
           )}
         </form>
       </div>

@@ -21,6 +21,7 @@ import {
 import type { AssistantPeer, AssistantRelayMessage, SharedAssetTransfer } from '../../services/brain/secondBrain';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 const QUICK_SHARE_ITEMS: Array<{
   kind: 'agent' | 'workflow' | 'context_set';
@@ -214,15 +215,16 @@ export const AssistantFederationPanel: React.FC = () => {
           </div>
         </div>
 
-        <button
+        <Button
           type="button"
           onClick={loadFederation}
-          className="btn btn-ghost btn-sm"
+          variant="ghost"
+          size="sm"
           aria-label="Atualizar assistentes conectados"
         >
           <RefreshCw size={14} className={loading ? 'spin' : ''} />
           <span>Atualizar</span>
-        </button>
+        </Button>
       </div>
 
       {error && (
@@ -281,19 +283,20 @@ export const AssistantFederationPanel: React.FC = () => {
                 <Home size={12} color="#38bdf8" />
                 <span>Memória da Casa</span>
               </span>
-              <button
+              <Button
                 type="button"
                 role="switch"
                 aria-checked={peer.shared_memory_enabled}
                 onClick={() => handleTogglePeerSync(peer)}
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 style={{
                   color: peer.shared_memory_enabled ? '#4ade80' : 'var(--text-muted)',
                   fontWeight: 600,
                 }}
               >
                 {peer.shared_memory_enabled ? 'Sincronizada' : 'Pausada'}
-              </button>
+              </Button>
             </div>
           </div>
         ))}
@@ -452,15 +455,16 @@ export const AssistantFederationPanel: React.FC = () => {
                 <span>Salvar na Memória Compartilhada da Casa</span>
               </label>
 
-              <button
+              <Button
                 type="submit"
                 disabled={sending || !messageText.trim()}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
                 style={{ whiteSpace: 'nowrap' }}
               >
                 <Send size={13} />
                 <span>{sending ? 'Enviando...' : 'Enviar recado'}</span>
-              </button>
+              </Button>
             </div>
           </form>
         </section>
@@ -548,16 +552,17 @@ export const AssistantFederationPanel: React.FC = () => {
                       <Check size={13} /> Instalado
                     </span>
                   ) : (
-                    <button
+                    <Button
                       type="button"
                       disabled={acceptingId === tr.id}
                       onClick={() => handleAcceptTransfer(tr)}
-                      className="btn btn-primary btn-xs"
+                      variant="primary"
+                      size="xs"
                       style={{ whiteSpace: 'nowrap' }}
                     >
                       <Check size={12} />
                       <span>{acceptingId === tr.id ? 'Instalando...' : 'Aceitar e Instalar'}</span>
-                    </button>
+                    </Button>
                   )}
                 </div>
               ))
@@ -596,16 +601,17 @@ export const AssistantFederationPanel: React.FC = () => {
                   </div>
                 </div>
 
-                <button
+                <Button
                   type="button"
                   disabled={sharingAssetId === item.asset_id}
                   onClick={() => handleShareQuickItem(item)}
-                  className="btn btn-secondary btn-xs"
+                  variant="secondary"
+                  size="xs"
                   style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                 >
                   <Share2 size={12} />
                   <span>{sharingAssetId === item.asset_id ? 'Enviando...' : 'Enviar'}</span>
-                </button>
+                </Button>
               </div>
             ))}
           </div>

@@ -3,6 +3,7 @@ import { ShieldCheck, Database, Copy, Download, Check, Loader2, AlertTriangle } 
 import { fetchUserQuotas, updateUserQuotas, fetchPgvectorSchema } from '../../api';
 import type { UserQuotaSnapshotPayload } from '../../types';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 export const TeamQuotasSection: React.FC = () => {
   const [snapshot, setSnapshot] = useState<UserQuotaSnapshotPayload | null>(null);
@@ -303,15 +304,16 @@ export const TeamQuotasSection: React.FC = () => {
                 </label>
 
                 <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-                  <button
+                  <Button
                     type="submit"
                     disabled={saving}
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                     style={{ width: '100%', justifyContent: 'center' }}
                   >
                     {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
                     <span>{saving ? 'Salvando…' : 'Salvar cota'}</span>
-                  </button>
+                  </Button>
                 </div>
               </form>
             </>
@@ -369,23 +371,25 @@ export const TeamQuotasSection: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-            <button
+            <Button
               type="button"
               onClick={() => void handleCopyPgvectorSql()}
               disabled={copyingSql}
-              className="btn btn-secondary btn-xs"
+              variant="secondary"
+              size="xs"
             >
               {copiedSql ? <Check size={13} /> : <Copy size={13} />}
               <span>{copiedSql ? 'SQL copiado' : 'Copiar SQL pgvector'}</span>
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={() => void handleDownloadPgvectorSql()}
-              className="btn btn-secondary btn-xs"
+              variant="secondary"
+              size="xs"
             >
               <Download size={13} />
               <span>Baixar schema .sql</span>
-            </button>
+            </Button>
           </div>
         </div>
       </div>

@@ -24,6 +24,7 @@ import {
 import type { ThreatScanResult } from '../../services/security/sentinelSecurity';
 import { notify } from '../../shared/common/Toast';
 import { fetchCyberShieldStatus, toggleNetworkIsolation } from '../../services/api/security';
+import { Button } from '../../components/ui';
 
 const SCAN_PRESETS = [
   {
@@ -342,15 +343,16 @@ export const SentinelSocSection: React.FC<{
                 style={{ ...s.input, width: '116px', fontFamily: 'var(--font-mono)' }}
               />
             )}
-            <button
+            <Button
               type="button"
               onClick={handleVaultToggle}
               disabled={controlBusy}
-              className={`btn btn-sm ${state.vault_locked ? 'btn-secondary' : 'btn-primary'}`}
+              variant={state.vault_locked ? 'secondary' : 'primary'}
+              size="sm"
             >
               {state.vault_locked ? <Unlock size={13} /> : <Lock size={13} />}
               {state.vault_locked ? 'Desbloquear com PIN' : 'Travar Cofre Agora'}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -370,9 +372,11 @@ export const SentinelSocSection: React.FC<{
             Intercepta e mascara automaticamente CPFs, CNPJs, cartões, senhas e chaves de API antes de qualquer chamada externa.
           </p>
           <div>
-            <button type="button" onClick={handleTogglePii} disabled={controlBusy} className="btn btn-secondary btn-sm">
+            <Button type="button" onClick={handleTogglePii} disabled={controlBusy}
+              variant="secondary"
+              size="sm">
               {state.pii_shield_enabled ? 'Pausar Escudo PII' : 'Reativar Escudo PII'}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -409,15 +413,16 @@ export const SentinelSocSection: React.FC<{
             </p>
           )}
           {canManageNetworkIsolation ? (
-            <button
+            <Button
               type="button"
               onClick={() => void handleToggleNetworkIsolation()}
               disabled={controlBusy || !cyberShield}
-              className={`btn btn-sm ${cyberShield?.network_isolated ? 'btn-danger' : 'btn-secondary'}`}
+              variant={cyberShield?.network_isolated ? 'danger' : 'secondary'}
+              size="sm"
             >
               <Network size={13} />
               {cyberShield?.network_isolated ? 'Definir como protegida' : 'Definir como isolada'}
-            </button>
+            </Button>
           ) : (
             <span className="jarvis-text-muted" style={{ fontSize: '0.74rem' }}>
               Apenas administradores podem alterar o isolamento de rede.
@@ -447,25 +452,27 @@ export const SentinelSocSection: React.FC<{
             Congela imediatamente gravações na IDE, comandos de terminal e trava o Vault Lock em caso de comportamento anômalo.
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
               onClick={handleToggleKillSwitch}
               disabled={controlBusy}
-              className={`btn btn-sm ${state.kill_switch_active ? 'btn-success' : 'btn-danger'}`}
+              variant={state.kill_switch_active ? 'success' : 'danger'}
+              size="sm"
             >
               <OctagonAlert size={13} />
               {state.kill_switch_active ? 'Desativar Kill Switch' : 'Ativar Kill Switch Global'}
-            </button>
+            </Button>
             {state.quarantined_agents.map((role) => (
-              <button
+              <Button
                 key={role}
                 type="button"
                 onClick={() => void handleReleaseQuarantine(role)}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
                 title={`Liberar agente ${role} da quarentena`}
               >
                 <RotateCcw size={12} /> Liberar {role}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -513,16 +520,17 @@ export const SentinelSocSection: React.FC<{
                 style={s.input}
               />
             </div>
-            <button
+            <Button
               type="button"
               onClick={() => void handleRunScan()}
               disabled={scanning}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               style={{ height: '36px', padding: '0 16px' }}
             >
               <ShieldCheck size={14} />
               {scanning ? 'Analisando...' : 'Analisar com Kira'}
-            </button>
+            </Button>
           </div>
 
           <textarea
@@ -714,42 +722,46 @@ export const SentinelSocSection: React.FC<{
 
                     {inc.status === 'open' ? (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-                        <button
+                        <Button
                           type="button"
                           onClick={() => void handlePlaybook(inc.id, 'lock_vault')}
                           disabled={isBusy}
-                          className="btn btn-secondary btn-sm"
+                          variant="secondary"
+                          size="sm"
                           style={{ padding: '4px 9px', fontSize: '0.73rem' }}
                         >
                           <Lock size={12} /> Travar Cofre
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
                           onClick={() => void handlePlaybook(inc.id, 'quarantine_agent')}
                           disabled={isBusy}
-                          className="btn btn-danger btn-sm"
+                          variant="danger"
+                          size="sm"
                           style={{ padding: '4px 9px', fontSize: '0.73rem' }}
                         >
                           <AlertTriangle size={12} /> Quarentena
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
                           onClick={() => void handlePlaybook(inc.id, 'redact_and_clean')}
                           disabled={isBusy}
-                          className="btn btn-secondary btn-sm"
+                          variant="secondary"
+                          size="sm"
                           style={{ padding: '4px 9px', fontSize: '0.73rem' }}
                         >
                           <EyeOff size={12} /> Redigir & Mitigar
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
                           onClick={() => void handlePlaybook(inc.id, 'dismiss')}
                           disabled={isBusy}
-                          className="btn btn-ghost btn-sm"
+                          variant="ghost"
+                          size="sm"
                           style={{ padding: '4px 9px', fontSize: '0.73rem' }}
                         >
                           Descartar
-                        </button>
+                        </Button>
                       </div>
                     ) : (
                       <div style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--success-color)', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>

@@ -50,6 +50,7 @@ import {
   type StreamRunEventPayload,
 } from '../../services/api/chat';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface ChatMasterProps {
   attachedProjectId?: string | null;
@@ -949,20 +950,22 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             </div>
             {onNavigateTab && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <button
+                <Button
                   type="button"
                   onClick={() => onNavigateTab('models')}
-                  className="btn btn-secondary btn-xs"
+                  variant="secondary"
+                  size="xs"
                 >
                   Diagnóstico de Provedores
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={() => onNavigateTab('settings')}
-                  className="btn btn-secondary btn-xs"
+                  variant="secondary"
+                  size="xs"
                 >
                   Configurações › Provedores
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -1244,13 +1247,14 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <ExcelGenUiCard dashboard={chatGenUiDashboard} />
                     <div>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-sm"
+                        variant="ghost"
+                        size="sm"
                         onClick={() => setChatGenUiDashboard(null)}
                       >
                         Fechar Dashboard
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 )}

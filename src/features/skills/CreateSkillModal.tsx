@@ -5,6 +5,7 @@ import { createUserSkill, importEccSkill } from '../../api';
 import { notify } from '../../shared/common/Toast';
 import { AgentInfo } from '../../types';
 import { ALL_26_AGENTS } from '../../data/agentsCatalog';
+import { Button } from '../../components/ui';
 import {
   CUSTOM_AREA_VALUE,
   SKILL_DOMAIN_CATALOG,
@@ -191,14 +192,15 @@ Ao analisar demandas de estoque ou compras:
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                 {SKILL_QUICK_TEMPLATES.map((tpl) => (
-                  <button
+                  <Button
                     key={tpl.id}
                     type="button"
                     onClick={() => applyTemplate(tpl)}
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                   >
                     + {tpl.label}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </div>
@@ -358,12 +360,16 @@ Ao analisar demandas de estoque ou compras:
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
-              <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">
+              <Button type="button" onClick={onClose}
+                variant="secondary"
+                size="sm">
                 Cancelar
-              </button>
-              <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+              </Button>
+              <Button type="submit" disabled={saving}
+                variant="primary"
+                size="sm">
                 {saving ? 'Criando...' : 'Salvar Habilidade'}
-              </button>
+              </Button>
             </div>
           </form>
         ) : (
@@ -383,10 +389,12 @@ Ao analisar demandas de estoque ou compras:
                 <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>version</code>,{' '}
                 <code style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>license</code>).
               </p>
-              <button type="button" onClick={loadEccExample} className="btn btn-ghost btn-xs">
+              <Button type="button" onClick={loadEccExample}
+                variant="ghost"
+                size="xs">
                 <Code size={13} />
                 <span>Carregar Exemplo</span>
-              </button>
+              </Button>
             </div>
 
             <div>
@@ -406,12 +414,16 @@ Ao analisar demandas de estoque ou compras:
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">
+              <Button type="button" onClick={onClose}
+                variant="secondary"
+                size="sm">
                 Cancelar
-              </button>
-              <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+              </Button>
+              <Button type="submit" disabled={saving}
+                variant="primary"
+                size="sm">
                 {saving ? 'Importando...' : 'Importar e Validar ECC'}
-              </button>
+              </Button>
             </div>
           </form>
         )}

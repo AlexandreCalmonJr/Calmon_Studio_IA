@@ -2,6 +2,7 @@ import React from 'react';
 import { Modal } from '../../shared/common/Modal';
 import { CodeViewer } from '../../shared/common/CodeViewer';
 import { FileCode, Download } from 'lucide-react';
+import { Button } from '../../components/ui';
 
 interface FileViewerModalProps {
   isOpen: boolean;
@@ -49,12 +50,14 @@ export const FileViewerModal: React.FC<FileViewerModalProps> = ({
       maxWidth="xl"
       footer={
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button onClick={handleDownload} className="btn btn-secondary">
+          <Button onClick={handleDownload}
+            variant="secondary">
             <Download size={14} /> Baixar Arquivo
-          </button>
-          <button onClick={onClose} className="btn btn-primary">
+          </Button>
+          <Button onClick={onClose}
+            variant="primary">
             Concluído
-          </button>
+          </Button>
         </div>
       }
     >

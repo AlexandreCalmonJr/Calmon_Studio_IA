@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Bot, ChevronDown, ChevronUp, Layers, Check } from 'lucide-react';
 import { formatFriendlyText } from '../../types';
+import { Button } from '../../components/ui';
 
 interface AgentRecommendationTableProps {
   recommendations: Record<string, { model: string; reason: string }>;
@@ -20,16 +21,17 @@ export const AgentRecommendationTable: React.FC<AgentRecommendationTableProps> =
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <button
+        <Button
           type="button"
           onClick={() => setShowRecommendations(!showRecommendations)}
-          className="btn btn-secondary btn-sm"
+          variant="secondary"
+          size="sm"
           aria-expanded={showRecommendations}
         >
           <Bot size={14} color="var(--accent-light)" />
           <span>{showRecommendations ? 'Ocultar recomendações por agente' : 'Ver modelo ideal para cada agente'}</span>
           {showRecommendations ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        </button>
+        </Button>
       </div>
 
       {showRecommendations && (
@@ -84,14 +86,15 @@ export const AgentRecommendationTable: React.FC<AgentRecommendationTableProps> =
                         Instalado
                       </span>
                     ) : (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => onInstallModel(rec.model, agentNameDisplay)}
                         disabled={isInstalling}
-                        className="btn btn-secondary btn-xs"
+                        variant="secondary"
+                        size="xs"
                       >
                         Instalar
-                      </button>
+                      </Button>
                     )}
                   </div>
                   <div

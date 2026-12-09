@@ -12,6 +12,7 @@ import {
   type ControlPlaneCommands,
 } from '../../services/api/opsCenter';
 import { JsonBlock, OpsEmpty, OpsError, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 const RISK_ORDER: Record<string, number> = { write: 2, destructive: 3, external: 2, read: 0 };
 
@@ -110,9 +111,10 @@ export const OpsCommandsPanel: React.FC = () => {
           capabilities?.namespaces.length ?? 0
         } namespace(s).`}
         actions={
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             disabled={helpBusy}
             onClick={async () => {
               setHelpBusy(true);
@@ -127,7 +129,7 @@ export const OpsCommandsPanel: React.FC = () => {
             }}
           >
             <Terminal size={13} /> Ajuda
-          </button>
+          </Button>
         }
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -206,42 +208,46 @@ export const OpsCommandsPanel: React.FC = () => {
                   {command.examples && command.examples.length > 0 && (
                     <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                       {command.examples.slice(0, 3).map((exampleText) => (
-                        <button
+                        <Button
                           key={exampleText}
                           type="button"
-                          className="btn btn-ghost btn-xs"
+                          variant="ghost"
+                          size="xs"
                           onClick={() => void handleResolve(exampleText)}
                         >
                           <Search size={11} /> {exampleText}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   )}
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    <button
+                    <Button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                       disabled={isBusy}
                       onClick={() => void handleResolve(example)}
                     >
                       <Zap size={12} /> Testar
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
-                      className={`btn btn-sm ${confirmingId === command.id ? 'btn-danger' : 'btn-primary'}`}
+                      variant={confirmingId === command.id ? 'danger' : 'primary'}
+                      size="sm"
                       disabled={isBusy}
                       onClick={() => void handleExecute(command.id, example, risk)}
                     >
                       <Play size={12} /> {confirmingId === command.id ? 'Confirmar execução' : 'Executar'}
-                    </button>
+                    </Button>
                     {confirmingId === command.id && (
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-sm"
+                        variant="ghost"
+                        size="sm"
                         onClick={() => setConfirmingId(null)}
                       >
                         Cancelar
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </li>
@@ -255,9 +261,11 @@ export const OpsCommandsPanel: React.FC = () => {
         <OpsSection
           title="Resultado"
           actions={
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setResult(null)}>
+            <Button type="button"
+              variant="ghost"
+              size="sm" onClick={() => setResult(null)}>
               Limpar
-            </button>
+            </Button>
           }
         >
           <JsonBlock value={result} />

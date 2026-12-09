@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { API_BASE } from '../../services/api/client';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { useFocusTrap } from './useFocusTrap';
+import { Button } from '../../components/ui';
 
 interface InitialPasswordChangePayload {
   current_password: string;
@@ -139,9 +140,10 @@ export const InitialPasswordChangeModal: React.FC<{
 
         {error && <p role="alert">{error}</p>}
 
-        <button type="submit" className="btn btn-primary" disabled={busy}>
+        <Button type="submit"
+          variant="primary" disabled={busy}>
           {busy ? 'Salvando…' : 'Alterar e continuar'}
-        </button>
+        </Button>
       </form>
     </div>
   );

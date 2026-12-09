@@ -19,6 +19,7 @@ import {
   applySecurityPolicy,
 } from '../../api';
 import { getFindingTypeLabel, getSeverityLabel } from '../../types';
+import { Button } from '../../components/ui';
 
 export const DevSecOpsSection: React.FC = () => {
   const [projects, setProjects] = useState<any[]>([]);
@@ -225,24 +226,26 @@ export const DevSecOpsSection: React.FC = () => {
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             {canRunSecurityActions ? (
               <>
-                <button
+                <Button
                   type="button"
                   onClick={handleScanCVEs}
                   disabled={cveLoading || !selectedProjectId}
-                  className="btn btn-primary btn-sm"
+                  variant="primary"
+                  size="sm"
                 >
                   <Bug size={14} />
                   {cveLoading ? 'Varrendo…' : 'Varredura Offline de CVEs'}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={handleRunRedTeam}
                   disabled={redTeamLoading || !selectedProjectId}
-                  className="btn btn-danger btn-sm"
+                  variant="danger"
+                  size="sm"
                 >
                   <Flame size={14} />
                   {redTeamLoading ? 'Auditando…' : 'Auditoria Red Team (Código)'}
-                </button>
+                </Button>
               </>
             ) : (
               <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
@@ -309,15 +312,16 @@ export const DevSecOpsSection: React.FC = () => {
               >
                 Score: {cveReport.security_score}/100
               </span>
-              <button
+              <Button
                 type="button"
                 onClick={() => setCveReport(null)}
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 aria-label="Fechar relatório de CVEs"
               >
                 <X size={13} />
                 Fechar
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -427,15 +431,16 @@ export const DevSecOpsSection: React.FC = () => {
               >
                 Score Red Team: {redTeamReport.score}/100
               </span>
-              <button
+              <Button
                 type="button"
                 onClick={() => setRedTeamReport(null)}
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 aria-label="Fechar relatório Red Team"
               >
                 <X size={13} />
                 Fechar
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -624,7 +629,7 @@ export const DevSecOpsSection: React.FC = () => {
                       paddingTop: '4px',
                     }}
                   >
-                    <button
+                    <Button
                       type="button"
                       onClick={() => {
                         if (!navigator.clipboard?.writeText) {
@@ -638,14 +643,16 @@ export const DevSecOpsSection: React.FC = () => {
                           })
                           .catch(() => setLoadError('Não foi possível copiar o template. Verifique as permissões do navegador.'));
                       }}
-                      className={`btn btn-sm btn-block ${copiedTemplateId === tmpl.id ? 'btn-success' : 'btn-ghost'}`}
+                      variant={copiedTemplateId === tmpl.id ? 'success' : 'ghost'}
+                      size="sm"
+                      block
                     >
                       {copiedTemplateId === tmpl.id ? <Check size={14} /> : <Copy size={14} />}
                       {copiedTemplateId === tmpl.id ? 'Copiado' : 'Copiar Código'}
-                    </button>
+                    </Button>
 
                     {canRunSecurityActions ? (
-                      <button
+                      <Button
                         type="button"
                         onClick={() => {
                           const pending = pendingPolicies.find(
@@ -654,7 +661,9 @@ export const DevSecOpsSection: React.FC = () => {
                           void handleApplyPolicy(tmpl.id, pending?.approvalId);
                         }}
                         disabled={applyingPolicyId === tmpl.id || !selectedProjectId || !roleLoaded}
-                        className="btn btn-primary btn-sm btn-block"
+                        variant="primary"
+                        size="sm"
+                        block
                       >
                         <Lock size={14} />
                         {applyingPolicyId === tmpl.id
@@ -662,7 +671,7 @@ export const DevSecOpsSection: React.FC = () => {
                           : hasPendingApproval
                           ? 'Concluir aprovação'
                           : 'Solicitar aprovação'}
-                      </button>
+                      </Button>
                     ) : (
                       <small style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
                         Aplicação reservada a perfis autorizados.

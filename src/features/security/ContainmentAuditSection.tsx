@@ -12,6 +12,7 @@ import { API_BASE } from '../../services/api/client';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { getOperationLabel, getSeverityLabel, getStatusLabel } from '../../types';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
+import { Button } from '../../components/ui';
 
 interface ContainmentAuditSectionProps {
   onRefresh: () => void;
@@ -155,15 +156,16 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
-            <button
+            <Button
               type="button"
               onClick={handleGlobalKill}
               disabled={killLoading}
-              className="btn btn-danger btn-sm"
+              variant="danger"
+              size="sm"
             >
               <AlertOctagon size={15} />
               <span>{killLoading ? 'Acionando…' : 'Suspender Todo o Sistema (Global)'}</span>
-            </button>
+            </Button>
 
             <div style={{ display: 'flex', gap: '8px', flex: 1, minWidth: '260px' }}>
               <input
@@ -175,15 +177,16 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
                 className="calmon-input"
                 style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
               />
-              <button
+              <Button
                 type="button"
                 onClick={handleCancelTask}
                 disabled={killLoading || !taskIdInput.trim()}
-                className="btn btn-danger-ghost btn-sm"
+                variant="danger-ghost"
+                size="sm"
                 style={{ flexShrink: 0 }}
               >
                 Cancelar Tarefa
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -224,16 +227,18 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
               <option value="WARNING">Avisos e Erros</option>
               <option value="INFO">Informativas</option>
             </select>
-            <button
+            <Button
               type="button"
               onClick={() => void loadAuditLogs(page)}
               disabled={logsLoading}
-              className="btn btn-secondary btn-icon-sm"
+              variant="secondary"
+              size="xs"
+              className="ds-btn--icon"
               title="Recarregar logs"
               aria-label="Recarregar logs"
             >
               <RefreshCw size={14} className={logsLoading ? 'spin' : ''} />
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -325,9 +330,10 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
               Exibindo {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, totalEvents)} de {totalEvents} eventos
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
                 disabled={page <= 1 || logsLoading}
                 onClick={() => {
                   const prev = Math.max(1, page - 1);
@@ -336,13 +342,14 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
                 }}
               >
                 Anterior
-              </button>
+              </Button>
               <span className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 {page} / {Math.max(1, Math.ceil(totalEvents / PAGE_SIZE))}
               </span>
-              <button
+              <Button
                 type="button"
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
                 disabled={page >= Math.ceil(totalEvents / PAGE_SIZE) || logsLoading}
                 onClick={() => {
                   const next = page + 1;
@@ -351,7 +358,7 @@ export const ContainmentAuditSection: React.FC<ContainmentAuditSectionProps> = (
                 }}
               >
                 Próxima
-              </button>
+              </Button>
             </div>
           </div>
         )}

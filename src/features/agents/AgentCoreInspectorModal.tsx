@@ -14,6 +14,7 @@ import {
   type AgentOrchestrationMode,
 } from '../../services/agents/agentCoreEngine';
 import { fetchAgentCore, saveAgentCore } from '../../services/api/packs';
+import { Button } from '../../components/ui';
 
 interface AgentCoreInspectorModalProps {
   isOpen: boolean;
@@ -168,14 +169,16 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
             </h2>
           </div>
 
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-icon-sm"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             onClick={onClose}
             aria-label="Fechar inspetor de núcleo"
           >
             <X size={16} />
-          </button>
+          </Button>
         </header>
 
         <div className="calmon-core-tabs" role="tablist" aria-label="Seções do núcleo do agente">
@@ -521,13 +524,15 @@ export const AgentCoreInspectorModal: React.FC<AgentCoreInspectorModalProps> = (
                   </span>
                 </span>
                 <div className="calmon-core-footer-actions">
-                  <button type="button" className="btn btn-secondary" onClick={onClose}>
+                  <Button type="button"
+                    variant="secondary" onClick={onClose}>
                     Fechar
-                  </button>
-                  <button type="submit" className="btn btn-primary" disabled={saving}>
+                  </Button>
+                  <Button type="submit"
+                    variant="primary" disabled={saving}>
                     {saving ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
                     <span>{saving ? 'Salvando...' : 'Salvar núcleo'}</span>
-                  </button>
+                  </Button>
                 </div>
               </footer>
             </>

@@ -3,6 +3,7 @@ import { Modal } from '../../shared/common/Modal';
 import { Send, CheckCircle2 } from 'lucide-react';
 import { fetchWebhooksConfig, saveWebhooksConfig, testWebhooksNotification } from '../../api';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface WebhooksModalProps {
   isOpen: boolean;
@@ -213,32 +214,35 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
 
         {/* Botões de Ação */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px' }}>
-          <button
+          <Button
             type="button"
             onClick={handleTest}
             disabled={!enabled || testing}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
           >
             <Send size={13} />
             <span>{testing ? 'Testando...' : 'Testar Conexão'}</span>
-          </button>
+          </Button>
 
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button
+            <Button
               type="button"
               onClick={onClose}
-              className="btn btn-ghost btn-sm"
+              variant="ghost"
+              size="sm"
             >
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               disabled={saving || !!loadError}
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
             >
               <CheckCircle2 size={14} />
               <span>{saving ? 'Salvando...' : 'Salvar Configuração'}</span>
-            </button>
+            </Button>
           </div>
         </div>
       </form>

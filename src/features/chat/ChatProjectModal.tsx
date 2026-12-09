@@ -8,6 +8,7 @@ import {
 import { Modal } from '../../shared/common/Modal';
 import { importExternalFolder } from '../../api';
 import { getProjectTypeLabel } from '../../types';
+import { Button } from '../../components/ui';
 
 interface ChatProjectModalProps {
   isOpen: boolean;
@@ -75,14 +76,15 @@ export const ChatProjectModal: React.FC<ChatProjectModalProps> = ({
               <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-muted)' }}>
                 PROJETOS REGISTRADOS NO WORKSPACE ({availableProjects.length})
               </span>
-              <button
+              <Button
                 type="button"
                 onClick={() => setShowImportSubform(true)}
-                className="btn btn-secondary btn-xs"
+                variant="secondary"
+                size="xs"
               >
                 <FolderPlus size={13} color="var(--accent-light)" />
                 <span>Anexar Pasta Local do PC</span>
-              </button>
+              </Button>
             </div>
 
             {availableProjects.length === 0 ? (
@@ -220,34 +222,35 @@ export const ChatProjectModal: React.FC<ChatProjectModalProps> = ({
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
-              <button
+              <Button
                 type="button"
                 onClick={() => setShowImportSubform(false)}
-                className="btn btn-ghost"
+                variant="ghost"
                 disabled={importing}
               >
                 Voltar à Lista
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                className="btn btn-primary"
+                variant="primary"
                 disabled={importing || !importFolderPath.trim()}
               >
                 <FolderSearch size={14} />
                 <span>{importing ? 'Anexando...' : 'Anexar e Vincular ao Chat'}</span>
-              </button>
+              </Button>
             </div>
           </form>
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
-          <button
+          <Button
             type="button"
             onClick={onClose}
-            className="btn btn-ghost btn-sm"
+            variant="ghost"
+            size="sm"
           >
             Fechar
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>

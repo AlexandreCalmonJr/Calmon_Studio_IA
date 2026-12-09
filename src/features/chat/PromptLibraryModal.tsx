@@ -10,6 +10,7 @@ import {
 } from '../../api';
 import { PromptTemplateItem, PromptVersionItem } from '../../types';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface PromptLibraryModalProps {
   isOpen: boolean;
@@ -282,13 +283,18 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button type="button" onClick={handleStartCreate} className="btn btn-primary btn-xs">
+            <Button type="button" onClick={handleStartCreate}
+              variant="primary"
+              size="xs">
               <Plus size={13} />
               <span>Novo prompt</span>
-            </button>
-            <button type="button" onClick={onClose} className="btn btn-ghost btn-icon-sm" aria-label="Fechar biblioteca de prompts">
+            </Button>
+            <Button type="button" onClick={onClose}
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon" aria-label="Fechar biblioteca de prompts">
               <X size={16} />
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -330,14 +336,15 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
 
             <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
               {categories.map((cat) => (
-                <button
+                <Button
                   key={cat}
                   type="button"
                   onClick={() => setSelectedCategory(cat)}
-                  className={`btn btn-xs ${selectedCategory === cat ? 'btn-primary' : 'btn-ghost'}`}
+                  variant={selectedCategory === cat ? 'primary' : 'ghost'}
+                  size="xs"
                 >
                   {cat}
-                </button>
+                </Button>
               ))}
             </div>
 
@@ -350,14 +357,17 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                 filteredPrompts.map((item) => {
                   const active = activePrompt?.id === item.id && mode === 'browse';
                   return (
-                    <button
+                    <Button
                       key={item.id}
                       type="button"
                       onClick={() => {
                         setSelectedId(item.id);
                         setMode('browse');
                       }}
-                      className={`btn btn-ghost btn-sm btn-block btn-start ${active ? 'is-active' : ''}`}
+                      variant="ghost"
+                      size="sm"
+                      block
+                      className={`ds-btn--start ${active ? 'is-active' : ''}`}
                       style={{
                         flexDirection: 'column',
                         alignItems: 'flex-start',
@@ -373,7 +383,7 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                       <span className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                         {item.category} · v{item.version} · {item.variables.length} var
                       </span>
-                    </button>
+                    </Button>
                   );
                 })
               )}
@@ -451,13 +461,17 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                 </label>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                  <button type="button" onClick={() => setMode('browse')} className="btn btn-secondary btn-sm">
+                  <Button type="button" onClick={() => setMode('browse')}
+                    variant="secondary"
+                    size="sm">
                     Cancelar
-                  </button>
-                  <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+                  </Button>
+                  <Button type="submit" disabled={saving}
+                    variant="primary"
+                    size="sm">
                     {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
                     <span>Salvar versão</span>
-                  </button>
+                  </Button>
                 </div>
               </form>
             ) : activePrompt ? (
@@ -477,16 +491,23 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: '6px' }}>
-                    <button type="button" onClick={handleLoadVersions} className="btn btn-secondary btn-xs">
+                    <Button type="button" onClick={handleLoadVersions}
+                      variant="secondary"
+                      size="xs">
                       <History size={12} />
                       <span>Versões</span>
-                    </button>
-                    <button type="button" onClick={handleStartEdit} className="btn btn-secondary btn-xs">
+                    </Button>
+                    <Button type="button" onClick={handleStartEdit}
+                      variant="secondary"
+                      size="xs">
                       Editar
-                    </button>
-                    <button type="button" onClick={handleDelete} className="btn btn-danger-ghost btn-icon-sm" aria-label={`Excluir prompt ${activePrompt.title}`}>
+                    </Button>
+                    <Button type="button" onClick={handleDelete}
+                      variant="danger-ghost"
+                      size="xs"
+                      className="ds-btn--icon" aria-label={`Excluir prompt ${activePrompt.title}`}>
                       <Trash2 size={13} />
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -572,10 +593,12 @@ export const PromptLibraryModal: React.FC<PromptLibraryModalProps> = ({
                 )}
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'auto' }}>
-                  <button type="button" onClick={handleInsert} className="btn btn-primary btn-sm">
+                  <Button type="button" onClick={handleInsert}
+                    variant="primary"
+                    size="sm">
                     <span>Inserir no chat</span>
                     <ArrowRight size={14} />
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : (

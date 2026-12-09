@@ -29,6 +29,7 @@ import {
 } from '../../services/api/chat';
 import { execSandboxCommandApi, type SandboxSessionItem } from '../../services/api/brainServer';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 type WorkspaceTab = 'steps' | 'files' | 'context';
 
@@ -255,24 +256,28 @@ export const AgentRunWorkspacePanel: React.FC<AgentRunWorkspacePanelProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <button
+          <Button
             type="button"
-            className="btn btn-ghost btn-icon-sm"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             onClick={onRefresh}
             title="Atualizar linha do tempo"
             aria-label="Atualizar linha do tempo"
           >
             <RefreshCw size={13} className={loading ? 'spin' : undefined} />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-ghost btn-icon-sm"
+            variant="ghost"
+            size="xs"
+            className="ds-btn--icon"
             onClick={onClose}
             title="Fechar Workspace do Agente"
             aria-label="Fechar Workspace do Agente"
           >
             <X size={14} />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -438,28 +443,30 @@ export const AgentRunWorkspacePanel: React.FC<AgentRunWorkspacePanelProps> = ({
                     Replay · Etapa {inspectedPos + 1} de {steps.length}
                   </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <button
+                    <Button
                       type="button"
                       data-testid="workspace-replay-prev"
-                      className="btn btn-ghost btn-xs"
+                      variant="ghost"
+                      size="xs"
                       disabled={inspectedPos <= 0}
                       onClick={() => setSelectedStepIdx(steps[inspectedPos - 1].step_index)}
                       aria-label="Etapa anterior no replay"
                     >
                       <ChevronLeft size={13} />
                       <span>Anterior</span>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
                       data-testid="workspace-replay-next"
-                      className="btn btn-ghost btn-xs"
+                      variant="ghost"
+                      size="xs"
                       disabled={inspectedPos >= steps.length - 1}
                       onClick={() => setSelectedStepIdx(steps[inspectedPos + 1].step_index)}
                       aria-label="Próxima etapa no replay"
                     >
                       <span>Próximo</span>
                       <ChevronRight size={13} />
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 <div
@@ -591,16 +598,17 @@ export const AgentRunWorkspacePanel: React.FC<AgentRunWorkspacePanelProps> = ({
                   <span style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                     Replay do Checkpoint #{inspectedStep.step_index + 1}
                   </span>
-                  <button
+                  <Button
                     type="button"
                     data-testid="workspace-resume-checkpoint-btn"
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                     disabled={resuming}
                     onClick={() => onResumeCheckpoint(run.id, inspectedStep.step_index)}
                   >
                     {resuming ? <Loader2 size={12} className="spin" /> : <RotateCcw size={12} />}
                     <span>{resuming ? 'Executando retomada...' : 'Retomar deste checkpoint'}</span>
-                  </button>
+                  </Button>
                 </div>
 
                 {inspectedStep.input_summary && (
@@ -742,9 +750,10 @@ export const AgentRunWorkspacePanel: React.FC<AgentRunWorkspacePanelProps> = ({
                       Prévia · {inspectedArtifact.title}
                     </span>
                     <div style={{ display: 'flex', gap: '4px' }}>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-xs"
+                        variant="ghost"
+                        size="xs"
                         onClick={() => {
                           void navigator.clipboard?.writeText(inspectedArtifact.preview_text || '');
                           notify('Conteúdo copiado para a área de transferência.', 'success');
@@ -752,9 +761,9 @@ export const AgentRunWorkspacePanel: React.FC<AgentRunWorkspacePanelProps> = ({
                       >
                         <Copy size={12} />
                         <span>Copiar</span>
-                      </button>
+                      </Button>
                       <a
-                        className="btn btn-secondary btn-xs"
+                        className="ds-btn ds-btn--secondary ds-btn--xs"
                         href={getRunArtifactDownloadUrl(run.id, inspectedArtifact.id)}
                         download
                       >
@@ -837,10 +846,11 @@ export const AgentRunWorkspacePanel: React.FC<AgentRunWorkspacePanelProps> = ({
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
                 {QUICK_SANDBOX_COMMANDS.map((q) => (
-                  <button
+                  <Button
                     key={q.cmd}
                     type="button"
-                    className="btn btn-ghost btn-xs"
+                    variant="ghost"
+                    size="xs"
                     disabled={sandboxRunning}
                     onClick={() => void handleRunSandbox(q.cmd)}
                     style={{
@@ -851,7 +861,7 @@ export const AgentRunWorkspacePanel: React.FC<AgentRunWorkspacePanelProps> = ({
                     }}
                   >
                     {q.label}
-                  </button>
+                  </Button>
                 ))}
               </div>
               <div style={{ display: 'flex', gap: '6px' }}>
@@ -876,16 +886,17 @@ export const AgentRunWorkspacePanel: React.FC<AgentRunWorkspacePanelProps> = ({
                     border: '1px solid var(--border-color)',
                   }}
                 />
-                <button
+                <Button
                   type="button"
                   data-testid="workspace-sandbox-run-btn"
-                  className="btn btn-primary btn-xs"
+                  variant="primary"
+                  size="xs"
                   disabled={sandboxRunning}
                   onClick={() => void handleRunSandbox()}
                 >
                   <Play size={12} />
                   <span>{sandboxRunning ? '...' : 'Rodar'}</span>
-                </button>
+                </Button>
               </div>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
                 Dica: no chat, use <code style={{ fontFamily: 'var(--font-mono)' }}>/sandbox node -v</code> ou{' '}

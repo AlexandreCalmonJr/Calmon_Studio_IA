@@ -15,6 +15,7 @@ import { notify } from '../../../shared/common/Toast';
 import { emitAppEvent } from '../../../shared/state/appBus';
 import { renderSettingToggle } from './settingsUiHelpers';
 import { RuntimeMetricsPanel } from './RuntimeMetricsPanel';
+import { Button } from '../../../components/ui';
 
 const BrainServerHubView = lazy(() =>
   import('../../brain/BrainServerHubView').then((m) => ({ default: m.BrainServerHubView })),
@@ -183,15 +184,16 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
               </div>
             </div>
             <div className="calmon-setting-row__control">
-              <button
+              <Button
                 type="button"
                 onClick={handleCheckUpdates}
                 disabled={checkingUpdates}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 <RefreshCw size={13} className={checkingUpdates ? 'spin' : ''} />
                 <span>{checkingUpdates ? 'Verificando…' : 'Verificar Atualizações'}</span>
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -262,15 +264,16 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
           </span>,
         ]}
         actions={
-          <button
+          <Button
             type="button"
             onClick={handleTestApi}
             disabled={testingApi}
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
           >
             <RefreshCw size={13} className={testingApi ? 'spin' : ''} />
             <span>{testingApi ? 'Testando…' : 'Testar Conexão'}</span>
-          </button>
+          </Button>
         }
       />
 
@@ -330,13 +333,14 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                   </div>
                 </div>
                 <div className="calmon-setting-row__control">
-                  <button
+                  <Button
                     type="button"
                     onClick={() => emitAppEvent('calmon:open-access-management')}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     Gerir Acessos
-                  </button>
+                  </Button>
                 </div>
               </div>
 
@@ -458,15 +462,16 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                   </div>
                 </div>
                 <div className="calmon-setting-row__control">
-                  <button
+                  <Button
                     type="button"
                     onClick={handleBackupDb}
                     disabled={backingUpDb}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     <Download size={13} />
                     <span>{backingUpDb ? 'Gerando…' : 'Backup Físico'}</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -497,14 +502,15 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                     className="calmon-input"
                     style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem', width: '210px' }}
                   />
-                  <button
+                  <Button
                     type="button"
                     onClick={handleTestOllama}
                     disabled={testingOllama}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     <span>{testingOllama ? 'Verificando…' : 'Testar Ollama'}</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
 
@@ -566,22 +572,24 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                     <option value="ERROR">ERROR</option>
                   </select>
 
-                  <button
+                  <Button
                     type="button"
                     onClick={onOpenServerLogs}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     <span>Ver Logs ao Vivo</span>
-                  </button>
+                  </Button>
 
-                  <button
+                  <Button
                     type="button"
                     onClick={handleExportDiagnostics}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     <Download size={13} />
                     <span>Exportar Diagnóstico</span>
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

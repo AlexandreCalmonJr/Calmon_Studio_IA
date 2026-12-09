@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Loader2, Package, RefreshCw, TriangleAlert } from 'lucide-react';
 import { fetchPackRegistry, type PackRegistryPayload } from '../../services/api/packs';
+import { Button } from '../../components/ui';
 
 const SOURCE_LABELS: Record<string, string> = {
   remote_github: 'GitHub Releases',
@@ -72,15 +73,16 @@ export const PackRegistryPanel: React.FC = () => {
             </div>
           </div>
         </div>
-        <button
+        <Button
           type="button"
-          className="btn btn-secondary btn-sm"
+          variant="secondary"
+          size="sm"
           onClick={() => void load()}
           disabled={loading}
         >
           {loading ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
           <span>Atualizar registry</span>
-        </button>
+        </Button>
       </header>
 
       {data?.warning && (

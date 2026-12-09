@@ -14,6 +14,7 @@ import {
   type AutomationRun,
 } from '../../services/api/opsCenter';
 import { formatDateTime, JsonBlock, OpsEmpty, OpsError, OpsLoading, OpsSection } from './OpsCommon';
+import { Button } from '../../components/ui';
 
 const TRIGGER_TYPES = ['cron', 'manual', 'webhook', 'evento'] as const;
 
@@ -119,16 +120,19 @@ export const OpsAutomationsPanel: React.FC = () => {
         description="Regras aprovadas no HUD/Chat. Só automações aprovadas podem ser executadas manualmente."
         actions={
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            <button
+            <Button
               type="button"
-              className="btn btn-primary btn-sm"
+              variant="primary"
+              size="sm"
               onClick={() => setShowCreate((value) => !value)}
             >
               <Plus size={13} /> {showCreate ? 'Fechar' : 'Nova'}
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+            </Button>
+            <Button type="button"
+              variant="secondary"
+              size="sm" onClick={() => void load()}>
               <RefreshCw size={13} /> Atualizar
-            </button>
+            </Button>
           </div>
         }
       >
@@ -182,24 +186,26 @@ export const OpsAutomationsPanel: React.FC = () => {
               />
             </label>
             <div style={{ display: 'flex', gap: '6px' }}>
-              <button
+              <Button
                 type="button"
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
                 disabled={busyId === 'create'}
                 onClick={() => void handleCreate()}
               >
                 {busyId === 'create' ? 'Salvando…' : 'Autorizar automação'}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                variant="ghost"
+                size="sm"
                 onClick={() => {
                   setShowCreate(false);
                   setDraft(newAutomationDraft());
                 }}
               >
                 <X size={12} /> Cancelar
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -238,14 +244,15 @@ export const OpsAutomationsPanel: React.FC = () => {
                   {formatDateTime(automation.decided_at)}
                 </div>
                 <div>
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    variant="primary"
+                    size="sm"
                     disabled={automation.status !== 'approved' || busyId === automation.id}
                     onClick={() => void handleRun(automation.id)}
                   >
                     <Play size={12} /> Executar agora
-                  </button>
+                  </Button>
                 </div>
               </li>
             ))}
@@ -284,30 +291,33 @@ export const OpsAutomationsPanel: React.FC = () => {
                 </div>
                 {action.payload && <JsonBlock value={action.payload} />}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  <button
+                  <Button
                     type="button"
-                    className="btn btn-secondary btn-xs"
+                    variant="secondary"
+                    size="xs"
                     disabled={busyId === `outbox:${action.id}`}
                     onClick={() => void handleAck(action.id, 'delivered')}
                   >
                     <Send size={11} /> Marcar entregue
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-primary btn-xs"
+                    variant="primary"
+                    size="xs"
                     disabled={busyId === `outbox:${action.id}`}
                     onClick={() => void handleAck(action.id, 'acked')}
                   >
                     <CheckCheck size={11} /> Confirmar execução
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn btn-ghost btn-xs"
+                    variant="ghost"
+                    size="xs"
                     disabled={busyId === `outbox:${action.id}`}
                     onClick={() => void handleAck(action.id, 'failed')}
                   >
                     <X size={11} /> Falhou
-                  </button>
+                  </Button>
                 </div>
               </li>
             ))}

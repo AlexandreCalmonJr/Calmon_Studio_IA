@@ -25,6 +25,7 @@ import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { notify } from '../../shared/common/Toast';
 import { AgentTemplatePreviewModal } from './AgentTemplatePreviewModal';
+import { Button } from '../../components/ui';
 
 interface AgentTemplateStoreGridProps {
   installedAgents: AgentInfo[];
@@ -132,15 +133,17 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
             className="calmon-search-box__input"
           />
           {search && (
-            <button
+            <Button
               type="button"
               onClick={() => setSearch('')}
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               aria-label="Limpar busca de templates"
               style={{ width: '24px', height: '24px', padding: 0 }}
             >
               <X size={13} />
-            </button>
+            </Button>
           )}
         </div>
 
@@ -193,9 +196,10 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
           <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
             Nenhum agente pronto encontrado com esses filtros.
           </p>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-xs"
+            variant="secondary"
+            size="xs"
             onClick={() => {
               setSearch('');
               setCategory('all');
@@ -203,7 +207,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
             }}
           >
             Mostrar todos os agentes
-          </button>
+          </Button>
         </div>
       ) : (
         <div className="calmon-store-grid" data-store-variant={variant}>
@@ -249,56 +253,68 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
                 <div className="calmon-store-card__footer">
                   {!isInstalled ? (
                     <>
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
+                        variant="secondary"
+                        size="sm"
+                        className="calmon-store-card__primary-btn"
                         onClick={() => setPreviewTemplate(tpl)}
                       >
                         <Plus size={14} />
                         <span>Instalar na equipe</span>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
+                        variant="ghost"
+                        size="sm"
+                        className="calmon-store-card__secondary-btn"
                         onClick={() => setPreviewTemplate(tpl)}
                       >
                         <span className="calmon-tabular">{tpl.skills.length} skills</span>
-                      </button>
+                      </Button>
                     </>
                   ) : (
                     <>
                       {onOpenChat && installedMatch ? (
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
+                          variant="secondary"
+                          size="sm"
+                          className="calmon-store-card__primary-btn"
                           onClick={() => onOpenChat(installedMatch)}
                         >
                           <MessageSquare size={14} />
                           <span>Conversar</span>
-                        </button>
+                        </Button>
                       ) : (
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-secondary btn-sm calmon-store-card__primary-btn"
+                          variant="secondary"
+                          size="sm"
+                          className="calmon-store-card__primary-btn"
                           onClick={() => setPreviewTemplate(tpl)}
                         >
                           <Eye size={14} />
                           <span>Ver habilidades</span>
-                        </button>
+                        </Button>
                       )}
 
-                      <button
+                      <Button
                         type="button"
-                        className="btn btn-ghost btn-sm calmon-store-card__secondary-btn"
+                        variant="ghost"
+                        size="sm"
+                        className="calmon-store-card__secondary-btn"
                         onClick={() => setPreviewTemplate(tpl)}
                       >
                         <span>Habilidades</span>
-                      </button>
+                      </Button>
 
                       {installedMatch && allowUninstall && (
-                        <button
+                        <Button
                           type="button"
-                          className="btn btn-danger-ghost btn-icon-sm"
+                          variant="danger-ghost"
+                          size="xs"
+                          className="ds-btn--icon"
                           title={`Desinstalar ${tpl.proper_name}`}
                           aria-label={`Desinstalar ${tpl.proper_name}`}
                           onClick={() =>
@@ -309,7 +325,7 @@ export const AgentTemplateStoreGrid: React.FC<AgentTemplateStoreGridProps> = ({
                           }
                         >
                           <Trash2 size={14} />
-                        </button>
+                        </Button>
                       )}
                     </>
                   )}

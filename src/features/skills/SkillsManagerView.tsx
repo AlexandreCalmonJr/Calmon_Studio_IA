@@ -49,6 +49,7 @@ import {
   type StoreAppsUpdatedDetail,
 } from '../../services/store/storeAppsCatalog';
 import { StoreAppIcon } from '../store/StoreAppIcon';
+import { Button } from '../../components/ui';
 
 export type { StoreAppItem };
 
@@ -488,14 +489,15 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                 </span>,
               ]}
               actions={
-                <button
+                <Button
                   type="button"
                   onClick={() => setShowCustomAppModal(true)}
-                  className="btn btn-primary btn-sm"
+                  variant="primary"
+                  size="sm"
                 >
                   <Plus size={14} />
                   <span>Adicionar personalizado</span>
-                </button>
+                </Button>
               }
             />
 
@@ -511,15 +513,17 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                   className="calmon-search-box__input"
                 />
                 {appSearchQuery && (
-                  <button
+                  <Button
                     type="button"
                     onClick={() => setAppSearchQuery('')}
-                    className="btn btn-ghost btn-icon-sm"
+                    variant="ghost"
+                    size="xs"
+                    className="ds-btn--icon"
                     aria-label="Limpar busca de apps"
                     style={{ width: '24px', height: '24px' }}
                   >
                     <X size={13} />
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -592,25 +596,27 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                           </div>
 
                           {isConnected ? (
-                            <button
+                            <Button
                               type="button"
                               onClick={() => handleToggleConnect(app)}
-                              className="btn btn-success btn-xs"
+                              variant="success"
+                              size="xs"
                               style={{ flexShrink: 0 }}
                             >
                               <Check size={13} strokeWidth={2.5} />
                               <span>Conectado</span>
-                            </button>
+                            </Button>
                           ) : (
-                            <button
+                            <Button
                               type="button"
                               onClick={() => handleToggleConnect(app)}
-                              className="btn btn-secondary btn-xs"
+                              variant="secondary"
+                              size="xs"
                               style={{ flexShrink: 0 }}
                             >
                               <Plus size={13} />
                               <span>Conectar</span>
-                            </button>
+                            </Button>
                           )}
                         </div>
                       );
@@ -677,51 +683,55 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                 <>
                   {canManageSkills && (
                     <>
-                      <button
+                      <Button
                         type="button"
                         onClick={() => {
                           setCreateModalTab('create');
                           setShowCreateModal(true);
                         }}
-                        className="btn btn-primary btn-sm"
+                        variant="primary"
+                        size="sm"
                       >
                         <Plus size={14} />
                         <span>Nova Habilidade</span>
-                      </button>
+                      </Button>
 
-                      <button
+                      <Button
                         type="button"
                         onClick={() => {
                           setCreateModalTab('import');
                           setShowCreateModal(true);
                         }}
-                        className="btn btn-secondary btn-sm"
+                        variant="secondary"
+                        size="sm"
                       >
                         <Upload size={14} />
                         <span>Importar Habilidade</span>
-                      </button>
+                      </Button>
                     </>
                   )}
 
                   {onOpenGitHubImport && (
-                    <button
+                    <Button
                       type="button"
                       onClick={onOpenGitHubImport}
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                     >
                       <GitBranch size={14} />
                       <span>Importar do GitHub</span>
-                    </button>
+                    </Button>
                   )}
 
-                  <button
+                  <Button
                     type="button"
                     onClick={() => loadData()}
-                    className="btn btn-secondary btn-sm"
+                    variant="secondary"
+                    size="sm"
                   >
                     <RefreshCw size={13} className={loading ? 'spin' : ''} />
                     <span>{loading ? 'Atualizando...' : 'Atualizar'}</span>
-                  </button>
+                  </Button>
                 </>
               }
             />
@@ -839,15 +849,17 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                   className="calmon-search-box__input"
                 />
                 {searchQuery && (
-                  <button
+                  <Button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="btn btn-ghost btn-icon-sm"
+                    variant="ghost"
+                    size="xs"
+                    className="ds-btn--icon"
                     aria-label="Limpar busca de habilidades"
                     style={{ width: '24px', height: '24px' }}
                   >
                     <X size={13} />
-                  </button>
+                  </Button>
                 )}
               </div>
 
@@ -948,33 +960,36 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
           selectedAppForModal ? (
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', width: '100%', flexWrap: 'wrap' }}>
               {connectedApps.includes(selectedAppForModal.id) && (
-                <button
+                <Button
                   type="button"
                   onClick={() => disconnectApp(selectedAppForModal.id)}
-                  className="btn btn-danger btn-sm"
+                  variant="danger"
+                  size="sm"
                   style={{ marginRight: 'auto' }}
                 >
                   <Trash2 size={14} />
                   <span>Desconectar</span>
-                </button>
+                </Button>
               )}
 
-              <button
+              <Button
                 type="button"
                 onClick={() => setSelectedAppForModal(null)}
-                className="btn btn-secondary btn-sm"
+                variant="secondary"
+                size="sm"
               >
                 Cancelar
-              </button>
+              </Button>
 
-              <button
+              <Button
                 type="button"
                 disabled={connectingApp}
                 onClick={confirmAppConnection}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
               >
                 {connectingApp ? 'Conectando...' : 'Salvar & Conectar'}
-              </button>
+              </Button>
             </div>
           ) : undefined
         }
@@ -1063,16 +1078,19 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
-            <button
+            <Button
               type="button"
               onClick={closeCustomAppModal}
-              className="btn btn-secondary btn-sm"
+              variant="secondary"
+              size="sm"
             >
               Cancelar
-            </button>
-            <button type="submit" className="btn btn-primary btn-sm">
+            </Button>
+            <Button type="submit"
+              variant="primary"
+              size="sm">
               Adicionar Conector
-            </button>
+            </Button>
           </div>
         </form>
       </Modal>

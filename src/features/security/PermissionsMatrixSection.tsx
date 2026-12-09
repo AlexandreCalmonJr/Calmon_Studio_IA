@@ -10,6 +10,7 @@ import type {
   PermissionMode,
 } from '../../services/security/sentinelSecurity';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 const MODE_OPTIONS: { value: PermissionMode; label: string }[] = [
   { value: 'read_only', label: 'Somente Leitura (Plano)' },
@@ -223,15 +224,16 @@ export const PermissionsMatrixSection: React.FC = () => {
                   ))}
 
                   <td style={{ ...s.td, textAlign: 'right', paddingRight: '16px' }}>
-                    <button
+                    <Button
                       type="button"
                       onClick={() => void handleSaveRule(rule)}
                       disabled={isSaving}
-                      className={`btn btn-sm ${isDirty ? 'btn-primary' : 'btn-secondary'}`}
+                      variant={isDirty ? 'primary' : 'secondary'}
+                      size="sm"
                     >
                       {isSaved ? <Check size={13} /> : <Save size={13} />}
                       {isSaving ? 'Salvando...' : isSaved ? 'Salvo' : 'Salvar Política'}
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               );

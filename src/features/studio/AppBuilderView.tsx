@@ -35,6 +35,7 @@ import {
   scaffoldAppApi,
 } from '../../services/api/appBuilder';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 type WorkspaceInnerTab = 'preview' | 'files' | 'guide';
 type PreviewViewport = 'mobile' | 'desktop';
@@ -423,16 +424,18 @@ export const AppBuilderView: React.FC = () => {
                   </div>
                 </div>
 
-                <button
+                <Button
                   type="button"
                   disabled={generating}
                   onClick={() => void handleGeneratePreset(preset)}
-                  className="btn btn-secondary btn-sm btn-block"
+                  variant="secondary"
+                  size="sm"
+                  block
                   style={{ justifyContent: 'center' }}
                 >
                   {isBusy ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
                   <span>{isBusy ? 'Montando projeto...' : 'Gerar aplicativo'}</span>
-                </button>
+                </Button>
               </div>
             );
           })}
@@ -550,10 +553,10 @@ export const AppBuilderView: React.FC = () => {
               <span>Estruturar campos sob medida com IA (Gemini)</span>
             </label>
 
-            <button
+            <Button
               type="submit"
               disabled={generating}
-              className="btn btn-primary"
+              variant="primary"
               style={{ minWidth: '185px', justifyContent: 'center' }}
             >
               {generating && !generatingPresetId ? (
@@ -567,7 +570,7 @@ export const AppBuilderView: React.FC = () => {
                   <span>Criar Aplicativo</span>
                 </>
               )}
-            </button>
+            </Button>
           </div>
 
           {errorMsg && (
@@ -678,11 +681,12 @@ export const AppBuilderView: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-              <button
+              <Button
                 type="button"
                 disabled={downloadingId === activeApp.blueprint.id}
                 onClick={() => void handleDownloadZip(activeApp)}
-                className="btn btn-primary btn-sm"
+                variant="primary"
+                size="sm"
               >
                 {downloadingId === activeApp.blueprint.id ? (
                   <Loader2 size={14} className="spin" />
@@ -690,16 +694,18 @@ export const AppBuilderView: React.FC = () => {
                   <Download size={14} />
                 )}
                 <span>Baixar Projeto Completo (.zip)</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => void handleDeleteApp(activeApp.blueprint.id)}
-                className="btn btn-danger-ghost btn-icon-sm"
+                variant="danger-ghost"
+                size="xs"
+                className="ds-btn--icon"
                 title="Remover projeto da lista"
                 aria-label="Remover projeto"
               >
                 <Trash2 size={15} />
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -763,15 +769,17 @@ export const AppBuilderView: React.FC = () => {
                   <Monitor size={14} />
                   <span>Janela Windows</span>
                 </button>
-                <button
+                <Button
                   type="button"
                   onClick={() => setIframeKey((k) => k + 1)}
-                  className="btn btn-ghost btn-icon-sm"
+                  variant="ghost"
+                  size="xs"
+                  className="ds-btn--icon"
                   title="Recarregar prévia interativa"
                   aria-label="Recarregar prévia"
                 >
                   <RotateCcw size={14} />
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -989,14 +997,15 @@ export const AppBuilderView: React.FC = () => {
                           {activeFile.language}
                         </span>
                       </div>
-                      <button
+                      <Button
                         type="button"
                         onClick={() => void handleCopyText(activeFile.content, `file-${activeFile.path}`)}
-                        className="btn btn-secondary btn-sm"
+                        variant="secondary"
+                        size="sm"
                       >
                         {copiedKey === `file-${activeFile.path}` ? <Check size={13} /> : <Copy size={13} />}
                         <span>{copiedKey === `file-${activeFile.path}` ? 'Copiado' : 'Copiar arquivo'}</span>
-                      </button>
+                      </Button>
                     </div>
                     <pre
                       style={{
@@ -1088,10 +1097,12 @@ export const AppBuilderView: React.FC = () => {
                                   {cmd}
                                 </code>
                               </div>
-                              <button
+                              <Button
                                 type="button"
                                 onClick={() => void handleCopyText(cmd, cmdKey)}
-                                className="btn btn-ghost btn-icon-sm"
+                                variant="ghost"
+                                size="xs"
+                                className="ds-btn--icon"
                                 title="Copiar comando"
                                 aria-label={`Copiar ${cmd}`}
                               >
@@ -1100,7 +1111,7 @@ export const AppBuilderView: React.FC = () => {
                                 ) : (
                                   <Copy size={13} />
                                 )}
-                              </button>
+                              </Button>
                             </div>
                           );
                         })}
@@ -1197,30 +1208,33 @@ export const AppBuilderView: React.FC = () => {
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <button
+                    <Button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         void handleDownloadZip(item);
                       }}
-                      className="btn btn-secondary btn-sm"
+                      variant="secondary"
+                      size="sm"
                       style={{ flex: 1, justifyContent: 'center' }}
                     >
                       <Download size={13} />
                       <span>Baixar .zip</span>
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         void handleDeleteApp(item.blueprint.id);
                       }}
-                      className="btn btn-danger-ghost btn-icon-sm"
+                      variant="danger-ghost"
+                      size="xs"
+                      className="ds-btn--icon"
                       title="Remover"
                       aria-label={`Remover ${item.blueprint.name}`}
                     >
                       <Trash2 size={14} />
-                    </button>
+                    </Button>
                   </div>
                 </div>
               );

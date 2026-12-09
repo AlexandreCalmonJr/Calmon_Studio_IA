@@ -12,6 +12,7 @@ import {
 import { ArenaSideResult, runModelArenaComparison } from '../../api';
 import { MarkdownMessage } from '../chat/MarkdownMessage';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface ArenaModelOption {
   id: string;
@@ -111,14 +112,15 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
 
           {data.reasoning && (
             <div>
-              <button
+              <Button
                 type="button"
-                className="btn btn-ghost btn-xs"
+                variant="ghost"
+                size="xs"
                 onClick={() => setOpenReasoning((prev) => ({ ...prev, [side]: !prev[side] }))}
               >
                 {reasoningOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 <span>Ver raciocínio</span>
-              </button>
+              </Button>
               {reasoningOpen && (
                 <div
                   style={{
@@ -175,9 +177,11 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
           )}
         </div>
 
-        <button
+        <Button
           type="button"
-          className={`btn btn-sm btn-block ${isWinner ? 'btn-primary' : 'btn-secondary'}`}
+          variant={isWinner ? 'primary' : 'secondary'}
+          size="sm"
+          block
           onClick={() => {
             setWinner(side);
             notify(`Voto registrado para ${data.model_used}.`, 'success');
@@ -185,7 +189,7 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
         >
           <Trophy size={13} />
           <span>{isWinner ? 'Vencedor desta rodada' : 'Escolher esta resposta'}</span>
-        </button>
+        </Button>
       </article>
     );
   };
@@ -256,10 +260,12 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
             <span>Ativar Pesquisa Web ao vivo nos modelos Gemini</span>
           </label>
 
-          <button type="submit" className="btn btn-primary btn-sm" disabled={running || !prompt.trim()}>
+          <Button type="submit"
+            variant="primary"
+            size="sm" disabled={running || !prompt.trim()}>
             {running ? <Loader2 size={14} className="spin" /> : <Swords size={14} />}
             <span>{running ? 'Comparando modelos…' : 'Comparar lado a lado'}</span>
-          </button>
+          </Button>
         </div>
       </form>
 

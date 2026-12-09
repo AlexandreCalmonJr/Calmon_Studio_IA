@@ -33,6 +33,7 @@ import { CreateSkillModal } from './CreateSkillModal';
 import { SkillDetailsModal } from './SkillDetailsModal';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { notify } from '../../shared/common/Toast';
+import { Button } from '../../components/ui';
 
 interface SkillsCatalogPanelProps {
   onSkillsCountChange?: (total: number, active: number) => void;
@@ -177,22 +178,27 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
   const actionButtons = (
     <>
       {onOpenStore && (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenStore}>
+        <Button type="button"
+          variant="secondary"
+          size="sm" onClick={onOpenStore}>
           <Layers size={14} />
           <span>Explorar na Loja Unificada</span>
-        </button>
+        </Button>
       )}
       {onOpenGitHubImport && (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenGitHubImport}>
+        <Button type="button"
+          variant="secondary"
+          size="sm" onClick={onOpenGitHubImport}>
           <GitBranch size={14} />
           <span>Importar GitHub</span>
-        </button>
+        </Button>
       )}
       {canManageSkills && (
         <>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => {
               setCreateTab('import');
               setShowCreateModal(true);
@@ -200,10 +206,11 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
           >
             <Upload size={14} />
             <span>Importar ECC / MD</span>
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn-primary btn-sm"
+            variant="primary"
+            size="sm"
             onClick={() => {
               setCreateTab('create');
               setShowCreateModal(true);
@@ -211,19 +218,21 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
           >
             <Plus size={14} />
             <span>Nova Habilidade</span>
-          </button>
+          </Button>
         </>
       )}
-      <button
+      <Button
         type="button"
-        className="btn btn-ghost btn-icon-sm"
+        variant="ghost"
+        size="xs"
+        className="ds-btn--icon"
         onClick={() => void loadCatalog()}
         disabled={loading}
         aria-label="Atualizar catálogo de habilidades"
         title="Atualizar catálogo de habilidades"
       >
         <RefreshCw size={14} className={loading ? 'spin' : ''} />
-      </button>
+      </Button>
     </>
   );
 
@@ -294,15 +303,17 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
             className="calmon-search-box__input"
           />
           {search && (
-            <button
+            <Button
               type="button"
-              className="btn btn-ghost btn-icon-sm"
+              variant="ghost"
+              size="xs"
+              className="ds-btn--icon"
               onClick={() => setSearch('')}
               aria-label="Limpar busca de habilidades"
               style={{ width: '24px', height: '24px' }}
             >
               <X size={13} />
-            </button>
+            </Button>
           )}
         </div>
 
@@ -362,9 +373,10 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
           <BookOpen size={24} />
           <h3>Nenhuma habilidade encontrada</h3>
           <p>Ajuste os filtros ou crie sua própria habilidade personalizada para os agentes.</p>
-          <button
+          <Button
             type="button"
-            className="btn btn-secondary btn-sm"
+            variant="secondary"
+            size="sm"
             onClick={() => {
               setSearch('');
               setCategory('all');
@@ -372,7 +384,7 @@ export const SkillsCatalogPanel: React.FC<SkillsCatalogPanelProps> = ({
             }}
           >
             Limpar filtros
-          </button>
+          </Button>
         </div>
       ) : (
         <div className="calmon-store-grid">

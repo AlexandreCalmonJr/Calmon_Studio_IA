@@ -31,6 +31,7 @@ import {
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { notify } from '../../shared/common/Toast';
 import { canUninstallAgent } from '../../services/agents/agentRules';
+import { Button } from '../../components/ui';
 
 interface AgentCreatorModalProps {
   isOpen: boolean;
@@ -309,14 +310,16 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
             </div>
           </div>
 
-          <button
+          <Button
             type="button"
             onClick={onClose}
-            className="btn btn-ghost btn-icon"
+            variant="ghost"
+            size="sm"
+            className="ds-btn--icon"
             aria-label="Fechar editor de especialista"
           >
             <X size={18} />
-          </button>
+          </Button>
         </div>
 
         {/* Navigation tabs */}
@@ -684,15 +687,17 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                     .map((other) => {
                       const active = delegationTargets.includes(other.role);
                       return (
-                        <button
+                        <Button
                           key={other.role}
                           type="button"
                           aria-pressed={active}
                           onClick={() => toggleDelegation(other.role)}
-                          className={`btn btn-xs ${active ? 'btn-secondary is-active' : 'btn-ghost'}`}
+                          variant={active ? 'secondary' : 'ghost'}
+                          size="xs"
+                          className={active ? 'is-active' : undefined}
                         >
                           <span>{other.proper_name || other.name}</span>
-                        </button>
+                        </Button>
                       );
                     })}
                 </div>
@@ -756,15 +761,16 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
                         Versão atual
                       </span>
                     ) : (
-                      <button
+                      <Button
                         type="button"
                         disabled={saving}
                         onClick={() => void handleRollback(ver.version)}
-                        className="btn btn-secondary btn-xs"
+                        variant="secondary"
+                        size="xs"
                       >
                         <RotateCcw size={12} />
                         <span>Restaurar</span>
-                      </button>
+                      </Button>
                     )}
                   </div>
                 ))
@@ -786,26 +792,31 @@ export const AgentCreatorModal: React.FC<AgentCreatorModalProps> = ({
             >
               <div>
                 {editingAgent && canUninstallAgent(editingAgent) && (
-                  <button
+                  <Button
                     type="button"
                     disabled={saving}
                     onClick={() => void handleDelete()}
-                    className="btn btn-ghost btn-sm"
+                    variant="ghost"
+                    size="sm"
                     style={{ color: '#f87171' }}
                   >
                     <Trash2 size={14} />
                     <span>Desinstalar</span>
-                  </button>
+                  </Button>
                 )}
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
-                <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">
+                <Button type="button" onClick={onClose}
+                  variant="secondary"
+                  size="sm">
                   Cancelar
-                </button>
-                <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+                </Button>
+                <Button type="submit" disabled={saving}
+                  variant="primary"
+                  size="sm">
                   <Save size={14} />
                   <span>{saving ? 'Salvando...' : isEditing ? 'Salvar nova versão' : 'Criar especialista'}</span>
-                </button>
+                </Button>
               </div>
             </div>
           )}
