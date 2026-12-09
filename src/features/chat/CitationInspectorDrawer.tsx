@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { X, BookOpen, Copy, Check, FileText } from 'lucide-react';
 import { MessageCitation } from '../../types';
 import { useFocusTrap } from '../../shared/common/useFocusTrap';
+import { Button, IconButton } from '../../components/ui';
 
 interface CitationInspectorDrawerProps {
   citation: MessageCitation | null;
@@ -64,14 +65,13 @@ export const CitationInspectorDrawer: React.FC<CitationInspectorDrawerProps> = (
             Fonte [{citation.index}]
           </span>
         </div>
-        <button
-          type="button"
+        <IconButton
           onClick={onClose}
-          className="btn btn-ghost btn-icon-sm"
+          variant="ghost"
+          size="xs"
           aria-label="Fechar inspetor de citação"
-        >
-          <X size={15} />
-        </button>
+          icon={<X size={15} />}
+        />
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -101,10 +101,10 @@ export const CitationInspectorDrawer: React.FC<CitationInspectorDrawerProps> = (
             <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
               Trecho utilizado na resposta
             </span>
-            <button type="button" onClick={handleCopy} className="btn btn-ghost btn-xs">
+            <Button onClick={handleCopy} variant="ghost" size="xs">
               {copied ? <Check size={12} color="#4ade80" /> : <Copy size={12} />}
               <span>{copied ? 'Copiado' : 'Copiar trecho'}</span>
-            </button>
+            </Button>
           </div>
           <div
             style={{

@@ -46,7 +46,7 @@
 | :--- | :--- |
 | `state/` | `appBus.ts` (+ `appBus.test.ts`): pub/sub tipado (`emitAppEvent`, `subscribeAppEvent`). |
 | `network/` | `useOfflineQueue.ts` (fila offline), `OfflineIndicator.tsx` (banner offline). |
-| `layout/` | `AppTopBar.tsx`, `PageHeader.tsx`, `PageShell.tsx`, `StateFeedback.tsx` (`LoadingSkeleton`, `EmptyState`, `ErrorBanner`). |
+| `layout/` | `AppTopBar.tsx`, `PageHeader.tsx`, `PageShell.tsx`, `StateFeedback.tsx` (`ErrorBanner`; estado vazio e carregamento vêm de `components/ui`). |
 | `navigation/` | `PrimaryRail.tsx`, `AgentDock.tsx`, `LaunchpadOverlay.tsx`, `DynamicIsland.tsx`, `AiOrbButton.tsx`, `NavIcon.tsx`. |
 | `common/` | `Modal.tsx`, `ConfirmDialog.tsx`, `Toast.tsx`, `CodeViewer.tsx`, `DiffViewer.tsx`, `CommandPalette.tsx`, `ApprovalPromptHost.tsx`, `GuidedTour.tsx`, `SetupWizardModal.tsx`, `InitialPasswordChangeModal.tsx`, `UserProfileModal.tsx`, `MascotAvatar.tsx`, `UpdateBanner.tsx`. |
 

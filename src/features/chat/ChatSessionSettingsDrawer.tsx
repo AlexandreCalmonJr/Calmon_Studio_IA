@@ -4,6 +4,7 @@ import { ChatSessionSettings } from '../../types';
 import { patchChatSession } from '../../api';
 import { notify } from '../../shared/common/Toast';
 import { useFocusTrap } from '../../shared/common/useFocusTrap';
+import { Button, IconButton } from '../../components/ui';
 
 interface ChatSessionSettingsDrawerProps {
   isOpen: boolean;
@@ -105,9 +106,13 @@ export const ChatSessionSettingsDrawer: React.FC<ChatSessionSettingsDrawerProps>
             Ajustes da sessão
           </span>
         </div>
-        <button type="button" onClick={onClose} className="btn btn-ghost btn-icon-sm" aria-label="Fechar ajustes da sessão">
-          <X size={15} />
-        </button>
+        <IconButton
+          onClick={onClose}
+          variant="ghost"
+          size="xs"
+          aria-label="Fechar ajustes da sessão"
+          icon={<X size={15} />}
+        />
       </div>
 
       <form
@@ -176,13 +181,13 @@ export const ChatSessionSettingsDrawer: React.FC<ChatSessionSettingsDrawerProps>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: 'auto', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-          <button type="button" onClick={onClose} className="btn btn-secondary btn-sm">
+          <Button onClick={onClose} variant="secondary" size="sm">
             Cancelar
-          </button>
-          <button type="submit" disabled={saving} className="btn btn-primary btn-sm">
+          </Button>
+          <Button type="submit" variant="primary" size="sm" disabled={saving}>
             {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
             <span>Aplicar ajustes</span>
-          </button>
+          </Button>
         </div>
       </form>
     </aside>

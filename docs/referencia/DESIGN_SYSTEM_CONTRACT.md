@@ -3,6 +3,8 @@
 > Documento de referência para padronizar UI/UX sem trocar a identidade do app.
 > Base: tokens globais + primitivas React em `src/components/ui`.
 > Piloto concluído: tela **Tarefas** (`/tasks`).
+> Guardrail ativo: `npm run lint:tokens` (cor literal e estilo inline).
+> Estado medido em 09/12/2026: ver seção 10.
 
 ## 1. Decisão de arquitetura
 
@@ -20,11 +22,15 @@ O objetivo é **convergir**, não substituir a linguagem visual.
 ## 2. Regras invioláveis
 
 1. **Nenhuma cor literal em `.tsx`.** Use `var(--token)`. Exceções funcionais
-   (ex.: QR code com contraste próprio) devem ser justificadas no código.
+   (ex.: QR code com contraste próprio) devem ser justificadas no código com
+   um comentário `ds-allow-literal` na linha. O `lint:tokens` bloqueia cor
+   nova; o que já existe está em `scripts/design-token-baseline.json` e só
+   pode diminuir.
 2. **Nenhum `!important` em CSS.** O `lint:css` bloqueia.
 3. **Sem estilos inline para layout/aparência.** Quando um valor for dinâmico
    (cor de agente, progresso), exponha uma **custom property** via
-   `style={{ '--agent-color': color }}` e consuma no CSS.
+   `style={{ '--agent-color': color }}` e consuma no CSS. O `lint:tokens`
+   também conta `style={{` por arquivo e reprova se o número subir.
 4. **Componente antes de `div` estilizada.** Botão, input, badge, alerta,
    vazio, seção, tabela e modal têm primitiva.
 5. **Acessibilidade integrada:** foco visível, `aria-*` correto, contraste
@@ -65,7 +71,7 @@ Exportadas por `src/components/ui/index.ts`.
 
 | Primitiva | Uso | Classes base |
 | :--- | :--- | :--- |
-| `Button`, `IconButton` | Ações e ícones com rótulo acessível | `ds-btn`, `ds-btn--*` |
+| `Button`, `IconButton` | Ações e ícones com rótulo acessível; tamanhos `xs`, `sm`, `md`, `lg` | `ds-btn`, `ds-btn--*` |
 | `Input`, `Textarea`, `Select`, `SearchField` | Formulários e busca | `ds-field`, `ds-control`, `ds-search` |
 | `Card`, `CardHeader`, `CardBody`, `CardFooter`, `Panel` | Superfícies e painéis | `ds-card*` |
 | `Badge`, `StatusIndicator` | Estado e categoria | `ds-badge*` |
@@ -137,7 +143,9 @@ Classes específicas de tela são aceitáveis (ex.: `tasks-*`), desde que:
    `ArtifactCanvas`, rail de conversas e painéis de execução.
 5. **Ondas seguintes:** Visão Geral → Estúdios → Configurações → Central de
    Operações.
-6. **Guardrails:** lint de cor literal em `.tsx` e revisão de PR com checklist.
+6. **Guardrails (feito):** `scripts/lint-design-tokens.mjs` dentro de
+   `npm run lint`. Bloqueia cor literal e estilo inline acima do baseline por
+   arquivo. Revisão de PR usa o checklist da seção 7.
 
 Cada onda deve entregar:
 - captura em tema escuro e claro;
@@ -154,6 +162,7 @@ Cada onda deve entregar:
 - [ ] `aria-label` em botões que só têm ícone.
 - [ ] Texto e contraste legíveis nos temas `obsidian` e `friendly_light`.
 - [ ] `lint:css` sem `!important`.
+- [ ] `npm run lint:tokens` passa, e o baseline não foi editado para caber.
 - [ ] Testes SSR das primitivas novas.
 
 ## 8. Resultado do piloto Tarefas
@@ -180,3 +189,46 @@ Cada onda deve entregar:
 - `src/styles/chat.css` tokenizado e importado em `src/index.css`.
 - Teste SSR em `src/features/chat/chatComponents.test.tsx`.
 - Capturas validadas em `obsidian` e `friendly_light`, sem erros de console.
+
+## 10. Estado medido (09/12/2026)
+
+Contagem em `src/**/*.tsx`, sem arquivos de teste: **215 arquivos**.
+
+| Medida | Número | Leitura |
+| :--- | ---: | :--- |
+| Arquivos que importam `components/ui` | 9 | O caminho oficial ainda não é o dominante. |
+| `className="btn ..."` | 819 | Legado congelado; migra por ondas. |
+| `style={{` | 4.604 | Baseline do `lint:tokens`. Só pode cair. |
+| Cor literal (hex + `rgb`) | 1.069 | 663 hex e 406 `rgba`. Baseline do `lint:tokens`. |
+| Valores soltos em `px` | 5.707 | Falta escala de tipografia, espaço e breakpoint. |
+
+O baseline fica em `scripts/design-token-baseline.json`, com 165 arquivos.
+Ele registra apenas arquivos com ocorrência. Arquivo novo tem limite zero.
+
+### Entregue neste ciclo
+
+- `npm run lint` voltou a passar (três correções de erro e acessibilidade).
+- Guardrail `lint:tokens` com baseline, isenção por `ds-allow-literal` e
+  `--update` para travar queda.
+- `EmptyState` e `Skeleton` passaram a existir uma vez só, em
+  `components/ui`. `StateFeedback` ficou com `ErrorBanner`.
+- Onda Chat, primeira tela migrada de `.btn` para primitiva:
+  `CitationInspectorDrawer.tsx` usa `Button` e `IconButton` em tamanho `xs`.
+  O tamanho `xs` foi criado no DS com os mesmos valores do `.btn-xs` e do
+  `.btn-icon-sm` antigos.
+- `ChatSessionSettingsDrawer.tsx`: os 3 botões usam `Button` e `IconButton`.
+- `ds-btn--primary` e `ds-btn--secondary` agora seguem o `.btn-primary` e o
+  `.btn-secondary` antigos: peso 600 e borda transparente no primary; fundo
+  `--bg-tertiary` e hover `--bg-surface` no secondary.
+- `ds-btn--sm` foi alinhado ao `.btn-sm`: `min-height: 30px`, `padding: 5px 11px`,
+  `font-size: 0.79rem` e `gap: 5px`. Os quatro valores batem com o legado.
+- Base do `.ds-btn` igual ao `.btn`: `letter-spacing: -0.005em`, desabilitado com
+  `opacity: 0.48` e anel de foco `--accent-light` com `--focus-ring-accent`.
+
+### Próximos por valor
+
+1. Migrar o `.btn` legado para `Button` (819 usos, por pasta).
+2. Criar tokens de tipografia, espaço e breakpoint.
+3. Dar `aria-live` aos estados assíncronos.
+4. Trocar abas manuais por `Tabs` ou `Segmented`.
+5. Reduzir o CSS legado depois da migração de botão.

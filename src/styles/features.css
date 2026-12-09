@@ -253,17 +253,6 @@
   letter-spacing: -0.02em;
 }
 
-.calmon-skeleton {
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  animation: calmonSkeletonPulse 1.4s ease-in-out infinite;
-}
-
-@keyframes calmonSkeletonPulse {
-  0%, 100% { opacity: 0.45; }
-  50% { opacity: 0.9; }
-}
-
 /* ==========================================================================
    Settings Layout, Setting Rows, Callouts & Profile Tabs
    ========================================================================== */

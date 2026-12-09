@@ -103,6 +103,12 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const renameFolderInputRef = useRef<HTMLInputElement>(null);
+
+  // Move o foco para o campo de renomear pasta quando ele aparece
+  useEffect(() => {
+    if (renamingFolderId) renameFolderInputRef.current?.focus();
+  }, [renamingFolderId]);
 
   const loadMyAgents = useCallback(async () => {
     try {
@@ -801,7 +807,7 @@ export const OpenBotConversationRail: React.FC<OpenBotConversationRailProps> = (
                       >
                         <input
                           type="text"
-                          autoFocus
+                          ref={renameFolderInputRef}
                           value={renameFolderDraft}
                           aria-label={`Novo nome da pasta ${folder.name}`}
                           onChange={(e) => setRenameFolderDraft(e.target.value)}

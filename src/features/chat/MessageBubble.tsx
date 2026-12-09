@@ -18,7 +18,6 @@ import {
   Wrench,
   Download,
   Film,
-  FileSpreadsheet,
   Copy,
   Pencil,
   RotateCw,
@@ -685,6 +684,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   <div className="chat-message__text-body markdown-content">{displayText}</div>
                 )}
               </div>
+            )}
           </div>
 
           {/* Fontes consultadas na Web (Google Search Grounding) */}
@@ -937,7 +937,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           {/* Anexos multimodais da mensagem do usuário */}
           {!iscalmon && attachments.length > 0 && (
             <div className="chat-message__attachments">
-              {attachments.map((att, attIdx) => {
+              {attachments.map((att) => {
                 const imgSrc =
                   att.kind === 'image'
                     ? att.previewUrl || (att.dataBase64 ? `data:${att.mimeType};base64,${att.dataBase64}` : null)
