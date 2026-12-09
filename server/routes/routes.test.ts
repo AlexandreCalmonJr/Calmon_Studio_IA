@@ -282,6 +282,26 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       sessions.delete(devSessionId);
     });
 
+    await t.test('3f. Acesso local sem login cria sessão em loopback', async () => {
+      const localRes = await fetch(`${baseUrl}/auth/local`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      assert.equal(localRes.status, 200);
+      const localJson = await localRes.json();
+      assert.equal(localJson.status, 'authenticated');
+      assert.equal(localJson.user_id, 'admin');
+      assert.equal(localJson.role, 'admin');
+      assert.ok(localJson.session_token);
+
+      const meRes = await fetch(`${baseUrl}/auth/me`, {
+        headers: { 'x-calmon-session': localJson.session_token },
+      });
+      assert.equal(meRes.status, 200);
+      const meJson = await meRes.json();
+      assert.equal(meJson.username, 'admin');
+    });
+
     await t.test('4. Todos os 15 módulos de rotas respondem corretamente para sessão autenticada', async () => {
       // 1. Auth Router
       const meRes = await fetch(`${baseUrl}/auth/me`, { headers: authHeaders });
