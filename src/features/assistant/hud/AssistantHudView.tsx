@@ -879,6 +879,20 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       if (!text) return;
 
       stopSpeaking();
+      const normalized = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (/\bestudio (de )?(imagem|video|musica|criativo)\b/.test(normalized) || /\bcreative studio\b/.test(normalized)) {
+        onSwitchToStudio('creative_studio');
+        return;
+      }
+      if (/\bestudio (de )?apps?\b/.test(normalized) || /\bapp builder\b/.test(normalized)) {
+        onSwitchToStudio('app_builder');
+        return;
+      }
+      if (/\bhub (de )?estudios\b/.test(normalized)) {
+        onSwitchToStudio('studios_hub');
+        return;
+      }
+
       const switchIntent = detectModeSwitchIntent(text, assistantName);
       if (switchIntent === 'studio') {
         onSwitchToStudio('chat');
