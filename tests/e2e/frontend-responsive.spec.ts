@@ -50,7 +50,7 @@ async function authenticate(request: APIRequestContext) {
   expect(response.status(), 'login da conta administrativa E2E').toBe(200);
 
   const initialState = await request.storageState();
-  const csrf = initialState.cookies.find((cookie) => cookie.name === 'jarvis_csrf')?.value ?? '';
+  const csrf = initialState.cookies.find((cookie) => cookie.name === 'calmon_csrf')?.value ?? '';
   const headers = {
     Origin: 'http://127.0.0.1:3099',
     'x-csrf-token': csrf,
