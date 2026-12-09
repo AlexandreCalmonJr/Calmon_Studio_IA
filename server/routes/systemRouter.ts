@@ -12,6 +12,7 @@ import {
 } from '../state/serverState.ts';
 import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
 import { requireRole, validateSafeExternalUrl } from '../security/serverHardening.ts';
+import { redactSecrets } from '../security/redaction.ts';
 import { resolvePythonWorkerUrl } from '../python_sidecar/workerEndpoint.ts';
 import { getPythonWorkerMetrics, getPythonWorkerQueueStats } from '../brain/pythonWorkerHttpClient.ts';
 import {
@@ -599,7 +600,7 @@ export function createSystemRouter(deps: SystemRouterDeps): Router {
     const input = parseBody(ClientErrorSchema, req, res);
     if (!input) return;
     const source = (input.source || 'mobile_client').slice(0, 64);
-    const message = input.message.slice(0, 500);
+    const message = redactSecrets(input.message.slice(0, 500));
     serverState.serverLogs.unshift({
       id: `log_cli_${Date.now().toString(36)}`,
       timestamp: nowIso(),

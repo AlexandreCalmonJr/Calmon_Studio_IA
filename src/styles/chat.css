@@ -819,9 +819,14 @@
   max-width: 100%;
 }
 
+.chat-message__bubble--assistant {
+  background: transparent;
+  color: var(--text-primary);
+}
+
 .chat-message__bubble--user {
   background: var(--accent-color);
-  color: var(--btn-primary-text, #ffffff);
+  color: var(--btn-primary-text);
   padding: 11px 16px;
   border-radius: 14px 14px 4px 14px;
   width: fit-content;
@@ -1146,7 +1151,7 @@
   max-height: 420px;
   object-fit: contain;
   display: block;
-  background: #07090d;
+  background: var(--bg-primary);
 }
 
 .chat-message__media-item-image .download-btn {
@@ -1234,7 +1239,7 @@
   width: 100%;
   max-height: 360px;
   border-radius: 8px;
-  background: #000;
+  background: var(--bg-primary);
 }
 
 .chat-message__media-item-video .fallback-text {
@@ -1293,9 +1298,9 @@
 .chat-message__attachment-image {
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid var(--border-color);
   max-width: 180px;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--glass-bg);
 }
 
 .chat-message__attachment-image img {
@@ -1308,7 +1313,7 @@
 .chat-message__attachment-image-caption {
   padding: 3px 7px;
   font-size: 0.68rem;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1320,9 +1325,9 @@
   gap: 6px;
   padding: 4px 9px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--glass-bg);
   font-size: 0.72rem;
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .chat-message__edit {
@@ -1336,9 +1341,9 @@
 .chat-message__edit-textarea {
   width: 100%;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  background: rgba(0, 0, 0, 0.24);
-  color: #ffffff;
+  border: 1px solid var(--border-color);
+  background: var(--glass-bg);
+  color: var(--text-primary);
   padding: 8px 10px;
   font-size: 0.86rem;
   font-family: inherit;

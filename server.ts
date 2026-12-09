@@ -480,6 +480,13 @@ export async function startServer() {
         if (msg?.type === 'remote_input' && msg.payload) {
           const sess = (ws as WebSocket & { calmonSession?: SessionRecord }).calmonSession;
           if (!sess) return;
+          // Controle remoto do host (mouse/teclado) é restrito a administradores,
+          // igual à rota HTTP /remote/*. Sem isto, qualquer conta autenticada
+          // (developer/auditor) poderia controlar a máquina.
+          if (sess.role !== 'admin') {
+            ws.send(JSON.stringify({ type: 'remote_error', error: 'Permissão administrativa necessária.' }));
+            return;
+          }
           void executeRemoteInput(msg.payload);
           return;
         }

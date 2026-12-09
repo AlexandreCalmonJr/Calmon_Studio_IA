@@ -100,7 +100,9 @@ async function ensureServer() {
     }
 
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-audit-'));
-    serverProcess = spawn('npx', ['tsx', 'server.ts'], {
+    // No Windows, spawn('npx.cmd') com shell:false falha (EINVAL). Invocar o
+    // runtime Node diretamente com o loader do tsx funciona em todas as plataformas.
+    serverProcess = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
       cwd: process.cwd(),
       env: {
         ...process.env,

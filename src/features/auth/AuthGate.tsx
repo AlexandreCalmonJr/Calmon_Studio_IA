@@ -210,6 +210,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
       } catch {
         // ignora; segue fluxo padrão
       }
+      // Reaproveita a sessão já existente: sem isto, cada abertura de página
+      // criava uma nova sessão em /auth/local e estourava o rate limit de
+      // login (10/min), deixando o app em "Muitas tentativas".
+      if (await verifySession()) return;
       try {
         const res = await apiFetch('/api/v1/auth/local', { method: 'POST', credentials: 'include' });
         if (res.ok) {

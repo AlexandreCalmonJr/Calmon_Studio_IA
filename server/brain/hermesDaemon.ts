@@ -5,6 +5,7 @@
  */
 
 import { broadcastRealtimeEvent, nowIso, serverState } from '../state/serverState.ts';
+import { redactSecrets } from '../security/redaction.ts';
 
 const _pendingQueue: Array<{ sessionId: string; userPrompt: string; assistantReply: string }> = [];
 let _draining = false;
@@ -33,7 +34,7 @@ async function drainQueue(): Promise<void> {
         /\b(prefiro|gosto|sempre uso|meu projeto|minha stack|regra|nunca|quero que)\b/i.test(lower);
       if (!isPreference) continue;
 
-      const summary = job.userPrompt.slice(0, 220);
+      const summary = redactSecrets(job.userPrompt.slice(0, 220));
       serverState.serverLogs.unshift({
         id: `hermes_${Date.now().toString(36)}`,
         timestamp: nowIso(),

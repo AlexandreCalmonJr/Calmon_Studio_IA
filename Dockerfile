@@ -16,7 +16,9 @@ RUN npm ci --omit=dev && mkdir -p /app/storage && chown -R node:node /app
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/server.ts ./server.ts
 COPY --from=builder --chown=node:node /app/server ./server
-COPY --from=builder --chown=node:node /app/src/services ./src/services
+# O servidor importa módulos de src/services E src/shared (contratos/media);
+# copiar apenas src/services quebrava o boot no container.
+COPY --from=builder --chown=node:node /app/src ./src
 
 USER node
 EXPOSE 3000

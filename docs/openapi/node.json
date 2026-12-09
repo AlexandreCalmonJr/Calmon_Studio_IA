@@ -1637,17 +1637,17 @@
           "autonomyLevel": {
             "type": "string",
             "enum": [
-              "manual",
+              "assisted",
               "semi_autonomous",
-              "autonomous"
+              "policy_autonomous"
             ]
           },
           "privacyMode": {
             "type": "string",
             "enum": [
-              "cloud_standard",
+              "air_gapped",
               "hybrid_redacted",
-              "air_gapped"
+              "cloud_full"
             ]
           }
         },

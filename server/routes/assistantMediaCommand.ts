@@ -19,6 +19,28 @@ export interface AssistantMediaCommandParams {
   safePrompt: string;
 }
 
+const MEDIA_VERB_PREFIX =
+  /^(calmon,?\s*)?(tocar|toca|toque|reproduzir|reproduz|ouvir|escutar|colocar|coloca|abrir|abre)\b\s*(a\s*m[uú]sica|m[uú]sica|o\s*v[ií]deo|v[ií]deo|uma\s*m[uú]sica)?\s*/i;
+
+/** Extrai a busca do YouTube sem cortar o verbo no meio ("tocar" != "toca"+"r"). */
+export function extractYouTubeQuery(prompt: string): string {
+  const clean = String(prompt || '')
+    .replace(MEDIA_VERB_PREFIX, '')
+    .replace(/\bno youtube\b/gi, '')
+    .trim();
+  return clean || String(prompt || '').trim();
+}
+
+/** Extrai a busca do Spotify sem deixar prefixos como "r lofi" ou "o Spotify". */
+export function extractSpotifyQuery(prompt: string): string {
+  const clean = String(prompt || '')
+    .replace(MEDIA_VERB_PREFIX, '')
+    .replace(/\bno spotify\b/gi, '')
+    .replace(/^(o|a|os|as|um|uma)\s+/i, '')
+    .trim();
+  return clean || String(prompt || '').trim();
+}
+
 export async function handleAssistantMediaCommand(params: AssistantMediaCommandParams): Promise<void> {
   const { req, res, route, cascadeTier, safePrompt } = params;
   const lowerMidia = safePrompt.toLowerCase();
@@ -51,10 +73,7 @@ export async function handleAssistantMediaCommand(params: AssistantMediaCommandP
   }
 
   if (lowerMidia.includes('youtube')) {
-    const ytQuery = safePrompt
-      .replace(/^(calmon,?\s*)?(pesquise|busca|toca|toque|abre)\s*(o\s*video|o\s*vídeo|no\s*youtube)?/gi, '')
-      .replace(/\bno youtube\b/gi, '')
-      .trim() || safePrompt;
+    const ytQuery = extractYouTubeQuery(safePrompt);
     const ytApiKey = process.env.YOUTUBE_API_KEY || '';
     if (ytApiKey) {
       try {
@@ -99,10 +118,7 @@ export async function handleAssistantMediaCommand(params: AssistantMediaCommandP
     return;
   }
 
-  const songQuery = safePrompt
-    .replace(/^(calmon,?\s*)?(toca|toque|reproduz|ouvir)\s*(a\s*musica|a\s*música)?/gi, '')
-    .replace(/\bno spotify\b/gi, '')
-    .trim() || safePrompt;
+  const songQuery = extractSpotifyQuery(safePrompt);
   res.json({
     route,
     cascadeTier,

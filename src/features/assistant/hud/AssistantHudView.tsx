@@ -78,7 +78,7 @@ import {
 } from '../../../services/assistant/hud/assistantHudEngine';
 import { fetchNotebookFolders, type NotebookFolder } from '../../../services/api/notebooks';
 import { fetchAgents, runAgentPlayground } from '../../../services/api/agents';
-import { findIntent, listCapabilitiesText } from '../../../services/assistant/intents/intentCatalog';
+import { findIntent } from '../../../services/assistant/intents/intentCatalog';
 import { useAssistantIdentity } from '../../../context/AssistantIdentityContext';
 import type { SystemResourceUsage } from '../../../services/api/system';
 import { apiFetch } from '../../../services/chat/sessionTransport';
@@ -1257,7 +1257,31 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       }
 
       if (/\b(o que consegues fazer|capacidades|o que você pode fazer|ajuda)\b/.test(lower)) {
-        const spoken = listCapabilitiesText();
+        // O catálogo local de intents é apenas uma especificação: não há
+        // executor para ele. Para não prometer 90 "capacidades" que não rodam,
+        // consultamos o registro real de comandos do Control Plane.
+        let spoken =
+          'Posso executar comandos reais de mídia, planilhas, notícias, navegação, agentes e fluxos. Diga "ajuda" para ver a lista.';
+        try {
+          const helpRes = await apiFetch(`${API_BASE}/control-plane/commands/help`);
+          if (helpRes.ok) {
+            const help = (await helpRes.json()) as {
+              groups?: Array<{ group: string; commands: Array<{ examples?: string[] }> }>;
+            };
+            const groups = Array.isArray(help?.groups) ? help.groups : [];
+            const total = groups.reduce((sum, group) => sum + (group.commands?.length || 0), 0);
+            const examples = groups
+              .flatMap((group) => (group.commands || []).flatMap((command) => command.examples || []))
+              .slice(0, 4);
+            if (total > 0) {
+              spoken = `Tenho ${total} comandos executáveis${
+                examples.length ? `, por exemplo: ${examples.join(' · ')}` : ''
+              }. Diga "ajuda" para ver a lista completa.`;
+            }
+          }
+        } catch {
+          // mantém a mensagem genérica sem derrubar o HUD
+        }
         setCoreState('SPEAKING');
         setLiveAssistantCaption(spoken);
         void speakHudText(spoken);

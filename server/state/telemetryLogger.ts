@@ -3,6 +3,7 @@
  */
 import crypto from 'node:crypto';
 import { WebSocket } from 'ws';
+import { redactSecrets } from '../security/redaction.ts';
 
 export const realtimeClients = new Set<WebSocket>();
 
@@ -59,7 +60,9 @@ export function createServerLogEntry(
     timestamp: new Date().toISOString(),
     level,
     source,
-    message,
+    // Logs podem carregar prompts/erros com chaves de API coladas pelo usuário;
+    // redigimos sempre que a entrada é criada (vale para /logs e diagnostics-bundle).
+    message: redactSecrets(String(message ?? '')),
   };
 }
 

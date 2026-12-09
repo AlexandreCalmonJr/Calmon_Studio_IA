@@ -1,6 +1,7 @@
 import additional from './additionalAssistantIntents.json';
 import assistant from './assistantIntents.json';
 import specialized from './specializedAssistantIntents.json';
+import { detectIntent, type DetectedIntent } from './intentDetector';
 
 export interface AssistantIntentSlot {
   [key: string]: unknown;
@@ -17,16 +18,6 @@ export interface AssistantIntent {
 export interface AssistantIntentCategory {
   category: string;
   intents: AssistantIntent[];
-}
-
-function normalize(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 const rawCategories = [
@@ -48,28 +39,30 @@ export const INTENT_CATEGORIES: AssistantIntentCategory[] = rawCategories.map((c
 
 export const ALL_INTENTS: AssistantIntent[] = INTENT_CATEGORIES.flatMap((category) => category.intents);
 
+const INTENTS_BY_NAME = new Map(ALL_INTENTS.map((intent) => [intent.name, intent]));
+
+/**
+ * Detecta a intenção usando regras explícitas (ver `intentDetector.ts`).
+ *
+ * A implementação antiga comparava tokens e exigia score >= 4, o que fazia
+ * `tocar lofi`, `ouvir notícias` e dezenas de exemplos legítimos retornarem
+ * `null`. O detector atual cobre as 90 intenções com confiança explícita.
+ */
 export function findIntent(text: string): AssistantIntent | null {
-  const normalizedText = normalize(text);
-  if (!normalizedText) return null;
+  const detected = detectIntent(text);
+  if (!detected) return null;
+  return INTENTS_BY_NAME.get(detected.name) || null;
+}
 
-  let best: { intent: AssistantIntent; score: number } | null = null;
-  for (const intent of ALL_INTENTS) {
-    const tokens = new Set(
-      normalize(`${intent.name} ${intent.description} ${intent.examples.join(' ')}`)
-        .split(' ')
-        .filter((token) => token.length > 3)
-    );
-    let score = 0;
-    for (const token of tokens) {
-      if (normalizedText.includes(token)) score += 1;
-    }
-    if (!best || score > best.score) {
-      best = { intent, score };
-    }
-  }
-
-  if (!best || best.score < 4) return null;
-  return best.intent;
+export function findIntentWithConfidence(text: string): {
+  intent: AssistantIntent;
+  detection: DetectedIntent;
+} | null {
+  const detection = detectIntent(text);
+  if (!detection) return null;
+  const intent = INTENTS_BY_NAME.get(detection.name);
+  if (!intent) return null;
+  return { intent, detection };
 }
 
 export function listCapabilitiesText(): string {
