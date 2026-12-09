@@ -53,14 +53,13 @@ const sampleAgents: AgentInfo[] = [
 
 test('resolveDockAgents lists all installed user agents with custom agents first and accurate canUninstall flags', () => {
   const dock = resolveDockAgents(sampleAgents);
-  assert.equal(dock.length, 4);
+  assert.equal(dock.length, 3);
   assert.equal(dock[0].properName, 'Lucas');
   assert.equal(dock[0].role, 'advogado_tributario');
   assert.equal(dock[0].canUninstall, true);
 
   const maestro = dock.find((d) => d.role === 'calmon_master');
-  assert.ok(maestro);
-  assert.equal(maestro.canUninstall, false);
+  assert.equal(maestro, undefined);
 
   const kira = dock.find((d) => d.role === 'sentinel_security');
   assert.ok(kira);

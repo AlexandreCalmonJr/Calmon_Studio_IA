@@ -145,8 +145,8 @@ export const AssistantCommandSchema = z
 
 export const AssistantGovernanceSchema = z
   .object({
-    autonomyLevel: z.enum(['manual', 'semi_autonomous', 'autonomous']).optional(),
-    privacyMode: z.enum(['cloud_standard', 'hybrid_redacted', 'air_gapped']).optional(),
+    autonomyLevel: z.enum(['assisted', 'semi_autonomous', 'policy_autonomous']).optional(),
+    privacyMode: z.enum(['air_gapped', 'hybrid_redacted', 'cloud_full']).optional(),
   })
   .strict();
 

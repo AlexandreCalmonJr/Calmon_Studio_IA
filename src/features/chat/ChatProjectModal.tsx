@@ -142,12 +142,13 @@ export const ChatProjectModal: React.FC<ChatProjectModalProps> = ({
                         </div>
                       </div>
 
-                      <button
+                      <Button
                         type="button"
-                        className={isSelected ? 'btn btn-primary btn-xs' : 'btn btn-ghost btn-xs'}
+                        variant={isSelected ? 'primary' : 'ghost'}
+                        size="xs"
                       >
                         {isSelected ? 'Vinculado' : 'Selecionar'}
-                      </button>
+                      </Button>
                     </div>
                   );
                 })}

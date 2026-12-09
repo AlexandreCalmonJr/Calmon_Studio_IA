@@ -357,7 +357,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
             minWidth: 0,
           }}
         >
-          <AiOrbButton assistantName={assistantName} />
+          <AiOrbButton assistantName={assistantName} onClick={() => onNavigate('assistant')} />
           {!collapsed && (
             <Button
               type="button"

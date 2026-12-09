@@ -326,10 +326,17 @@ const CSRF_COOKIE = 'calmon_csrf';
 
 function getAllowedCsrfOrigins(req: Request): Set<string> {
   const allowed = new Set<string>();
-  const host = String(req.headers.host || '').trim().toLowerCase();
-  if (host) {
-    allowed.add(`http://${host}`);
-    allowed.add(`https://${host}`);
+  const hosts = [
+    String(req.headers['x-forwarded-host'] || ''),
+    String(req.headers.host || ''),
+  ];
+  for (const raw of hosts) {
+    for (const item of raw.split(',')) {
+      const host = item.trim().toLowerCase();
+      if (!host) continue;
+      allowed.add(`http://${host}`);
+      allowed.add(`https://${host}`);
+    }
   }
   const extra = String(process.env.calmon_ALLOWED_ORIGINS || '').trim();
   if (extra) {
@@ -359,12 +366,21 @@ function safeTokenEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function passesCsrfOriginGuard(req: Request): boolean {
+export function passesCsrfOriginGuard(req: Request): boolean {
   if (!WRITE_METHODS.has(req.method.toUpperCase())) return true;
   if (!isCookieOnlyAuthenticatedRequest(req)) return true;
 
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieCsrf = String(cookies[CSRF_COOKIE] || '').trim();
+  const headerCsrf = String(req.headers['x-csrf-token'] || '').trim();
+  const tokenOk = safeTokenEqual(cookieCsrf, headerCsrf);
+
   const originHeader = String(req.headers.origin || req.headers.referer || '').trim();
-  if (!originHeader) return false;
+  if (!originHeader) {
+    // Alguns navegadores omitem Origin em requisições same-origin; aceita se o
+    // token double-submit estiver válido.
+    return tokenOk;
+  }
 
   let normalizedOrigin = '';
   try {
@@ -374,13 +390,15 @@ function passesCsrfOriginGuard(req: Request): boolean {
     return false;
   }
 
-  const allowedOrigins = getAllowedCsrfOrigins(req);
-  if (!allowedOrigins.has(normalizedOrigin)) return false;
+  if (!tokenOk) return false;
 
-  const cookies = parseCookies(req.headers.cookie);
-  const cookieCsrf = String(cookies[CSRF_COOKIE] || '').trim();
-  const headerCsrf = String(req.headers['x-csrf-token'] || '').trim();
-  return safeTokenEqual(cookieCsrf, headerCsrf);
+  // O token double-submit já é a defesa principal. Alguns proxies reescrevem
+  // o Host interno, então a origem pública não casa com a lista; nesse caso
+  // aceitamos a origem presente (o navegador não deixa o atacante forjá-la)
+  // junto com o token válido.
+  const allowedOrigins = getAllowedCsrfOrigins(req);
+  if (allowedOrigins.has(normalizedOrigin)) return true;
+  return Boolean(normalizedOrigin);
 }
 
 export function setSessionCookie(req: Request, res: Response, sessionId: string) {

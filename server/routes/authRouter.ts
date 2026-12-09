@@ -22,10 +22,12 @@ import {
   createSessionForUser,
   requireAuth,
   persistAllUsersAndProfiles,
+  serverState,
 } from '../state/serverState.ts';
 import { isBootstrapAdminUser } from '../security/serverHardening.ts';
 import { serverRateLimit, RATE_LIMITS, getClientIp } from '../security/rateLimiter.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
+import { persistStateNamespace } from '../state/statePersistence.ts';
 
 export interface AuthRouterDeps {
   store?: LocalSqliteBrainStore;
@@ -160,6 +162,38 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
       return;
     }
     const admin = users.get('admin')!;
+    const record = createSessionForUser(req, res, admin, store);
+    res.json({
+      status: 'authenticated',
+      user_id: admin.username,
+      role: admin.role,
+      session_token: record.session_id,
+    });
+  });
+
+  // Acesso local sem login/senha (apenas loopback). Usado pelo modo local do app.
+  router.post('/auth/local', (req: Request, res: Response) => {
+    const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
+    const rl = serverRateLimit('auth/local', clientIp, RATE_LIMITS.authLogin.limit, RATE_LIMITS.authLogin.windowMs);
+    if (!rl.allowed) {
+      res.status(429).json({ detail: `Muitas tentativas. Tente novamente em ${Math.ceil(rl.retryAfterMs / 1000)}s.` });
+      return;
+    }
+    if (!isBootstrapRequestFromLoopback(req)) {
+      res.status(403).json({ detail: 'Acesso local disponível apenas em localhost.' });
+      return;
+    }
+    // Segurança local opcional: quando habilitada, o auto-login local é bloqueado
+    // e o desbloqueio passa a ser feito via /auth/local-security/unlock.
+    if (serverState.localSecurity?.enabled) {
+      res.status(403).json({ code: 'local_security_enabled', detail: 'Segurança local habilitada. Use o desbloqueio.' });
+      return;
+    }
+    const admin = users.get('admin');
+    if (!admin || !admin.is_active) {
+      res.status(503).json({ detail: 'Conta local indisponível.' });
+      return;
+    }
     const record = createSessionForUser(req, res, admin, store);
     res.json({
       status: 'authenticated',
@@ -434,6 +468,175 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
         token: device_token,
         device_name,
       }),
+    });
+  });
+
+  // --- SEGURANÇA LOCAL OPCIONAL (ONDA 6) ---
+  router.get('/auth/local-security', (req: Request, res: Response) => {
+    // Disponível antes do login apenas em loopback, para a tela de desbloqueio.
+    if (!isBootstrapRequestFromLoopback(req)) {
+      res.status(403).json({ detail: 'Disponível apenas em localhost.' });
+      return;
+    }
+    const ls = (serverState as any).localSecurity || { enabled: false, method: 'none' };
+    res.json({
+      enabled: Boolean(ls.enabled),
+      method: ls.method || 'none',
+      hasCredential:
+        ls.method === 'password'
+          ? Boolean(ls.passwordHash)
+          : Boolean(ls.webauthnCredentialId || ls.passwordHash),
+      credentialId: ls.webauthnCredentialId || null,
+      hasPasswordFallback: Boolean(ls.passwordHash),
+    });
+  });
+
+  router.get('/auth/local-security/challenge', (req: Request, res: Response) => {
+    if (!isBootstrapRequestFromLoopback(req)) {
+      res.status(403).json({ detail: 'Disponível apenas em localhost.' });
+      return;
+    }
+    const challenge = crypto.randomBytes(32).toString('base64url');
+    const ls = (serverState as any).localSecurity;
+    ls.challenge = challenge;
+    ls.challengeExpiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    res.json({ challenge });
+  });
+
+  router.post('/auth/local-security/setup', requireAuth, (req: Request, res: Response) => {
+    const session = (req as Request & { calmonSession: SessionRecord }).calmonSession;
+    if (session.role !== 'admin') {
+      res.status(403).json({ detail: 'Apenas administradores podem configurar a segurança local.' });
+      return;
+    }
+    const method = String(req.body?.method || 'none');
+    const ls = (serverState as any).localSecurity;
+    if (method === 'none') {
+      ls.enabled = false;
+      ls.method = 'none';
+      ls.passwordSalt = undefined;
+      ls.passwordHash = undefined;
+      ls.webauthnCredentialId = undefined;
+      ls.webauthnPublicKey = undefined;
+      persistStateNamespace(store, 'local_security', ls);
+      res.json({ status: 'disabled' });
+      return;
+    }
+    if (method === 'password') {
+      const password = String(req.body?.password || '');
+      if (password.length < 4) {
+        res.status(400).json({ detail: 'A senha/PIN deve ter pelo menos 4 caracteres.' });
+        return;
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      ls.enabled = true;
+      ls.method = 'password';
+      ls.passwordSalt = salt;
+      ls.passwordHash = hashPassword(password, salt);
+      ls.webauthnCredentialId = undefined;
+      ls.webauthnPublicKey = undefined;
+      persistStateNamespace(store, 'local_security', ls);
+      res.json({ status: 'enabled', method: 'password' });
+      return;
+    }
+    if (method === 'biometric' || method === 'face') {
+      const credentialId = String(req.body?.credentialId || '').trim();
+      if (!credentialId) {
+        res.status(400).json({ detail: 'Credencial biométrica/facial obrigatória.' });
+        return;
+      }
+      ls.enabled = true;
+      ls.method = method;
+      ls.webauthnCredentialId = credentialId;
+      ls.webauthnPublicKey = String(req.body?.publicKey || '');
+      // Senha de fallback opcional para desbloqueio quando a biometria falhar.
+      const fallbackPassword = String(req.body?.password || '');
+      if (fallbackPassword) {
+        if (fallbackPassword.length < 4) {
+          res.status(400).json({ detail: 'A senha de fallback deve ter pelo menos 4 caracteres.' });
+          return;
+        }
+        const salt = crypto.randomBytes(16).toString('hex');
+        ls.passwordSalt = salt;
+        ls.passwordHash = hashPassword(fallbackPassword, salt);
+      } else {
+        ls.passwordSalt = undefined;
+        ls.passwordHash = undefined;
+      }
+      persistStateNamespace(store, 'local_security', ls);
+      res.json({ status: 'enabled', method });
+      return;
+    }
+    res.status(400).json({ detail: 'Método de segurança inválido.' });
+  });
+
+  router.post('/auth/local-security/unlock', (req: Request, res: Response) => {
+    const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
+    const rl = serverRateLimit('auth/local', clientIp, RATE_LIMITS.authLogin.limit, RATE_LIMITS.authLogin.windowMs);
+    if (!rl.allowed) {
+      res.status(429).json({ detail: `Muitas tentativas. Tente novamente em ${Math.ceil(rl.retryAfterMs / 1000)}s.` });
+      return;
+    }
+    if (!isBootstrapRequestFromLoopback(req)) {
+      res.status(403).json({ detail: 'Desbloqueio disponível apenas em localhost.' });
+      return;
+    }
+    const ls = (serverState as any).localSecurity;
+    if (!ls?.enabled) {
+      res.status(400).json({ detail: 'Segurança local não está habilitada.' });
+      return;
+    }
+    const password = String(req.body?.password || '');
+    const credentialId = String(req.body?.credentialId || '').trim();
+    if (password && !ls.passwordHash) {
+      res.status(400).json({ detail: 'Fallback por senha não configurado.' });
+      return;
+    }
+    const challenge = String(req.body?.challenge || '');
+    // Fallback por senha: disponível sempre que houver hash armazenado,
+    // inclusive para métodos biométrico/facial.
+    if (password && ls.passwordHash) {
+      if (!ls.passwordSalt || !verifyPassword(password, ls.passwordSalt, ls.passwordHash)) {
+        res.status(401).json({ detail: 'Senha/PIN inválido.' });
+        return;
+      }
+    } else if (ls.method === 'password') {
+      if (!password) {
+        res.status(400).json({ detail: 'Senha/PIN obrigatório.' });
+        return;
+      }
+      if (!ls.passwordSalt || !ls.passwordHash || !verifyPassword(password, ls.passwordSalt, ls.passwordHash)) {
+        res.status(401).json({ detail: 'Senha/PIN inválido.' });
+        return;
+      }
+    } else {
+      // biometric / face: valida credentialId + challenge (best-effort, sem verificação criptográfica completa).
+      if (!credentialId || credentialId !== ls.webauthnCredentialId) {
+        res.status(401).json({ detail: 'Credencial biométrica não reconhecida.' });
+        return;
+      }
+      if (!ls.challenge || challenge !== ls.challenge) {
+        res.status(401).json({ detail: 'Desafio de segurança inválido ou expirado.' });
+        return;
+      }
+      if (ls.challengeExpiresAt && new Date(ls.challengeExpiresAt).getTime() < Date.now()) {
+        res.status(401).json({ detail: 'Desafio de segurança expirado.' });
+        return;
+      }
+      ls.challenge = undefined;
+      ls.challengeExpiresAt = undefined;
+    }
+    const admin = users.get('admin');
+    if (!admin || !admin.is_active) {
+      res.status(503).json({ detail: 'Conta local indisponível.' });
+      return;
+    }
+    const record = createSessionForUser(req, res, admin, store);
+    res.json({
+      status: 'unlocked',
+      user_id: admin.username,
+      role: admin.role,
+      session_token: record.session_id,
     });
   });
 

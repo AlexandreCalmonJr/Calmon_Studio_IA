@@ -19,6 +19,7 @@
     "contract:node:gen": "tsx scripts/node-contract-gen.mjs",
     "contract:node:check": "tsx scripts/node-contract-gen.mjs --check",
     "audit:integration": "node scripts/audit-integration.mjs",
+    "audit:pages": "node scripts/audit-pages.mjs",
     "test:python": "node scripts/sidecar-test.mjs",
     "bench:sqlite": "tsx scripts/bench/sqlite-read-bench.ts",
     "build": "tsc && vite build",

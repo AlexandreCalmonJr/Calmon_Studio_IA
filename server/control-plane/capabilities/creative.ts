@@ -66,7 +66,7 @@ defineCapability({
   risk: 'read',
   undoable: false,
   scopes: ['studio:read'],
-  inputSchema: z.object({ kind: z.enum(['image', 'video', 'spreadsheet']).optional(), limit: z.number().int().min(1).max(50).optional() }),
+  inputSchema: z.object({ kind: z.enum(['image', 'video', 'spreadsheet', 'music']).optional(), limit: z.number().int().min(1).max(50).optional() }),
   tags: ['creative'],
   handler: (input) => ({
     jobs: controlPlaneState.creativeJobs
@@ -76,7 +76,7 @@ defineCapability({
   }),
 });
 
-function createMediaJob(kind: 'image' | 'video' | 'spreadsheet', input: any, ctx: ToolContext) {
+function createMediaJob(kind: 'image' | 'video' | 'spreadsheet' | 'music', input: any, ctx: ToolContext) {
   const prompt = String(input.prompt || '').trim();
   if (!prompt) throw new Error('Informe o prompt da geração.');
   const job = pushCreativeJob({
@@ -136,6 +136,24 @@ defineCapability({
   tags: ['creative', 'media'],
   latencyBudgetMs: 800,
   handler: (input, ctx) => createMediaJob('video', input, ctx),
+});
+
+defineCapability({
+  id: 'studio.creative.generate_music',
+  namespace: 'studio.creative',
+  title: 'Gerar música',
+  description: 'Cria um job de geração de música e devolve job_id imediatamente.',
+  risk: 'write',
+  undoable: true,
+  scopes: ['studio:write'],
+  inputSchema: z.object({
+    prompt: z.string().min(2).max(4_000),
+    duration_seconds: z.number().min(1).max(300).optional(),
+    style: z.string().max(120).optional(),
+  }),
+  tags: ['creative', 'media', 'music'],
+  latencyBudgetMs: 800,
+  handler: (input, ctx) => createMediaJob('music', input, ctx),
 });
 
 defineCapability({

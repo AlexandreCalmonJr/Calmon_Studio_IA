@@ -19,7 +19,7 @@ export interface DesignTokenSet {
 
 export interface CreativeJob {
   id: string;
-  kind: 'image' | 'video' | 'spreadsheet';
+  kind: 'image' | 'video' | 'spreadsheet' | 'music';
   prompt: string;
   status: 'queued' | 'running' | 'done' | 'failed';
   provider: string;
