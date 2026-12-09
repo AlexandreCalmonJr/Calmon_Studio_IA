@@ -370,8 +370,17 @@ export function passesCsrfOriginGuard(req: Request): boolean {
   if (!WRITE_METHODS.has(req.method.toUpperCase())) return true;
   if (!isCookieOnlyAuthenticatedRequest(req)) return true;
 
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieCsrf = String(cookies[CSRF_COOKIE] || '').trim();
+  const headerCsrf = String(req.headers['x-csrf-token'] || '').trim();
+  const tokenOk = safeTokenEqual(cookieCsrf, headerCsrf);
+
   const originHeader = String(req.headers.origin || req.headers.referer || '').trim();
-  if (!originHeader) return false;
+  if (!originHeader) {
+    // Alguns navegadores omitem Origin em requisições same-origin; aceita se o
+    // token double-submit estiver válido.
+    return tokenOk;
+  }
 
   let normalizedOrigin = '';
   try {
@@ -381,10 +390,6 @@ export function passesCsrfOriginGuard(req: Request): boolean {
     return false;
   }
 
-  const cookies = parseCookies(req.headers.cookie);
-  const cookieCsrf = String(cookies[CSRF_COOKIE] || '').trim();
-  const headerCsrf = String(req.headers['x-csrf-token'] || '').trim();
-  const tokenOk = safeTokenEqual(cookieCsrf, headerCsrf);
   if (!tokenOk) return false;
 
   // O token double-submit já é a defesa principal. Alguns proxies reescrevem

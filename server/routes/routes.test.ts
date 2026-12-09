@@ -302,6 +302,68 @@ test('Fase 2 Modular Backend: buildApiRouter mounts all 15 domain routers and en
       assert.equal(meJson.username, 'admin');
     });
 
+    await t.test('3f2. Segurança local opcional: setup, bloqueio e desbloqueio', async () => {
+      // Estado inicial: desabilitada
+      const statusRes = await fetch(`${baseUrl}/auth/local-security`);
+      assert.equal(statusRes.status, 200);
+      const statusJson = await statusRes.json();
+      assert.equal(statusJson.enabled, false);
+      assert.equal(statusJson.method, 'none');
+
+      // Setup com senha (admin)
+      const setupRes = await fetch(`${baseUrl}/auth/local-security/setup`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ method: 'password', password: '1234' }),
+      });
+      assert.equal(setupRes.status, 200);
+      const setupJson = await setupRes.json();
+      assert.equal(setupJson.status, 'enabled');
+      assert.equal(setupJson.method, 'password');
+
+      // Agora /auth/local deve ser bloqueado
+      const blockedRes = await fetch(`${baseUrl}/auth/local`, { method: 'POST' });
+      assert.equal(blockedRes.status, 403);
+      const blockedJson = await blockedRes.json();
+      assert.equal(blockedJson.code, 'local_security_enabled');
+
+      // Desbloqueio com senha errada falha
+      const badUnlock = await fetch(`${baseUrl}/auth/local-security/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ method: 'password', password: '0000' }),
+      });
+      assert.equal(badUnlock.status, 401);
+
+      // Desbloqueio com senha correta cria sessão
+      const unlockRes = await fetch(`${baseUrl}/auth/local-security/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ method: 'password', password: '1234' }),
+      });
+      assert.equal(unlockRes.status, 200);
+      const unlockJson = await unlockRes.json();
+      assert.equal(unlockJson.status, 'unlocked');
+      assert.ok(unlockJson.session_token);
+
+      const meRes = await fetch(`${baseUrl}/auth/me`, {
+        headers: { 'x-calmon-session': unlockJson.session_token },
+      });
+      assert.equal(meRes.status, 200);
+
+      // Desabilita segurança (admin) para não afetar outros testes
+      const disableRes = await fetch(`${baseUrl}/auth/local-security/setup`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ method: 'none' }),
+      });
+      assert.equal(disableRes.status, 200);
+
+      // /auth/local volta a funcionar
+      const localRes = await fetch(`${baseUrl}/auth/local`, { method: 'POST' });
+      assert.equal(localRes.status, 200);
+    });
+
     await t.test('3g. Detecção de provedor por chave', async () => {
       const res = await fetch(`${baseUrl}/models/detect-provider`, {
         method: 'POST',
