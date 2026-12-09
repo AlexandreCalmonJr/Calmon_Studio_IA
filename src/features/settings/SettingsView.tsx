@@ -19,6 +19,7 @@ import {
   TrendingUp,
   Compass,
   Server,
+  Bot,
 } from 'lucide-react';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
@@ -32,6 +33,12 @@ const MobileSection = lazy(() =>
 );
 const VoiceSection = lazy(() =>
   import('./sections/VoiceSection').then((m) => ({ default: m.VoiceSection })),
+);
+const AssistantSection = lazy(() =>
+  import('./sections/AssistantSection').then((m) => ({ default: m.AssistantSection })),
+);
+const IntegrationsSection = lazy(() =>
+  import('./sections/IntegrationsSection').then((m) => ({ default: m.IntegrationsSection })),
 );
 const ModelsAndBehaviorSection = lazy(() =>
   import('./sections/ModelsAndBehaviorSection').then((m) => ({ default: m.ModelsAndBehaviorSection })),
@@ -125,6 +132,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         { id: 'general', label: 'Geral', icon: Settings },
         { id: 'appearance', label: 'Aparência', icon: Palette },
         { id: 'voice', label: 'Voz & Áudio', icon: Mic },
+        { id: 'assistant', label: 'Assistente', icon: Bot },
+        { id: 'integrations', label: 'Integrações', icon: Settings },
         { id: 'notifications', label: 'Notificações', icon: Bell },
       ],
     },
@@ -300,6 +309,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onNavigate={onNavigate}
               />
             )}
+
+            {activeSubTab === 'assistant' && <AssistantSection />}
+
+            {activeSubTab === 'integrations' && <IntegrationsSection onNavigate={onNavigate} />}
 
             {(activeSubTab === 'providers' || activeSubTab === 'behavior' || activeSubTab === 'computer') && (
               <ModelsAndBehaviorSection

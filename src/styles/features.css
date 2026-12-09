@@ -4431,3 +4431,57 @@
     padding: 12px;
   }
 }
+
+/* Holographic orb mascot */
+.calmon-orb-wrap {
+  --orb-color: #38bdf8;
+  --orb-highlight: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.calmon-orb--idle { --orb-color: #38bdf8; }
+.calmon-orb--listening { --orb-color: #22d3ee; }
+.calmon-orb--thinking { --orb-color: #a78bfa; }
+.calmon-orb--speaking { --orb-color: #34d399; }
+.calmon-orb--working { --orb-color: #f59e0b; }
+.calmon-orb--success { --orb-color: #4ade80; }
+.calmon-orb--error { --orb-color: #f87171; }
+.calmon-orb--sleeping { --orb-color: #64748b; }
+.calmon-orb-svg {
+  overflow: visible;
+}
+.calmon-orb-ring--spin {
+  animation: calmon-orb-spin 4s linear infinite;
+  transform-origin: 80px 80px;
+}
+.calmon-orb-ring--pulse {
+  animation: calmon-orb-pulse 1.6s ease-in-out infinite;
+  transform-origin: 80px 80px;
+}
+.calmon-orb-core {
+  transition: transform 120ms ease-out;
+}
+.calmon-orb--listening .calmon-orb-ring--spin {
+  animation-duration: 0.9s;
+}
+.calmon-orb--thinking .calmon-orb-ring--spin {
+  animation-duration: 2.4s;
+}
+.calmon-orb--working .calmon-orb-ring--spin {
+  animation-duration: 1.2s;
+}
+.calmon-orb--sleeping .calmon-orb-core {
+  opacity: 0.45;
+}
+.calmon-orb--error .calmon-orb-core {
+  filter: drop-shadow(0 0 8px #f87171);
+}
+@keyframes calmon-orb-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes calmon-orb-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.45; }
+  50% { transform: scale(1.08); opacity: 0.2; }
+}

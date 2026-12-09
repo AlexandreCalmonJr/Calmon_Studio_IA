@@ -193,7 +193,19 @@ export const AuthGate: React.FC<AuthGateProps> = ({ children }) => {
   };
 
   useEffect(() => {
-    void verifySession();
+    const bootstrapLocal = async () => {
+      try {
+        const res = await apiFetch('/api/v1/auth/local', { method: 'POST', credentials: 'include' });
+        if (res.ok) {
+          const data = (await res.json()) as { session_token?: string };
+          if (data.session_token) setClientSessionToken(data.session_token);
+        }
+      } catch {
+        // fallback para login manual
+      }
+      await verifySession();
+    };
+    void bootstrapLocal();
   }, []);
 
   useEffect(() => {
