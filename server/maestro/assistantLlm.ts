@@ -144,6 +144,8 @@ export async function generateAssistantReply(input: {
   } | null;
   /** Resumo durável da sessão para continuidade em conversas longas. */
   memorySummary?: string;
+  /** Contexto adicional, como fatos pessoais e pendências. */
+  systemPromptExtra?: string;
   /** Recebe os tokens conforme o provedor transmite (SSE do assistente). */
   onToken?: (chunk: string) => void;
 }): Promise<AssistantLlmResult | null> {
@@ -201,6 +203,7 @@ export async function generateAssistantReply(input: {
     const result = await runHybridInference({
       prompt,
       systemInstruction,
+      systemPromptExtra: String(input.systemPromptExtra || '').slice(0, 2_400),
       history,
       routingPolicy: 'auto_hybrid',
       ollamaBaseUrl: getActiveHardwareProfile().ollama_url,

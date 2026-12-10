@@ -20,8 +20,10 @@ import { generateAssistantReply } from '../maestro/assistantLlm.ts';
 import { buildAssistantOrchestration, summarizeOrchestration, tryHandleAssistantControlCommand } from '../control-plane/assistantBridge.ts';
 import { buildToolContext } from '../control-plane/controlPlaneRouter.ts';
 import { buildMemoryContext, summarizeSession } from '../control-plane/memorySummarizer.ts';
+import { buildPersonalContext } from './assistantIntents/personalContext.ts';
 import { extractAssistantReplyText, loadAssistantHistory, normalizeAssistantSessionId, recordAssistantTurn } from '../maestro/assistantSessions.ts';
 import { resolveAllowedAppLaunch, sanitizeWingetPackageId, stripPinFromOutgoingText } from '../system/itTechEngine.ts';
+import { tryExecuteAssistantIntent } from './assistantIntents/index.ts';
 
 export type AssistantCommandInput = z.infer<typeof AssistantCommandSchema>;
 
@@ -132,14 +134,17 @@ export async function handleAssistantCommand(
   });
 
   // 5. Comandos de Studio: resolvidos pelo registry e executados pelo Gateway.
-  // Só intercepta quando o Maestro não tem uma rota de ação específica.
-  if (route.actionKind === 'chat') {
+  // Rota `chat` libera qualquer comando. Rota `alexa_app` só deixa passar a
+  // navegação do Studio (ex.: "abre o Design Studio"), para não confundir com
+  // abertura de apps do desktop.
+  if (route.actionKind === 'chat' || route.actionKind === 'alexa_app') {
     const control = await tryHandleAssistantControlCommand({
       req,
       store: store,
       prompt: safePrompt,
       ctx: toolContext,
       sessionId: parsed.sessionId,
+      onlyStudioNavigation: route.actionKind !== 'chat',
     });
     if (control.handled) {
       res.json({
@@ -172,6 +177,38 @@ export async function handleAssistantCommand(
       });
       return;
     }
+  }
+
+  // 5a. Intenções pessoais do catálogo: executa a ação de verdade antes de
+  // qualquer fallback. Rotas de ação específicas do Maestro continuam donas
+  // de clima/notícias/mídia/cálculo/casa (ver MAESTRO_OWNED_INTENTS).
+  const personalIntent = await tryExecuteAssistantIntent({
+    db,
+    req,
+    userId,
+    store,
+    offlineBrain,
+    prompt: safePrompt,
+    routeActionKind: route.actionKind,
+    privacyMode: gov.privacyMode,
+  });
+  if (personalIntent.handled && personalIntent.detected && personalIntent.result) {
+    const intentResult = personalIntent.result;
+    res.json({
+      route,
+      cascadeTier,
+      intent: {
+        name: personalIntent.detected.name,
+        confidence: personalIntent.detected.confidence,
+        matchedBy: personalIntent.detected.matchedBy,
+      },
+      reply: intentResult.reply,
+      ...(intentResult.card ? { card: intentResult.card } : {}),
+      ...(intentResult.timerSeconds ? { timerSeconds: intentResult.timerSeconds } : {}),
+      ...(intentResult.electronAction ? { electronAction: intentResult.electronAction } : {}),
+      ...(intentResult.data !== undefined ? { intentData: intentResult.data } : {}),
+    });
+    return;
   }
 
   if (gov.privacyMode === 'air_gapped') {
@@ -695,6 +732,15 @@ export async function handleAssistantCommand(
     return;
   }
 
+  // Contexto pessoal (lembretes, tarefas, notificações não lidas, fatos guardados).
+  // Injeta no system prompt para o LLM responder "o que eu tenho hoje?" corretamente.
+  const personalCtx = buildPersonalContext(db, userId, {
+    maxMemory: 30,
+    maxNotifications: 5,
+    maxReminders: 5,
+    maxTasks: 5,
+  });
+
   // 5b. Resposta conversacional real via LLM configurado (A1).
   // Respeita o modo Air-Gapped (nunca sai da máquina) e cai de volta para as
   // regras determinísticas se não houver provedor ou se ele falhar.
@@ -710,6 +756,7 @@ export async function handleAssistantCommand(
     orchestration: orchestrationPlan,
     toolContext,
     memorySummary: assistantSessionId ? buildMemoryContext(userId, assistantSessionId) : undefined,
+    systemPromptExtra: personalCtx,
     onToolStep: options.onToolStep,
     onToken: options.onToken,
   });

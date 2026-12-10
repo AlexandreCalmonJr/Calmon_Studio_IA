@@ -243,10 +243,14 @@ export function extractRecipient(text: string): string | null {
   if (email) return email;
   const phone = extractPhone(source);
   if (phone) return phone;
-  const match = /\b(?:para|ao|à|a|com)\s+(?:o\s+|a\s+|os\s+|as\s+)?([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]{1,40}?)(?=\s+(?:dizendo|que|com|no|na|pelo|pela|via|por|$)|[,.!?]|$)/i.exec(
+  const match = /\b(?:para|ao|à|a|com)\s+(?:o\s+|a\s+|os\s+|as\s+)?([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]{1,40}?)(?=\s+(?:dizendo|que|com|no|na|pelo|pela|via|por|$)|[,.!?:]|$)/i.exec(
     source
   );
-  return match ? match[1].trim() : null;
+  const candidate = match ? match[1].trim() : '';
+  if (!candidate || /^(dizer|avisar|informar|contar|comunicar|mandar|enviar)$/i.test(candidate)) {
+    return null;
+  }
+  return candidate;
 }
 
 /** Texto após `dizendo`, `que`, `:`. */

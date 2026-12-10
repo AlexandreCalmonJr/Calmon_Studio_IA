@@ -2,6 +2,7 @@ import type { IntentContext, IntentHandler, IntentResult } from './types.ts';
 import { card, ok } from './types.ts';
 import { insertRow, listRows, newId, nowIso, pushUndo, updateRow } from './dbHelpers.ts';
 import {
+  capitalize,
   cleanTaskText,
   extractAfter,
   extractMoney,
@@ -152,7 +153,7 @@ export const checkBudget: IntentHandler = (ctx: IntentContext): IntentResult => 
   }
   const top = [...byCategory.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
   const lines = [
-    `Em ${label}: ${formatMoney(expenseTotal, 'BRL')} em despesas e ${formatMoney(incomeTotal, 'BRL')} em receitas.`,
+    `${capitalize(label)}: ${formatMoney(expenseTotal, 'BRL')} em despesas e ${formatMoney(incomeTotal, 'BRL')} em receitas.`,
     `Saldo do período: ${formatMoney(balance, 'BRL')}.`,
     top.length ? `Maiores gastos: ${top.map(([category, value]) => `${category} ${formatMoney(value, 'BRL')}`).join(' · ')}.` : 'Nenhuma despesa registrada ainda.',
   ];
@@ -242,4 +243,11 @@ export const trackBill: IntentHandler = (ctx: IntentContext): IntentResult => {
     dueDate ? ` para ${humanizeDate(dueDate)}` : ''
   }.`;
   return ok(reply, { card: card('observacoes', 'Conta cadastrada', 'Finanças', reply, 'Assistente pessoal') });
+};
+
+export const FINANCE_HANDLERS: Record<string, IntentHandler> = {
+  log_expense: logExpense,
+  log_income: logIncome,
+  check_budget: checkBudget,
+  track_bill: trackBill,
 };

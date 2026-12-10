@@ -10,6 +10,7 @@ import { serverState } from '../state/serverState.ts';
 import { planMultiAgentExecution, type MultiAgentPlan } from '../../src/services/agents/multiOrchestrator.ts';
 import { commandHelp, matchCommands } from './commandRegistry.ts';
 import { getCapability } from './capabilities.ts';
+import { VALID_STUDIO_MODULE_IDS } from './studioModules.ts';
 import { invokeCapability } from './toolGateway.ts';
 import { controlPlaneState } from './state.ts';
 import {
@@ -284,11 +285,31 @@ export async function tryHandleAssistantControlCommand(input: {
   prompt: string;
   ctx?: ToolContext;
   sessionId?: string;
+  /**
+   * Só deixa passar comandos de navegação do Studio. Usado quando o Maestro já
+   * reservou o turno para abrir um app do desktop (`alexa_app`): nesse caso
+   * ainda queremos que "abre o Design Studio" chegue ao Control Plane, mas sem
+   * sequestrar "abre o Chrome" para o módulo errado.
+   */
+  onlyStudioNavigation?: boolean;
 }): Promise<AssistantControlOutcome> {
   const ctx = defaultContext(input);
   const sessionId = input.sessionId || ctx.sessionId;
   const pending = getPendingIntent(ctx.userId, sessionId);
   const match = matchCommands(input.prompt)[0];
+
+  if (input.onlyStudioNavigation && match) {
+    const commandId = match.command.id;
+    const moduleId = String((match.args as { module_id?: unknown })?.module_id || '');
+    const isStudioNavigation =
+      commandId === 'nav.close' ||
+      commandId === 'nav.back' ||
+      commandId === 'nav.list' ||
+      (commandId === 'nav.open' && VALID_STUDIO_MODULE_IDS.has(moduleId));
+    if (!isStudioNavigation && commandId !== 'universal.cancel') {
+      return { handled: false };
+    }
+  }
 
   if (pending) {
     // "Cancela" sempre encerra a intenção pendente.

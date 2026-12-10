@@ -184,6 +184,7 @@ export interface calmonRealtimeEvent {
     | 'sentinel_incident'
     | 'ide_checkpoint_created'
     | 'push_notification'
+    | 'assistant_notification'
     | 'companion_update'
     | 'connected';
   payload?: any;

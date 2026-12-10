@@ -34,6 +34,10 @@ import { useFocusTrap } from '../../../shared/common/useFocusTrap';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { HolographicOrb } from '../mascot/HolographicOrb';
 import type { CalmonCoreVisualState } from '../../../services/assistant/core/calmonStateMachine';
+import {
+  extractWeatherCityFromPrompt,
+  fetchCurrentWeatherForAssistant,
+} from '../../../services/assistant/hud/assistantWeather';
 
 function mapHudStateToSlimeState(state: AssistantCoreState): CalmonCoreVisualState {
   switch (state) {
@@ -83,6 +87,7 @@ import { useAssistantIdentity } from '../../../context/AssistantIdentityContext'
 import type { SystemResourceUsage } from '../../../services/api/system';
 import { apiFetch } from '../../../services/chat/sessionTransport';
 import { API_BASE } from '../../../services/api/client';
+import { subscribecalmonRealtime } from '../../../services/api/brain';
 import { getAccountStorageKey } from '../../../services/security/accountScope';
 import {
   cancelBrowserSpeech,
@@ -313,8 +318,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [activeSessionId, setActiveSessionId] = useState<string>(() =>
     getOrCreateAssistantSessionId()
   );
-  const [reminders, setReminders] = useState<Array<{ id: string; text: string; due: number }>>([]);
-  const reminderTimersRef = useRef<number[]>([]);
+  const seenNotificationIdsRef = useRef(new Set<string>());
   const [sessions, setSessions] = useState<AssistantSessionSummary[]>([]);
   const [showSessionPanel, setShowSessionPanel] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -410,15 +414,6 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       .catch(() => {
         // modo sem autenticação / offline
       });
-  }, []);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(getAccountStorageKey('calmon_reminders'));
-      if (stored) setReminders(JSON.parse(stored));
-    } catch {
-      // ignore
-    }
   }, []);
 
   useEffect(() => {
@@ -701,33 +696,47 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   );
 
   useEffect(() => {
-    reminderTimersRef.current.forEach((id) => window.clearTimeout(id));
-    reminderTimersRef.current = [];
-    const now = Date.now();
-    reminders.forEach((reminder) => {
-      const delay = reminder.due - now;
-      if (delay <= 0) return;
-      const timer = window.setTimeout(() => {
-        const spoken = `Lembrete: ${reminder.text}`;
-        setLiveAssistantCaption(spoken);
-        void speakHudText(spoken);
+    const deliver = (notification: { id?: string; title?: string; body?: string }) => {
+      const id = String(notification.id || '');
+      if (!id || seenNotificationIdsRef.current.has(id)) return;
+      seenNotificationIdsRef.current.add(id);
+      const title = String(notification.title || 'Calmon');
+      const body = String(notification.body || '').trim();
+      if (body) {
+        setLiveAssistantCaption(`${title}: ${body}`);
+        void speakHudText(`${title}. ${body}`);
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          new Notification('Calmon', { body: reminder.text });
+          new Notification(title, { body });
         }
-        setReminders((prev) => prev.filter((item) => item.id !== reminder.id));
-      }, delay);
-      reminderTimersRef.current.push(timer);
-    });
-    try {
-      localStorage.setItem(getAccountStorageKey('calmon_reminders'), JSON.stringify(reminders));
-    } catch {
-      // ignore
-    }
-    return () => {
-      reminderTimersRef.current.forEach((id) => window.clearTimeout(id));
-      reminderTimersRef.current = [];
+      }
+      void apiFetch(`${API_BASE}/assistant/notifications/ack`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      }).catch(() => undefined);
     };
-  }, [reminders, speakHudText]);
+
+    const refresh = async () => {
+      try {
+        const response = await apiFetch(`${API_BASE}/assistant/notifications?status=unread&limit=50`);
+        if (!response.ok) return;
+        const result = (await response.json()) as { notifications?: Array<{ id: string; title: string; body: string }> };
+        result.notifications?.forEach(deliver);
+      } catch {
+        // A conexão pode estar offline; a próxima consulta recupera notificações persistidas.
+      }
+    };
+
+    const unsubscribe = subscribecalmonRealtime((event) => {
+      if (event.type === 'assistant_notification') deliver(event.payload || {});
+    });
+    void refresh();
+    const poll = window.setInterval(() => void refresh(), 30_000);
+    return () => {
+      unsubscribe();
+      window.clearInterval(poll);
+    };
+  }, [speakHudText]);
 
   useEffect(() => {
     const today = new Date().toDateString();
@@ -740,14 +749,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       void speakHudText(greeting);
       if (isOnline) {
         try {
-          const wRes = await fetch('https://api.open-meteo.com/v1/forecast?latitude=-23.55&longitude=-46.63&current_weather=true', { signal: AbortSignal.timeout(4000) });
-          if (wRes.ok) {
-            const wJson = (await wRes.json()) as { current_weather?: { temperature?: number; windspeed?: number } };
-            if (wJson.current_weather?.temperature !== undefined) {
-              const weather = `Agora estão ${wJson.current_weather.temperature} graus.`;
-              setLiveAssistantCaption(weather);
-              void speakHudText(weather);
-            }
+          const snapshot = await fetchCurrentWeatherForAssistant();
+          if (snapshot) {
+            const weather = `Agora em ${snapshot.locationLabel} estão ${snapshot.temperature} graus.`;
+            setLiveAssistantCaption(weather);
+            void speakHudText(weather);
           }
         } catch {
           // ignore
@@ -1017,18 +1023,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         setCoreState('EXECUTING');
         setLiveAssistantCaption('Consultando o clima agora...');
         try {
-          const wRes = await fetch(
-            'https://api.open-meteo.com/v1/forecast?latitude=-23.55&longitude=-46.63&current_weather=true',
-            { signal: AbortSignal.timeout(4000) }
-          );
-          if (wRes.ok) {
-            const wJson = (await wRes.json()) as { current_weather?: { temperature?: number; windspeed?: number } };
-            const temp = wJson.current_weather?.temperature;
-            const wind = wJson.current_weather?.windspeed;
-            const spoken =
-              temp !== undefined
-                ? `Agora estão ${temp} graus, com vento de ${wind ?? '--'} quilômetros por hora.`
-                : 'Não consegui obter o clima agora.';
+          const explicitCity = extractWeatherCityFromPrompt(text);
+          const snapshot = await fetchCurrentWeatherForAssistant(explicitCity);
+          if (snapshot) {
+            const spoken = `Agora em ${snapshot.locationLabel} estão ${snapshot.temperature} graus, com vento de ${snapshot.windspeed ?? '--'} quilômetros por hora.`;
             setCoreState('SPEAKING');
             setLiveAssistantCaption(spoken);
             void speakHudText(spoken);
@@ -1046,42 +1044,36 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       }
 
       if (/\b(lembrete|lembrar)\b/.test(lower)) {
-        if (/\b(listar lembretes|meus lembretes|lembretes ativos)\b/.test(lower)) {
-          const spoken =
-            reminders.length > 0
-              ? `Você tem ${reminders.length} lembrete(s): ${reminders.map((item) => item.text).join('; ')}.`
-              : 'Nenhum lembrete ativo.';
-          setCoreState('SPEAKING');
-          setLiveAssistantCaption(spoken);
-          void speakHudText(spoken);
-          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
-          return;
-        }
-
-        const task = text.replace(/lembretes?/i, '').trim() || 'Lembrete';
-        let due = Date.now() + 5 * 60 * 1000;
-        const minuteMatch = lower.match(/em (\d+)\s*minuto/);
-        const hourMatch = lower.match(/em (\d+)\s*hora/);
-        const timeMatch = text.match(/(\d{1,2}):(\d{2})/);
-        if (minuteMatch) {
-          due = Date.now() + Number(minuteMatch[1]) * 60 * 1000;
-        } else if (hourMatch) {
-          due = Date.now() + Number(hourMatch[1]) * 60 * 60 * 1000;
-        } else if (timeMatch) {
-          const next = new Date();
-          next.setHours(Number(timeMatch[1]), Number(timeMatch[2]), 0, 0);
-          if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
-          due = next.getTime();
-        }
-
         if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
           void Notification.requestPermission();
         }
-        setReminders((prev) => [...prev, { id: `rem-${Date.now()}`, text: task, due }]);
-        const spoken = `Lembrete criado para ${new Date(due).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`;
-        setCoreState('SPEAKING');
-        setLiveAssistantCaption(spoken);
-        void speakHudText(spoken);
+        if (!isOnline) {
+          enqueueOfflinePrompt(localStorage, getAccountStorageKey(OFFLINE_QUEUE_STORAGE_KEY), text);
+          const spoken = 'Estou offline. Salvei seu pedido e vou sincronizar assim que a conexão voltar.';
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+          setCoreState('OFFLINE');
+          return;
+        }
+        try {
+          const response = await apiFetch(`${API_BASE}/assistant/command`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: text }),
+          });
+          const result = (await response.json().catch(() => ({}))) as { reply?: string; handled?: boolean };
+          if (!response.ok) throw new Error('request failed');
+          const spoken = result.reply?.trim() || 'Pedido de lembrete processado.';
+          setCoreState('SPEAKING');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+        } catch {
+          const spoken = 'Não consegui salvar o lembrete agora. O pedido foi mantido na fila offline.';
+          enqueueOfflinePrompt(localStorage, getAccountStorageKey(OFFLINE_QUEUE_STORAGE_KEY), text);
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+          setCoreState('ERROR');
+        }
         setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
         return;
       }
@@ -1257,9 +1249,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       }
 
       if (/\b(o que consegues fazer|capacidades|o que você pode fazer|ajuda)\b/.test(lower)) {
-        // O catálogo local de intents é apenas uma especificação: não há
-        // executor para ele. Para não prometer 90 "capacidades" que não rodam,
-        // consultamos o registro real de comandos do Control Plane.
+        // O catálogo de intents tem executor real no backend; aqui consultamos
+        // também o registro do Control Plane para somar comandos de Studio.
         let spoken =
           'Posso executar comandos reais de mídia, planilhas, notícias, navegação, agentes e fluxos. Diga "ajuda" para ver a lista.';
         try {
@@ -1291,7 +1282,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
       const detectedIntent = findIntent(text);
       if (detectedIntent) {
-        setLiveAssistantCaption(`Intenção detectada: ${detectedIntent.name}.`);
+        setLiveAssistantCaption(`Executando: ${detectedIntent.category}.`);
       }
 
       if (lower.includes('bom dia') || lower.includes('briefing') || lower.includes('resumo do dia')) {
@@ -1308,10 +1299,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         let emailLiveSummary = 'Caixa organizada e telemetria do computador dentro do esperado.';
         if (isOnline) {
           try {
-            const [wRes, nRes, bRes] = await Promise.all([
-              fetch('https://api.open-meteo.com/v1/forecast?latitude=-23.55&longitude=-46.63&current_weather=true', {
-                signal: AbortSignal.timeout(4000),
-              }).catch(() => null),
+            const [snapshot, nRes, bRes] = await Promise.all([
+              fetchCurrentWeatherForAssistant().catch(() => null),
               apiFetch(`${API_BASE}/assistant/command`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1319,11 +1308,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               }).catch(() => null),
               apiFetch(`${API_BASE}/assistant/briefing/live`).catch(() => null),
             ]);
-            if (wRes && wRes.ok) {
-              const wJson = (await wRes.json()) as { current_weather?: { temperature?: number; windspeed?: number } };
-              if (wJson.current_weather?.temperature !== undefined) {
-                weatherSummary = `Agora: ${wJson.current_weather.temperature}°C • Vento ${wJson.current_weather.windspeed ?? '--'} km/h.`;
-              }
+            if (snapshot) {
+              weatherSummary = `${snapshot.locationLabel}: ${snapshot.temperature}°C • Vento ${snapshot.windspeed ?? '--'} km/h.`;
             }
             if (nRes && nRes.ok) {
               const nJson = (await nRes.json()) as { reply?: string };

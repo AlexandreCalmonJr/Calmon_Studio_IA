@@ -33,6 +33,7 @@ export const INTENT_TABLES = [
   'bookings',
   'messages_log',
   'pending_actions',
+  'notifications',
   'undo_log',
 ] as const;
 
@@ -328,6 +329,25 @@ export function ensureAssistantIntentSchema(db: DatabaseSync): void {
       status TEXT NOT NULL DEFAULT 'pending',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS assistant_intent_notifications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      source_type TEXT,
+      source_id TEXT,
+      dedupe_key TEXT,
+      status TEXT NOT NULL DEFAULT 'unread',
+      scheduled_for TEXT,
+      created_at TEXT NOT NULL,
+      delivered_at TEXT,
+      UNIQUE(user_id, dedupe_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_intent_notifications_user
+      ON assistant_intent_notifications (user_id, status, created_at);
 
     CREATE TABLE IF NOT EXISTS assistant_intent_undo_log (
       id TEXT PRIMARY KEY,

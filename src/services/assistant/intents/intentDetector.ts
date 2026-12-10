@@ -122,6 +122,8 @@ const RULES: IntentRule[] = [
     patterns: [
       /\b(historico|registros?|consultas?|vacinas?|exames?)\b.*\b(saude|sintomas?|pressao|medicamentos?|vitais)\b/,
       /\b(quais|mostre|liste|ver)\b.*\b(meus|minhas)\b.*\b(registros|exames|vacinas|consultas|sintomas)\b/,
+      /\b(como (esta|foi|estao|foram)|resumo|evolucao)\b.*\b(sono|humor|energia|sintomas?|pressao|glicose|peso|exercicio|medicacao|vitais)\b/,
+      /\b(meus|minhas)\s+(registros?|dados|historicos?)\b.*\b(saude|sono|humor|sintomas?)\b/,
     ],
     confidence: 0.82,
   },
@@ -228,6 +230,7 @@ const RULES: IntentRule[] = [
       /\b(marcar?|pagar?|quitar?)\b.*\b(conta|fatura|boleto)\b.*\b(paga|pago|quitada)\b/,
       /\b(quando vence|vencimento)\b.*\b(conta|fatura|boleto)\b/,
     ],
+    excludes: /\b(lembra|lembrar|lembrete|me lembre)\b/,
     confidence: 0.84,
   },
 
@@ -489,6 +492,21 @@ const RULES: IntentRule[] = [
     ],
     confidence: 0.88,
   },
+  // ── Produtividade (alarmes e lembretes têm prioridade sobre chamadas/mensagens) ─
+  {
+    name: 'set_alarm',
+    patterns: [
+      /\b(alarme|despertador)\b/,
+    ],
+    confidence: 0.9,
+  },
+  {
+    name: 'create_reminder',
+    patterns: [
+      /\b(lembra(-me)? de|lembrete|me lembra|me lembre|criar? (um )?lembrete)\b/,
+    ],
+    confidence: 0.9,
+  },
   {
     name: 'send_message',
     patterns: [
@@ -504,22 +522,6 @@ const RULES: IntentRule[] = [
       /\b(faca|iniciar?)\b.*\b(chamada|videochamada)\b/,
     ],
     confidence: 0.84,
-  },
-
-  // ── Produtividade ──────────────────────────────────────────────────────────
-  {
-    name: 'set_alarm',
-    patterns: [
-      /\b(alarme|despertador)\b/,
-    ],
-    confidence: 0.9,
-  },
-  {
-    name: 'create_reminder',
-    patterns: [
-      /\b(lembra(-me)? de|lembrete|me lembra|me lembre|criar? (um )?lembrete)\b/,
-    ],
-    confidence: 0.9,
   },
   {
     name: 'search_notes',
@@ -547,8 +549,8 @@ const RULES: IntentRule[] = [
   {
     name: 'manage_tasks',
     patterns: [
-      /\b(tarefas?|to-?do|pendencias?)\b.*\b(adicionar?|criar?|listar?|concluir?|alterar?|remover?|prioridade|status)\b/,
-      /\b(adicionar?|criar?|listar?|concluir?|alterar?|remover?)\b.*\b(tarefas?|to-?do|pendencias?)\b/,
+      /\b(tarefas?|to[\s-]do|pendencias?)\b.*\b(adicionar?|criar?|listar?|concluir?|alterar?|remover?|prioridade|status)\b/,
+      /\b(adicionar?|criar?|listar?|concluir?|alterar?|remover?)\b.*\b(tarefas?|to[\s-]do|pendencias?)\b/,
       /\b(minhas tarefas|lista de tarefas|tarefas pendentes)\b/,
     ],
     confidence: 0.84,
@@ -591,6 +593,7 @@ const RULES: IntentRule[] = [
     patterns: [
       /\b(clima|previsao do tempo|temperatura|vai chover|vai fazer sol|como esta o tempo)\b/,
     ],
+    excludes: /\bservidor\s+mcp\b|\bferramenta\b.*\bmcp\b|\bmcp\b.*\bferramenta\b/,
     confidence: 0.88,
   },
   {
@@ -748,8 +751,59 @@ const RULES: IntentRule[] = [
     name: 'system_monitoring',
     patterns: [
       /\b(cpu|memoria ram|memoria|disco|hardware|recursos|servicos|containers|desempenho do (pc|computador)|saude do (pc|sistema))\b/,
+      /\b(saude|estado|desempenho|uso de (cpu|memoria|disco))\b.*\b(pc|computador|notebook|maquina|servidor|sistema)\b/,
+      /\b(pc|computador|notebook|maquina|servidor)\b.*\b(saude|estado|desempenho|memoria|cpu|disco)\b/,
     ],
     confidence: 0.82,
+  },
+  // ── Conectores: servidores MCP (Calmon como cliente) e Calmon Studio ───────
+  {
+    name: 'mcp_call_tool',
+    patterns: [
+      /^\/mcp\s+/i,
+      /\b(usar?|use|chamar?|chame|executar?|execute|invocar?|invoke)\b.*\b(ferramenta|tool)\b.*\bmcp\b/,
+      /\b(ferramenta|tool)\b.*\bmcp\b.*\b(executa|execute|chama|chame|usa|use)\b/,
+    ],
+    confidence: 0.92,
+  },
+  {
+    name: 'mcp_add_server',
+    patterns: [
+      /\b(adicionar?|adicione|cadastrar?|cadastre|registrar?|registre|conectar?|conecte)\b.*\bservidor\s+mcp\b/,
+    ],
+    confidence: 0.92,
+  },
+  {
+    name: 'mcp_approve',
+    patterns: [
+      /\b(aprova|aprovar|autoriza|autorizar|revoga|revogar|bloqueia|bloquear|libera|liberar)\b.*\b(servidor\s+mcp|mcp)\b/,
+    ],
+    confidence: 0.93,
+  },
+  {
+    name: 'mcp_list_tools',
+    patterns: [
+      /\b(ferramentas|tools|capacidades)\b.*\bmcp\b/,
+      /\bmcp\b.*\b(ferramentas|tools)\b/,
+      /^\/mcp$/i,
+    ],
+    confidence: 0.9,
+  },
+  {
+    name: 'mcp_status',
+    patterns: [
+      /\b(status|estado|saude|conexao|conectado|diagnostico|servidores)\b.*\bmcp\b/,
+      /\bmcp\b.*\b(status|estado|conexao|servidores|funcionando|conectado)\b/,
+    ],
+    confidence: 0.9,
+  },
+  {
+    name: 'studio_status',
+    patterns: [
+      /\b(status|estado|saude|conexao|conectado|funcionando)\b.*\b(calmon\s+)?studio\b/,
+      /\b(calmon\s+)?studio\b.*\b(status|estado|conexao|conectado|funcionando|comandos|modulos)\b/,
+    ],
+    confidence: 0.9,
   },
   {
     name: 'debug_assistant',

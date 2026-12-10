@@ -35,6 +35,7 @@ export const TABLE_SQL: Record<IntentTable, string> = {
   bookings: 'assistant_intent_bookings',
   messages_log: 'assistant_intent_messages_log',
   pending_actions: 'assistant_intent_pending_actions',
+  notifications: 'assistant_intent_notifications',
   undo_log: 'assistant_intent_undo_log',
 };
 

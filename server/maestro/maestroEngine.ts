@@ -813,6 +813,23 @@ export function evaluateQuickMathOrConversion(prompt: string): string | null {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
+  const pctMatch = /(\d+(?:[.,]\d+)?)\s*(?:%|por\s+cento)\s*(?:de|of)\s*(-?\d+(?:[.,]\d+)?)/i.exec(norm);
+  if (pctMatch) {
+    const pct = Number(pctMatch[1].replace(',', '.'));
+    const base = Number(pctMatch[2].replace(',', '.'));
+    const res = (pct / 100) * base;
+    if (Number.isFinite(res)) {
+      return `${pct}% de ${base} é ${Number.isInteger(res) ? res : Number(res.toFixed(2))}.`;
+    }
+  }
+  const sqrtMatch = /raiz\s+quadrada\s+de\s+(\d+(?:[.,]\d+)?)/i.exec(norm);
+  if (sqrtMatch) {
+    const val = Number(sqrtMatch[1].replace(',', '.'));
+    if (val >= 0) {
+      const res = Math.sqrt(val);
+      return `A raiz quadrada de ${val} é ${Number.isInteger(res) ? res : Number(res.toFixed(2))}.`;
+    }
+  }
   const kmMatch = /(\d+(?:[.,]\d+)?)\s*km\s*(?:em|para)\s*milhas?/i.exec(norm);
   if (kmMatch) {
     const km = Number(kmMatch[1].replace(',', '.'));

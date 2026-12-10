@@ -4,12 +4,15 @@ import { insertRow, listRows, newId, nowIso, updateRow } from './dbHelpers.ts';
 import {
   cleanTaskText,
   extractAfter,
+  extractDurationMinutes,
   extractNumber,
   extractQuoted,
+  extractRecipient,
   humanizeDate,
   normalizeIntentText,
   resolveDateTime,
 } from './parsing.ts';
+import { getOutboundChannelsReadiness, sendChannelOutboundReply } from '../../infra/channelsAndScheduler.ts';
 import {
   estimateRoute,
   geocodePlace,
@@ -341,10 +344,85 @@ export const compareProducts: IntentHandler = async (ctx: IntentContext): Promis
   return ok('Não consegui comparar agora. Informe os modelos e o critério mais importante (preço, bateria, etc.).');
 };
 
+function detectShareChannel(text: string): 'telegram' | 'whatsapp' | 'discord' | 'slack' {
+  const normalized = normalizeIntentText(text);
+  if (/\btelegram\b/.test(normalized)) return 'telegram';
+  if (/\bdiscord\b/.test(normalized)) return 'discord';
+  if (/\bslack\b/.test(normalized)) return 'slack';
+  return 'whatsapp';
+}
+
+export const shareLocation: IntentHandler = async (ctx: IntentContext): Promise<IntentResult> => {
+  const normalized = normalizeIntentText(ctx.prompt);
+  const point = await currentPoint(ctx);
+  if (!point) {
+    return ok('Não consegui obter sua localização agora. Salve um local com “salva casa como ...” ou tente novamente.');
+  }
+  const link = mapsLink(point);
+  const minutes = extractDurationMinutes(ctx.prompt);
+  const wantsEta = /\b(chegada|eta|previsao de chegada|quanto falta)\b/.test(normalized);
+  const body = wantsEta
+    ? `Estou a caminho de ${point.label}. Previsão de chegada em breve. Localização: ${link}`
+    : `Minha localização atual: ${point.label}. ${link}${minutes ? ` (compartilhada por ${minutes} min)` : ''}`;
+
+  const channel = detectShareChannel(ctx.prompt);
+  const rawRecipient = extractAfter(ctx.prompt, ['\\bpara\\b', '\\bvia\\b', '\\bno\\b', '\\bcom\\b'])?.trim();
+  const recipient =
+    extractRecipient(ctx.prompt) ||
+    (rawRecipient && normalizeIntentText(rawRecipient) !== normalizeIntentText(ctx.prompt)
+      ? rawRecipient
+      : '');
+  const readiness = getOutboundChannelsReadiness();
+  if (!readiness[channel].configured || !recipient) {
+    insertRow(ctx.db, 'messages_log', {
+      id: newId('msg'),
+      user_id: ctx.userId,
+      channel,
+      recipient: recipient || '(destinatário não informado)',
+      body,
+      status: 'pending_configuration',
+      detail: readiness[channel].configured
+        ? 'Destinatário não informado'
+        : `Configure ${readiness[channel].env_vars.join(', ')}`,
+      created_at: nowIso(),
+    });
+    const reason = !readiness[channel].configured
+      ? `o canal ${channel} não está configurado (defina ${readiness[channel].env_vars.join(', ')})`
+      : 'não identifiquei o destinatário';
+    return ok(
+      `Localização preparada, mas ${reason}. O conteúdo ficou registrado como rascunho para envio posterior.`,
+      { card: card('clima', 'Compartilhar localização', 'Localização', body, 'OpenStreetMap') }
+    );
+  }
+
+  const result = await sendChannelOutboundReply({
+    provider: channel,
+    externalChatId: recipient,
+    text: body,
+  });
+  insertRow(ctx.db, 'messages_log', {
+    id: newId('msg'),
+    user_id: ctx.userId,
+    channel,
+    recipient,
+    body,
+    status: result.status,
+    detail: result.detail,
+    created_at: nowIso(),
+  });
+  if (result.status === 'sent') {
+    return ok(`Localização compartilhada com ${recipient} via ${channel}.`, {
+      card: card('clima', 'Localização compartilhada', 'Localização', body, channel, { linkUrl: link }),
+    });
+  }
+  return ok(`Não consegui compartilhar agora: ${result.detail}`);
+};
+
 export const PLACES_HANDLERS: Record<string, IntentHandler> = {
   get_current_location: getCurrentLocation,
   save_place: savePlace,
   set_location_reminder: setLocationReminder,
+  share_location: shareLocation,
   check_distance_and_eta: checkDistanceAndEta,
   get_directions: getDirections,
   find_places: findPlaces,

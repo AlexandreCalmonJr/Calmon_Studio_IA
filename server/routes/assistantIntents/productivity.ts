@@ -236,11 +236,15 @@ export const manageTasks: IntentHandler = (ctx: IntentContext): IntentResult => 
   const title =
     extractQuoted(ctx.prompt) ||
     stripSchedule(
-      cleanTaskText(ctx.prompt).replace(
-        /\b(adicionar?|adiciona|criar?|cria|nova|novo|tarefa|para|de|no|na)\b/gi,
-        ' '
-      )
-    ).trim() ||
+      cleanTaskText(ctx.prompt)
+        .replace(/\b(na\s+)?(minha\s+)?lista(\s+de)?\s+tarefas?\b/gi, ' ')
+        .replace(
+          /\b(adicionar?|adiciona|criar?|cria|nova|novo|tarefas?|para|de|no|na)\b/gi,
+          ' '
+        )
+    )
+      .replace(/\s{2,}/g, ' ')
+      .trim() ||
     cleanTaskText(ctx.prompt);
   if (!title) return ok('Qual é a tarefa? Exemplo: “cria uma tarefa para revisar o relatório amanhã”.');
   const dueAt = resolveDateTime(ctx.prompt, { defaultHour: 18, defaultMinute: 0, forReminder: true });
@@ -392,6 +396,73 @@ export const manageMemory: IntentHandler = (ctx: IntentContext): IntentResult =>
   });
 };
 
+export const manageProjectTask: IntentHandler = (ctx: IntentContext): IntentResult => {
+  const normalized = normalizeIntentText(ctx.prompt);
+  const project =
+    extractAfter(ctx.prompt, ['\\bprojeto\\b', '\\bsprint\\b', '\\bbacklog\\b'])
+      .replace(/\b(tarefa|issue|status|prioridade|criar?|adicionar?|listar?|atualizar?|concluir?)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || 'Geral';
+  const wantsList = /\b(quais|listar?|status|pendentes|ver|mostrar?)\b/.test(normalized);
+  const wantsDone = /\b(concluir?|concluida|feita|finalizar?)\b/.test(normalized);
+
+  if (wantsList && !/\b(criar?|adicionar?)\b/.test(normalized)) {
+    const rows = listRows(ctx.db, 'tasks', ctx.userId, {
+      where: 'list_name LIKE ?',
+      params: [`%${project}%`],
+      orderBy: 'created_at DESC',
+      limit: 50,
+    });
+    if (rows.length === 0) return ok(`O projeto "${project}" não tem tarefas cadastradas.`);
+    const lines = renderTasks(rows);
+    return ok(`Projeto ${project}: ${lines.join('; ')}.`, {
+      card: card('observacoes', `Projeto ${project}`, 'Projetos', lines.join('\n'), 'Assistente pessoal'),
+    });
+  }
+
+  if (wantsDone) {
+    const title = stripSchedule(
+      cleanTaskText(ctx.prompt).replace(/\b(concluir?|concluida|feita|finalizar?|tarefa|do|no|projeto)\b/gi, ' ')
+    ).trim();
+    const rows = listRows(ctx.db, 'tasks', ctx.userId, {
+      where: 'list_name LIKE ? AND title LIKE ?',
+      params: [`%${project}%`, `%${title.slice(0, 40)}%`],
+      orderBy: 'created_at DESC',
+      limit: 1,
+    });
+    const target = rows[0] || listRows(ctx.db, 'tasks', ctx.userId, {
+      where: 'list_name LIKE ?',
+      params: [`%${project}%`],
+      orderBy: 'created_at DESC',
+      limit: 1,
+    })[0];
+    if (!target) return ok(`Não encontrei essa tarefa no projeto ${project}.`);
+    updateRow(ctx.db, 'tasks', ctx.userId, String(target.id), { status: 'done', updated_at: nowIso() });
+    return ok(`Tarefa "${target.title}" do projeto ${project} concluída.`);
+  }
+
+  const title =
+    extractQuoted(ctx.prompt) ||
+    stripSchedule(
+      cleanTaskText(ctx.prompt).replace(/\b(tarefa|issue|projeto|sprint|backlog|criar?|adicionar?|nova|novo|para|de|no|na)\b/gi, ' ')
+    ).trim() ||
+    'Nova tarefa';
+  const dueAt = resolveDateTime(ctx.prompt, { defaultHour: 18, defaultMinute: 0, forReminder: true });
+  insertRow(ctx.db, 'tasks', {
+    id: newId('task'),
+    user_id: ctx.userId,
+    title,
+    list_name: project,
+    status: 'pending',
+    priority: taskPriority(ctx.prompt),
+    due_at: dueAt,
+    created_at: nowIso(),
+    updated_at: nowIso(),
+  });
+  const reply = `Tarefa "${title}" adicionada ao projeto ${project}${dueAt ? ` para ${humanizeDate(dueAt)}` : ''}.`;
+  return ok(reply, { card: card('observacoes', `Projeto ${project}`, 'Projetos', reply, 'Assistente pessoal') });
+};
+
 export const PRODUCTIVITY_HANDLERS: Record<string, IntentHandler> = {
   create_reminder: createReminder,
   set_alarm: setAlarm,
@@ -401,4 +472,5 @@ export const PRODUCTIVITY_HANDLERS: Record<string, IntentHandler> = {
   take_note: takeNote,
   search_notes: searchNotes,
   manage_memory: manageMemory,
+  manage_project_task: manageProjectTask,
 };

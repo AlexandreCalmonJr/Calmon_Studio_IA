@@ -74,6 +74,7 @@ import { attachMetricsStore } from './server/control-plane/metricsStore.ts';
 import { attachSummaryStore } from './server/control-plane/memorySummarizer.ts';
 import { startProactivityScheduler } from './server/control-plane/proactivityScheduler.ts';
 import { handleLiveMessage } from './server/control-plane/liveTransport.ts';
+import { startAssistantNotificationScheduler } from './server/routes/assistantIntents/notifier.ts';
 
 export function buildApiRouter(options?: {
   store?: LocalSqliteBrainStore;
@@ -620,6 +621,16 @@ export async function startServer() {
           intervalMs: Number(process.env.PROACTIVITY_TICK_MS) || 60_000,
         });
 
+  // Scheduler de notificações do assistente pessoal
+  const stopAssistantNotificationScheduler =
+    process.env.NODE_ENV === 'test'
+      ? () => undefined
+      : startAssistantNotificationScheduler({
+          db: localStore!.getDatabaseHandle(),
+          intervalMs: Number(process.env.ASSISTANT_NOTIFICATION_INTERVAL_MS) || 60_000,
+          checkMarketAlerts: true,
+        });
+
   // Node + Python no mesmo comando: sobe o sidecar (ou reutiliza um já ativo).
   // Desative com CALMON_ENABLE_PYTHON_WORKER=0.
   const sidecarSupervisor =
@@ -649,6 +660,7 @@ export async function startServer() {
           retentionTimer = null;
         }
         stopProactivityScheduler();
+        stopAssistantNotificationScheduler();
         discoveryBeacon?.close();
         wss.close();
 

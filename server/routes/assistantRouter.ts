@@ -5,6 +5,7 @@ import { parseBody } from '../security/validateRequest.ts';
 import { handleAssistantCommand } from './assistantCommandHandler.ts';
 import { registerAssistantAutomationRoutes } from './assistantAutomationRoutes.ts';
 import { AssistantCommandSchema, AssistantGovernanceSchema, AssistantPinSchema, AssistantVolumeClampSchema, AssistantYoutubeSearchSchema } from '../security/routeSchemas.ts';
+import { listIntentNotifications, ackIntentNotification, ackAllIntentNotifications } from './assistantIntents/notifier.ts';
 import { ENRICHED_AGENT_PLAYBOOKS, buildExcelGenUiDashboard, shouldCronRuleFireNow } from '../maestro/maestroEngine.ts';
 import { OfflineBrainEngine, type AutonomyDialLevel, type PrivacyMode } from '../brain/offlineBrainEngine.ts';
 import { callHomeAssistantService, describeMetaAccountSupport, fetchGmailRecentMessages, fetchGoogleCalendarEvents, searchYouTubeVideos } from '../integrations/domainConnectors.ts';
@@ -558,6 +559,34 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     }
     const ok = verifyCalmonVaultPin(input.pin, row);
     res.json({ unlocked: ok });
+  });
+
+  // Fase 8: Gerenciamento de notificações do assistente pessoal
+  router.get('/assistant/notifications', requireAuth, (req: Request, res: Response) => {
+    const userId = String(getOwnerUserId(req) || 'admin');
+    const status = String(req.query.status || 'unread');
+    res.json({ notifications: listIntentNotifications(db, userId, { status, limit: 50 }) });
+  });
+
+  router.post('/assistant/notifications/ack', requireAuth, (req: Request, res: Response) => {
+    const userId = String(getOwnerUserId(req) || 'admin');
+    const { id } = (req.body || {}) as { id?: string };
+    if (!id) {
+      res.status(400).json({ detail: 'ID da notificação é obrigatório.' });
+      return;
+    }
+    const acked = ackIntentNotification(db, userId, id);
+    if (!acked) {
+      res.status(404).json({ detail: 'Notificação não encontrada.' });
+      return;
+    }
+    res.json({ acked: true });
+  });
+
+  router.post('/assistant/notifications/ack-all', requireAuth, (req: Request, res: Response) => {
+    const userId = String(getOwnerUserId(req) || 'admin');
+    const cleared = ackAllIntentNotifications(db, userId);
+    res.json({ cleared });
   });
 
   // Fase 7: Pareamento Mobile Companion (QR / código único sem login/senha)

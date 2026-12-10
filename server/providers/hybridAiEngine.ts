@@ -25,6 +25,7 @@ export type SessionThinkingOverride = 'AUTO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIG
 export interface HybridInferenceRequest {
   prompt: string;
   systemInstruction: string;
+  systemPromptExtra?: string;
   history?: ChatHistoryTurn[];
   attachments?: ValidatedMultimodalAttachment[];
   thinkingLevelOverride?: SessionThinkingOverride;
@@ -789,7 +790,8 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
     ? `\nREGRA DE FOCO ESTRITO ATIVADA: Você deve responder exclusivamente sobre o seu domínio (${req.strictTopic || req.agentName || 'sua especialidade'}). Se o pedido fugir totalmente do seu escopo, explique gentilmente qual é o seu foco e sugira chamar o assistente principal ${assistantName}.`
     : '';
 
-  const fullSystemPrompt = `${req.systemInstruction}\nVocê atua dentro do ecossistema ${assistantName} AI Hub como ${agentDisplay}. Responda em português do Brasil claro, objetivo, estruturado em Markdown limpo quando útil e sem expor detalhes técnicos internos desnecessários.${strictGuard}`;
+  const extraPrompt = req.systemPromptExtra || '';
+  const fullSystemPrompt = `${req.systemInstruction}\n${extraPrompt}\nVocê atua dentro do ecossistema ${assistantName} AI Hub como ${agentDisplay}. Responda em português do Brasil claro, objetivo, estruturado em Markdown limpo quando útil e sem expor detalhes técnicos internos desnecessários.${strictGuard}`;
 
   const policy = req.routingPolicy || 'auto_hybrid';
   const requested = (req.requestedModel || '').trim();

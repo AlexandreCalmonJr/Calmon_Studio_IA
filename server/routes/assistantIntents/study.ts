@@ -73,13 +73,28 @@ export const startFocusSession: IntentHandler = (ctx: IntentContext): IntentResu
     return ok('Sessão de foco pausada. Quando quiser, diga “retomar foco”.');
   }
   const minutes = extractDurationMinutes(ctx.prompt) || 25;
-  const topic = extractAfter(ctx.prompt, ['\\bsobre\\b', '\\bpara\\b', '\\bem\\b']) || 'estudo';
+  const hasTopicKeyword = /\b(sobre|para|focar em|estudar)\b/.test(normalized);
+  const topic = hasTopicKeyword
+    ? extractAfter(ctx.prompt, ['\\bsobre\\b', '\\bpara\\b', '\\bem\\b']).slice(0, 80)
+    : 'estudo';
+  insertRow(ctx.db, 'study_logs', {
+    id: newId('study'),
+    user_id: ctx.userId,
+    subject: topic,
+    topic: `Sessão de foco: ${topic}`,
+    minutes,
+    questions_solved: null,
+    notes: 'focus_session',
+    studied_on: new Date().toISOString().slice(0, 10),
+    created_at: nowIso(),
+  });
   const reply = `Sessão de foco de ${minutes} minuto(s) iniciada${topic ? ` para ${topic}` : ''}. Mantenha o celular longe.`;
   return ok(reply, {
     timerSeconds: minutes * 60,
     card: card('pomodoro', `Foco ${minutes} min`, 'Foco', reply, 'Assistente pessoal', {
       timerSeconds: minutes * 60,
     }),
+    data: { minutes, topic },
   });
 };
 

@@ -12,6 +12,10 @@ import {
   type LedRingStyle,
 } from '../../../services/assistant/hud/assistantHudEngine';
 import {
+  getStoredWeatherCity,
+  saveStoredWeatherCity,
+} from '../../../services/assistant/hud/assistantWeather';
+import {
   getVoiceAutoSpeakPref,
   getWakeWordEnabledPref,
   setVoiceAutoSpeakPref,
@@ -38,6 +42,8 @@ function writeBoolPref(key: string, value: boolean): void {
 export const AssistantSection: React.FC = () => {
   const { assistantName, setAssistantName, profile } = useAssistantIdentity();
   const [nameDraft, setNameDraft] = useState(assistantName);
+  const [cityDraft, setCityDraft] = useState(() => getStoredWeatherCity());
+  const [citySavedFeedback, setCitySavedFeedback] = useState(false);
   const [density, setDensity] = useState<'focus' | 'full'>(() => {
     try {
       return localStorage.getItem(getAccountStorageKey('calmon_hud_density')) === 'full' ? 'full' : 'focus';
@@ -67,6 +73,7 @@ export const AssistantSection: React.FC = () => {
       setMicPrivacyLocked(readBoolPref('calmon_mic_privacy_locked', false));
       setWakeWordEnabled(getWakeWordEnabledPref());
       setAutoSpeakEnabled(getVoiceAutoSpeakPref());
+      setCityDraft(getStoredWeatherCity());
     };
     window.addEventListener('calmon_hud_prefs_changed', sync);
     window.addEventListener('calmon_voice_prefs_changed', sync);
@@ -81,6 +88,12 @@ export const AssistantSection: React.FC = () => {
   const saveName = async () => {
     const clean = nameDraft.trim() || 'Calmon';
     await setAssistantName(clean);
+  };
+
+  const saveCity = () => {
+    saveStoredWeatherCity(cityDraft);
+    setCitySavedFeedback(true);
+    window.setTimeout(() => setCitySavedFeedback(false), 2000);
   };
 
   const saveDensity = (value: 'focus' | 'full') => {
@@ -118,6 +131,18 @@ export const AssistantSection: React.FC = () => {
           <input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} />
         </label>
         <Button onClick={() => void saveName()}>Salvar nome</Button>
+
+        <label>
+          <span>Cidade padrão (Clima)</span>
+          <input
+            value={cityDraft}
+            onChange={(e) => setCityDraft(e.target.value)}
+            placeholder="Ex.: Serpins, Coimbra, São Paulo (vazio = GPS)"
+          />
+        </label>
+        <Button onClick={saveCity}>
+          {citySavedFeedback ? 'Cidade salva' : 'Salvar cidade'}
+        </Button>
 
         <label>
           <span>Densidade do HUD</span>

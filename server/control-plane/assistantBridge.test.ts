@@ -128,6 +128,38 @@ test('sem contexto explícito a ponte aplica menor privilégio', async () => {
   assert.match(outcome.reply || '', /permissão|somente leitura/i);
 });
 
+test('só navegação: "abre o Design Studio" chega ao Control Plane', async () => {
+  resetControlPlaneState();
+  resetPendingIntents();
+  resetIdempotency();
+  controlPlaneState.navigation = { active_module: null, history: [], updated_at: nowIso() };
+
+  const outcome = await tryHandleAssistantControlCommand({
+    req,
+    prompt: 'Abre o Design Studio',
+    ctx: ctx({ sessionId: 's-nav-only' }),
+    sessionId: 's-nav-only',
+    onlyStudioNavigation: true,
+  });
+  assert.equal(outcome.handled, true);
+  assert.equal(outcome.commandId, 'nav.open');
+  assert.equal(outcome.status, 'executed');
+  assert.equal(controlPlaneState.navigation.active_module, 'design');
+});
+
+test('só navegação: abrir app do desktop não é sequestrado pelo Studio', async () => {
+  resetPendingIntents();
+  resetIdempotency();
+  const outcome = await tryHandleAssistantControlCommand({
+    req,
+    prompt: 'Abre o Spotify',
+    ctx: ctx({ sessionId: 's-nav-app' }),
+    sessionId: 's-nav-app',
+    onlyStudioNavigation: true,
+  });
+  assert.equal(outcome.handled, false);
+});
+
 test('negação explica o motivo em linguagem amigável', async () => {
   resetPendingIntents();
   resetIdempotency();
