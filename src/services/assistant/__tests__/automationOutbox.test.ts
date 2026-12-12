@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ackAutomationOutbox,
+  drainAutomationOutbox,
+  isDesktopBridgeAvailable,
   isValidOutboxPayload,
   listAutomationOutbox,
 } from '../automation/automationOutbox.ts';
@@ -27,4 +29,13 @@ test('ackAutomationOutbox rejeita ids inválidos sem chamar a rede', async () =>
 
 test('listAutomationOutbox devolve lista vazia quando a rede falha', async () => {
   assert.deepEqual(await listAutomationOutbox(), []);
+});
+
+test('sem bridge desktop: outbox não executa nada e avisa que o desktop falta', async () => {
+  assert.equal(isDesktopBridgeAvailable(), false);
+  assert.deepEqual(await drainAutomationOutbox(), {
+    executed: 0,
+    failed: 0,
+    desktopUnavailable: true,
+  });
 });

@@ -126,12 +126,8 @@ export const getAgentLabel = (role: string): string => {
 
 export const MODEL_LABELS: Record<string, string> = {
   auto: 'Automático (Agente)',
-  auto_hybrid: 'Híbrido (Local + Gemini)',
-  'gemini-4-hydrogen': 'Gemini 4 Hydrogen (Online)',
-  'gemini-3.1-flash-lite': 'Gemini 3.1 Flash Lite (Online)',
-  'gemini-4-neon': 'Gemini 4 Neon (Online)',
-  'gemini-4-carbon': 'Gemini 4 Carbon (Online)',
-  'gemini-4-argon': 'Gemini 4 Argon (Online)',
+  auto_hybrid: 'Híbrido (Local + Online)',
+  'nvidia/nemotron-3.5-lightning-30b-a3b': 'NVIDIA Nemotron 3.5 Lightning (Online)',
 };
 
 export const getModelLabel = (model?: string | null): string => {

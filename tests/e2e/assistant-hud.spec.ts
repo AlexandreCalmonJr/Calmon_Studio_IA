@@ -34,6 +34,12 @@ test('HUD do Modo Assistente: conversas, comando e troca para Studio', async ({
   await page.locator('.calmon-hud-onboarding-backdrop').waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
 
   await expect(page.getByRole('region', { name: /Modo Assistente/i })).toBeVisible();
+
+  // O HUD abre em modo foco; a telemetria (inclui o selo do Cérebro) só aparece
+  // na densidade completa.
+  const expand = page.getByRole('button', { name: /Mais/i });
+  if (await expand.isVisible().catch(() => false)) await expand.click();
+
   await expect(page.getByText('Cérebro: Sincronizado')).toBeVisible();
   await expect(page.getByText('AÇÕES RÁPIDAS')).toBeVisible();
 

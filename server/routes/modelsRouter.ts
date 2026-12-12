@@ -62,7 +62,10 @@ import {
   testGeminiServerConnection,
   validateProviderBaseUrl,
 } from '../providers/providerEngine.ts';
-import { NotebookHardwareProfile } from '../../src/services/providers/hardwareAdvisor.ts';
+import {
+  NotebookHardwareProfile,
+  normalizeOllamaProfileUrl,
+} from '../../src/services/providers/hardwareAdvisor.ts';
 import { buildModelsInventoryPayload } from '../services/modelsInventoryService.ts';
 import { setKeyDailyTokenLimit } from '../state/tokenQuotaManager.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
@@ -114,7 +117,7 @@ export function createModelsRouter(deps: ModelsRouterDeps): Router {
         ram_gb: Math.max(4, Math.min(256, Number(incomingProfile.ram_gb) || 16)),
         gpu_name: String(incomingProfile.gpu_name || 'GPU Integrada').trim(),
         vram_gb: Math.max(0, Math.min(96, Number(incomingProfile.vram_gb) || 0)),
-        ollama_url: String(incomingProfile.ollama_url || 'http://127.0.0.1:11434').trim(),
+        ollama_url: normalizeOllamaProfileUrl(incomingProfile.ollama_url),
         is_active: true,
       };
       const existingIdx = serverState.hardwareProfiles.findIndex((p) => p.id === id);

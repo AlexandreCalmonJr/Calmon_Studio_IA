@@ -21,8 +21,7 @@ interface ArenaModelOption {
 }
 
 const DEFAULT_ARENA_OPTIONS: ArenaModelOption[] = [
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Online · Raciocínio + Web)', mode: 'ONLINE' },
-  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (Online · Ultra-rápido)', mode: 'ONLINE' },
+  { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'NVIDIA Nemotron 3.5 Lightning (Online)', mode: 'ONLINE' },
   { id: 'qwen2.5-coder:7b', label: 'Qwen 2.5 Coder 7B (Ollama Local)', mode: 'LOCAL' },
   { id: 'qwen2.5:7b', label: 'Qwen 2.5 7B (Ollama Local)', mode: 'LOCAL' },
   { id: 'llama3.2:3b', label: 'Llama 3.2 3B (Ollama Local Leve)', mode: 'LOCAL' },
@@ -48,8 +47,8 @@ export const ModelArenaPanel: React.FC<ModelArenaPanelProps> = ({ installedLocal
   const [prompt, setPrompt] = useState(
     'Resuma em 3 tópicos práticos como proteger um notebook pessoal contra golpes de phishing no dia a dia.'
   );
-  const [modelA, setModelA] = useState('gemini-4-hydrogen');
-  const [modelB, setModelB] = useState('gemini-3.1-flash-lite');
+  const [modelA, setModelA] = useState('nvidia/nemotron-3.5-lightning-30b-a3b');
+  const [modelB, setModelB] = useState('llama3.2:3b');
   const [enableWebSearch, setEnableWebSearch] = useState(false);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<{ left: ArenaSideResult; right: ArenaSideResult } | null>(null);

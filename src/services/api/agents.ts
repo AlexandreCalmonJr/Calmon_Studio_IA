@@ -180,6 +180,152 @@ export async function runAgentPlayground(
   return res.json();
 }
 
+// --- Pacote do agente (SOUL/MEMORY/SKILL.md + referências) ---
+
+export interface AgentPackageReferenceSummary {
+  path: string;
+  title: string;
+  when_to_load: string;
+  size_bytes: number;
+  content_hash: string;
+  updated_at: string;
+}
+
+export interface AgentReferenceContent extends AgentPackageReferenceSummary {
+  content_markdown: string;
+}
+
+export interface AgentPackageReadiness {
+  completenessPct: number;
+  hasSoul: boolean;
+  hasMemory: boolean;
+  hasSkill: boolean;
+  referencesCount: number;
+  blueprintVersion: number;
+  outdated: boolean;
+  customized: boolean;
+}
+
+export interface AgentPackage {
+  agent: { role: string; proper_name: string; name: string };
+  soul_markdown: string;
+  memory_markdown: string;
+  skill_markdown: string;
+  references: AgentPackageReferenceSummary[];
+  readiness: AgentPackageReadiness;
+  blueprint: { id: string; version: number; appliedVersion: number } | null;
+}
+
+export interface AgentPackagePatch {
+  soul_markdown?: string;
+  memory_markdown?: string;
+  skill_markdown?: string;
+  change_summary?: string;
+}
+
+export type AgentPackageSection = 'soul' | 'memory' | 'skill' | 'references';
+
+/** Conflito de restauração (409): o pacote tem edições locais. */
+export class AgentPackageConflictError extends Error {
+  public readonly customizedSections: AgentPackageSection[];
+
+  constructor(message: string, customizedSections: AgentPackageSection[]) {
+    super(message);
+    this.name = 'AgentPackageConflictError';
+    this.customizedSections = customizedSections;
+  }
+}
+
+async function readErrorDetail(res: Response, fallback: string): Promise<string> {
+  const body = await res.json().catch(() => null);
+  return String((body as { detail?: string } | null)?.detail || fallback);
+}
+
+export async function fetchAgentPackage(role: string): Promise<AgentPackage> {
+  const res = await apiFetch(`${API_BASE}/agents/${encodeURIComponent(role)}/package`);
+  return handleApiResponse<AgentPackage>(res, 'Falha ao carregar o pacote do especialista.');
+}
+
+export async function saveAgentPackage(role: string, patch: AgentPackagePatch): Promise<AgentPackage> {
+  const res = await apiFetch(`${API_BASE}/agents/${encodeURIComponent(role)}/package`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return handleApiResponse<AgentPackage>(res, 'Falha ao salvar o pacote do especialista.');
+}
+
+export async function restoreAgentPackage(
+  role: string,
+  options: { sections?: AgentPackageSection[]; force?: boolean } = {}
+): Promise<AgentPackage> {
+  const res = await apiFetch(`${API_BASE}/agents/${encodeURIComponent(role)}/package/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true, sections: options.sections, force: options.force }),
+  });
+  if (res.status === 409) {
+    const body = (await res.json().catch(() => null)) as {
+      detail?: string;
+      customized_sections?: AgentPackageSection[];
+    } | null;
+    throw new AgentPackageConflictError(
+      body?.detail || 'O pacote tem edições locais.',
+      body?.customized_sections || []
+    );
+  }
+  return handleApiResponse<AgentPackage>(res, 'Falha ao restaurar o blueprint do especialista.');
+}
+
+export async function fetchAgentReference(role: string, refPath: string): Promise<AgentReferenceContent> {
+  const res = await apiFetch(
+    `${API_BASE}/agents/${encodeURIComponent(role)}/references/${encodeURIComponent(refPath)}`
+  );
+  return handleApiResponse<AgentReferenceContent>(res, 'Falha ao carregar a referência.');
+}
+
+export async function saveAgentReference(
+  role: string,
+  refPath: string,
+  input: { content_markdown: string; title?: string; when_to_load?: string; create_only?: boolean }
+): Promise<AgentPackageReferenceSummary> {
+  const res = await apiFetch(
+    `${API_BASE}/agents/${encodeURIComponent(role)}/references/${encodeURIComponent(refPath)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }
+  );
+  return handleApiResponse<AgentPackageReferenceSummary>(res, 'Falha ao salvar a referência.');
+}
+
+export async function deleteAgentReference(role: string, refPath: string): Promise<{ deleted: boolean }> {
+  const res = await apiFetch(
+    `${API_BASE}/agents/${encodeURIComponent(role)}/references/${encodeURIComponent(refPath)}`,
+    { method: 'DELETE' }
+  );
+  return handleApiResponse<{ deleted: boolean }>(res, 'Falha ao remover a referência.');
+}
+
+/** Baixa o pacote `.zip` do agente com manifesto e hashes. */
+export async function exportAgentPackage(role: string): Promise<Blob> {
+  const res = await apiFetch(`${API_BASE}/agents/${encodeURIComponent(role)}/package/export`);
+  if (!res.ok) throw new Error(await readErrorDetail(res, 'Falha ao exportar o pacote.'));
+  return res.blob();
+}
+
+/** Importa um pacote `.zip` e devolve o pacote aplicado. */
+export async function importAgentPackage(role: string, file: Blob): Promise<AgentPackage> {
+  const res = await apiFetch(`${API_BASE}/agents/${encodeURIComponent(role)}/package/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip' },
+    body: file,
+  });
+  if (!res.ok) throw new Error(await readErrorDetail(res, 'Falha ao importar o pacote.'));
+  return res.json();
+}
+
 export async function fetchTools(): Promise<any[]> {
   const res = await apiFetch(`${API_BASE}/tools`);
   return handleApiResponse<any[]>(res, 'Falha ao carregar ferramentas disponíveis.');

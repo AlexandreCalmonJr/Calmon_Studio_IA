@@ -773,7 +773,14 @@ CREATE TABLE IF NOT EXISTS skills (
   description TEXT NOT NULL DEFAULT '',
   instructions TEXT NOT NULL DEFAULT '',
   is_approved INTEGER NOT NULL DEFAULT 1,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  slug TEXT,
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  when_to_use TEXT NOT NULL DEFAULT '',
+  keywords_json TEXT NOT NULL DEFAULT '[]',
+  body_markdown TEXT NOT NULL DEFAULT '',
+  content_hash TEXT,
+  blueprint_version INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS agent_skills (
@@ -781,6 +788,23 @@ CREATE TABLE IF NOT EXISTS agent_skills (
   skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
   linked_at TEXT NOT NULL,
   PRIMARY KEY (agent_role, skill_id)
+);
+
+CREATE TABLE IF NOT EXISTS agent_references (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL,
+  agent_role TEXT NOT NULL,
+  skill_slug TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  when_to_load TEXT NOT NULL DEFAULT '',
+  content_markdown TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  origin TEXT NOT NULL DEFAULT 'blueprint',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (owner_user_id, agent_role, path)
 );
 
 CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -971,6 +995,11 @@ CREATE TABLE IF NOT EXISTS agent_cores (
   allowed_mcp_servers_json TEXT NOT NULL DEFAULT '["mcp_local_workspace"]',
   soul_markdown TEXT NOT NULL DEFAULT '',
   memory_markdown TEXT NOT NULL DEFAULT '',
+  skill_markdown TEXT NOT NULL DEFAULT '',
+  blueprint_id TEXT,
+  blueprint_version INTEGER NOT NULL DEFAULT 0,
+  package_hash TEXT,
+  customized_at TEXT,
   cron_schedule TEXT,
   pack_id TEXT,
   status TEXT NOT NULL DEFAULT 'active',
@@ -1036,6 +1065,8 @@ CREATE INDEX IF NOT EXISTS idx_mcp_tool_logs_created ON mcp_tool_logs(created_at
 CREATE INDEX IF NOT EXISTS idx_provider_vault_owner ON provider_vault_keys(owner_user_id, provider);
 CREATE INDEX IF NOT EXISTS idx_installed_packs_owner ON installed_packs(owner_user_id, is_installed);
 CREATE INDEX IF NOT EXISTS idx_agent_cores_owner ON agent_cores(owner_user_id, pack_id);
+CREATE INDEX IF NOT EXISTS idx_agent_references_role ON agent_references(owner_user_id, agent_role, path);
+CREATE INDEX IF NOT EXISTS idx_agent_references_skill ON agent_references(owner_user_id, agent_role, skill_slug);
 CREATE INDEX IF NOT EXISTS idx_custom_packs_updated ON custom_packs(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_app_tasks_created ON app_tasks(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_coding_messages_session ON coding_session_messages(session_id, id ASC);
@@ -1051,6 +1082,7 @@ export const CORE_SQLITE_TABLES = [
   'agents',
   'skills',
   'agent_skills',
+  'agent_references',
   'chat_sessions',
   'chat_messages',
   'knowledge_documents',

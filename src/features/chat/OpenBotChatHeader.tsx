@@ -48,8 +48,7 @@ interface OpenBotChatHeaderProps {
 }
 
 const FALLBACK_MODELS: ChatModelOption[] = [
-  { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen', provider: 'Gemini Online', badge: 'Online + Web' },
-  { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite', provider: 'Gemini Online', badge: 'Rápido' },
+  { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'nvidia/nemotron-3.5-lightning-30b-a3b', provider: 'NVIDIA Online', badge: 'Online' },
   { id: 'qwen2.5-coder:7b', label: 'qwen2.5-coder:7b', provider: 'Local Ollama', badge: 'Local Código' },
   { id: 'qwen2.5:7b', label: 'qwen2.5:7b', provider: 'Local Ollama', badge: 'Local Geral' },
   { id: 'llama3.2:3b', label: 'llama3.2:3b', provider: 'Local Ollama', badge: 'Local Leve' },

@@ -80,6 +80,11 @@ import {
   type LedRingStyle,
   type MultimodalHudCard,
 } from '../../../services/assistant/hud/assistantHudEngine';
+import {
+  ASSISTANT_PIN_MAX,
+  ASSISTANT_PIN_MESSAGE,
+  ASSISTANT_PIN_MIN,
+} from '../../../shared/assistant/limits';
 import { fetchNotebookFolders, type NotebookFolder } from '../../../services/api/notebooks';
 import { fetchAgents, runAgentPlayground } from '../../../services/api/agents';
 import { findIntent } from '../../../services/assistant/intents/intentCatalog';
@@ -111,8 +116,28 @@ import {
   storeAssistantSessionId,
   type AssistantSessionSummary,
 } from '../../../services/assistant/sessions/assistantSessions';
-import { drainAutomationOutbox } from '../../../services/assistant/automation/automationOutbox';
+import { LiveSessionClient } from '../../../services/assistant/voice/liveSessionClient';
+import { LocalVoiceCapture } from '../../../services/assistant/voice/localVoiceCapture';
+import { detectLiveVoiceCapability } from '../../../services/assistant/voice/liveCapability';
+import {
+  startLiveVoiceFlow,
+  type LiveVoiceCaptureLike,
+} from '../../../services/assistant/voice/liveVoiceFlow';
+import {
+  createBargeInController,
+  type BargeInController,
+} from '../../../services/assistant/voice/bargeInController';
+import {
+  DESKTOP_ONLY_MESSAGE,
+  DESKTOP_PENDING_MESSAGE,
+  drainAutomationOutbox,
+  getCalmonDesktopBridge,
+} from '../../../services/assistant/automation/automationOutbox';
 import { Button } from '../../../components/ui';
+
+/** F6-A: aviso quando o provedor ativo não executa ferramentas do Studio. */
+const TOOLS_UNAVAILABLE_MESSAGE =
+  'Este provedor não executa ferramentas do Studio. Nada foi executado.';
 import {
   enqueueOfflinePrompt,
   flushOfflineQueue as flushOfflineQueueService,
@@ -172,6 +197,14 @@ export interface MaestroHudResponse {
     confidence?: number;
     capabilityId?: string;
     undoId?: string;
+  };
+  /** F6-A: diz se o provedor ativo executou ferramentas neste turno. */
+  llm?: {
+    provider?: string;
+    model?: string;
+    latencyMs?: number;
+    toolsUnavailable?: boolean;
+    toolsUnavailableReason?: 'provider_not_tool_capable' | 'tools_disabled_by_flag';
   };
   timerSeconds?: number;
   routineTargetTab?: string;
@@ -387,6 +420,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const [pinStatusMsg, setPinStatusMsg] = useState<string | null>(null);
   const pinDialogRef = useRef<HTMLFormElement>(null);
   const onboardingDialogRef = useRef<HTMLDivElement>(null);
+  // Evita repetir o aviso “aguardando app desktop” a cada ciclo de drain.
+  const desktopPendingNotified = useRef(false);
 
   useFocusTrap({
     isOpen: showPinSetup || pinVaultLocked,
@@ -437,6 +472,13 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const playbackAudioRef = useRef<HTMLAudioElement | null>(null);
   const speechSessionRef = useRef<number>(0);
   const recognitionRef = useRef<{ stop?: () => void } | null>(null);
+  // F3 — transporte de voz ativo e recursos do modo Live.
+  const [voiceTransport, setVoiceTransport] = useState<'live' | 'webspeech'>('webspeech');
+  const liveClientRef = useRef<LiveSessionClient | null>(null);
+  const liveCaptureRef = useRef<LiveVoiceCaptureLike | null>(null);
+  // F3/PR10 — barge-in: monitora a fala do usuário enquanto o TTS toca.
+  const bargeInControllerRef = useRef<BargeInController | null>(null);
+  const resumeListeningRef = useRef<(() => void) | null>(null);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
   const offlineFlushRef = useRef(false);
 
@@ -520,10 +562,23 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     let cancelled = false;
     const drain = async () => {
       const result = await drainAutomationOutbox();
-      if (cancelled || result.executed === 0) return;
-      setLiveAssistantCaption(
-        `Automação executada no dispositivo (${result.executed} ação(ões)).`
-      );
+      if (cancelled) return;
+      if (result.executed > 0) {
+        desktopPendingNotified.current = false;
+        setLiveAssistantCaption(
+          `Automação executada no dispositivo (${result.executed} ação(ões)).`
+        );
+        return;
+      }
+      if (result.desktopUnavailable && !desktopPendingNotified.current) {
+        desktopPendingNotified.current = true;
+        console.info(
+          JSON.stringify({ event: 'assistant.desktop_unavailable', reason: 'outbox_pending' })
+        );
+        setLiveAssistantCaption(
+          'Há ações aguardando o app desktop para serem executadas.'
+        );
+      }
     };
     void drain();
     const interval = window.setInterval(() => void drain(), 60_000);
@@ -590,6 +645,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
   const stopSpeaking = useCallback(() => {
     speechSessionRef.current += 1;
+    if (bargeInControllerRef.current) {
+      bargeInControllerRef.current.stop();
+      bargeInControllerRef.current = null;
+    }
     if (playbackAudioRef.current) {
       playbackAudioRef.current.pause();
       playbackAudioRef.current.src = '';
@@ -601,6 +660,26 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     setIsSpeakingAudio(false);
     setVoiceState((prev) => (prev === 'speaking' ? 'ready' : prev));
   }, [applyAudioDucking]);
+
+  // F3/PR10 — liga o monitor de barge-in somente durante a fala do assistente.
+  const startBargeInMonitor = useCallback(() => {
+    if (!detectLiveVoiceCapability().available) return;
+    if (bargeInControllerRef.current?.isActive) return;
+    const controller = createBargeInController({
+      stopAudio: () => stopSpeaking(),
+      notifyLive: () => {
+        const client = liveClientRef.current;
+        if (client?.connected) void client.bargeIn();
+      },
+      resumeListening: () => resumeListeningRef.current?.(),
+    });
+    bargeInControllerRef.current = controller;
+    void controller.start().then((started) => {
+      if (!started && bargeInControllerRef.current === controller) {
+        bargeInControllerRef.current = null;
+      }
+    });
+  }, [stopSpeaking]);
 
   const speakHudText = useCallback(
     async (text: string) => {
@@ -635,6 +714,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         setIsSpeakingAudio(true);
         setVoiceState('speaking');
         setCoreState('SPEAKING');
+        startBargeInMonitor();
 
         for (const sentence of sentences) {
           if (speechSessionRef.current !== sessionId) return;
@@ -679,12 +759,20 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         if (speechSessionRef.current === sessionId) {
           applyAudioDucking(false);
           setIsSpeakingAudio(false);
+          if (bargeInControllerRef.current) {
+            bargeInControllerRef.current.stop();
+            bargeInControllerRef.current = null;
+          }
           setVoiceState(isBrowserSpeechAvailable() ? (usedFallback ? 'fallback' : 'ready') : 'error');
           setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
         }
       } catch {
         applyAudioDucking(false);
         setIsSpeakingAudio(false);
+        if (bargeInControllerRef.current) {
+          bargeInControllerRef.current.stop();
+          bargeInControllerRef.current = null;
+        }
         if (speechSessionRef.current === sessionId) {
           await speakWithBrowserSynthesis(text.slice(0, 800), { rate: 1 });
           setVoiceState(isBrowserSpeechAvailable() ? 'fallback' : 'error');
@@ -692,7 +780,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         }
       }
     },
-    [applyAudioDucking, isOnline, muted, stopSpeaking]
+    [applyAudioDucking, isOnline, muted, startBargeInMonitor, stopSpeaking]
   );
 
   useEffect(() => {
@@ -841,6 +929,12 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   }, [cardStage, speakHudText]);
 
   const stopAudioMonitor = useCallback(() => {
+    if (liveCaptureRef.current) {
+      try {
+        liveCaptureRef.current.cancel();
+      } catch {}
+      liveCaptureRef.current = null;
+    }
     if (audioRafRef.current) {
       cancelAnimationFrame(audioRafRef.current);
       audioRafRef.current = 0;
@@ -862,6 +956,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       audioCtxRef.current = null;
     }
     setAudioLevel(0);
+    setVoiceTransport('webspeech');
     setMicActive(false);
   }, []);
 
@@ -876,6 +971,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     return () => {
       stopAudioMonitor();
       stopSpeaking();
+      liveClientRef.current?.dispose();
+      liveClientRef.current = null;
+      bargeInControllerRef.current?.stop();
+      bargeInControllerRef.current = null;
     };
   }, [stopAudioMonitor, stopSpeaking]);
 
@@ -1116,8 +1215,39 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
       const agentMatch = lower.match(/\b(?:agente|especialista)\s+([a-z0-9_-]+)/);
       if (agentMatch) {
-        const role = agentMatch[1];
-        const task = text.replace(new RegExp(`(?:agente|especialista)\\s+${role}`, 'i'), '').trim();
+        const originalRole = agentMatch[1];
+        let role = originalRole;
+        try {
+          const availableAgents = await fetchAgents();
+          const matched = availableAgents.find(
+            (agent) =>
+              agent.role.toLowerCase() === role.toLowerCase() ||
+              (agent.name || '').toLowerCase() === role.toLowerCase() ||
+              (agent.handle || '').toLowerCase() === role.toLowerCase() ||
+              (agent.proper_name || '').toLowerCase() === role.toLowerCase()
+          );
+          if (!matched) {
+            const names = availableAgents.map((agent) => agent.proper_name || agent.name || agent.role).filter(Boolean);
+            const spoken =
+              names.length > 0
+                ? `Agente ${role} não encontrado. Agentes disponíveis: ${names.join(', ')}.`
+                : 'Nenhum agente disponível no momento.';
+            setCoreState('SPEAKING');
+            setLiveAssistantCaption(spoken);
+            void speakHudText(spoken);
+            setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+            return;
+          }
+          role = matched.role;
+        } catch {
+          const spoken = 'Não consegui carregar seus agentes agora.';
+          setCoreState('ERROR');
+          setLiveAssistantCaption(spoken);
+          void speakHudText(spoken);
+          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+          return;
+        }
+        const task = text.replace(new RegExp(`(?:agente|especialista)\\s+${originalRole}`, 'i'), '').trim();
         if (!task) {
           const spoken = `Qual tarefa você quer executar com o agente ${role}?`;
           setCoreState('SPEAKING');
@@ -1146,7 +1276,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
         setActiveSpecialist({ label: role, reversible: true });
         setCoreState('EXECUTING');
-        setLiveAssistantCaption(`Chamando o agente ${role}... (status: executando)`);
+        setLiveAssistantCaption(`Maestro delegando para ${role}... (status: executando)`);
         try {
           if (onSendToMaestro) {
             const result = await onSendToMaestro(
@@ -1518,19 +1648,36 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               setCoreState('WAITING_APPROVAL');
             } else {
               if (result.electronAction) {
-                const bridge = (window as unknown as {
-                  calmonDesktop?: {
-                    openAllowedApp?: (t: string) => Promise<unknown>;
-                    setSystemVolume?: (d: string) => Promise<unknown>;
-                    sendMediaKey?: (k: string) => Promise<unknown>;
-                  };
-                }).calmonDesktop;
+                const bridge = getCalmonDesktopBridge();
+                if (!bridge) {
+                  // Navegador puro: não finge execução; avisa e marca o cartão.
+                  console.info(
+                    JSON.stringify({
+                      event: 'assistant.desktop_unavailable',
+                      reason: 'direct_action',
+                      action: result.electronAction.type,
+                    })
+                  );
+                  setLiveAssistantCaption(DESKTOP_ONLY_MESSAGE);
+                  void speakHudText(DESKTOP_ONLY_MESSAGE);
+                  if (result.card) {
+                    setCardStage((prev) =>
+                      stageCardToCenter(prev, {
+                        ...result.card!,
+                        badge: 'Somente desktop',
+                        summary: `${result.card!.summary}\n${DESKTOP_ONLY_MESSAGE}`.trim(),
+                      })
+                    );
+                  }
+                  setCoreState('IDLE');
+                  return;
+                }
                 if (result.electronAction.type === 'openApp' && result.electronAction.target) {
-                  void bridge?.openAllowedApp?.(result.electronAction.target);
+                  void bridge.openAllowedApp?.(result.electronAction.target);
                 } else if (result.electronAction.type === 'volume' && result.electronAction.direction) {
-                  void bridge?.setSystemVolume?.(result.electronAction.direction);
+                  void bridge.setSystemVolume?.(result.electronAction.direction);
                 } else if (result.electronAction.type === 'mediaKey' && result.electronAction.key) {
-                  void bridge?.sendMediaKey?.(result.electronAction.key);
+                  void bridge.sendMediaKey?.(result.electronAction.key);
                 }
               }
               setCoreState('SPEAKING');
@@ -1548,8 +1695,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 : '') ||
               '';
             if (spokenSummary) {
-              setLiveAssistantCaption(spokenSummary);
-              void speakHudText(spokenSummary);
+              // F6-A: o provedor ativo pode não executar ferramentas do Studio.
+              const toolsNote = result.llm?.toolsUnavailable ? TOOLS_UNAVAILABLE_MESSAGE : '';
+              setLiveAssistantCaption(toolsNote ? `${spokenSummary}\n${toolsNote}` : spokenSummary);
+              void speakHudText(toolsNote ? `${spokenSummary} ${toolsNote}` : spokenSummary);
             }
             return;
           }
@@ -1591,13 +1740,78 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       return;
     }
     if (micActive) {
-      stopAudioMonitor();
+      if (liveCaptureRef.current) {
+        // Encerra o turno Live; a transcrição chega em `onTranscript`.
+        setLiveAssistantCaption('Transcrevendo seu pedido...');
+        const capture = liveCaptureRef.current;
+        liveCaptureRef.current = null;
+        capture.stop();
+      } else {
+        stopAudioMonitor();
+      }
       setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
       return;
     }
 
     stopSpeaking();
     playHudChime('activation', muted);
+
+    // F3 — tenta o transporte Live antes do Web Speech. Qualquer falha cai no
+    // caminho atual, sem mudar a experiência do usuário.
+    const liveFlow = await startLiveVoiceFlow(
+      {
+        capabilityCheck: detectLiveVoiceCapability,
+        getClient: () => {
+          const client = liveClientRef.current ?? new LiveSessionClient({});
+          liveClientRef.current = client;
+          return client;
+        },
+        createCapture: (client, handlers) =>
+          new LocalVoiceCapture({
+            live: client,
+            vadPauseMs: 1200,
+            onTranscript: (result) => handlers.onTranscript(String(result.transcript || '')),
+            onFallback: handlers.onFallback,
+            onError: handlers.onError,
+            onListeningChange: handlers.onListeningChange,
+          }),
+      },
+      {
+        onTranscript: (rawTranscript) => {
+          const transcript = rawTranscript.trim();
+          liveCaptureRef.current = null;
+          stopAudioMonitor();
+          if (!transcript) return;
+          setLiveUserTranscript(transcript);
+          void runDemoOrLivePrompt(transcript);
+        },
+        onFallback: () => {
+          liveCaptureRef.current = null;
+          stopAudioMonitor();
+          setLiveAssistantCaption(
+            'Voz Live indisponível neste navegador. Usando o modo padrão.'
+          );
+        },
+        onError: (message) => {
+          console.warn(
+            JSON.stringify({ event: 'assistant.live_capture_error', reason: message.slice(0, 180) })
+          );
+          liveCaptureRef.current = null;
+          stopAudioMonitor();
+        },
+        onListeningChange: (listening) => {
+          if (!listening) setMicActive(false);
+        },
+      }
+    );
+    if (liveFlow.status === 'started' && liveFlow.capture) {
+      liveCaptureRef.current = liveFlow.capture;
+      setVoiceTransport('live');
+      setMicActive(true);
+      setCoreState('LISTENING');
+      setLiveUserTranscript('Ouvindo sua voz (Live)...');
+      return;
+    }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -1676,6 +1890,18 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       setLiveAssistantCaption('Não foi possível acessar o microfone. Verifique as permissões.');
     }
   }, [isOnline, micActive, muted, runDemoOrLivePrompt, stopAudioMonitor, stopSpeaking]);
+
+  // F3/PR10 — depois do barge-in, reabre o microfone e volta a ouvir.
+  useEffect(() => {
+    resumeListeningRef.current = () => {
+      if (micActive || micPrivacyLocked) return;
+      setLiveAssistantCaption('Pode falar — interrompi a resposta.');
+      void toggleMic();
+    };
+    return () => {
+      resumeListeningRef.current = null;
+    };
+  }, [micActive, micPrivacyLocked, toggleMic]);
 
   const handleLedChange = (nextStyle: LedRingStyle) => {
     setLedStyle(nextStyle);
@@ -2397,6 +2623,20 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                             runUacUpdate?: (action: string) => Promise<unknown>;
                           };
                         }).calmonDesktop;
+                        if (pendingElectronAction && !bridge) {
+                          // Sem desktop: a outbox executa quando o app abrir.
+                          console.info(
+                            JSON.stringify({
+                              event: 'assistant.desktop_unavailable',
+                              reason: 'approval_pending',
+                              action: pendingElectronAction.type,
+                            })
+                          );
+                          setPendingElectronAction(null);
+                          setLiveAssistantCaption(DESKTOP_PENDING_MESSAGE);
+                          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+                          return;
+                        }
                         if (pendingElectronAction?.type === 'lockWorkstation') {
                           void bridge?.lockWorkstation?.();
                         } else if (pendingElectronAction?.type === 'wingetInstall' && pendingElectronAction.target) {
@@ -2811,14 +3051,22 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             <input
               type="password"
               inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={ASSISTANT_PIN_MAX}
               className="calmon-hud-input"
               value={pinInput}
-              onChange={(e) => setPinInput(e.target.value)}
-              placeholder="Digite o PIN (4-12 dígitos)"
+              onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, ASSISTANT_PIN_MAX))}
+              placeholder={`Digite o PIN (${ASSISTANT_PIN_MIN}-${ASSISTANT_PIN_MAX} dígitos)`}
               aria-label="PIN do Cofre"
             />
+            {pinInput.length > 0 && pinInput.length < ASSISTANT_PIN_MIN && (
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 8px' }}>
+                {ASSISTANT_PIN_MESSAGE}
+              </p>
+            )}
             <div className="calmon-hud-onboarding-footer" style={{ marginTop: '10px' }}>
               <Button type="submit"
+                disabled={pinInput.length < ASSISTANT_PIN_MIN}
                 variant="primary"
                 size="sm">
                 {pinVaultLocked ? 'Desbloquear' : 'Salvar PIN'}
@@ -2903,6 +3151,13 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         >
           {micActive ? <Mic size={16} /> : <MicOff size={16} />}
         </Button>
+        <span
+          aria-live="polite"
+          title="Transporte de voz em uso"
+          style={{ fontSize: '0.7rem', color: 'var(--text-muted)', alignSelf: 'center' }}
+        >
+          Voz: {voiceTransport === 'live' ? 'Live' : 'Navegador'}
+        </span>
 
 
 
@@ -2954,10 +3209,17 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 body: JSON.stringify(payloadBody),
               });
               if (res.ok) {
-                const data = (await res.json()) as { dashboard?: MaestroHudResponse['genUiDashboard'] };
+                const data = (await res.json()) as {
+                  dashboard?: MaestroHudResponse['genUiDashboard'];
+                  truncated?: boolean;
+                };
                 if (data.dashboard) {
                   setGenUiDashboard(data.dashboard);
-                  setLiveAssistantCaption(`Dashboard gerado com dados reais de ${file.name} (${data.dashboard.rowCount} linhas).`);
+                  setLiveAssistantCaption(
+                    data.truncated
+                      ? `Mostrando as primeiras ${data.dashboard.rowCount} linhas do arquivo.`
+                      : `Dashboard gerado com dados reais de ${file.name} (${data.dashboard.rowCount} linhas).`
+                  );
                 }
               }
             } catch {

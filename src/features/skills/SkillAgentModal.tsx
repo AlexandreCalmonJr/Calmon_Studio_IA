@@ -81,6 +81,13 @@ export const SkillAgentModal: React.FC<SkillAgentModalProps> = ({
   };
 
   const handleSave = async () => {
+    const removed = (skill?.assigned_agents || []).filter((role) => !selectedAgents.includes(role));
+    if (removed.length > 0) {
+      const confirmed = window.confirm(
+        `Desvincular ${removed.length} agente(s) desta habilidade?`
+      );
+      if (!confirmed) return;
+    }
     setSaving(true);
     try {
       await assignSkillAgents(skill.id, selectedAgents);

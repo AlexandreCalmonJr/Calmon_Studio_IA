@@ -33,6 +33,20 @@ Caso encontre algum problema, acesse **Logs do Servidor** (ou `GET /api/v1/syste
 
 ---
 
+## Modo Assistente (HUD)
+
+Limites, voz e ferramentas do Modo Assistente seguem contratos fixos:
+
+- **Rate limit:** 20 comandos/min e 10 streams/min por usuário, com 2 streams simultâneos. Acima disso a API responde `429` com `code: RATE_LIMITED` (ou `STREAM_LIMIT`) e o cabeçalho `Retry-After`. Ajuste com `ASSISTANT_CMD_LIMIT_PER_MIN`, `ASSISTANT_STREAM_LIMIT_PER_MIN` e `ASSISTANT_MAX_CONCURRENT_STREAMS`.
+- **Dashboard de planilha:** o comando aceita até 50 linhas. Acima disso a resposta traz `truncated: true` e `inputRowCount` com o total recebido.
+- **PIN do cofre:** cadastro aceita de 4 a 12 dígitos, só números. A verificação continua aceitando PIN antigo mais longo.
+- **Companion mobile:** cada dispositivo recebe um token com validade de 90 dias (`COMPANION_TOKEN_TTL_DAYS`). Token vencido ou revogado deixa de autenticar na hora. O pareamento aceita 10 tentativas por minuto por IP.
+- **Voz:** o HUD usa o modo Live por WebSocket quando o navegador permite e cai no Web Speech sozinho. O indicador mostra `Voz: Live` ou `Voz: Navegador`. A preferência fica em **Ajustes → Voz** (`calmon_live_voice_enabled`).
+- **Ferramentas:** o Gemini executa ferramentas nativas. Para provedores externos (OpenAI-compatible e Anthropic), defina `ASSISTANT_EXTERNAL_TOOLS=1`. Sem isso, o provedor responde só texto e o HUD avisa que a ação não foi executada.
+- **Métricas:** `GET /api/v1/assistant/metrics` (perfil `admin`) devolve contadores, latência p50/p95, `rate_limited` por rota, streams ativos e o mesmo dado em texto Prometheus.
+
+---
+
 ## Desenvolvimento Local (Linux / macOS / Windows)
 
 **Pré-requisitos:** Node.js `>= 22.0.0` (usa `node:sqlite` nativo).
@@ -59,6 +73,7 @@ Acesse `http://127.0.0.1:3000`.
 | `npm test -- --run` | Executa toda a suíte de testes automatizados |
 | `npm run build` | Compila frontend React para `dist/` |
 | `npm run build:server` | Empacota backend para `dist-server/server.mjs` |
+| `npm run test:e2e:desktop` | E2E do app Electron (janela oculta, dados temporários) |
 | `npm run desktop:dev` | Compila e abre a janela Electron localmente |
 | `npm run desktop:win` | Gera instalador `.exe` + Portable (Windows) |
 | `npm run desktop:linux` | Gera `AppImage` (Linux) |

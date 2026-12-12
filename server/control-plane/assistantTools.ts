@@ -145,8 +145,38 @@ function capabilityToDeclaration(capability: CapabilityDefinition, toolName: str
   };
 }
 
+/**
+ * Declaração neutra usada pelos provedores externos (JSON Schema puro).
+ * O nome da ferramenta é o mesmo do catálogo Gemini, para que o executor e a
+ * política de aprovação sejam idênticos nos dois caminhos.
+ */
+export interface NeutralToolDeclaration {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+function capabilityToNeutralDeclaration(
+  capability: CapabilityDefinition,
+  toolName: string
+): NeutralToolDeclaration {
+  let parameters: Record<string, unknown>;
+  try {
+    parameters = z.toJSONSchema(capability.inputSchema) as Record<string, unknown>;
+  } catch {
+    parameters = { type: 'object', properties: {} };
+  }
+  return {
+    name: toolName,
+    description: `${capability.title}. ${capability.description} ${riskHint(capability)}`.trim().slice(0, 1_024),
+    parameters,
+  };
+}
+
 export interface AssistantToolPack {
   declarations: FunctionDeclaration[];
+  /** Mesmas ferramentas em JSON Schema, para OpenAI-compatible e Anthropic. */
+  neutralDeclarations: NeutralToolDeclaration[];
   capabilityByTool: Map<string, string>;
   toolByCapability: Map<string, string>;
   execute: (toolName: string, args: Record<string, unknown>) => Promise<{
@@ -277,9 +307,13 @@ export function buildAssistantToolPack(
     capabilityByTool.set(toolName, capability.id);
     return capabilityToDeclaration(capability, toolName);
   });
+  const neutralDeclarations = capabilities.map((capability) =>
+    capabilityToNeutralDeclaration(capability, toolByCapability.get(capability.id) as string)
+  );
 
   return {
     declarations,
+    neutralDeclarations,
     capabilityByTool,
     toolByCapability,
     execute: (toolName, args) => executeAssistantTool(toolName, args, ctx, capabilityByTool),

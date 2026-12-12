@@ -34,6 +34,15 @@ export interface AgentCoreConfig {
   allowed_mcp_servers: string[];
   soul_markdown: string;
   memory_markdown: string;
+  /** Corpo do `SKILL.md` central do agente (metadados no topo, ver `skillPackage.ts`). */
+  skill_markdown: string;
+  /** Blueprint aplicado (normalmente o `agent_role`). `null` = nunca aplicado. */
+  blueprint_id: string | null;
+  blueprint_version: number;
+  /** SHA-256 de SOUL + MEMORY + SKILL no momento da última gravação. */
+  package_hash: string | null;
+  /** Preenchido quando o usuário edita o pacote manualmente. */
+  customized_at: string | null;
   cron_schedule: string | null;
   pack_id: string | null;
   status: AgentCoreStatus;
@@ -53,6 +62,10 @@ export interface AgentCorePatch {
   allowed_mcp_servers?: string[];
   soul_markdown?: string;
   memory_markdown?: string;
+  skill_markdown?: string;
+  /** Aplicação de blueprint (semeadura). Edição de usuário não envia estes campos. */
+  blueprint_id?: string | null;
+  blueprint_version?: number;
   cron_schedule?: string | null;
   pack_id?: string | null;
   status?: AgentCoreStatus | string;
@@ -71,10 +84,16 @@ export interface AgentCoreReadiness {
   completenessPct: number;
   hasSoul: boolean;
   hasMemory: boolean;
+  hasSkill: boolean;
   hasFallback: boolean;
   hasMcp: boolean;
   orchestrationLabel: string;
   autonomyLabel: string;
+  /** Preenchido pelas rotas quando há repositório de referências disponível. */
+  referencesCount?: number;
+  blueprintVersion?: number;
+  outdated?: boolean;
+  customized?: boolean;
 }
 
 export const ORCHESTRATION_MODE_LABELS: Record<AgentOrchestrationMode, string> = {
@@ -110,6 +129,7 @@ export const ALLOWED_PROVIDERS: readonly string[] = [
   'deepseek',
   'groq',
   'openrouter',
+  'nvidia',
   'ollama',
 ] as const;
 
@@ -127,7 +147,7 @@ export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
     max_steps: 10,
     max_delegation_depth: 3,
     primary_provider: 'gemini',
-    primary_model: 'gemini-4-hydrogen',
+    primary_model: 'auto',
     fallback_provider: 'openai',
     fallback_model: 'gpt-4.1-mini',
     autonomy_policy: 'auto_safe',
@@ -156,7 +176,7 @@ export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
     max_steps: 12,
     max_delegation_depth: 2,
     primary_provider: 'gemini',
-    primary_model: 'gemini-4-hydrogen',
+    primary_model: 'auto',
     fallback_provider: 'anthropic',
     fallback_model: 'claude-3-7-sonnet-latest',
     autonomy_policy: 'auto_safe',
@@ -187,7 +207,7 @@ export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
     max_steps: 8,
     max_delegation_depth: 1,
     primary_provider: 'gemini',
-    primary_model: 'gemini-4-hydrogen',
+    primary_model: 'auto',
     fallback_provider: 'openai',
     fallback_model: 'gpt-4.1-mini',
     autonomy_policy: 'auto_safe',
@@ -211,7 +231,7 @@ export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
     max_steps: 14,
     max_delegation_depth: 2,
     primary_provider: 'gemini',
-    primary_model: 'gemini-4-hydrogen',
+    primary_model: 'auto',
     fallback_provider: 'deepseek',
     fallback_model: 'deepseek-chat',
     autonomy_policy: 'auto_safe',
@@ -235,7 +255,7 @@ export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
     max_steps: 8,
     max_delegation_depth: 1,
     primary_provider: 'gemini',
-    primary_model: 'gemini-4-hydrogen',
+    primary_model: 'auto',
     fallback_provider: 'anthropic',
     fallback_model: 'claude-3-5-haiku-latest',
     autonomy_policy: 'ask',
@@ -259,7 +279,7 @@ export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
     max_steps: 10,
     max_delegation_depth: 1,
     primary_provider: 'gemini',
-    primary_model: 'gemini-4-hydrogen',
+    primary_model: 'auto',
     fallback_provider: 'anthropic',
     fallback_model: 'claude-3-7-sonnet-latest',
     autonomy_policy: 'ask',
@@ -283,7 +303,7 @@ export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
     max_steps: 8,
     max_delegation_depth: 2,
     primary_provider: 'gemini',
-    primary_model: 'gemini-4-hydrogen',
+    primary_model: 'auto',
     fallback_provider: 'openai',
     fallback_model: 'gpt-4.1-mini',
     autonomy_policy: 'auto_safe',
@@ -309,7 +329,7 @@ export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
     primary_provider: 'ollama',
     primary_model: 'qwen2.5-coder:7b',
     fallback_provider: 'gemini',
-    fallback_model: 'gemini-4-hydrogen',
+    fallback_model: 'auto',
     autonomy_policy: 'auto_safe',
     daily_budget_usd: 4,
     allowed_mcp_servers: ['mcp_local_workspace', 'mcp_sqlite_readonly'],
@@ -329,6 +349,7 @@ export const AGENT_CORE_PRESETS: Record<string, Partial<AgentCoreConfig>> = {
 };
 
 const MAX_MARKDOWN_LENGTH = 24000;
+const MAX_SKILL_MARKDOWN_LENGTH = 32000;
 
 export function normalizeAgentRoleSlug(raw: string): string {
   return String(raw || '')
@@ -428,7 +449,7 @@ export function buildDefaultAgentCore(
     max_steps: preset.max_steps ?? 8,
     max_delegation_depth: preset.max_delegation_depth ?? 2,
     primary_provider: preset.primary_provider || 'gemini',
-    primary_model: preset.primary_model || meta?.preferred_model || 'gemini-4-hydrogen',
+    primary_model: preset.primary_model || meta?.preferred_model || 'auto',
     fallback_provider: preset.fallback_provider || 'openai',
     fallback_model: preset.fallback_model || 'gpt-4.1-mini',
     autonomy_policy: preset.autonomy_policy || 'auto_safe',
@@ -438,6 +459,11 @@ export function buildDefaultAgentCore(
       : ['mcp_local_workspace'],
     soul_markdown: preset.soul_markdown || defaultSoul,
     memory_markdown: preset.memory_markdown || defaultMemory,
+    skill_markdown: '',
+    blueprint_id: null,
+    blueprint_version: 0,
+    package_hash: null,
+    customized_at: null,
     cron_schedule: preset.cron_schedule ?? null,
     pack_id: meta?.pack_id ?? preset.pack_id ?? null,
     status: preset.status || 'active',
@@ -475,6 +501,11 @@ export function sanitizeAgentCorePatch(
       ? patch.memory_markdown.slice(0, MAX_MARKDOWN_LENGTH)
       : base.memory_markdown;
 
+  const skill =
+    typeof patch.skill_markdown === 'string'
+      ? patch.skill_markdown.slice(0, MAX_SKILL_MARKDOWN_LENGTH)
+      : base.skill_markdown;
+
   return {
     agent_role: base.agent_role,
     workspace_slug: base.workspace_slug || deriveAgentWorkspaceSlug(base.agent_role),
@@ -493,6 +524,19 @@ export function sanitizeAgentCorePatch(
         : [...base.allowed_mcp_servers],
     soul_markdown: soul,
     memory_markdown: memory,
+    skill_markdown: skill,
+    blueprint_id:
+      patch.blueprint_id !== undefined
+        ? patch.blueprint_id
+          ? String(patch.blueprint_id).slice(0, 64)
+          : null
+        : (base.blueprint_id ?? null),
+    blueprint_version:
+      patch.blueprint_version !== undefined
+        ? clampNumber(patch.blueprint_version, Number(base.blueprint_version) || 0, 0, 100_000, 0)
+        : Number(base.blueprint_version) || 0,
+    package_hash: base.package_hash ?? null,
+    customized_at: base.customized_at ?? null,
     cron_schedule: sanitizeCronSchedule(patch.cron_schedule, base.cron_schedule),
     pack_id: patch.pack_id !== undefined ? (patch.pack_id ? String(patch.pack_id).slice(0, 64) : null) : base.pack_id,
     status: nextStatus,
@@ -503,10 +547,14 @@ export function sanitizeAgentCorePatch(
 export function evaluateAgentCoreReadiness(core: AgentCoreConfig): AgentCoreReadiness {
   const hasSoul = core.soul_markdown.trim().length >= 30;
   const hasMemory = core.memory_markdown.trim().length >= 20;
+  const hasSkill = core.skill_markdown.trim().length >= 30;
   const hasFallback = Boolean(core.fallback_provider && core.fallback_model);
   const hasMcp = core.allowed_mcp_servers.length > 0;
   const hasPrimary = Boolean(core.primary_provider && core.primary_model);
 
+  // `hasSkill` é informativo nesta fase: o denominador muda para 6 quando os
+  // blueprints com SKILL.md forem semeados (PR 02), evitando regressão de
+  // prontidão em todos os agentes que ainda usam o núcleo genérico.
   const checks = [hasPrimary, hasSoul, hasMemory, hasFallback, hasMcp];
   const passed = checks.filter(Boolean).length;
   const completenessPct = Math.round((passed / checks.length) * 100);
@@ -515,9 +563,12 @@ export function evaluateAgentCoreReadiness(core: AgentCoreConfig): AgentCoreRead
     completenessPct,
     hasSoul,
     hasMemory,
+    hasSkill,
     hasFallback,
     hasMcp,
     orchestrationLabel: ORCHESTRATION_MODE_LABELS[core.orchestration_mode] || core.orchestration_mode,
     autonomyLabel: AUTONOMY_POLICY_LABELS[core.autonomy_policy] || core.autonomy_policy,
+    blueprintVersion: core.blueprint_version || 0,
+    customized: Boolean(core.customized_at),
   };
 }

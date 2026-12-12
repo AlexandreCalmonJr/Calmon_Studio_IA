@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { AgentActionsModal } from './AgentActionsModal';
 import { AgentCreatorModal } from './AgentCreatorModal';
 import { AgentCoreInspectorModal } from './AgentCoreInspectorModal';
+import { AgentPackageEditorModal } from './AgentPackageEditorModal';
 import { AgentPlayground } from './AgentPlayground';
 import { AgentRouteModal } from './AgentRouteModal';
 import { AgentSchemaModeView } from './AgentSchemaModeView';
@@ -55,6 +56,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
   const [selectedRouteAgent, setSelectedRouteAgent] = useState<AgentInfo | null>(null);
   const [selectedSkillsAgent, setSelectedSkillsAgent] = useState<AgentInfo | null>(null);
   const [selectedCoreAgent, setSelectedCoreAgent] = useState<AgentInfo | null>(null);
+  const [selectedPackageAgent, setSelectedPackageAgent] = useState<AgentInfo | null>(null);
   const [pendingUninstall, setPendingUninstall] = useState<AgentInfo | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
 
@@ -78,7 +80,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
   const handleResetAgentToHybrid = async (role: string) => {
     try {
       await updateAgentConfig(role, {
-        preferred_model: 'gemini-4-hydrogen',
+        preferred_model: 'auto',
         routing_policy: 'auto_hybrid',
         change_summary: 'Restaurado para Modo Híbrido padrão',
       });
@@ -601,6 +603,17 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
                   variant="secondary"
                   size="sm"
                   style={{ flex: '1 1 88px' }}
+                  onClick={() => setSelectedPackageAgent(agent)}
+                  aria-label={`Editar pacote SOUL, MEMORY, SKILL e referências de ${properName}`}
+                >
+                  <Package size={13} />
+                  <span>Pacote</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  style={{ flex: '1 1 88px' }}
                   onClick={() => setSelectedSkillsAgent(agent)}
                 >
                   <BookOpen size={13} />
@@ -720,6 +733,18 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           agent={selectedSkillsAgent}
           onClose={() => setSelectedSkillsAgent(null)}
           onSaved={loadAgents}
+        />
+      )}
+
+      {selectedPackageAgent && (
+        <AgentPackageEditorModal
+          isOpen={true}
+          agentRole={selectedPackageAgent.role}
+          agentName={selectedPackageAgent.proper_name || selectedPackageAgent.name}
+          onClose={() => setSelectedPackageAgent(null)}
+          onSaved={() => {
+            void loadAgents();
+          }}
         />
       )}
 

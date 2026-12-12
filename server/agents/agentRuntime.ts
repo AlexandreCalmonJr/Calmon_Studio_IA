@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { compactHistory } from './contextBudget.ts';
+import { isGeminiModelName } from '../providers/modelRouting.ts';
+import { extractSkillSections } from './skillPackage.ts';
 import type { AgentServerRecord } from '../state/serverState.ts';
 import type { AgentCoreConfig as AgentCoreRecord } from '../../src/services/agents/agentCoreEngine.ts';
 import type { BrainSearchHit as BrainMemorySearchHit } from '../../src/services/brain/secondBrain.ts';
@@ -28,6 +30,16 @@ export interface ActiveSkillSummary {
   name: string;
   domain: string;
   allowed_tools: string[];
+}
+
+/**
+ * Extrai o trecho essencial do `SKILL.md` (When to use + Decision rules).
+ * O corpo completo fica para a ativação por skill; aqui entra só o que precisa
+ * estar sempre visível, com orçamento fixo de caracteres.
+ */
+export function extractSkillEssentials(skillMarkdown: string, maxChars = 1_600): string {
+  const text = extractSkillSections(skillMarkdown, ['When to use', 'Decision rules']);
+  return text.length > maxChars ? `${text.slice(0, maxChars).trimEnd()}\n[…trecho truncado]` : text;
 }
 
 export interface AgentRouteEntry {
@@ -79,6 +91,7 @@ export function resolveAgentTargetModel(input: {
   agentCore?: Partial<AgentCoreRecord> | null;
   agentPreferredModel?: string | null;
   systemDefaultModel?: string | null;
+  geminiReady?: boolean;
 }): ResolvedAgentModel {
   const fallbackCandidate = String(input.agentCore?.fallback_model || '').trim() || undefined;
 
@@ -91,7 +104,7 @@ export function resolveAgentTargetModel(input: {
   }
 
   const routeModel = String(input.agentRoute?.model || '').trim();
-  if (routeModel && !isAutoModelSelection(routeModel)) {
+  if (routeModel && !isAutoModelSelection(routeModel) && !(input.geminiReady === false && isGeminiModelName(routeModel))) {
     return {
       requestedModel: routeModel,
       source: 'agent_route',
@@ -100,7 +113,7 @@ export function resolveAgentTargetModel(input: {
   }
 
   const coreModel = String(input.agentCore?.primary_model || '').trim();
-  if (coreModel && !isAutoModelSelection(coreModel)) {
+  if (coreModel && !isAutoModelSelection(coreModel) && !(input.geminiReady === false && isGeminiModelName(coreModel))) {
     return {
       requestedModel: coreModel,
       source: 'agent_core',
@@ -116,7 +129,7 @@ export function resolveAgentTargetModel(input: {
   }
 
   const preferredModel = String(input.agentPreferredModel || '').trim();
-  if (preferredModel && !isAutoModelSelection(preferredModel)) {
+  if (preferredModel && !isAutoModelSelection(preferredModel) && !(input.geminiReady === false && isGeminiModelName(preferredModel))) {
     return {
       requestedModel: preferredModel,
       source: 'agent_preferred',
@@ -124,7 +137,7 @@ export function resolveAgentTargetModel(input: {
     };
   }
 
-  const systemDefault = String(input.systemDefaultModel || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
+  const systemDefault = String(input.systemDefaultModel || 'auto').trim() || 'auto';
   return {
     requestedModel: systemDefault,
     source: 'system_default',
@@ -200,8 +213,11 @@ export interface BuildAgentRuntimeContextInput {
   projectMemories?: Array<Record<string, unknown>>;
   historyMessages?: Array<{ role?: string; content?: string }>;
   agentRoute?: AgentRouteEntry | null;
+  /** Seções já montadas por `agentPackagePrompt` (substituem SOUL/MEMORY/SKILL avulsos). */
+  agentPackage?: { sections: string[] } | null;
   explicitChatOverride?: string | null;
   systemDefaultModel?: string | null;
+  geminiReady?: boolean;
   extraNotes?: string[];
   executionModeHint?: 'plan' | 'ask' | 'auto' | string;
 }
@@ -229,6 +245,7 @@ export function buildAgentRuntimeContext(input: BuildAgentRuntimeContextInput): 
     agentCore,
     agentPreferredModel: agent.preferred_model,
     systemDefaultModel: input.systemDefaultModel,
+    geminiReady: input.geminiReady,
   });
 
   const sections: string[] = [];
@@ -242,18 +259,32 @@ export function buildAgentRuntimeContext(input: BuildAgentRuntimeContextInput): 
     sections.push(`Missão principal do especialista (${agent.proper_name || agent.name}): ${agent.mission}`);
   }
 
-  // 2. Núcleo Cognitivo (SOUL.md, diretivas e MEMORY.md)
-  const soulMd = String(agentCore?.soul_markdown || '').trim();
-  if (soulMd) {
-    sections.push(`Núcleo de Identidade (SOUL.md):\n${soulMd.slice(0, 1400)}`);
+  // 2. Núcleo Cognitivo (pacote completo ou SOUL/MEMORY/SKILL avulsos)
+  const packageSections = Array.isArray(input.agentPackage?.sections)
+    ? input.agentPackage.sections.filter((section) => String(section || '').trim())
+    : [];
+  if (packageSections.length > 0) {
+    sections.push(...packageSections);
+  } else {
+    const soulMd = String(agentCore?.soul_markdown || '').trim();
+    if (soulMd) {
+      sections.push(`Núcleo de Identidade (SOUL.md):\n${soulMd.slice(0, 1400)}`);
+    }
+    const coreMemoryMd = String(agentCore?.memory_markdown || '').trim();
+    if (coreMemoryMd) {
+      sections.push(`Memória Persistente do Agente (MEMORY.md):\n${coreMemoryMd.slice(0, 1200)}`);
+    }
+    const skillMd = String(agentCore?.skill_markdown || '').trim();
+    if (skillMd) {
+      const essentials = extractSkillEssentials(skillMd, 1_600);
+      if (essentials) {
+        sections.push(`Procedimento Central do Especialista (SKILL.md — trecho essencial):\n${essentials}`);
+      }
+    }
   }
   const directives = String((agentCore as Record<string, unknown>)?.system_directives || '').trim();
   if (directives) {
     sections.push(`Diretivas Operacionais do Núcleo:\n${directives.slice(0, 900)}`);
-  }
-  const coreMemoryMd = String(agentCore?.memory_markdown || '').trim();
-  if (coreMemoryMd) {
-    sections.push(`Memória Persistente do Agente (MEMORY.md):\n${coreMemoryMd.slice(0, 1200)}`);
   }
 
   for (const ruleFile of ['.calmonrules', 'CLAUDE.md']) {

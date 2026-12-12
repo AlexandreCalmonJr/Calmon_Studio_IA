@@ -12,7 +12,7 @@ test('exportArtifactToPdf dynamically imports jspdf and generates deterministic 
     subtitle: 'Fase 4 - Otimização & Governança',
     author: 'calmon Architect',
     created_at: '2026-03-30T10:00:00.000Z',
-    model_used: 'gemini-4-hydrogen',
+    model_used: 'auto',
     sections: [
       {
         heading: '1. Resumo Executivo',
@@ -39,7 +39,7 @@ test('exportArtifactToPdf handles missing subtitle, author, and created_at defen
     subtitle: '',
     author: '',
     created_at: '',
-    model_used: 'gemini-4-hydrogen',
+    model_used: 'auto',
   };
 
   const filename = await exportArtifactToPdf(minimalPayload);
@@ -58,7 +58,7 @@ test('exportArtifactToPptx dynamically imports pptxgenjs and generates valid pre
     subtitle: 'Diretrizes Técnicas calmon',
     author: 'Vetor Architect',
     created_at: '2026-03-30T12:00:00.000Z',
-    model_used: 'gemini-4-hydrogen',
+    model_used: 'auto',
     slides: [
       {
         title: 'Visão Geral do Cluster',

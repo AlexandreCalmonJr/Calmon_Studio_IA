@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  ASSISTANT_MAX_COMMAND_ROWS,
+  ASSISTANT_PIN_LEGACY_MAX,
+  ASSISTANT_PIN_MAX,
+  ASSISTANT_PIN_MESSAGE,
+  ASSISTANT_PIN_MIN,
+  ASSISTANT_PIN_PATTERN,
+} from '../../src/shared/assistant/limits.ts';
 
 // --- Chat Router Schemas ---
 
@@ -135,7 +143,10 @@ export const ClientErrorSchema = z
 export const AssistantCommandSchema = z
   .object({
     prompt: z.string().trim().min(1).max(32_000),
-    rows: z.array(z.record(z.string(), z.union([z.string(), z.number()]))).max(500).optional(),
+    rows: z
+      .array(z.record(z.string(), z.union([z.string(), z.number()])))
+      .max(ASSISTANT_MAX_COMMAND_ROWS)
+      .optional(),
     spotifyToken: z.string().max(512).optional(),
     history: z.array(z.unknown()).max(50).optional(),
     sessionId: z.string().max(128).optional(),
@@ -158,7 +169,14 @@ export const AutomationOutboxAckSchema = z
 
 export const AssistantPinSchema = z
   .object({
-    pin: z.string().trim().min(4).max(32),
+    pin: z.string().trim().regex(ASSISTANT_PIN_PATTERN, ASSISTANT_PIN_MESSAGE),
+  })
+  .strict();
+
+/** Verificação aceita PIN legado (mais longo que o limite atual do cadastro). */
+export const AssistantPinVerifySchema = z
+  .object({
+    pin: z.string().trim().min(ASSISTANT_PIN_MIN).max(ASSISTANT_PIN_LEGACY_MAX),
   })
   .strict();
 

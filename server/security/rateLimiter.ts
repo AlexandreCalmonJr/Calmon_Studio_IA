@@ -8,6 +8,7 @@
  *   const { allowed, remaining, retryAfterMs } = serverRateLimit('login', clientIp, 10, 60_000);
  *   if (!allowed) res.status(429).json({ detail: '...' });
  */
+import { recordAssistantRateLimited } from './assistantMetrics.ts';
 
 interface RateLimitBucket {
   count: number;
@@ -111,6 +112,71 @@ export function getClientIp(req: {
   }
   if (req.ip && typeof req.ip === 'string') return req.ip;
   return remoteAddress || 'unknown';
+}
+
+export const DEFAULT_RATE_DETAIL =
+  'Muitos comandos em pouco tempo. Aguarde alguns segundos e tente de novo.';
+
+export interface RateLimitOptions {
+  detail?: string;
+  /** Evento estruturado emitido quando o limite é atingido. */
+  event?: string;
+  /** Evento adicional (ex.: `assistant.stream_rejected`) com motivo `rate`. */
+  extraEvent?: string;
+}
+
+export function rateKeyType(key: string): 'user' | 'companion' | 'ip' {
+  if (key.startsWith('user:')) return 'user';
+  if (key.startsWith('companion:')) return 'companion';
+  return 'ip';
+}
+
+function logRateLimit(event: string | undefined, fields: Record<string, unknown>): void {
+  if (!event) return;
+  console.warn(JSON.stringify({ event, ...fields }));
+}
+
+/**
+ * Middleware com resolvedor de chave customizado (usuário, companion ou IP).
+ * Resposta 429 inclui `Retry-After` e `code`, no envelope padrão da API.
+ * O token do companion nunca é logado: só o tipo da chave.
+ */
+export function expressRateLimitWithKey(
+  route: string,
+  resolveKey: (req: any) => string,
+  limit: number,
+  windowMs = 60_000,
+  options: RateLimitOptions = {}
+) {
+  return (req: any, res: any, next: () => void) => {
+    const key = resolveKey(req) || getClientIp(req);
+    const result = serverRateLimit(route, key, limit, windowMs);
+    if (!result.allowed) {
+      const retryAfterS = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
+      const keyType = rateKeyType(key);
+      logRateLimit(options.event, {
+        route,
+        key_type: keyType,
+        retry_after_ms: result.retryAfterMs,
+      });
+      if (options.extraEvent) {
+        logRateLimit(options.extraEvent, { route, key_type: keyType, reason: 'rate' });
+      }
+      try {
+        recordAssistantRateLimited(route);
+      } catch {
+        // métrica é acessória
+      }
+      res.setHeader('Retry-After', String(retryAfterS));
+      res.status(429).json({
+        detail: options.detail || DEFAULT_RATE_DETAIL,
+        code: 'RATE_LIMITED',
+        retryAfterMs: result.retryAfterMs,
+      });
+      return;
+    }
+    next();
+  };
 }
 
 export function expressRateLimit(route: string, limit: number, windowMs = 60_000) {

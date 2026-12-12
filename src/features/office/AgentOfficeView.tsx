@@ -121,7 +121,20 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
   const [liveStatuses, setLiveStatuses] = useState<LiveOfficeAgentStatus[]>([]);
   const [activeRoundtable, setActiveRoundtable] = useState<RoundtableSession | null>(null);
   const [recentRoundtables, setRecentRoundtables] = useState<RoundtableSession[]>([]);
-  const [roundtableTopic, setRoundtableTopic] = useState('');
+  const [roundtableTopic, setRoundtableTopic] = useState(() => {
+    try {
+      return localStorage.getItem('calmon_office_roundtable_topic') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      if (roundtableTopic.trim()) localStorage.setItem('calmon_office_roundtable_topic', roundtableTopic);
+      else localStorage.removeItem('calmon_office_roundtable_topic');
+    } catch {}
+  }, [roundtableTopic]);
   const [selectedParticipantRoles, setSelectedParticipantRoles] = useState<string[]>([
     'software_architect',
     'sentinel_security',
@@ -547,6 +560,19 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                     {runningRoundtable ? <Loader2 size={15} className="animate-spin" /> : <Users size={15} />}
                     <span>{runningRoundtable ? 'Deliberando na Mesa Redonda...' : 'Iniciar Mesa Redonda'}</span>
                   </Button>
+                  {runningRoundtable && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setRunningRoundtable(false);
+                        notify('Mesa Redonda cancelada na interface.', 'warning');
+                      }}
+                    >
+                      Cancelar
+                    </Button>
+                  )}
                 </form>
 
                 {/* Resultado da Mesa Redonda */}
@@ -567,6 +593,11 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                       <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>
                         Deliberações · {activeRoundtable.turns.length} pareceres
                       </strong>
+                      {activeRoundtable.turns.length > 0 && (
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          Último parecer: {activeRoundtable.turns[activeRoundtable.turns.length - 1].agent_proper_name}
+                        </span>
+                      )}
                       <span style={{ fontSize: '0.7rem', color: 'var(--success-color)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                         <CheckCircle2 size={12} /> Salvo no Cérebro
                       </span>
@@ -633,20 +664,30 @@ export const AgentOfficeView: React.FC<AgentOfficeViewProps> = ({ onSelectForCha
                   <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Últimas deliberações</span>
                     {recentRoundtables.slice(0, 3).map((rt) => (
-                      <Button
-                        key={rt.id}
-                        type="button"
-                        onClick={() => setActiveRoundtable(rt)}
-                        variant="ghost"
-                        size="xs"
-                        className="ds-btn--start"
-                        style={{ justifyContent: 'space-between', border: '1px solid var(--border-subtle)', padding: '6px 8px' }}
-                      >
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rt.topic}</span>
-                        <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                          {rt.turns.length} votos
-                        </span>
-                      </Button>
+                      <div key={rt.id} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                        <Button
+                          type="button"
+                          onClick={() => setActiveRoundtable(rt)}
+                          variant="ghost"
+                          size="xs"
+                          className="ds-btn--start"
+                          style={{ flex: 1, justifyContent: 'space-between', border: '1px solid var(--border-subtle)', padding: '6px 8px' }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rt.topic}</span>
+                          <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                            {rt.turns.length} votos
+                          </span>
+                        </Button>
+                        <Button
+                          type="button"
+                          onClick={() => void handleStartRoundtable(rt.topic)}
+                          variant="secondary"
+                          size="xs"
+                          disabled={runningRoundtable}
+                        >
+                          Reexecutar
+                        </Button>
+                      </div>
                     ))}
                   </div>
                 )}

@@ -588,6 +588,15 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                       </div>
                     )}
 
+                    {task.selected_agents && task.selected_agents.length > 0 && (
+                      <div className="chat-message__drawer-row">
+                        <span className="chat-message__drawer-label--muted">Delegação:</span>
+                        <span>
+                          Maestro → {task.selected_agents.map((ag: string) => getAgentLabel(ag)).join(' → ')} → Resultado
+                        </span>
+                      </div>
+                    )}
+
                     {task.plan_steps && task.plan_steps.length > 0 && (
                       <div>
                         <span className="chat-message__drawer-label--muted chat-message__drawer-section-label">
@@ -652,7 +661,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   </div>
                   <div className="chat-message__thinking-copy">
                     <span className="chat-message__thinking-title">
-                      {message.statusMessage || 'Calmon IA · Maestro processando a solicitação...'}
+                      {message.statusMessage || (activeAgentMeta?.proper_name ? `Calmon IA · Maestro delegando para ${activeAgentMeta.proper_name}...` : 'Calmon IA · Maestro delegando ao especialista...')}
                     </span>
                     <span className="chat-message__thinking-description">
                       Aguardando o resultado real do processamento.
@@ -674,7 +683,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                       </div>
                       <div className="chat-message__thinking-copy">
                         <span className="chat-message__thinking-title">
-                          {message.statusMessage || 'Calmon IA · Maestro processando a solicitação...'}
+                          {message.statusMessage || (activeAgentMeta?.proper_name ? `Calmon IA · Maestro delegando para ${activeAgentMeta.proper_name}...` : 'Calmon IA · Maestro delegando ao especialista...')}
                         </span>
                         <span className="chat-message__thinking-description">
                           Aguardando o resultado real do processamento.

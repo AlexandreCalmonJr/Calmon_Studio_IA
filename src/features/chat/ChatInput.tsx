@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useMemo } from 'react';
+import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import {
   Square,
   Mic,
@@ -29,6 +29,22 @@ import {
 import { fetchAgents, fetchModels } from '../../api';
 import { FormattedChatModel, parseChatModelOptions } from '../../services/chat/chatModels';
 import { notify } from '../../shared/common/Toast';
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { ALL_26_AGENTS } from '../../data/agentsCatalog';
 import { AgentInfo, ChatAttachmentItem, humanizeLabel } from '../../types';
@@ -482,9 +498,47 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     setAttachedFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const validateMentions = useCallback((text: string) => {
+    const tokens = Array.from(text.matchAll(/@([A-Za-z0-9_-]+)/g)).map((match) => match[1]);
+    const unknown: string[] = [];
+    for (const token of tokens) {
+      const normalized = token.toLowerCase();
+      const known = mentionCatalog.some((agent) => {
+        const handle = agent.handle.replace(/^@/, '').toLowerCase();
+        return (
+          handle === normalized ||
+          agent.properName.toLowerCase() === normalized ||
+          agent.id.toLowerCase() === normalized
+        );
+      });
+      if (!known) unknown.push(token);
+    }
+    return unknown;
+  }, [mentionCatalog]);
+
   const handleActualSubmit = (overrideText?: string, modelOverride?: string) => {
     const textToSubmit = overrideText ?? input;
     if (!textToSubmit.trim() && attachedFiles.length === 0) return;
+
+    const unknownMentions = validateMentions(textToSubmit);
+    if (unknownMentions.length > 0) {
+      const suggestions = unknownMentions
+        .map((token) => {
+          const normalized = token.toLowerCase();
+          let best: { handle: string; score: number } | null = null;
+          for (const agent of mentionCatalog) {
+            const handle = agent.handle.replace(/^@/, '');
+            const name = agent.properName.toLowerCase();
+            const score = name.includes(normalized) || handle.toLowerCase().includes(normalized) ? 0 : levenshtein(normalized, name);
+            if (!best || score < best.score) best = { handle, score };
+          }
+          return best && best.score <= 4 ? `@${best.handle}` : null;
+        })
+        .filter(Boolean) as string[];
+      const suffix = suggestions.length > 0 ? ` Talvez você quis dizer ${suggestions.join(', ')}.` : '';
+      notify(`Agente não encontrado: ${unknownMentions.map((token) => `@${token}`).join(', ')}.${suffix}`, 'warning');
+      return;
+    }
 
     const payload = textToSubmit.trim();
     const attachmentsToSend = attachedFiles.length > 0 ? [...attachedFiles] : undefined;
@@ -859,8 +913,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 variant="danger"
                 onClick={onStopGeneration}
                 icon={<Square size={13} fill="currentColor" aria-hidden="true" />}
-                title="Interromper geraÃ§Ã£o"
-                aria-label="Interromper geraÃ§Ã£o"
+                title="Cancelar execução do agente"
+                aria-label="Cancelar execução do agente"
               />
             ) : (
               <IconButton

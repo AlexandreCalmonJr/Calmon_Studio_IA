@@ -20,8 +20,7 @@ interface CompareSplitViewProps {
 }
 
 const FALLBACK_MODELS = [
-  { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen' },
-  { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite' },
+  { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', label: 'nvidia/nemotron-3.5-lightning-30b-a3b' },
   { id: 'qwen2.5-coder:7b', label: 'qwen2.5-coder:7b' },
   { id: 'llama3.2:3b', label: 'llama3.2:3b' },
 ];
@@ -37,9 +36,9 @@ export const CompareSplitView: React.FC<CompareSplitViewProps> = ({
       ? availableModels.map((m) => ({ id: m.id, label: `${m.label} (${m.provider})` }))
       : FALLBACK_MODELS;
 
-  const [leftModel, setLeftModel] = useState(modelOptions[0]?.id || 'gemini-4-hydrogen');
+  const [leftModel, setLeftModel] = useState(modelOptions[0]?.id || 'llama3.2:3b');
   const [rightModel, setRightModel] = useState(
-    modelOptions[1]?.id || modelOptions[0]?.id || 'gemini-3.1-flash-lite'
+    modelOptions[1]?.id || modelOptions[0]?.id || 'llama3.2:3b'
   );
   const [prompt, setPrompt] = useState('');
   const [running, setRunning] = useState(false);

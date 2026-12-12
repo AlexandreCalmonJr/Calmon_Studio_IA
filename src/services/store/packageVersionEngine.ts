@@ -94,7 +94,7 @@ export interface AgentVersionInspectInput {
 export const HUB_CURRENT_VERSION = '3.0.1';
 export const HUB_LATEST_VERSION = '3.1.0';
 export const TARGET_AGENT_RUNTIME_VERSION = 2;
-export const RECOMMENDED_AGENT_MODEL = 'gemini-4-hydrogen';
+export const RECOMMENDED_AGENT_MODEL = 'auto';
 
 const LEGACY_AGENT_MODELS = new Set([
   'gemini-1.5-flash',
@@ -113,7 +113,7 @@ export const OFFICIAL_PACK_REGISTRY_RELEASES: Record<string, PackRegistryRelease
   creative_productivity: {
     latest_version: '1.2.0',
     changelog:
-      'Atualiza a agente Maya para gemini-4-hydrogen, otimiza templates de planilhas e pré-carrega presets MCP no cache local.',
+      'Atualiza a agente Maya para auto, otimiza templates de planilhas e pré-carrega presets MCP no cache local.',
     artifact_size_kb: 420,
     checksum_sha256: 'sha256:8f4c1a9e2b704d3fa6c8e1d9b2f5a7c0',
     cache_status: 'cached_local',
@@ -122,7 +122,7 @@ export const OFFICIAL_PACK_REGISTRY_RELEASES: Record<string, PackRegistryRelease
   engineering_architecture: {
     latest_version: '1.3.0',
     changelog:
-      'Atualiza Vetor e Lia para gemini-4-hydrogen e inclui contratos de cache de artefatos C4/ADR.',
+      'Atualiza Vetor e Lia para auto e inclui contratos de cache de artefatos C4/ADR.',
     artifact_size_kb: 510,
     checksum_sha256: 'sha256:3a9d7e1c4b820f6da5e2c1b9f4a8d3e7',
     cache_status: 'mirror_ready',
@@ -131,7 +131,7 @@ export const OFFICIAL_PACK_REGISTRY_RELEASES: Record<string, PackRegistryRelease
   fullstack_dev: {
     latest_version: '1.4.0',
     changelog:
-      'Migra Dante e Nina para gemini-4-hydrogen e acelera templates IDE com cache local de dependências.',
+      'Migra Dante e Nina para auto e acelera templates IDE com cache local de dependências.',
     artifact_size_kb: 640,
     checksum_sha256: 'sha256:c7e2b5a19d403f8eb1a6d4c2f9e0a5b8',
     cache_status: 'mirror_ready',

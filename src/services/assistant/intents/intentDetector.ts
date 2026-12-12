@@ -868,6 +868,8 @@ const RULES: IntentRule[] = [
     name: 'farewell',
     patterns: [
       /^(tchau|ate mais|ate logo|adeus|falou|bye|encerrar|finalizar)\b/,
+      // “boa noite” isolado é despedida; com pergunta (“tudo bem?”) vira saudação.
+      /^boa noite$/,
       /\b(boa noite,? (calmon|jarvis)|pode encerrar|por hoje e so)\b/,
     ],
     confidence: 0.88,

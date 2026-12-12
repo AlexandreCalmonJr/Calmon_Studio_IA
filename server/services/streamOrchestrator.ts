@@ -49,8 +49,11 @@ import {
 type ChatAttachmentPayload = ReturnType<typeof validateMultimodalAttachments>['valid'][number];
 import {
   buildGeminiFunctionDeclarations,
+  buildOpenAiToolDeclarations,
   executeNativeToolCall,
+  toNeutralToolDeclarations,
 } from '../agents/nativeToolCalling.ts';
+import { buildAgentPackagePrompt } from '../agents/agentPackagePrompt.ts';
 import {
   findAgentRoute,
   findWorkspaceProject,
@@ -96,6 +99,13 @@ export async function runChatStream(params: {
   } = input;
 
   const profile = user ? userProfiles.get(user.username) : undefined;
+  const geminiReady = isGeminiApiConfigured() && serverState.providerConnectivity.gemini_connected !== false;
+  const defaultExternalCred = resolveExternalCredentialForRequest(req, store, ownerUserId);
+  const systemDefaultModel = geminiReady
+    ? serverState.hybridConfig.default_model
+    : defaultExternalCred
+      ? defaultExternalCred.model
+      : undefined;
   const assistantName = input.assistantName || profile?.assistantName || 'Calmon IA';
   const activeAgent = detectInvokedAgent(prompt, sessionId);
   const activeHw = getActiveHardwareProfile();
@@ -197,6 +207,20 @@ export async function runChatStream(params: {
     mission: primaryAgent.mission,
     preferred_model: primaryAgent.preferred_model,
   });
+  const agentPackageReferences = store
+    .listAgentReferences(ownerUserId, primaryAgent.role)
+    .map((reference) => ({
+      path: reference.path,
+      title: reference.title,
+      when_to_load: reference.when_to_load,
+    }));
+  const agentPackage = buildAgentPackagePrompt({
+    prompt,
+    soul_markdown: primaryCore.soul_markdown,
+    memory_markdown: primaryCore.memory_markdown,
+    skill_markdown: primaryCore.skill_markdown,
+    references: agentPackageReferences,
+  });
   const relevantBrain =
     memoryScope === 'off' || memoryScope === 'project_only'
       ? []
@@ -221,8 +245,10 @@ export async function runChatStream(params: {
     projectMemories,
     historyMessages: historyForContext,
     agentRoute: findAgentRoute(primaryAgent.role),
+    agentPackage,
     explicitChatOverride: effectiveRequestedModel,
-    systemDefaultModel: serverState.hybridConfig.default_model,
+    systemDefaultModel,
+    geminiReady,
   });
 
   orchestrationPlan.invoked_agents.forEach((ag) => {
@@ -318,7 +344,7 @@ export async function runChatStream(params: {
   });
   sendEvent({
     type: 'status',
-    message: `${orchestrationPlan.summary} · executando em ${primaryCtxPreview.resolvedModel.requestedModel}...`,
+    message: `Maestro delegando para ${primaryAgent.proper_name || primaryAgent.name} · ${orchestrationPlan.summary} · ${primaryCtxPreview.resolvedModel.requestedModel}...`,
   });
 
   try {
@@ -421,7 +447,7 @@ export async function runChatStream(params: {
 
         sendEvent({
           type: 'status',
-          message: `Consultando especialista ${specialist.proper_name || specialist.name} (${specTask})...`,
+          message: `Maestro delegando para ${specialist.proper_name || specialist.name} (${specTask})...`,
         });
 
         const specCore = store.getAgentCore(ownerUserId, specialist.role, {
@@ -445,7 +471,8 @@ export async function runChatStream(params: {
           historyMessages: existingSession?.messages || [],
           agentRoute: findAgentRoute(specialist.role),
           explicitChatOverride: requestedModel,
-          systemDefaultModel: serverState.hybridConfig.default_model,
+          systemDefaultModel,
+    geminiReady,
           extraNotes: [
             `Você está contribuindo em colaboração multiagente (${orchestrationPlan.mode}) com seu parecer objetivo sobre: "${specTask}". Entregue um parecer técnico conciso (máx. 6 linhas) sob sua ótica de especialista.`,
           ],
@@ -551,7 +578,8 @@ export async function runChatStream(params: {
       historyMessages: historyForContext,
       agentRoute: findAgentRoute(primaryAgent.role),
       explicitChatOverride: effectiveRequestedModel,
-      systemDefaultModel: serverState.hybridConfig.default_model,
+      systemDefaultModel,
+    geminiReady,
       extraNotes: multiAgentNotes,
     });
 
@@ -573,6 +601,7 @@ export async function runChatStream(params: {
       Boolean(
         workspaceProject ||
           effectiveStudioProjectId ||
+          agentPackageReferences.length > 0 ||
           /\b(arquivo|arquivos|pasta|workspace|reposit[oó]rio|c[oó]digo|ler|listar|mem[oó]ria|documento|projeto|testes?)\b/i.test(
             prompt,
           ),
@@ -582,7 +611,18 @@ export async function runChatStream(params: {
       ? buildGeminiFunctionDeclarations({
           includeProjectRag: Boolean(effectiveStudioProjectId),
           includeSandbox: false,
+          includeAgentReference: agentPackageReferences.length > 0,
         })
+      : undefined;
+    // Provedores externos (OpenAI-compatible) recebem o mesmo conjunto em JSON Schema.
+    const neutralDeclarations = nativeDeclarations
+      ? toNeutralToolDeclarations(
+          buildOpenAiToolDeclarations({
+            includeProjectRag: Boolean(effectiveStudioProjectId),
+            includeSandbox: false,
+            includeAgentReference: agentPackageReferences.length > 0,
+          })
+        )
       : undefined;
 
     const result = await runHybridInference({
@@ -592,6 +632,7 @@ export async function runChatStream(params: {
       attachments: validatedAttachments,
       thinkingLevelOverride,
       toolDeclarations: nativeDeclarations,
+      neutralToolDeclarations: neutralDeclarations,
       executeTool: nativeDeclarations
         ? async (toolName, args) => {
             const out = await executeNativeToolCall(toolName, args, {
@@ -609,6 +650,12 @@ export async function runChatStream(params: {
                   source: m.memory.title,
                   snippet: m.memory.content.slice(0, 320),
                 })),
+              readAgentReference: (referencePath) => {
+                const reference = store.getAgentReference(ownerUserId, primaryAgent.role, referencePath);
+                return reference
+                  ? { path: reference.path, title: reference.title, content: reference.content_markdown }
+                  : null;
+              },
             });
             return { summary: out.summary, data: out.data };
           }

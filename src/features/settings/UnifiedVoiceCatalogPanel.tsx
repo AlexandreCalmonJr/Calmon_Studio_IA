@@ -4,6 +4,7 @@ import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/voice/browserSpeech';
+import { LIVE_VOICE_FLAG_KEY } from '../../services/assistant/voice/liveCapability';
 import { notify } from '../../shared/common/Toast';
 import { Button } from '../../components/ui';
 
@@ -70,7 +71,26 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
       return 1;
     }
   });
+  // Modo Live (WebSocket) do Modo Assistente: auto, ligado ou desligado.
+  const [liveVoice, setLiveVoice] = useState<'auto' | 'on' | 'off'>(() => {
+    try {
+      const raw = localStorage.getItem(LIVE_VOICE_FLAG_KEY);
+      return raw === 'on' || raw === 'off' ? raw : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
   const [testing, setTesting] = useState(false);
+
+  const handleLiveVoiceChange = (value: 'auto' | 'on' | 'off') => {
+    setLiveVoice(value);
+    try {
+      if (value === 'auto') localStorage.removeItem(LIVE_VOICE_FLAG_KEY);
+      else localStorage.setItem(LIVE_VOICE_FLAG_KEY, value);
+    } catch {
+      // armazenamento indisponível: mantém o padrão automático
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -237,6 +257,23 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
           />
           <span>Permitir interrupção natural da fala (Barge-in)</span>
         </label>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.82rem', flexWrap: 'wrap' }}>
+        <label htmlFor="unified-live-voice" style={{ minWidth: '150px' }}>
+          Voz do Assistente (WebSocket):
+        </label>
+        <select
+          id="unified-live-voice"
+          className="calmon-select"
+          style={{ maxWidth: '260px' }}
+          value={liveVoice}
+          onChange={(e) => handleLiveVoiceChange(e.target.value as 'auto' | 'on' | 'off')}
+        >
+          <option value="auto">Automático (usa Live quando possível)</option>
+          <option value="on">Sempre Live</option>
+          <option value="off">Desligado (voz do navegador)</option>
+        </select>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.82rem' }}>

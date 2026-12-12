@@ -254,6 +254,13 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
   }, [loadStoreData, refreshCatalogSideEffects]);
 
   const handleInstall = async (pack: ModulePackWithState) => {
+    const agentNames = (pack.agents || []).map((a: any) => a.proper_name || a.name || a.role).filter(Boolean);
+    if (agentNames.length > 0) {
+      const confirmed = window.confirm(
+        `Instalar "${pack.name}"? Isso provisionará ${agentNames.length} agente(s): ${agentNames.join(', ')}.`
+      );
+      if (!confirmed) return;
+    }
     setBusyPackId(pack.id);
     setError(null);
     setFeedback(null);
@@ -273,6 +280,8 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
   };
 
   const handleUninstall = async (pack: ModulePackWithState) => {
+    const confirmed = window.confirm(`Desinstalar "${pack.name}"?`);
+    if (!confirmed) return;
     setBusyPackId(pack.id);
     setError(null);
     setFeedback(null);

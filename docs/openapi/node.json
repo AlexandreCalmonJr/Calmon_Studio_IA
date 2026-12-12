@@ -686,6 +686,96 @@
         }
       }
     },
+    "/api/v1/assistant/metrics": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Assistant command metrics for admins: counters, p50/p95 latency, rate limits and Prometheus text",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/mobile/devices": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "List paired companion devices without exposing device tokens",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/mobile/devices/revoke": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Revoke a paired companion device by deviceId",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assistant/sessions": {
       "get": {
         "tags": [
@@ -1576,7 +1666,7 @@
             "maxLength": 32000
           },
           "rows": {
-            "maxItems": 500,
+            "maxItems": 50,
             "type": "array",
             "items": {
               "type": "object",
@@ -1690,8 +1780,7 @@
         "properties": {
           "pin": {
             "type": "string",
-            "minLength": 4,
-            "maxLength": 32
+            "pattern": "^\\d{4,12}$"
           }
         },
         "required": [
@@ -1704,8 +1793,7 @@
         "properties": {
           "pin": {
             "type": "string",
-            "minLength": 4,
-            "maxLength": 32
+            "pattern": "^\\d{4,12}$"
           }
         },
         "required": [

@@ -23,6 +23,7 @@ import { ChatRepository } from './repos/chatRepo.ts';
 import { VaultRepository } from './repos/vaultRepo.ts';
 import { PacksRepository } from './repos/packsRepo.ts';
 import { AgentsRepository } from './repos/agentsRepo.ts';
+import { AgentPackagesRepository } from './repos/agentPackagesRepo.ts';
 import { DurableRunsRepository } from './repos/durableRunsRepo.ts';
 import { StudioExtensionsRepository } from './repos/studioExtensionsRepo.ts';
 import { BrainProfilesRepository } from './repos/brainProfilesRepo.ts';
@@ -30,7 +31,9 @@ import { BrainTransferRepository } from './repos/brainTransferRepo.ts';
 import { WorkspaceMcpRepository } from './repos/workspaceMcpRepo.ts';
 import { MaintenanceRepository } from './repos/maintenanceRepo.ts';
 import { BrainStoreFacade } from './brainStoreFacade.ts';
+import { relocateLegacyAgentWorkspaces } from './agentWorkspacePaths.ts';
 import {
+  ensureAgentPackageColumns,
   ensureChatStudioColumns,
   ensureInitialRecords,
   ensureProviderVaultColumns,
@@ -82,6 +85,7 @@ export class LocalSqliteBrainStore extends BrainStoreFacade {
   protected readonly vaultRepo: VaultRepository;
   protected readonly packsRepo: PacksRepository;
   protected readonly agentsRepo: AgentsRepository;
+  protected readonly agentPackagesRepo: AgentPackagesRepository;
   protected readonly durableRunsRepo: DurableRunsRepository;
   public readonly studioExtRepo: StudioExtensionsRepository;
   protected readonly profilesRepo: BrainProfilesRepository;
@@ -131,7 +135,29 @@ export class LocalSqliteBrainStore extends BrainStoreFacade {
     runSchemaMigrations({ db: this.db, backupsDir: this.backupsDir, stmt: (sql) => this.stmt(sql) });
     ensureProviderVaultColumns({ db: this.db, stmt: (sql) => this.stmt(sql) });
     ensureChatStudioColumns({ db: this.db, stmt: (sql) => this.stmt(sql) });
+    ensureAgentPackageColumns({ db: this.db, stmt: (sql) => this.stmt(sql) });
     try {
+      // Move diretórios legados `workspaces/agent_<slug>` para o layout por dono.
+      const migration = relocateLegacyAgentWorkspaces({
+        workspacesDir: this.workspacesDir,
+        findOwnersBySlug: (slug) =>
+          (
+            this.stmt('SELECT DISTINCT owner_user_id FROM agent_cores WHERE workspace_slug = ?').all(slug) as Array<{
+              owner_user_id: string;
+            }>
+          ).map((row) => String(row.owner_user_id || '')),
+        log: (message) => console.warn(message),
+      });
+      if (migration.moved || migration.copied) {
+        this.appendAuditLog({
+          action: 'agent_package.workspace_migrated',
+          resource: 'workspaces',
+          detail: `movidos=${migration.moved} copiados=${migration.copied} ignorados=${migration.skipped}`,
+        });
+      }
+    } catch (err) {
+      console.warn('[agent-workspace-migration] falhou:', String(err));
+    }    try {
       // Atualiza estatísticas de índices sem custo de ANALYZE completo.
       this.db.exec('PRAGMA optimize;');
     } catch {
@@ -145,6 +171,11 @@ export class LocalSqliteBrainStore extends BrainStoreFacade {
     this.vaultRepo = new VaultRepository(this.db, auditLogger);
     this.packsRepo = new PacksRepository(this.db, auditLogger);
     this.agentsRepo = new AgentsRepository(this.db, this.workspacesDir, auditLogger);
+    this.agentPackagesRepo = new AgentPackagesRepository(this.db, {
+      workspacesDir: this.workspacesDir,
+      findAgentCore: (ownerUserId, agentRole) => this.agentsRepo.findAgentCore(ownerUserId, agentRole),
+      appendAuditLog: auditLogger,
+    });
     this.durableRunsRepo = new DurableRunsRepository(this.db);
     this.studioExtRepo = new StudioExtensionsRepository(this.db, () => this.closed);
     this.profilesRepo = new BrainProfilesRepository(this.db, auditLogger);

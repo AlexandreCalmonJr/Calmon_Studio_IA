@@ -27,6 +27,17 @@ let serverHandle = null;
 let pythonWorkerProc = null;
 let isQuitting = false;
 
+// Modo de teste automatizado (Playwright): dados em pasta temporária, sem tray,
+// sem atalho global, sem updater e sem mostrar janela ao usuário.
+const E2E_MODE = process.env.CALMON_E2E === '1';
+if (process.env.CALMON_USER_DATA_DIR) {
+  try {
+    app.setPath('userData', path.resolve(process.env.CALMON_USER_DATA_DIR));
+  } catch {
+    // caminho inválido: mantém o padrão do sistema
+  }
+}
+
 // Fallback opcional para GPUs problemáticas (white screen / driver crash).
 if (process.env.CALMON_DISABLE_GPU === '1') {
   app.disableHardwareAcceleration();
@@ -330,7 +341,7 @@ async function bootDesktopApp() {
   });
 
   mainWindow.on('close', (event) => {
-    if (!isQuitting && process.platform !== 'darwin') {
+    if (!isQuitting && process.platform !== 'darwin' && !E2E_MODE) {
       event.preventDefault();
       mainWindow?.hide();
     }
@@ -338,16 +349,19 @@ async function bootDesktopApp() {
 
   await mainWindow.loadURL(buildSplashDataUrl());
   mainWindow.once('ready-to-show', () => {
+    if (E2E_MODE) return;
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
   });
-  setupTray(port);
+  if (!E2E_MODE) setupTray(port);
 
   startOptionalPythonWorker(appRoot);
   const serverModule = await import(pathToFileURL(serverBundlePath).href);
   serverHandle = await serverModule.startServer();
 
   await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
-  showDesktopNotification(APP_NAME, 'Pronto na bandeja para Controle Remoto e IA.');
+  if (!E2E_MODE) {
+    showDesktopNotification(APP_NAME, 'Pronto na bandeja para Controle Remoto e IA.');
+  }
 
   try {
     globalShortcut.register('CommandOrControl+Shift+Space', () => {
@@ -385,6 +399,14 @@ async function bootDesktopApp() {
     });
   } catch {
     // atalho global indisponível
+  }
+
+  if (E2E_MODE) {
+    try {
+      globalShortcut.unregisterAll();
+    } catch {
+      // sem atalho no teste
+    }
   }
 
   try {
@@ -585,14 +607,19 @@ async function bootDesktopApp() {
           }
         });
     });
-    void autoUpdater.checkForUpdatesAndNotify().catch(() => {});
-    setInterval(() => void autoUpdater.checkForUpdatesAndNotify().catch(() => {}), 6 * 60 * 60 * 1000);
+    if (!E2E_MODE) {
+      void autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+      setInterval(
+        () => void autoUpdater.checkForUpdatesAndNotify().catch(() => {}),
+        6 * 60 * 60 * 1000
+      );
+    }
   } catch {
     // auto-updater ignorado em dev sem publish
   }
 }
 
-const gotSingleLock = app.requestSingleInstanceLock();
+const gotSingleLock = E2E_MODE ? true : app.requestSingleInstanceLock();
 if (!gotSingleLock) {
   app.quit();
 } else {

@@ -10,6 +10,8 @@ import {
   inferExternalProviderFromModel,
   runExternalProviderChat,
   type ExternalProviderId,
+  type ExternalToolRunner,
+  type ExternalToolSpec,
   type ResolvedExternalCredential,
 } from './providerEngine.ts';
 import type { ChatHistoryTurn } from '../agents/agentRuntime.ts';
@@ -22,6 +24,19 @@ export interface HybridSource {
 
 export type SessionThinkingOverride = 'AUTO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
 
+/**
+ * Ferramentas nativas para o provedor externo (F6-B). O executor é o mesmo do
+ * Gemini, então schema, política, aprovação, undo e auditoria não mudam.
+ */
+function externalToolsForRequest(req: HybridInferenceRequest): ExternalToolRunner | undefined {
+  if (!req.neutralToolDeclarations?.length || !req.executeTool) return undefined;
+  return {
+    declarations: req.neutralToolDeclarations,
+    execute: req.executeTool,
+    onToolStep: req.onToolStep,
+  };
+}
+
 export interface HybridInferenceRequest {
   prompt: string;
   systemInstruction: string;
@@ -30,6 +45,8 @@ export interface HybridInferenceRequest {
   attachments?: ValidatedMultimodalAttachment[];
   thinkingLevelOverride?: SessionThinkingOverride;
   toolDeclarations?: FunctionDeclaration[];
+  /** Mesmas ferramentas em JSON Schema, para provedores externos (F6-B). */
+  neutralToolDeclarations?: ExternalToolSpec[];
   executeTool?: (name: string, args: Record<string, unknown>) => Promise<{ summary: string; data: Record<string, unknown> }>;
   onToolStep?: (event: { tool: string; phase: 'start' | 'done'; summary: string }) => void;
   requestedModel?: string;
@@ -291,7 +308,132 @@ export function buildGeminiContents(
   return turns;
 }
 
-async function runOllamaChat(
+const OLLAMA_MAX_TOOL_ROUNDS = 4;
+const OLLAMA_MAX_TOOL_RESULT_CHARS = 8_000;
+
+function parseToolArguments(raw: unknown): Record<string, unknown> {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+}
+
+/**
+ * Laço de ferramentas no caminho local (Ollama `/api/chat`).
+ * Cada rodada envia as declarações; se o modelo devolver `tool_calls`, executa e
+ * devolve o resultado como mensagem `role: "tool"`. A última rodada vai sem
+ * ferramentas para forçar texto.
+ */
+async function runOllamaToolRounds(input: {
+  base: string;
+  model: string;
+  messages: Array<Record<string, unknown>>;
+  tools: ExternalToolRunner;
+  controller: AbortController;
+  resetTimeout: () => void;
+  start: number;
+  onToken?: (chunk: string) => void;
+}): Promise<{
+  text: string;
+  reasoning: string;
+  latencyMs: number;
+  ttftMs: number;
+  toolCallsExecuted: Array<{ tool: string; summary: string }>;
+}> {
+  const { base, model, messages, tools, controller, resetTimeout, start } = input;
+  const maxRounds = Math.max(1, Math.min(OLLAMA_MAX_TOOL_ROUNDS, Number(tools.maxRounds) || OLLAMA_MAX_TOOL_ROUNDS));
+  const declarations = tools.declarations.map((tool) => ({
+    type: 'function',
+    function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+  }));
+  const toolCallsExecuted: Array<{ tool: string; summary: string }> = [];
+  let ttftMs: number | null = null;
+
+  for (let round = 1; round <= maxRounds; round += 1) {
+    const allowTools = round < maxRounds;
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        stream: false,
+        keep_alive: '15m',
+        messages,
+        ...(allowTools ? { tools: declarations } : {}),
+      }),
+    });
+    resetTimeout();
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      throw new Error(
+        `Ollama respondeu com status HTTP ${response.status}${detail ? `: ${detail.slice(0, 240)}` : ''}`
+      );
+    }
+
+    const payload = (await response.json()) as {
+      message?: {
+        content?: string;
+        thinking?: string;
+        tool_calls?: Array<{ function?: { name?: string; arguments?: unknown } }>;
+      };
+    };
+    const message = payload?.message || {};
+    const rawContent = String(message.content || '').trim();
+    if (ttftMs === null && rawContent) ttftMs = Date.now() - start;
+    const calls = allowTools && Array.isArray(message.tool_calls) ? message.tool_calls : [];
+
+    if (calls.length === 0) {
+      const thinkMatch = rawContent.match(/<think>([\s\S]*?)<\/think>/i);
+      const reasoning = String(message.thinking || thinkMatch?.[1] || '').trim();
+      const text = rawContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      const finalText = text || 'Resposta vazia retornada pelo nó Ollama local.';
+      input.onToken?.(finalText);
+      return {
+        text: finalText,
+        reasoning,
+        latencyMs: Date.now() - start,
+        ttftMs: ttftMs ?? Date.now() - start,
+        toolCallsExecuted,
+      };
+    }
+
+    messages.push({ role: 'assistant', content: rawContent, tool_calls: calls });
+
+    for (const call of calls) {
+      const name = String(call?.function?.name || '').trim();
+      if (!name) continue;
+      tools.onToolStep?.({ tool: name, phase: 'start', summary: `Executando ${name}` });
+      let summary = '';
+      let data: Record<string, unknown> = {};
+      try {
+        const result = await tools.execute(name, parseToolArguments(call?.function?.arguments));
+        summary = String(result.summary || '');
+        data = result.data || {};
+      } catch (err: any) {
+        summary = `Falha ao executar ${name}: ${String(err?.message || err)}`;
+        data = { error: summary };
+      }
+      toolCallsExecuted.push({ tool: name, summary });
+      tools.onToolStep?.({ tool: name, phase: 'done', summary });
+
+      messages.push({
+        role: 'tool',
+        tool_name: name,
+        content: JSON.stringify({ summary, data }).slice(0, OLLAMA_MAX_TOOL_RESULT_CHARS),
+      });
+    }
+  }
+
+  throw new Error('Laço de ferramentas do Ollama terminou sem resposta final.');
+}
+
+export async function runOllamaChat(
   ollamaBaseUrl: string,
   model: string,
   systemInstruction: string,
@@ -299,8 +441,15 @@ async function runOllamaChat(
   history?: ChatHistoryTurn[],
   onToken?: (chunk: string) => void,
   externalSignal?: AbortSignal | null,
-  attachments?: ValidatedMultimodalAttachment[]
-): Promise<{ text: string; reasoning: string; latencyMs: number; ttftMs: number }> {
+  attachments?: ValidatedMultimodalAttachment[],
+  tools?: ExternalToolRunner
+): Promise<{
+  text: string;
+  reasoning: string;
+  latencyMs: number;
+  ttftMs: number;
+  toolCallsExecuted?: Array<{ tool: string; summary: string }>;
+}> {
   const start = Date.now();
   const base = ollamaBaseUrl.replace(/\/+$/, '');
   const controller = new AbortController();
@@ -340,6 +489,25 @@ async function runOllamaChat(
       : []),
     userMessage,
   ];
+
+  if (tools && tools.declarations.length > 0) {
+    try {
+      const toolResult = await runOllamaToolRounds({
+        base,
+        model,
+        messages,
+        tools,
+        controller,
+        resetTimeout,
+        start,
+        onToken,
+      });
+      return toolResult;
+    } finally {
+      clearTimeout(timeout);
+      unlink();
+    }
+  }
 
   try {
     const useStream = Boolean(onToken);
@@ -780,6 +948,161 @@ function logGenAiInference(input: {
   );
 }
 
+function chooseAvailableLocalModel(
+  models: Array<{ name: string; size?: number }>
+): string | undefined {
+  const usable = models.filter((m) => !/embed/i.test(String(m.name || '')));
+  const candidates = usable.length > 0 ? usable : models;
+  const preferredOrder = [
+    'calmon-ia:latest',
+    'llama3.2:3b',
+    'llama3.2',
+    'phi3.5:3.8b',
+    'phi3.5',
+    'qwen2.5:7b',
+    'qwen2.5',
+    'gemma4:12b',
+  ];
+  for (const preferred of preferredOrder) {
+    const found = candidates.find((m) => String(m.name || '') === preferred);
+    if (found) return String(found.name);
+  }
+  // Prefere o modelo menor e mais rápido quando não houver preferência conhecida.
+  const sorted = [...candidates].sort(
+    (a, b) => Number(a.size || 0) - Number(b.size || 0)
+  );
+  return sorted[0] ? String(sorted[0].name) : undefined;
+}
+
+function localModelCandidate(requested: string): string {
+  return requested && !isGeminiModelId(requested) && requested !== 'auto' && requested !== 'auto_hybrid'
+    ? requested
+    : 'calmon-ia:latest';
+}
+
+
+async function resolveLocalModelForExecution(
+  candidate: string,
+  ollamaUrl: string,
+  ollamaEnabled: boolean
+): Promise<string> {
+  let localModel = candidate;
+  if (!ollamaEnabled) return localModel;
+  if (localModel === 'calmon-ia:latest') {
+    try {
+      const probe = await fetchOllamaLocalModels(ollamaUrl);
+      if (probe.reachable && probe.models.length > 0) {
+        const calmonAvailable = probe.models.some(
+          (m) => m.name === 'calmon-ia:latest' || String(m.name || '').startsWith('calmon-ia')
+        );
+        if (!calmonAvailable) {
+          const chosen = chooseAvailableLocalModel(probe.models);
+          if (chosen) localModel = chosen;
+        }
+      }
+    } catch {
+      // mantém o modelo original
+    }
+  }
+  if (localModel !== 'calmon-ia:latest') {
+    try {
+      const probe = await fetchOllamaLocalModels(ollamaUrl);
+      if (probe.reachable && probe.models.length > 0) {
+        const available = probe.models.some((m) => m.name === localModel);
+        if (!available) {
+          const chosen = chooseAvailableLocalModel(probe.models);
+          if (chosen) localModel = chosen;
+        }
+      }
+    } catch {
+      // mantém o modelo solicitado
+    }
+  }
+  return localModel;
+}
+
+async function executeOllamaLocal(
+  req: HybridInferenceRequest,
+  ollamaUrl: string,
+  localModel: string,
+  fullSystemPrompt: string
+): Promise<HybridInferenceResult> {
+  const localResult = await runOllamaChat(
+    ollamaUrl,
+    localModel,
+    fullSystemPrompt,
+    req.prompt,
+    req.history,
+    req.onToken,
+    req.signal,
+    req.attachments,
+    externalToolsForRequest(req)
+  );
+  return {
+    text: localResult.text,
+    reasoning: localResult.reasoning || `Processado localmente via Ollama (${localModel}) em ${ollamaUrl}.`,
+    sources: [],
+    executionMode: 'LOCAL',
+    provider: 'ollama',
+    requestedModel: localModel,
+    modelUsed: localModel,
+    fallbackOccurred: true,
+    latencyMs: localResult.latencyMs,
+    ttftMs: localResult.ttftMs,
+    toolCallsExecuted: localResult.toolCallsExecuted,
+  };
+}
+
+
+async function tryOllamaFallback(input: {
+  req: HybridInferenceRequest;
+  ollamaUrl: string;
+  ollamaEnabled: boolean;
+  candidate: string;
+  fullSystemPrompt: string;
+  routingNotePrefix: string;
+  priorError?: string;
+}): Promise<HybridInferenceResult> {
+  if (!input.ollamaEnabled) {
+    throw new Error(
+      [input.priorError, 'Ollama local desativado'].filter(Boolean).join(' | ')
+    );
+  }
+  let localModel: string;
+  try {
+    localModel = await resolveLocalModelForExecution(
+      input.candidate,
+      input.ollamaUrl,
+      input.ollamaEnabled
+    );
+  } catch (err: any) {
+    throw new Error(
+      [input.priorError, `Falha ao resolver modelo local: ${String(err?.message || err)}`]
+        .filter(Boolean)
+        .join(' | ')
+    );
+  }
+  try {
+    const localResult = await executeOllamaLocal(
+      input.req,
+      input.ollamaUrl,
+      localModel,
+      input.fullSystemPrompt
+    );
+    return {
+      ...localResult,
+      routingNote: `${input.routingNotePrefix} → Respondido por: ${localModel} (Ollama local).`,
+    };
+  } catch (localErr: any) {
+    const localReason = formatReadableApiError(localErr, 'falha no Ollama local');
+    const combined = [input.priorError, `Ollama local (${localModel}): ${localReason}`]
+      .filter(Boolean)
+      .join(' | ');
+    throw new Error(combined || 'Falha no fallback local');
+  }
+}
+
+
 export async function runHybridInference(req: HybridInferenceRequest): Promise<HybridInferenceResult> {
   const assistantName = req.assistantName || 'Calmon IA';
   const agentDisplay = req.agentProperName
@@ -834,6 +1157,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           signal: req.signal,
           correlationId: req.correlationId,
           reasoningEffort: reasoningEffortForComplexity(complexity),
+          tools: externalToolsForRequest(req),
         });
         if (req.onToken && extResult.text) {
           req.onToken(extResult.text);
@@ -849,9 +1173,23 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           fallbackOccurred: false,
           latencyMs: extResult.latencyMs,
           ttftMs: extResult.latencyMs,
+          toolCallsExecuted: extResult.toolCallsExecuted,
         };
       } catch (extErr: any) {
         const extReason = formatReadableApiError(extErr, 'falha na API externa');
+        // Sem Gemini, o nó Ollama local é o último recurso; erros combinados.
+        if (!geminiEnabled && ollamaEnabled) {
+          const candidate = localModelCandidate(requested);
+          return await tryOllamaFallback({
+            req,
+            ollamaUrl,
+            ollamaEnabled,
+            candidate,
+            fullSystemPrompt,
+            routingNotePrefix: `Solicitado: ${effectiveRequestedLabel} (erro: ${extReason})`,
+            priorError: `Falha no modelo externo solicitado (${effectiveRequestedLabel}): ${extReason}.`,
+          });
+        }
         if (!geminiEnabled) {
           throw new Error(
             `Falha no modelo externo solicitado (${effectiveRequestedLabel}): ${extReason}. Nenhum fallback online disponível.`
@@ -884,6 +1222,18 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
       }
     } else if (inferredExternal) {
       const provName = EXTERNAL_PROVIDERS[inferredExternal]?.name || inferredExternal;
+      if (!geminiEnabled && ollamaEnabled) {
+        const candidate = localModelCandidate(requested);
+        return await tryOllamaFallback({
+          req,
+          ollamaUrl,
+          ollamaEnabled,
+          candidate,
+          fullSystemPrompt,
+          routingNotePrefix: `Solicitado: ${effectiveRequestedLabel} (${provName} sem chave)`,
+          priorError: `Modelo solicitado (${effectiveRequestedLabel}) exige chave configurada para ${provName} na Central de Modelos.`,
+        });
+      }
       if (!geminiEnabled) {
         throw new Error(
           `Modelo solicitado (${effectiveRequestedLabel}) exige chave configurada para ${provName} na Central de Modelos.`
@@ -929,6 +1279,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         signal: req.signal,
         correlationId: req.correlationId,
         reasoningEffort: reasoningEffortForComplexity(complexity),
+        tools: externalToolsForRequest(req),
       });
       if (req.onToken && autoExt.text) req.onToken(autoExt.text);
       return {
@@ -941,6 +1292,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         modelUsed: autoExt.modelUsed,
         fallbackOccurred: false,
         latencyMs: autoExt.latencyMs,
+        toolCallsExecuted: autoExt.toolCallsExecuted,
         routingNote: `Roteamento automático (Gemini indisponível) → ${autoExt.modelUsed} (${autoExt.provider}).`,
       };
     } catch {
@@ -965,119 +1317,136 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
       requested !== 'auto_hybrid');
 
   if (wantsLocal) {
-    const localModel =
-      requested && !isGeminiModelId(requested) && requested !== 'auto' && requested !== 'auto_hybrid'
-        ? requested
-        : 'calmon-ia:latest';
-
-    if (ollamaEnabled) {
-      try {
-        const localResult = await runOllamaChat(
-          ollamaUrl,
-          localModel,
-          fullSystemPrompt,
-          req.prompt,
-          req.history,
-          req.onToken,
-          req.signal,
-          req.attachments
-        );
-        logGenAiInference({
-          correlationId: req.correlationId,
-          provider: 'ollama',
-          requestedModel: localModel,
-          responseModel: localModel,
-          fallbackOccurred: false,
-          ttftMs: localResult.ttftMs,
-          latencyMs: localResult.latencyMs,
-          promptChars: req.prompt.length + fullSystemPrompt.length,
-          outputChars: localResult.text.length,
-        });
-        return {
-          text: localResult.text,
-          reasoning: localResult.reasoning || `Processado localmente via Ollama (${localModel}) em ${ollamaUrl}.`,
-          sources: [],
-          executionMode: 'LOCAL',
-          provider: 'ollama',
-          requestedModel: localModel,
-          modelUsed: localModel,
-          fallbackOccurred: false,
-          latencyMs: localResult.latencyMs,
-          ttftMs: localResult.ttftMs,
-        };
-      } catch (localErr: any) {
-        const errorDetail =
-          localErr?.name === 'AbortError'
-            ? 'Tempo limite de resposta excedido (inatividade/timeout Ollama)'
-            : String(localErr?.message || 'nó local inacessível');
-        if (policy === 'local_only' || !geminiEnabled) {
-          throw new Error(
-            `Não foi possível executar no modelo local (${localModel}) via Ollama em ${ollamaUrl}: ${errorDetail}.`
-          );
-        }
-        const fallbackGemini = resolveGeminiModelChoice(req.fallbackModel || 'gemini-4-hydrogen').model;
-        const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
-        const onlineResult = await runGeminiInference(
-          fallbackGemini,
-          fullSystemPrompt,
-          req.prompt,
-          useWeb,
-          req.history,
-          req.onToken,
-          req.signal,
-          complexity
-        );
-        return {
-          text: onlineResult.text,
-          reasoning: onlineResult.reasoning,
-          sources: onlineResult.sources,
-          executionMode: 'ONLINE',
-          provider: 'gemini',
-          requestedModel: localModel,
-          modelUsed: fallbackGemini,
-          fallbackOccurred: true,
-          latencyMs: onlineResult.latencyMs,
-          routingNote: `Solicitado: ${localModel} (Ollama local em ${ollamaUrl} indisponível: ${errorDetail}) → Respondido por: ${fallbackGemini} (Gemini Online).`,
-        };
-      }
-    }
-
-    if (policy === 'local_only' || !geminiEnabled) {
-      throw new Error(
-        `O nó Ollama local está desativado na Central de Modelos. Ative-o para utilizar o modelo ${localModel}.`
-      );
-    }
-
-    const fallbackGemini = resolveGeminiModelChoice(req.fallbackModel || 'gemini-4-hydrogen').model;
-    const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
-    const onlineResult = await runGeminiInference(
-      fallbackGemini,
-      fullSystemPrompt,
-      req.prompt,
-      useWeb,
-      req.history,
-      req.onToken,
-      req.signal,
-      complexity
+    const localModel = await resolveLocalModelForExecution(
+      localModelCandidate(requested),
+      ollamaUrl,
+      ollamaEnabled
     );
-    return {
-      text: onlineResult.text,
-      reasoning: onlineResult.reasoning,
-      sources: onlineResult.sources,
-      executionMode: 'ONLINE',
-      provider: 'gemini',
-      requestedModel: localModel,
-      modelUsed: fallbackGemini,
-      fallbackOccurred: true,
-      latencyMs: onlineResult.latencyMs,
-      routingNote: `Solicitado: ${localModel} (Ollama local desativado) → Respondido por: ${fallbackGemini} (Gemini Online).`,
-    };
+
+    if (!ollamaEnabled) {
+      if (policy === 'local_only' || !geminiEnabled) {
+        throw new Error(
+          `O nó Ollama local está desativado na Central de Modelos. Ative-o para utilizar o modelo ${localModel}. ` +
+            `Ou provisione um modelo local em Operações > Calmon IA local (Ollama).`
+        );
+      }
+      const fallbackGemini = resolveGeminiModelChoice(req.fallbackModel || 'gemini-4-hydrogen').model;
+      const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
+      const onlineResult = await runGeminiInference(
+        fallbackGemini,
+        fullSystemPrompt,
+        req.prompt,
+        useWeb,
+        req.history,
+        req.onToken,
+        req.signal,
+        complexity
+      );
+      return {
+        text: onlineResult.text,
+        reasoning: onlineResult.reasoning,
+        sources: onlineResult.sources,
+        executionMode: 'ONLINE',
+        provider: 'gemini',
+        requestedModel: localModel,
+        modelUsed: fallbackGemini,
+        fallbackOccurred: true,
+        latencyMs: onlineResult.latencyMs,
+        routingNote: `Solicitado: ${localModel} (Ollama local desativado) → Respondido por: ${fallbackGemini} (Gemini Online).`,
+      };
+    }
+
+    try {
+      const localResult = await runOllamaChat(
+        ollamaUrl,
+        localModel,
+        fullSystemPrompt,
+        req.prompt,
+        req.history,
+        req.onToken,
+        req.signal,
+        req.attachments,
+        externalToolsForRequest(req)
+      );
+      logGenAiInference({
+        correlationId: req.correlationId,
+        provider: 'ollama',
+        requestedModel: localModel,
+        responseModel: localModel,
+        fallbackOccurred: false,
+        ttftMs: localResult.ttftMs,
+        latencyMs: localResult.latencyMs,
+        promptChars: req.prompt.length + fullSystemPrompt.length,
+        outputChars: localResult.text.length,
+      });
+      return {
+        text: localResult.text,
+        reasoning: localResult.reasoning || `Processado localmente via Ollama (${localModel}) em ${ollamaUrl}.`,
+        sources: [],
+        executionMode: 'LOCAL',
+        provider: 'ollama',
+        requestedModel: localModel,
+        modelUsed: localModel,
+        fallbackOccurred: false,
+        latencyMs: localResult.latencyMs,
+        ttftMs: localResult.ttftMs,
+        toolCallsExecuted: localResult.toolCallsExecuted,
+      };
+    } catch (localErr: any) {
+      const errorDetail =
+        localErr?.name === 'AbortError'
+          ? 'Tempo limite de resposta excedido (inatividade/timeout Ollama)'
+          : String(localErr?.message || 'nó local inacessível');
+      if (policy === 'local_only' || !geminiEnabled) {
+        throw new Error(
+          `Não foi possível executar no modelo local (${localModel}) via Ollama em ${ollamaUrl}: ${errorDetail}. ` +
+            `Instale ou provisione um modelo local (Operações > Calmon IA local) ou selecione um modelo disponível.`
+        );
+      }
+      const fallbackGemini = resolveGeminiModelChoice(req.fallbackModel || 'gemini-4-hydrogen').model;
+      const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
+      const onlineResult = await runGeminiInference(
+        fallbackGemini,
+        fullSystemPrompt,
+        req.prompt,
+        useWeb,
+        req.history,
+        req.onToken,
+        req.signal,
+        complexity
+      );
+      return {
+        text: onlineResult.text,
+        reasoning: onlineResult.reasoning,
+        sources: onlineResult.sources,
+        executionMode: 'ONLINE',
+        provider: 'gemini',
+        requestedModel: localModel,
+        modelUsed: fallbackGemini,
+        fallbackOccurred: true,
+        latencyMs: onlineResult.latencyMs,
+        routingNote: `Solicitado: ${localModel} (Ollama local em ${ollamaUrl} indisponível: ${errorDetail}) → Respondido por: ${fallbackGemini} (Gemini Online).`,
+      };
+    }
   }
+
 
   // 3. Gemini Online
   if (!geminiEnabled) {
+    if (ollamaEnabled) {
+      const candidate = localModelCandidate(requested);
+      return await tryOllamaFallback({
+        req,
+        ollamaUrl,
+        ollamaEnabled,
+        candidate,
+        fullSystemPrompt,
+        routingNotePrefix: 'Gemini indisponível',
+        priorError: 'Nenhum provedor de IA disponível.',
+      });
+    }
     throw new Error(
-      'GEMINI_API_KEY não configurada no servidor. Configure a chave no painel Settings > Secrets ou selecione um modelo local do Ollama.'
+      'Nenhum provedor de IA disponível. Configure uma chave de API em Configurações > Chaves de API ou instale um modelo local no Ollama.'
     );
   }
 

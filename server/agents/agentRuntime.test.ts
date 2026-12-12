@@ -6,6 +6,7 @@ import path from 'node:path';
 import express from 'express';
 import {
   buildAgentRuntimeContext,
+  extractSkillEssentials,
   isAutoModelSelection,
   normalizeConversationHistory,
   resolveActiveSkillsForAgent,
@@ -386,4 +387,65 @@ test('agentsRouter persists agent config, skills, and routes to SQLite and rehyd
     serverState.skillsList = origSkills;
     serverState.agentRoutes = origRoutes;
   }
+});
+
+test('agentPackage substitui os blocos avulsos de SOUL, MEMORY e SKILL', () => {
+  const built = buildAgentRuntimeContext({
+    agent: {
+      role: 'chef_nutricao',
+      name: 'Chef',
+      proper_name: 'Chef Gael',
+      handle: '@gael',
+      mission: 'Receitas práticas.',
+      system_prompt: 'Persona base.',
+      preferred_model: 'gemini-4-hydrogen',
+      allowed_tools: [],
+    },
+    agentCore: {
+      soul_markdown: 'SOUL_ANTIGO_NAO_DEVE_APARECER',
+      memory_markdown: 'MEMORY_ANTIGA_NAO_DEVE_APARECER',
+      skill_markdown: '---\nname: chef-nutricao\ndescription: x\n---\n\n## When to use\n- SKILL_ANTIGO',
+    },
+    skillsList: [],
+    agentPackage: { sections: ['Identidade do Especialista (SOUL.md):\nPACOTE_NOVO'] },
+  });
+
+  assert.match(built.systemInstruction, /PACOTE_NOVO/);
+  assert.ok(!built.systemInstruction.includes('SOUL_ANTIGO_NAO_DEVE_APARECER'));
+  assert.ok(!built.systemInstruction.includes('MEMORY_ANTIGA_NAO_DEVE_APARECER'));
+  assert.ok(!built.systemInstruction.includes('SKILL_ANTIGO'));
+  assert.match(built.systemInstruction, /Persona base\./);
+});
+
+test('extractSkillEssentials mantém When to use e Decision rules dentro do orçamento', () => {
+  const skill = [
+    '---',
+    'name: chef-nutricao',
+    'description: Receitas práticas. Use quando pedir receita.',
+    '---',
+    '',
+    '# Chef Gael — Procedimento Central',
+    '',
+    '## When to use',
+    '- Receita com ingredientes disponíveis.',
+    '',
+    '## Workflow',
+    '1. Passo irrelevante para o trecho essencial.',
+    '',
+    '## Decision rules',
+    '- Sem tempo informado, assumir 30 minutos.',
+    '',
+    '## Gotchas',
+    '- Forno varia.',
+  ].join('\n');
+
+  const essentials = extractSkillEssentials(skill);
+  assert.match(essentials, /## When to use/);
+  assert.match(essentials, /## Decision rules/);
+  assert.ok(!essentials.includes('Passo irrelevante'));
+  assert.ok(!essentials.includes('name: chef-nutricao'));
+
+  const capped = extractSkillEssentials(skill, 40);
+  assert.ok(capped.length <= 80);
+  assert.match(capped, /truncado/);
 });

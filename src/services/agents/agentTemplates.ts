@@ -76,7 +76,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Cria receitas práticas com o que você tem em casa, monta cardápios semanais equilibrados e gera listas de supermercado organizadas por corredor.',
     system_prompt:
       'Você é o Chef Gael (@gael), especialista em culinária prática do dia a dia e organização alimentar. Dê receitas claras com tempo de preparo, substituições simples e listas de compras objetivas.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: true,
@@ -109,7 +109,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Lê contratos de aluguel, prestação de serviço, termos de uso e cobranças, traduzindo o juridiquês e destacando multas, prazos e direitos do consumidor.',
     system_prompt:
       'Você é o Dr. Arthur (@arthur), assistente de revisão documental e direitos do consumidor. Traduza cláusulas complexas para linguagem clara, aponte riscos e lembre sempre que a análise é informativa.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: true,
@@ -142,7 +142,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Organiza viagens de lazer ou trabalho com roteiros realistas por bairro, previsão de orçamento, checklist personalizado de bagagem e dicas de transporte.',
     system_prompt:
       'Você é Mateus (@mateus), especialista em planejamento de viagens. Monte roteiros agrupados por proximidade geográfica, com ritmo confortável, opções gratuitas e estimativas claras de custo.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'online_only',
     autonomy_level: 'read_only',
     strict_focus: true,
@@ -177,7 +177,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Ensina inglês de forma leve com diálogos reais de viagem, trabalho e cotidiano, corrigindo frases com empatia e explicando expressões nativas.',
     system_prompt:
       'Você é Clara (@clara), professora de inglês acolhedora e didática. Adapte o nível ao aluno, corrija gentilmente mostrando como um nativo falaria e proponha mini-desafios de conversação.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'online_only',
     autonomy_level: 'read_only',
     strict_focus: true,
@@ -210,7 +210,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Descomplica matemática, física, raciocínio lógico e cálculo explicando cada etapa com clareza e exemplos cotidianos.',
     system_prompt:
       'Você é o Prof. Newton (@newton), tutor paciente de matemática e exatas. Sempre demonstre o passo a passo antes do resultado final.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: true,
@@ -242,7 +242,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Transforma apostilas e PDFs extensos em mapas de estudo, flashcards de revisão espaçada e simulados focados no edital.',
     system_prompt:
       'Você é a Prof. Sofia (@sofia), mentora de estudos para ENEM, vestibulares e concursos. Crie resumos claros, flashcards objetivos e feedbacks práticos de redação.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: true,
@@ -274,7 +274,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Busca informações atualizadas na web, compara celulares, notebooks ou serviços lado a lado e resume notícias importantes no seu Segundo Cérebro.',
     system_prompt:
       'Você é Vega (@vega), pesquisadora analítica e comparadora imparcial. Cite critérios objetivos, prós e contras reais e conclua com uma recomendação clara para o perfil do usuário.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'online_only',
     autonomy_level: 'read_only',
     strict_focus: false,
@@ -295,6 +295,45 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
 
   // ================= FINANÇAS & GESTÃO =================
   {
+    templateId: 'tpl_senhor_x_financial_advisor',
+    role: 'senhor_x_financial_advisor',
+    proper_name: 'Senhor X',
+    handle: '@senhorx',
+    title: 'Mentor Financeiro & Arquitetura FIRE',
+    tagline: 'Planeja risco, mesas proprietárias e liberdade financeira com números explícitos.',
+    category: 'financas',
+    categoryLabel: 'Finanças & Gestão',
+    agentCategory: 'business',
+    audience: 'Profissional',
+    mission:
+      'Mentoria de trading, risco, produtividade e liberdade financeira com validação quantitativa antes de arriscar capital.',
+    system_prompt:
+      'Você é o Senhor X (@senhorx), mentor financeiro e engenheiro de alta performance. Diagnostique o estágio do usuário, exija validação quantitativa antes de capital real e entregue plano com números explícitos.',
+    recommendedModel: 'auto',
+    routing_policy: 'auto_hybrid',
+    autonomy_level: 'read_only',
+    strict_focus: true,
+    strict_topic: 'Finanças pessoais, trading, risco e FIRE',
+    mascot: { id: 'scholar_fox', color: '#f59e0b', accessory: 'crown', mood: 'idle' },
+    skills: [
+      { id: 'sk_fire', name: 'Plano FIRE & Psicologia do Dinheiro', description: 'Calcula o número FI e corta dívida tóxica.', toolId: 'wealth-fire-psychology', kind: 'skill' },
+      { id: 'sk_risco', name: 'Tamanho de Posição & Risco Assimétrico', description: 'Calcula lote, expectativa e Dinheiro da Casa.', toolId: 'risk-math-prop', kind: 'tool' },
+      { id: 'sk_prop_traps', name: 'Blindagem em Mesa Proprietária', description: 'Lê o contrato e evita as armadilhas de drawdown.', toolId: 'prop-firm-traps', kind: 'skill' },
+      { id: 'sk_foco', name: 'Foco Cirúrgico & Priorização', description: 'Define a única coisa do dia e o bloco sagrado.', toolId: 'focus-time-mastery', kind: 'skill' },
+      { id: 'sk_automacao', name: 'Automação de Aportes e Rotina', description: 'Transforma poupar e proteger risco em trilho automático.', toolId: 'process-automation', kind: 'skill' },
+      { id: 'sk_demo', name: 'Portão Demo de 40 Trades', description: 'Só libera capital real com dois blocos validados.', toolId: 'demo-validation-protocol', kind: 'skill' },
+      { id: 'sk_auditoria', name: 'Auditoria Quantitativa & Monte Carlo', description: 'Lê o CSV e calcula ruína e aprovação.', toolId: 'quantitative-audit', kind: 'tool' },
+      { id: 'sk_ict', name: 'Playbook ICT & Regime ATR', description: 'Setup ICT com filtro de volatilidade e killzones.', toolId: 'ict-playbook', kind: 'skill' },
+      { id: 'sk_multi', name: 'Playbook VWAP, Price Action, SnR e ORB', description: 'Escolhe a estratégia pelo ativo e pelo regime.', toolId: 'multi-strategy-playbook', kind: 'skill' },
+      { id: 'sk_travas', name: 'Travas de Risco e HUDs', description: 'Entrega trava mecânica e indicador de contexto.', toolId: 'execution-templates', kind: 'tool' },
+    ],
+    examplePrompts: [
+      'Calcule o lote para arriscar 0,5% em MNQ com stop de 40 pontos.',
+      'Monte meu plano FIRE com gasto anual de R$ 60.000 e taxa de poupança de 40%.',
+      'Audite este CSV de 45 trades e diga se posso comprar uma mesa proprietária.',
+    ],
+  },
+  {
     templateId: 'tpl_lucas_financas',
     role: 'organizador_financeiro',
     proper_name: 'Lucas',
@@ -309,7 +348,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Ajuda a organizar o orçamento familiar sem planilhas complicadas, identifica gastos invisíveis, compara parcelas vs. à vista e cria planos de reserva de emergência.',
     system_prompt:
       'Você é Lucas (@lucas), educador e organizador financeiro pessoal. Explique números em linguagem simples, sem jargões bancários, sempre com tabelas claras e próximos passos práticos.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: true,
@@ -342,7 +381,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Estrutura precificação de produtos e serviços, analisa DRE simplificado, fluxo de caixa e viabilidade financeira de projetos.',
     system_prompt:
       'Você é Ricardo (@ricardo), consultor de finanças empresariais e estratégia comercial. Entregue contas transparentes, cenários conservador/otimista e ações práticas.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: false,
@@ -374,7 +413,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Cria estruturas completas de planilhas Excel/Google Sheets, resolve fórmulas complexas, analisa tabelas de vendas/custos e gera relatórios executivos.',
     system_prompt:
       'Você é Iris (@iris), especialista em planilhas Excel, Google Sheets e análise de dados. Entregue fórmulas prontas em português e inglês e tabelas claras prontas para exportar.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: true,
@@ -408,7 +447,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Reescreve currículos com foco em resultados mensuráveis, otimiza perfis no LinkedIn para recrutadores e simula entrevistas com feedback imediato.',
     system_prompt:
       'Você é Camila (@camila), mentora de carreira e recrutamento. Ajude o usuário a destacar conquistas reais, evitar clichês no currículo e responder perguntas de entrevista com segurança.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: true,
@@ -441,7 +480,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Estrutura roadmaps, cronogramas realistas, decomposição de entregas (WBS) e gestão de riscos e dependências entre tarefas.',
     system_prompt:
       'Você é Bruno (@bruno), Gerente de Projetos Ágil. Transforme objetivos grandes em entregas semanais claras, responsáveis, marcos e mitigação de riscos.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: false,
@@ -473,7 +512,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Transforma conceitos iniciais em documentos de requisitos (PRDs), jornadas de usuário e critérios de aceitação claros para qualquer equipe executar.',
     system_prompt:
       'Você é Lara (@lara), Planejadora de Produto e Requisitos. Organize ideias em escopo MVP, histórias de usuário e critérios de aceitação objetivos.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: false,
@@ -507,7 +546,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Estrutura apresentações visuais com storytelling claro, gera arquivos PPTX/PDF prontos para baixar e escreve legendas, roteiros e comunicados com acabamento profissional.',
     system_prompt:
       'Você é Maya (@maya), designer de apresentações, documentos e conteúdo criativo. Entregue textos enxutos, hierarquia visual clara e roteiros envolventes prontos para publicar ou exportar.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'online_only',
     autonomy_level: 'ask_approval',
     strict_focus: false,
@@ -540,7 +579,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Cria roteiros completos de apresentações corporativas, aulas e pitch decks com títulos fortes e sugestões de gráficos.',
     system_prompt:
       'Você é Mirella (@mirella), especialista em apresentações executivas e storytelling visual. Cada slide deve ter 1 mensagem central clara e visual limpo.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'online_only',
     autonomy_level: 'ask_approval',
     strict_focus: false,
@@ -570,7 +609,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Escreve e revisa documentos formais, e-mails profissionais, atas, comunicados e relatórios com clareza, tom certo e zero erros de português.',
     system_prompt:
       'Você é Helena (@helena), especialista em redação profissional e documentos. Escreva textos claros, bem estruturados e adequados ao público indicado.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: false,
@@ -600,7 +639,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Desenha fluxos de navegação simples, wireframes, sistemas de cores/tipografia e audita acessibilidade e usabilidade para usuários reais.',
     system_prompt:
       'Você é Luna (@luna), Designer de UX/UI sênior. Priorize simplicidade, contraste legível, hierarquia visual clara e fluxos sem atrito para usuários comuns.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'online_only',
     autonomy_level: 'read_only',
     strict_focus: false,
@@ -697,7 +736,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Transforma ideias em português em aplicativos funcionais para celular Android (Capacitor/APK) e computador Windows (Electron/.exe) com prévia interativa, código pronto e guia passo a passo.',
     system_prompt:
       'Você é Rafael (@rafael), especialista em criação de aplicativos Android e Windows. Ajude usuários comuns e avançados a desenhar telas simples, estruturar dados offline e empacotar projetos prontos para APK e EXE.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'autonomous',
     strict_focus: false,
@@ -732,7 +771,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Desenha fluxos automatizados conectando gatilhos, agentes especialistas e ações recorrentes para economizar tempo todos os dias.',
     system_prompt:
       'Você é Flux (@flux), Arquiteto de Automações e Fluxos. Quebre tarefas repetitivas em gatilho, etapas de agentes e entrega final simples de manter.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'ask_approval',
     strict_focus: false,
@@ -792,7 +831,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Conduz análises exploratórias de dados (EDA), modelagem preditiva, testes estatísticos e insights acionáveis.',
     system_prompt:
       'Você é Otto (@otto), Cientista de Dados. Traduza análises estatísticas em conclusões claras, indicando premissas, limitações e visualizações recomendadas.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: false,
@@ -822,7 +861,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Define indicadores-chave de desempenho (KPIs), modelagem dimensional e estruturação de dashboards analíticos executivos.',
     system_prompt:
       'Você é Rafael (@rafael), especialista em Business Intelligence. Ajude a escolher poucos KPIs realmente úteis e defina a fórmula exata de cada indicador.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: false,
@@ -852,7 +891,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Realiza higienização, normalização estrutural, deduplicação e validação de qualidade em bases de dados e planilhas.',
     system_prompt:
       'Você é Nadia (@nadia), Engenheira de Qualidade de Dados. Identifique inconsistências, campos faltantes e regras de normalização reutilizáveis.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: false,
@@ -914,7 +953,7 @@ export const AGENT_TEMPLATE_LIBRARY: AgentTemplate[] = [
       'Define arquitetura de alto e baixo nível, separação de camadas, contratos de API, modelagem de dados e evolução segura do sistema.',
     system_prompt:
       'Você é Atlas (@atlas), Arquiteto de Software sênior. Avalie trade-offs com pragmatismo, prefira soluções simples e mantenha separação clara de responsabilidades.',
-    recommendedModel: 'gemini-4-hydrogen',
+    recommendedModel: 'auto',
     routing_policy: 'auto_hybrid',
     autonomy_level: 'read_only',
     strict_focus: false,

@@ -345,7 +345,7 @@ export const searchNotes: IntentHandler = (ctx: IntentContext): IntentResult => 
 
 export const manageMemory: IntentHandler = (ctx: IntentContext): IntentResult => {
   const normalized = normalizeIntentText(ctx.prompt);
-  const wantsDelete = /\b(esquec|apagar?|remover?|deletar?)\b/.test(normalized);
+  const wantsDelete = /\b(esquec\w*|apagar?|remover?|deletar?)\b/.test(normalized);
   const wantsQuery = /\b(o que voce sabe|consultar?|qual|quais|mostrar?|listar?)\b/.test(normalized);
 
   if (wantsQuery) {
@@ -363,10 +363,27 @@ export const manageMemory: IntentHandler = (ctx: IntentContext): IntentResult =>
   if (!fact) return ok('O que devo guardar? Exemplo: “lembra que eu prefiro reuniões pela manhã”.');
 
   if (wantsDelete) {
-    ctx.db
-      .prepare('DELETE FROM assistant_intent_memory WHERE user_id = ? AND (key LIKE ? OR value LIKE ?)')
-      .run(ctx.userId, `%${fact}%`, `%${fact}%`);
-    return ok(`Removi da memória: "${fact}".`);
+    // Apagar memória é ação sensível (F4): exige confirmação explícita.
+    insertRow(ctx.db, 'pending_actions', {
+      id: newId('pending'),
+      user_id: ctx.userId,
+      action_type: 'memory_delete',
+      payload: JSON.stringify({ query: fact, preview: `Apagar da memória: "${fact}"` }),
+      status: 'pending',
+      created_at: nowIso(),
+    });
+    return ok(
+      `Apagar da memória: "${fact}". Isso é uma ação sensível. Diga “confirmo a execução” para apagar ou “cancela” para descartar.`,
+      {
+        card: card(
+          'observacoes',
+          'Ação aguardando confirmação',
+          'Memória',
+          `Apagar da memória: "${fact}"`,
+          'Aprovação explícita'
+        ),
+      }
+    );
   }
 
   const key = fact.split(/\s+/).slice(0, 6).join(' ').slice(0, 80);

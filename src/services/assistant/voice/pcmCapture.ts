@@ -18,6 +18,8 @@ import {
 } from '../../../shared/media/pcm';
 
 const WORKLET_NAME = 'calmon-pcm-capture';
+/** Arquivo de mesma origem em `public/`; o CSP de produção bloqueia blob URLs. */
+const STATIC_WORKLET_PATH = 'pcm-capture-worklet.js';
 
 /** Fonte do processor. Mantida como string para carregar via Blob URL no Vite. */
 export function buildPcmWorkletSource(): string {
@@ -148,13 +150,23 @@ export class PcmCapture {
       throw new Error('AudioWorklet indisponível neste navegador.');
     }
 
-    const moduleUrl = URL.createObjectURL(
-      new Blob([buildPcmWorkletSource()], { type: 'application/javascript' })
-    );
-    this.moduleUrl = moduleUrl;
-
     try {
-      await context.audioWorklet.addModule(moduleUrl);
+      // Caminho normal: arquivo estático de mesma origem (compatível com CSP).
+      // Resolvido pela base do documento para funcionar em http e em file://.
+      const staticUrl =
+        typeof document !== 'undefined'
+          ? new URL(STATIC_WORKLET_PATH, document.baseURI).href
+          : STATIC_WORKLET_PATH;
+      try {
+        await context.audioWorklet.addModule(staticUrl);
+      } catch {
+        // Reserva para ambientes sem o arquivo (ex.: testes e builds antigos).
+        const moduleUrl = URL.createObjectURL(
+          new Blob([buildPcmWorkletSource()], { type: 'application/javascript' })
+        );
+        this.moduleUrl = moduleUrl;
+        await context.audioWorklet.addModule(moduleUrl);
+      }
       const source = context.createMediaStreamSource(this.stream);
       const node = new AudioWorkletNode(context, WORKLET_NAME, {
         processorOptions: { targetRate: this.targetRate, frameSamples: this.frameSamples },
@@ -189,8 +201,10 @@ export class PcmCapture {
       this.state = 'recording';
       if (context.state === 'suspended') await context.resume().catch(() => undefined);
     } catch (err) {
-      URL.revokeObjectURL(moduleUrl);
-      this.moduleUrl = null;
+      if (this.moduleUrl) {
+        URL.revokeObjectURL(this.moduleUrl);
+        this.moduleUrl = null;
+      }
       await context.close().catch(() => undefined);
       throw err;
     }

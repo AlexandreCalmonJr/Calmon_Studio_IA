@@ -157,6 +157,10 @@ export async function runChatCompletion(params: {
   const workspaceProject = findWorkspaceProject(projectId);
   const projectMemories = projectId ? serverState.projectMemories.get(projectId) || [] : [];
 
+  const geminiReady =
+    isGeminiApiConfigured() && serverState.providerConnectivity.gemini_connected !== false;
+  const defaultExternalCred = resolveExternalCredentialForRequest(req, store, ownerUserId);
+
   const runtimeCtx = buildAgentRuntimeContext({
     agent: activeAgent,
     agentCore,
@@ -169,19 +173,18 @@ export async function runChatCompletion(params: {
     historyMessages: existingSession?.messages || [],
     agentRoute: findAgentRoute(activeAgent.role),
     explicitChatOverride: requestedModel,
-    systemDefaultModel: serverState.hybridConfig.default_model,
+    geminiReady,
+    systemDefaultModel: geminiReady
+      ? serverState.hybridConfig.default_model
+      : defaultExternalCred
+        ? defaultExternalCred.model
+        : undefined,
   });
 
   const targetModelName = runtimeCtx.resolvedModel.requestedModel;
-  const geminiReady =
-    isGeminiApiConfigured() && serverState.providerConnectivity.gemini_connected !== false;
   let effectiveModelName = targetModelName;
-  let resolvedExternalCred = resolveExternalCredentialForRequest(
-    req,
-    store,
-    ownerUserId,
-    effectiveModelName
-  );
+  let resolvedExternalCred =
+    resolveExternalCredentialForRequest(req, store, ownerUserId, effectiveModelName) || defaultExternalCred;
 
   // "Automático" pode resolver para o modelo Gemini preferido do agente mesmo
   // sem GEMINI_API_KEY. Nesse caso, usa o provedor padrão do cofre/ambiente em

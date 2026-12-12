@@ -65,10 +65,27 @@ export const DEFAULT_HARDWARE_PROFILES: NotebookHardwareProfile[] = [
     ram_gb: 16,
     gpu_name: 'GPU Integrada (Compartilhada)',
     vram_gb: 2,
-    ollama_url: 'http://192.168.1.24:11434',
+    ollama_url: 'http://127.0.0.1:11434',
     is_active: false,
   },
 ];
+
+/** Endereço LAN antigo que vinha como padrão no perfil pessoal. */
+const LEGACY_OLLAMA_URLS = ['http://192.168.1.24:11434'];
+
+/**
+ * Corrige perfis salvos com o endereço LAN antigo para o Ollama local.
+ * Preserva qualquer URL que o usuário tenha escolhido de propósito.
+ */
+export function normalizeOllamaProfileUrl(
+  url: string | null | undefined,
+  fallback = 'http://127.0.0.1:11434'
+): string {
+  const value = String(url || '').trim().replace(/\/+$/, '');
+  if (!value) return fallback;
+  if (LEGACY_OLLAMA_URLS.includes(value)) return fallback;
+  return value;
+}
 
 export function estimateVramGbFromModelName(modelId: string): number {
   const lower = (modelId || '').toLowerCase();
@@ -214,7 +231,7 @@ export function computeAgentRecommendations(
         agent_role: agent.role,
         agent_name: agent.name,
         proper_name: properName,
-        recommended_model: 'gemini-4-hydrogen',
+        recommended_model: 'auto',
         execution_mode: 'ONLINE',
         provider: 'gemini',
         fit_tier: 'recommend_online',
@@ -236,7 +253,7 @@ export function computeAgentRecommendations(
         agent_role: agent.role,
         agent_name: agent.name,
         proper_name: properName,
-        recommended_model: 'gemini-4-hydrogen',
+        recommended_model: 'auto',
         execution_mode: 'ONLINE',
         provider: 'gemini',
         fit_tier: 'recommend_online',
@@ -271,7 +288,7 @@ export function computeAgentRecommendations(
           agent_role: agent.role,
           agent_name: agent.name,
           proper_name: properName,
-          recommended_model: 'gemini-4-hydrogen',
+          recommended_model: 'auto',
           execution_mode: 'ONLINE',
           provider: 'gemini',
           fit_tier: 'recommend_online',
@@ -288,7 +305,7 @@ export function computeAgentRecommendations(
         agent_role: agent.role,
         agent_name: agent.name,
         proper_name: properName,
-        recommended_model: 'gemini-4-hydrogen',
+        recommended_model: 'auto',
         execution_mode: 'ONLINE',
         provider: 'gemini',
         fit_tier: 'recommend_online',

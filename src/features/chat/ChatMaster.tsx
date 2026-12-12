@@ -50,6 +50,22 @@ import {
   type StreamRunEventPayload,
 } from '../../services/api/chat';
 import { notify } from '../../shared/common/Toast';
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
 import { Button } from '../../components/ui';
 
 interface ChatMasterProps {
@@ -653,6 +669,37 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
       const textToSend = overrideText !== undefined ? overrideText : input;
       const hasAtt = Boolean(attachments && attachments.length > 0);
       if ((!textToSend.trim() && !hasAtt) || loading) return;
+
+      const unknownMentions = Array.from(textToSend.matchAll(/@([A-Za-z0-9_-]+)/g))
+        .map((match) => match[1])
+        .filter((token) => {
+          const normalized = token.toLowerCase();
+          return !myAgents.some((agent) => {
+            const handle = String(agent.handle || '')
+              .replace(/^@/, '')
+              .toLowerCase();
+            const properName = String(getAgentProperName(agent) || '').toLowerCase();
+            return handle === normalized || properName === normalized || agent.role.toLowerCase() === normalized;
+          });
+        });
+      if (unknownMentions.length > 0) {
+        const suggestions = unknownMentions
+          .map((token) => {
+            const normalized = token.toLowerCase();
+            let best: { handle: string; score: number } | null = null;
+            for (const agent of myAgents) {
+              const handle = String(agent.handle || '').replace(/^@/, '');
+              const name = getAgentProperName(agent).toLowerCase();
+              const score = name.includes(normalized) || handle.toLowerCase().includes(normalized) ? 0 : levenshtein(normalized, name);
+              if (!best || score < best.score) best = { handle, score };
+            }
+            return best && best.score <= 4 ? `@${best.handle}` : null;
+          })
+          .filter(Boolean) as string[];
+        const suffix = suggestions.length > 0 ? ` Talvez você quis dizer ${suggestions.join(', ')}.` : '';
+        notify(`Agente não encontrado: ${unknownMentions.map((token) => `@${token}`).join(', ')}.${suffix}`, 'warning');
+        return;
+      }
       if (overrideText === undefined || overrideText === input) {
         setInput('');
       }

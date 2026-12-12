@@ -5,6 +5,7 @@ import {
   computeAgentRecommendations,
   estimateVramGbFromModelName,
   evaluateVramFit,
+  normalizeOllamaProfileUrl,
 } from './hardwareAdvisor.ts';
 
 test('estimateVramGbFromModelName estimates VRAM tiers from parameter count', () => {
@@ -12,6 +13,15 @@ test('estimateVramGbFromModelName estimates VRAM tiers from parameter count', ()
   assert.equal(estimateVramGbFromModelName('llama3.1:8b'), 5.4);
   assert.equal(estimateVramGbFromModelName('qwen2.5-coder:14b'), 9.6);
   assert.equal(estimateVramGbFromModelName('Qwen/Qwen2.5-32B-Instruct'), 20.0);
+});
+
+test('normalizeOllamaProfileUrl troca o endereço LAN antigo pelo Ollama local', () => {
+  assert.equal(normalizeOllamaProfileUrl('http://192.168.1.24:11434'), 'http://127.0.0.1:11434');
+  assert.equal(normalizeOllamaProfileUrl('http://192.168.1.24:11434/'), 'http://127.0.0.1:11434');
+  assert.equal(normalizeOllamaProfileUrl(''), 'http://127.0.0.1:11434');
+  // URL escolhida pelo usuário é preservada.
+  assert.equal(normalizeOllamaProfileUrl('http://10.0.0.5:11434'), 'http://10.0.0.5:11434');
+  assert.equal(DEFAULT_HARDWARE_PROFILES[1].ollama_url, 'http://127.0.0.1:11434');
 });
 
 test('evaluateVramFit classifies GPU smooth vs CPU/RAM vs recommend online', () => {
@@ -47,7 +57,7 @@ test('computeAgentRecommendations recommends local model for Security and Gemini
   assert.match(kira.reason, /Hugging Face desconectado/i);
 
   assert.equal(vega.execution_mode, 'ONLINE');
-  assert.equal(vega.recommended_model, 'gemini-4-hydrogen');
+  assert.equal(vega.recommended_model, 'auto');
   assert.match(vega.reason, /Gemini Online/i);
 
   assert.equal(neo.execution_mode, 'LOCAL');

@@ -155,6 +155,24 @@ export const NODE_OPENAPI_ROUTES: NodeRouteContractEntry[] = [
     responseContentType: 'text/event-stream',
   },
   {
+    path: '/api/v1/assistant/metrics',
+    method: 'get',
+    tag: 'assistant',
+    summary: 'Assistant command metrics for admins: counters, p50/p95 latency, rate limits and Prometheus text',
+  },
+  {
+    path: '/api/v1/assistant/mobile/devices',
+    method: 'get',
+    tag: 'assistant',
+    summary: 'List paired companion devices without exposing device tokens',
+  },
+  {
+    path: '/api/v1/assistant/mobile/devices/revoke',
+    method: 'post',
+    tag: 'assistant',
+    summary: 'Revoke a paired companion device by deviceId',
+  },
+  {
     path: '/api/v1/assistant/sessions',
     method: 'get',
     tag: 'assistant',

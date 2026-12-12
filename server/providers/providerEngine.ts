@@ -961,6 +961,43 @@ function logProviderSuccess(input: {
   );
 }
 
+/** Declaração neutra de ferramenta (JSON Schema) para provedores externos. */
+export interface ExternalToolSpec {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+/** Executor de ferramentas: mesmo gateway/política do caminho Gemini. */
+export interface ExternalToolRunner {
+  declarations: ExternalToolSpec[];
+  execute: (
+    name: string,
+    args: Record<string, unknown>
+  ) => Promise<{ summary: string; data: Record<string, unknown> }>;
+  onToolStep?: (event: { tool: string; phase: 'start' | 'done'; summary: string }) => void;
+  /** Rodadas máximas; a última é sempre sem ferramentas para forçar texto. */
+  maxRounds?: number;
+}
+
+const MAX_TOOL_ROUNDS = 4;
+const MAX_TOOL_RESULT_CHARS = 8_000;
+
+interface AnthropicBlock {
+  type?: string;
+  text?: string;
+  thinking?: string;
+  id?: string;
+  name?: string;
+  input?: unknown;
+}
+
+function toolRounds(tools?: ExternalToolRunner): number {
+  if (!tools || tools.declarations.length === 0) return 1;
+  const requested = Number(tools.maxRounds) || MAX_TOOL_ROUNDS;
+  return Math.max(1, Math.min(MAX_TOOL_ROUNDS, Math.trunc(requested)));
+}
+
 export async function runExternalProviderChat(input: {
   credential: ResolvedExternalCredential;
   systemInstruction: string;
@@ -975,12 +1012,15 @@ export async function runExternalProviderChat(input: {
   reasoningEffort?: 'low' | 'medium' | 'high';
   temperature?: number;
   responseFormat?: Record<string, unknown>;
+  /** F6-B: ferramentas nativas (tool_use/tool_calls) quando a flag libera. */
+  tools?: ExternalToolRunner;
 }): Promise<{
   text: string;
   reasoning: string;
   latencyMs: number;
   modelUsed: string;
   provider: ExternalProviderId;
+  toolCallsExecuted: Array<{ tool: string; summary: string }>;
 }> {
   const { credential } = input;
   const meta = EXTERNAL_PROVIDERS[credential.provider];
@@ -1031,45 +1071,87 @@ export async function runExternalProviderChat(input: {
           ]
         : promptWithTextAttachments;
 
-    const anthropicBody: Record<string, unknown> = {
-      model: modelUsed,
-      max_tokens: 2048,
-      system: input.systemInstruction,
-      messages: [
-        ...historyTurns.map((h) => ({ role: h.role, content: h.content })),
-        { role: 'user', content: anthropicUserContent },
-      ],
-    };
-    if (typeof input.temperature === 'number' && Number.isFinite(input.temperature)) {
-      anthropicBody.temperature = Math.min(1, Math.max(0, input.temperature));
+    const anthropicMessages: Array<Record<string, unknown>> = [
+      ...historyTurns.map((h) => ({ role: h.role, content: h.content })),
+      { role: 'user', content: anthropicUserContent },
+    ];
+    const anthropicTools = input.tools?.declarations.length
+      ? input.tools.declarations.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          input_schema: tool.parameters,
+        }))
+      : null;
+    const rounds = toolRounds(input.tools);
+    const toolCallsExecuted: Array<{ tool: string; summary: string }> = [];
+    let blocks: AnthropicBlock[] = [];
+
+    for (let round = 0; round < rounds; round += 1) {
+      const isLastRound = round === rounds - 1;
+      const anthropicBody: Record<string, unknown> = {
+        model: modelUsed,
+        max_tokens: 2048,
+        system: input.systemInstruction,
+        messages: anthropicMessages,
+      };
+      if (typeof input.temperature === 'number' && Number.isFinite(input.temperature)) {
+        anthropicBody.temperature = Math.min(1, Math.max(0, input.temperature));
+      }
+      // Sem ferramentas na última rodada: o modelo é obrigado a responder em texto.
+      if (anthropicTools && !isLastRound) anthropicBody.tools = anthropicTools;
+
+      const response = await resilientProviderRequest({
+        provider: credential.provider,
+        label: 'Anthropic',
+        url: `${urlCheck.normalizedUrl}/v1/messages`,
+        timeoutMs,
+        signal: input.signal,
+        maxRetries: input.maxRetries,
+        secretToMask: credential.apiKey,
+        keyId: credential.keyId,
+        correlationId: input.correlationId,
+        init: {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': credential.apiKey,
+            'anthropic-version': '2023-06-01',
+            'User-Agent': 'calmon-ai-hub',
+          },
+          body: JSON.stringify(anthropicBody),
+        },
+      });
+
+      const data = (await response.json()) as { content?: AnthropicBlock[] };
+      blocks = Array.isArray(data?.content) ? data.content : [];
+      const toolUses = blocks.filter((block) => block.type === 'tool_use' && block.name);
+      if (toolUses.length === 0 || isLastRound || !input.tools) break;
+
+      anthropicMessages.push({ role: 'assistant', content: blocks });
+      const toolResults: Array<Record<string, unknown>> = [];
+      for (const use of toolUses) {
+        const toolName = String(use.name);
+        const args = (use.input && typeof use.input === 'object' ? use.input : {}) as Record<
+          string,
+          unknown
+        >;
+        input.tools.onToolStep?.({
+          tool: toolName,
+          phase: 'start',
+          summary: `Executando ${toolName}...`,
+        });
+        const execOut = await input.tools.execute(toolName, args);
+        toolCallsExecuted.push({ tool: toolName, summary: execOut.summary });
+        input.tools.onToolStep?.({ tool: toolName, phase: 'done', summary: execOut.summary });
+        toolResults.push({
+          type: 'tool_result',
+          tool_use_id: use.id,
+          content: JSON.stringify(execOut.data).slice(0, MAX_TOOL_RESULT_CHARS),
+        });
+      }
+      anthropicMessages.push({ role: 'user', content: toolResults });
     }
 
-    const response = await resilientProviderRequest({
-      provider: credential.provider,
-      label: 'Anthropic',
-      url: `${urlCheck.normalizedUrl}/v1/messages`,
-      timeoutMs,
-      signal: input.signal,
-      maxRetries: input.maxRetries,
-      secretToMask: credential.apiKey,
-      keyId: credential.keyId,
-      correlationId: input.correlationId,
-      init: {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': credential.apiKey,
-          'anthropic-version': '2023-06-01',
-          'User-Agent': 'calmon-ai-hub',
-        },
-        body: JSON.stringify(anthropicBody),
-      },
-    });
-
-    const data = (await response.json()) as {
-      content?: Array<{ type?: string; text?: string; thinking?: string }>;
-    };
-    const blocks = Array.isArray(data?.content) ? data.content : [];
     const thinking = blocks
       .filter((b) => b.type === 'thinking' && b.thinking)
       .map((b) => String(b.thinking))
@@ -1105,6 +1187,7 @@ export async function runExternalProviderChat(input: {
       latencyMs: Date.now() - start,
       modelUsed,
       provider: credential.provider,
+      toolCallsExecuted,
     };
   }
 
@@ -1132,51 +1215,105 @@ export async function runExternalProviderChat(input: {
         ]
       : `${promptWithTextAttachments}${pdfNote}`;
 
-  const openAiBody: Record<string, unknown> = {
-    model: modelUsed,
-    messages: [
-      { role: 'system', content: input.systemInstruction },
-      ...historyTurns,
-      { role: 'user', content: openAiUserContent },
-    ],
-  };
-  if (input.reasoningEffort && REASONING_MODEL_PATTERN.test(modelUsed)) {
-    openAiBody.reasoning_effort = input.reasoningEffort;
-  }
-  if (typeof input.temperature === 'number' && Number.isFinite(input.temperature)) {
-    openAiBody.temperature = Math.min(2, Math.max(0, input.temperature));
-  }
-  if (input.responseFormat && typeof input.responseFormat === 'object') {
-    openAiBody.response_format = input.responseFormat;
+  const openAiMessages: Array<Record<string, unknown>> = [
+    { role: 'system', content: input.systemInstruction },
+    ...historyTurns,
+    { role: 'user', content: openAiUserContent },
+  ];
+  const openAiTools = input.tools?.declarations.length
+    ? input.tools.declarations.map((tool) => ({
+        type: 'function',
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        },
+      }))
+    : null;
+  const rounds = toolRounds(input.tools);
+  const toolCallsExecuted: Array<{ tool: string; summary: string }> = [];
+  let msg: { content?: string; reasoning_content?: string; tool_calls?: unknown[] } | undefined;
+
+  for (let round = 0; round < rounds; round += 1) {
+    const isLastRound = round === rounds - 1;
+    const openAiBody: Record<string, unknown> = { model: modelUsed, messages: openAiMessages };
+    if (input.reasoningEffort && REASONING_MODEL_PATTERN.test(modelUsed)) {
+      openAiBody.reasoning_effort = input.reasoningEffort;
+    }
+    if (typeof input.temperature === 'number' && Number.isFinite(input.temperature)) {
+      openAiBody.temperature = Math.min(2, Math.max(0, input.temperature));
+    }
+    if (input.responseFormat && typeof input.responseFormat === 'object') {
+      openAiBody.response_format = input.responseFormat;
+    }
+    // Sem ferramentas na última rodada: o modelo é obrigado a responder em texto.
+    if (openAiTools && !isLastRound) {
+      openAiBody.tools = openAiTools;
+      openAiBody.tool_choice = 'auto';
+    }
+
+    const response = await resilientProviderRequest({
+      provider: credential.provider,
+      label: meta.shortLabel,
+      url: `${urlCheck.normalizedUrl}/chat/completions`,
+      timeoutMs,
+      signal: input.signal,
+      maxRetries: input.maxRetries,
+      secretToMask: credential.apiKey,
+      keyId: credential.keyId,
+      correlationId: input.correlationId,
+      init: {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(openAiBody),
+      },
+    });
+
+    const data = (await response.json()) as {
+      choices?: Array<{
+        message?: { content?: string; reasoning_content?: string; tool_calls?: unknown[] };
+      }>;
+    };
+    msg = data?.choices?.[0]?.message;
+    const pendingCalls = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
+    if (pendingCalls.length === 0 || isLastRound || !input.tools) break;
+
+    openAiMessages.push({
+      role: 'assistant',
+      content: msg?.content ?? null,
+      tool_calls: pendingCalls,
+    });
+    for (const rawCall of pendingCalls) {
+      const call = rawCall as {
+        id?: string;
+        function?: { name?: string; arguments?: string };
+      };
+      const toolName = String(call?.function?.name || '');
+      let args: Record<string, unknown> = {};
+      try {
+        const parsedArgs = JSON.parse(String(call?.function?.arguments || '{}'));
+        if (parsedArgs && typeof parsedArgs === 'object') args = parsedArgs as Record<string, unknown>;
+      } catch {
+        args = {};
+      }
+      if (!toolName) continue;
+      input.tools.onToolStep?.({
+        tool: toolName,
+        phase: 'start',
+        summary: `Executando ${toolName}...`,
+      });
+      const execOut = await input.tools.execute(toolName, args);
+      toolCallsExecuted.push({ tool: toolName, summary: execOut.summary });
+      input.tools.onToolStep?.({ tool: toolName, phase: 'done', summary: execOut.summary });
+      openAiMessages.push({
+        role: 'tool',
+        tool_call_id: String(call?.id || ''),
+        content: JSON.stringify(execOut.data).slice(0, MAX_TOOL_RESULT_CHARS),
+      });
+    }
   }
 
-  const response = await resilientProviderRequest({
-    provider: credential.provider,
-    label: meta.shortLabel,
-    url: `${urlCheck.normalizedUrl}/chat/completions`,
-    timeoutMs,
-    signal: input.signal,
-    maxRetries: input.maxRetries,
-    secretToMask: credential.apiKey,
-    keyId: credential.keyId,
-    correlationId: input.correlationId,
-    init: {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(openAiBody),
-    },
-  });
-
-  const data = (await response.json()) as {
-    choices?: Array<{
-      message?: { content?: string; reasoning_content?: string };
-    }>;
-  };
-  const msg = data?.choices?.[0]?.message;
   const rawContent = String(msg?.content || '').trim();
-  const toolCalls = Array.isArray((msg as { tool_calls?: unknown[] } | undefined)?.tool_calls)
-    ? ((msg as { tool_calls?: unknown[] }).tool_calls as unknown[])
-    : [];
   // Separação function_call vs texto: nunca vaza JSON bruto de ferramenta no
   // stream exibido ao usuário (padrão Gemini CLI / OpenAI tool_calls).
   const sanitizedContent = rawContent
@@ -1185,8 +1322,8 @@ export async function runExternalProviderChat(input: {
     .trim();
   const thinkMatch = rawContent.match(/<think>([\s\S]*?)<\/think>/i);
   const toolCallNote =
-    toolCalls.length > 0
-      ? `O modelo solicitou ${toolCalls.length} chamada(s) de ferramenta; payload bruto omitido do texto.`
+    toolCallsExecuted.length > 0
+      ? `O modelo executou ${toolCallsExecuted.length} ferramenta(s) antes de responder.`
       : '';
   const reasoning =
     String(msg?.reasoning_content || '').trim() ||
@@ -1219,5 +1356,6 @@ export async function runExternalProviderChat(input: {
     latencyMs: Date.now() - start,
     modelUsed,
     provider: credential.provider,
+    toolCallsExecuted,
   };
 }

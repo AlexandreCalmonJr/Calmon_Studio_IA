@@ -144,7 +144,12 @@ export class LiveSessionClient {
   private readonly onServerEvent?: (message: LiveServerMessage) => void;
 
   private socket: LiveSocketLike | null = null;
-  private connected = false;
+  private socketConnected = false;
+
+  /** Público para os controladores de captura (`LocalVoiceCapture`). */
+  get connected(): boolean {
+    return this.socketConnected;
+  }
   private connecting: Promise<void> | null = null;
   private connectingReject: ((error: Error) => void) | null = null;
   private starting: Promise<LiveStartResult> | null = null;
@@ -246,7 +251,7 @@ export class LiveSessionClient {
 
   /** Interrompe o turno em andamento e silencia a sessão. */
   async bargeIn(): Promise<void> {
-    if (!this.connected || !this.started) return;
+    if (!this.socketConnected || !this.started) return;
     this.cancelAudioTurn();
     try {
       await this.request(['live.interrupted'], 'live.barge_in', {}, 'live.interrupted', 2_000);
@@ -351,7 +356,7 @@ export class LiveSessionClient {
     const turnId = this._audioTurnId;
     if (!turnId) return;
     this._audioTurnId = null;
-    if (!this.connected) return;
+    if (!this.socketConnected) return;
     try {
       this.rawSend('live.audio.cancel', { session_id: this._sessionId, turn_id: turnId });
     } catch {
@@ -362,7 +367,7 @@ export class LiveSessionClient {
   /** Encerra a sessão e fecha o socket. */
   async stop(): Promise<void> {
     this.disposed = true;
-    if (this.connected && this.started) {
+    if (this.socketConnected && this.started) {
       try {
         await this.request(['live.stopped'], 'live.stop', { session_id: this._sessionId }, 'live.stopped', 2_000);
       } catch {
@@ -427,7 +432,7 @@ export class LiveSessionClient {
   }
 
   private async connect(): Promise<void> {
-    if (this.connected && this.socket) return;
+    if (this.socketConnected && this.socket) return;
     if (this.connecting) return this.connecting;
 
     this.setStatus('connecting');
@@ -467,7 +472,7 @@ export class LiveSessionClient {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        this.connected = true;
+        this.socketConnected = true;
         this.connecting = null;
         this.connectingReject = null;
         this.setStatus('connected');
@@ -548,7 +553,7 @@ export class LiveSessionClient {
   }
 
   private handleSocketClose(): void {
-    this.connected = false;
+    this.socketConnected = false;
     this.started = false;
     this.socket = null;
     this.connecting = null;
@@ -587,7 +592,7 @@ export class LiveSessionClient {
   }
 
   private rawSend(type: string, payload: Record<string, unknown>): void {
-    if (!this.socket || !this.connected) {
+    if (!this.socket || !this.socketConnected) {
       throw new LiveSessionError('unavailable', 'WebSocket Live não está conectado', true);
     }
     try {
@@ -644,7 +649,7 @@ export class LiveSessionClient {
     this.clearHeartbeat();
     if (this.heartbeatMs <= 0) return;
     this.heartbeat = setInterval(() => {
-      if (!this.connected) return;
+      if (!this.socketConnected) return;
       try {
         this.socket?.send(JSON.stringify({ type: 'live.ping', payload: {} }));
       } catch {
@@ -662,7 +667,7 @@ export class LiveSessionClient {
 
   private cleanup(): void {
     this.clearHeartbeat();
-    this.connected = false;
+    this.socketConnected = false;
     this.started = false;
     this._audioTurnId = null;
     const socket = this.socket;

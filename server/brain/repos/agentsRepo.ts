@@ -13,7 +13,8 @@ import {
   type AgentCorePatch,
   type AgentCoreSeedMeta,
 } from '../../../src/services/agents/agentCoreEngine.ts';
-import { resolveConfinedPath, sanitizeWorkspaceSlug } from '../workspaceMemoryStore.ts';
+import { resolveAgentPackageFilePaths } from '../agentWorkspacePaths.ts';
+import { computeAgentPackageHash } from '../agentPackageHash.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 import type { AuditLogAppender } from './vaultRepo.ts';
 
@@ -49,6 +50,11 @@ export class AgentsRepository {
       ),
       soul_markdown: String(row.soul_markdown || ''),
       memory_markdown: String(row.memory_markdown || ''),
+      skill_markdown: String(row.skill_markdown || ''),
+      blueprint_id: row.blueprint_id ? String(row.blueprint_id) : null,
+      blueprint_version: Number(row.blueprint_version) || 0,
+      package_hash: row.package_hash ? String(row.package_hash) : null,
+      customized_at: row.customized_at ? String(row.customized_at) : null,
       cron_schedule: row.cron_schedule ? String(row.cron_schedule) : null,
       pack_id: row.pack_id ? String(row.pack_id) : null,
       status: (row.status === 'paused' ? 'paused' : 'active') as AgentCoreConfig['status'],
@@ -56,15 +62,14 @@ export class AgentsRepository {
     };
   }
 
-  private syncAgentCoreWorkspaceFiles(core: AgentCoreConfig): void {
+  private syncAgentCoreWorkspaceFiles(ownerUserId: string, core: AgentCoreConfig): void {
     try {
-      const safeSlug = sanitizeWorkspaceSlug(core.workspace_slug || deriveAgentWorkspaceSlug(core.agent_role));
-      const agentWsRoot = resolveConfinedPath(this.workspacesDir, safeSlug);
-      fs.mkdirSync(agentWsRoot, { recursive: true });
-      const soulPath = resolveConfinedPath(agentWsRoot, 'SOUL.md');
-      const memoryPath = resolveConfinedPath(agentWsRoot, 'MEMORY.md');
-      fs.writeFileSync(soulPath, core.soul_markdown || '', 'utf8');
-      fs.writeFileSync(memoryPath, core.memory_markdown || '', 'utf8');
+      const safeSlug = core.workspace_slug || deriveAgentWorkspaceSlug(core.agent_role);
+      const paths = resolveAgentPackageFilePaths(this.workspacesDir, ownerUserId, safeSlug);
+      fs.mkdirSync(paths.dir, { recursive: true });
+      fs.writeFileSync(paths.soulPath, core.soul_markdown || '', 'utf8');
+      fs.writeFileSync(paths.memoryPath, core.memory_markdown || '', 'utf8');
+      fs.writeFileSync(paths.skillPath, core.skill_markdown || '', 'utf8');
     } catch {
       // Non-fatal: SQLite remains source of truth even if filesystem sync is restricted
     }
@@ -86,28 +91,62 @@ export class AgentsRepository {
     agentRole: string,
     seedMeta?: AgentCoreSeedMeta
   ): AgentCoreConfig {
+    const existing = this.findAgentCore(ownerUserId, agentRole);
+    if (existing) return existing;
+
     const safeRole = normalizeAgentRoleSlug(agentRole);
-    const row = this.stmt('SELECT * FROM agent_cores WHERE owner_user_id = ? AND agent_role = ?')
-      .get(ownerUserId, safeRole) as Record<string, unknown> | undefined;
-
-    if (row) {
-      return this.hydrateAgentCoreRow(row);
-    }
-
     const seeded = buildDefaultAgentCore(safeRole, seedMeta, nowIso());
     this.saveAgentCoreRecord(ownerUserId, seeded);
     return seeded;
   }
 
+  /** Lê o núcleo sem semear um registro novo. Retorna `null` quando ausente. */
+  public findAgentCore(ownerUserId: string, agentRole: string): AgentCoreConfig | null {
+    const safeRole = normalizeAgentRoleSlug(agentRole);
+    const row = this.stmt('SELECT * FROM agent_cores WHERE owner_user_id = ? AND agent_role = ?')
+      .get(ownerUserId, safeRole) as Record<string, unknown> | undefined;
+    return row ? this.hydrateAgentCoreRow(row) : null;
+  }
+
+  /** Limpa a marca de customização (usado ao restaurar o blueprint). */
+  public clearPackageCustomized(ownerUserId: string, agentRole: string): boolean {
+    const safeRole = normalizeAgentRoleSlug(agentRole);
+    const info = this.stmt(
+      'UPDATE agent_cores SET customized_at = NULL, updated_at = ? WHERE owner_user_id = ? AND agent_role = ?'
+    ).run(nowIso(), ownerUserId, safeRole);
+    return Number(info.changes) > 0;
+  }
+
+  /**
+   * Marca o pacote como customizado pelo usuário sem alterar o conteúdo.
+   * Usado na semeadura para blindar núcleos antigos que já tinham persona própria.
+   */
+  public markPackageCustomized(ownerUserId: string, agentRole: string, at: string = nowIso()): boolean {
+    const safeRole = normalizeAgentRoleSlug(agentRole);
+    const info = this.stmt(
+      'UPDATE agent_cores SET customized_at = ?, updated_at = ? WHERE owner_user_id = ? AND agent_role = ? AND customized_at IS NULL'
+    ).run(at, at, ownerUserId, safeRole);
+    return Number(info.changes) > 0;
+  }
+
+  /** Reescreve SOUL.md, MEMORY.md e SKILL.md do agente no workspace do dono. */
+  public syncAgentPackageFiles(ownerUserId: string, agentRole: string): void {
+    const core = this.findAgentCore(ownerUserId, agentRole);
+    if (!core) return;
+    this.syncAgentCoreWorkspaceFiles(ownerUserId, core);
+  }
+
   private saveAgentCoreRecord(ownerUserId: string, core: AgentCoreConfig): void {
+    const packageHash = computeAgentPackageHash(core);
     this.stmt(
         `INSERT INTO agent_cores (
           owner_user_id, agent_role, workspace_slug, orchestration_mode,
           max_steps, max_delegation_depth, primary_provider, primary_model,
           fallback_provider, fallback_model, autonomy_policy, daily_budget_usd,
-          allowed_mcp_servers_json, soul_markdown, memory_markdown, cron_schedule,
-          pack_id, status, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          allowed_mcp_servers_json, soul_markdown, memory_markdown, skill_markdown,
+          blueprint_id, blueprint_version, package_hash, customized_at,
+          cron_schedule, pack_id, status, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(owner_user_id, agent_role) DO UPDATE SET
           workspace_slug = excluded.workspace_slug,
           orchestration_mode = excluded.orchestration_mode,
@@ -122,6 +161,11 @@ export class AgentsRepository {
           allowed_mcp_servers_json = excluded.allowed_mcp_servers_json,
           soul_markdown = excluded.soul_markdown,
           memory_markdown = excluded.memory_markdown,
+          skill_markdown = excluded.skill_markdown,
+          blueprint_id = excluded.blueprint_id,
+          blueprint_version = excluded.blueprint_version,
+          package_hash = excluded.package_hash,
+          customized_at = excluded.customized_at,
           cron_schedule = excluded.cron_schedule,
           pack_id = excluded.pack_id,
           status = excluded.status,
@@ -143,23 +187,40 @@ export class AgentsRepository {
         JSON.stringify(core.allowed_mcp_servers),
         core.soul_markdown,
         core.memory_markdown,
+        core.skill_markdown,
+        core.blueprint_id,
+        core.blueprint_version,
+        packageHash,
+        core.customized_at,
         core.cron_schedule,
         core.pack_id,
         core.status,
         core.updated_at
       );
 
-    this.syncAgentCoreWorkspaceFiles(core);
+    this.syncAgentCoreWorkspaceFiles(ownerUserId, core);
+    core.package_hash = packageHash;
   }
 
   public upsertAgentCore(
     ownerUserId: string,
     agentRole: string,
     patch: AgentCorePatch,
-    seedMeta?: AgentCoreSeedMeta
+    seedMeta?: AgentCoreSeedMeta,
+    options?: { markCustomized?: boolean }
   ): AgentCoreConfig {
     const current = this.getAgentCore(ownerUserId, agentRole, seedMeta);
     const merged = sanitizeAgentCorePatch(current, patch, nowIso());
+
+    const packageChanged =
+      merged.soul_markdown !== current.soul_markdown ||
+      merged.memory_markdown !== current.memory_markdown ||
+      merged.skill_markdown !== current.skill_markdown;
+    // Semeadura de blueprint não conta como customização do usuário.
+    if (packageChanged && options?.markCustomized !== false) {
+      merged.customized_at = nowIso();
+    }
+
     this.saveAgentCoreRecord(ownerUserId, merged);
 
     this.appendAuditLog({

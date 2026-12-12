@@ -178,28 +178,6 @@ export const ProviderConnectionHealthStrip: React.FC<ProviderConnectionHealthStr
     useMemo(() => {
       const list: Array<ProviderHealthRowSummary & { externalItem?: SessionProviderKeyRecord; isGemini?: boolean }> = [];
 
-      if (geminiServerManaged) {
-        const gStatus = geminiHealth ? (geminiHealth.ok ? 'ok' : 'error') : null;
-        list.push({
-          id: 'gemini',
-          name: 'Google Gemini',
-          shortLabel: 'Gemini',
-          model: geminiHealth?.model || 'gemini-4-hydrogen',
-          configured: true,
-          isDefault: !providers.some((p) => p.configured && p.is_default),
-          health: classifyProviderHealth({
-            configured: true,
-            status: gStatus,
-            latencyMs: geminiHealth?.latency_ms ?? null,
-            statusCode: geminiHealth?.status_code ?? null,
-            lastTestMessage: geminiHealth?.message ?? null,
-            lastTestedAt: geminiHealth?.checked_at ?? null,
-          }),
-          testedAt: geminiHealth?.checked_at ?? null,
-          endpointHost: geminiHealth?.endpoint_host || 'generativelanguage.googleapis.com',
-          isGemini: true,
-        });
-      }
 
       for (const item of providers) {
         if (!item.configured) continue;

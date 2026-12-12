@@ -17,6 +17,16 @@ import type {
   ScheduledJobModel,
 } from './models.ts';
 import type { AgentsRepository } from './repos/agentsRepo.ts';
+import type {
+  AgentPackagesRepository,
+  AgentReferenceInput,
+  AgentReferenceRecord,
+} from './repos/agentPackagesRepo.ts';
+import {
+  seedAgentPackagesForOwner,
+  type AgentPackageSeedReferencesRepo,
+  type SeedAgentPackagesResult,
+} from './agentPackagesMigration.ts';
 import type { AuthRepository, AuthSessionRow, AuthUserRow } from './repos/authRepo.ts';
 import type { BrainProfilesRepository } from './repos/brainProfilesRepo.ts';
 import type { BrainTransferRepository } from './repos/brainTransferRepo.ts';
@@ -35,6 +45,7 @@ export abstract class BrainStoreFacade {
   protected abstract readonly vaultRepo: VaultRepository;
   protected abstract readonly packsRepo: PacksRepository;
   protected abstract readonly agentsRepo: AgentsRepository;
+  protected abstract readonly agentPackagesRepo: AgentPackagesRepository;
   protected abstract readonly authRepo: AuthRepository;
   protected abstract readonly chatRepo: ChatRepository;
   protected abstract readonly durableRunsRepo: DurableRunsRepository;
@@ -297,13 +308,72 @@ export abstract class BrainStoreFacade {
     ownerUserId: string,
     agentRole: string,
     patch: AgentCorePatch,
-    seedMeta?: AgentCoreSeedMeta
+    seedMeta?: AgentCoreSeedMeta,
+    options?: { markCustomized?: boolean }
   ): AgentCoreConfig {
-    return this.agentsRepo.upsertAgentCore(ownerUserId, agentRole, patch, seedMeta);
+    return this.agentsRepo.upsertAgentCore(ownerUserId, agentRole, patch, seedMeta, options);
   }
 
   public deleteAgentCore(ownerUserId: string, agentRole: string): boolean {
     return this.agentsRepo.deleteAgentCore(ownerUserId, agentRole);
+  }
+
+  // ==================== REFERÊNCIAS E PACOTES DE AGENTE ====================
+
+  public listAgentReferences(ownerUserId: string, agentRole: string): AgentReferenceRecord[] {
+    return this.agentPackagesRepo.listReferences(ownerUserId, agentRole);
+  }
+
+  public getAgentReference(
+    ownerUserId: string,
+    agentRole: string,
+    referencePath: string
+  ): AgentReferenceRecord | null {
+    return this.agentPackagesRepo.getReference(ownerUserId, agentRole, referencePath);
+  }
+
+  public upsertAgentReference(
+    ownerUserId: string,
+    agentRole: string,
+    input: AgentReferenceInput
+  ): AgentReferenceRecord {
+    return this.agentPackagesRepo.upsertReference(ownerUserId, agentRole, input);
+  }
+
+  public deleteAgentReference(
+    ownerUserId: string,
+    agentRole: string,
+    referencePath: string
+  ): boolean {
+    return this.agentPackagesRepo.deleteReference(ownerUserId, agentRole, referencePath);
+  }
+
+  public countAgentReferences(ownerUserId: string, agentRole: string): number {
+    return this.agentPackagesRepo.countReferences(ownerUserId, agentRole);
+  }
+
+  public markAgentPackageCustomized(ownerUserId: string, agentRole: string, at?: string): boolean {
+    return this.agentsRepo.markPackageCustomized(ownerUserId, agentRole, at);
+  }
+
+  public clearAgentPackageCustomized(ownerUserId: string, agentRole: string): boolean {
+    return this.agentsRepo.clearPackageCustomized(ownerUserId, agentRole);
+  }
+
+  /** Semeia SOUL/MEMORY/SKILL/referências a partir dos blueprints compilados. */
+  public seedAgentPackagesForOwner(ownerUserId: string): SeedAgentPackagesResult {
+    const references: AgentPackageSeedReferencesRepo = this.agentPackagesRepo;
+    return seedAgentPackagesForOwner(ownerUserId, {
+      store: {
+        listAgentCores: (owner) => this.listAgentCores(owner),
+        upsertAgentCore: (owner, role, patch, seedMeta, options) =>
+          this.upsertAgentCore(owner, role, patch, seedMeta, options),
+        markCustomized: (owner, role, at) => {
+          this.markAgentPackageCustomized(owner, role, at);
+        },
+      },
+      references,
+    });
   }
 
   // ==================== PERSISTÊNCIA OPERACIONAL UNIFICADA (SQLITE WAL) ====================

@@ -1,10 +1,27 @@
 import { Router, type Request, type Response } from 'express';
 import { getOwnerUserId, requireAuth } from '../state/serverState.ts';
+import { requireRole } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { parseBody } from '../security/validateRequest.ts';
 import { handleAssistantCommand } from './assistantCommandHandler.ts';
 import { registerAssistantAutomationRoutes } from './assistantAutomationRoutes.ts';
-import { AssistantCommandSchema, AssistantGovernanceSchema, AssistantPinSchema, AssistantVolumeClampSchema, AssistantYoutubeSearchSchema } from '../security/routeSchemas.ts';
+import { AssistantCommandSchema, AssistantGovernanceSchema, AssistantPinSchema, AssistantPinVerifySchema, AssistantVolumeClampSchema, AssistantYoutubeSearchSchema } from '../security/routeSchemas.ts';
+import { expressRateLimitWithKey, getClientIp } from '../security/rateLimiter.ts';
+import {
+  buildAssistantRateKey,
+  createAssistantStreamGate,
+  readAssistantRateLimits,
+  STREAM_LIMIT_DETAIL,
+} from '../security/assistantRateLimit.ts';
+import {
+  createAssistantMetricsMiddleware,
+  renderAssistantMetricsPrometheus,
+  snapshotAssistantMetrics,
+} from '../security/assistantMetrics.ts';
+import {
+  ASSISTANT_MAX_DASHBOARD_INPUT_ROWS,
+  ASSISTANT_MAX_DASHBOARD_ROWS,
+} from '../../src/shared/assistant/limits.ts';
 import { listIntentNotifications, ackIntentNotification, ackAllIntentNotifications } from './assistantIntents/notifier.ts';
 import { ENRICHED_AGENT_PLAYBOOKS, buildExcelGenUiDashboard, shouldCronRuleFireNow } from '../maestro/maestroEngine.ts';
 import { OfflineBrainEngine, type AutonomyDialLevel, type PrivacyMode } from '../brain/offlineBrainEngine.ts';
@@ -13,7 +30,8 @@ import { NotebookEngine } from '../notebooks/notebookEngine.ts';
 import { ensureAutomationExecutorSchema, executeAutomationRule } from '../maestro/automationExecutor.ts';
 import { deleteAssistantSession, ensureAssistantSessionsSchema, getAssistantSession, listAssistantSessions, normalizeAssistantSessionId } from '../maestro/assistantSessions.ts';
 import { acquireSystemActionLock, buildLockWorkstationCommand, clampSystemVolume, protectSecretWithWindowsDpapi, releaseSystemActionLock, resolveAllowedAppLaunch, runUserModeWindowsDiagnostics, sanitizeWingetPackageId, sealCalmonVaultPin, searchWingetPackages, verifyCalmonVaultPin, type SealedPinRecord } from '../system/itTechEngine.ts';
-import { buildActionableMobileNotification, createCompanionPairingTicket, exchangePairingTicketForDeviceToken, verifyPersistentDeviceToken } from '../mobile/companionPairingEngine.ts';
+import { buildActionableMobileNotification, createCompanionPairingTicket, exchangePairingTicketForDeviceToken, listPairedCompanionDevices, revokePersistentDeviceByDeviceId, setCompanionTokenStore, verifyPersistentDeviceToken } from '../mobile/companionPairingEngine.ts';
+import { createSqliteCompanionTokenStore } from '../mobile/sqliteCompanionTokenStore.ts';
 
 export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): Router {
   const router = Router();
@@ -78,14 +96,8 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     }
   }
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS assistant_companion_devices (
-      device_token TEXT PRIMARY KEY,
-      device_id TEXT NOT NULL,
-      device_name TEXT NOT NULL,
-      paired_at TEXT NOT NULL
-    )
-  `);
+  // F7 — tokens de companion persistidos no SQLite (sobrevivem a restart).
+  setCompanionTokenStore(createSqliteCompanionTokenStore(db));
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS assistant_automation_runs (
@@ -175,14 +187,8 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
   const requireAuthOrCompanion: typeof requireAuth = (req, res, next) => {
     const deviceToken = String(req.headers['x-companion-device-token'] || '').trim();
     if (deviceToken) {
+      // O store persistente é o SQLite deste router (ver F7).
       if (verifyPersistentDeviceToken(deviceToken)) {
-        next();
-        return;
-      }
-      const persisted = db
-        .prepare('SELECT device_id FROM assistant_companion_devices WHERE device_token = ?')
-        .get(deviceToken) as { device_id: string } | undefined;
-      if (persisted) {
         next();
         return;
       }
@@ -190,11 +196,69 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     requireAuth(req, res, next);
   };
 
-  router.post('/assistant/command', requireAuthOrCompanion, async (req: Request, res: Response) => {
-    const parsed = parseBody(AssistantCommandSchema, req, res);
-    if (!parsed) return;
-    await handleAssistantCommand(req, res, parsed, assistantCommandContext);
+  // F2 — rate limit por identidade (usuário, companion ou IP).
+  const assistantLimits = readAssistantRateLimits();
+  // A sessão autenticada vem do `requireAuth` como `calmonSession`.
+  const resolveAssistantKey = (req: Request): string =>
+    buildAssistantRateKey({
+      userId: (req as Request & { calmonSession?: { username?: string } }).calmonSession?.username,
+      companionToken: String(req.headers['x-companion-device-token'] || ''),
+      ip: getClientIp(req),
+    }).key;
+  const assistantCommandLimit = expressRateLimitWithKey(
+    'assistant/command',
+    resolveAssistantKey,
+    assistantLimits.commandLimit,
+    assistantLimits.commandWindowMs,
+    { event: 'assistant.rate_limited' }
+  );
+  const assistantStreamLimit = expressRateLimitWithKey(
+    'assistant/command/stream',
+    resolveAssistantKey,
+    assistantLimits.streamLimit,
+    assistantLimits.streamWindowMs,
+    {
+      detail: STREAM_LIMIT_DETAIL,
+      event: 'assistant.rate_limited',
+      extraEvent: 'assistant.stream_rejected',
+    }
+  );
+  const assistantStreamGate = createAssistantStreamGate({
+    maxConcurrentStreams: assistantLimits.maxConcurrentStreams,
+    resolveKey: resolveAssistantKey,
   });
+  // Pareamento é a única rota do assistente sem login: limita tentativas por IP.
+  const pairExchangeLimit = expressRateLimitWithKey(
+    'assistant/mobile/pair/exchange',
+    (req: Request) => buildAssistantRateKey({ ip: getClientIp(req) }).key,
+    10,
+    60_000,
+    {
+      detail: 'Muitas tentativas de pareamento. Aguarde um minuto e tente de novo.',
+      event: 'assistant.rate_limited',
+    }
+  );
+  const measureAssistantCommand = createAssistantMetricsMiddleware();
+
+  // §17.2 — métricas do assistente (admin).
+  router.get('/assistant/metrics', requireAuth, requireRole('admin'), (_req: Request, res: Response) => {
+    res.json({
+      ...snapshotAssistantMetrics(),
+      prometheus: renderAssistantMetricsPrometheus(),
+    });
+  });
+
+  router.post(
+    '/assistant/command',
+    requireAuthOrCompanion,
+    assistantCommandLimit,
+    measureAssistantCommand,
+    async (req: Request, res: Response) => {
+      const parsed = parseBody(AssistantCommandSchema, req, res);
+      if (!parsed) return;
+      await handleAssistantCommand(req, res, parsed, assistantCommandContext);
+    }
+  );
 
   // Streaming SSE do assistente (A2). Reaproveita exatamente o mesmo pipeline do
   // /assistant/command: comandos determinísticos viram um único evento `final`,
@@ -202,6 +266,9 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
   router.post(
     '/assistant/command/stream',
     requireAuthOrCompanion,
+    assistantStreamLimit,
+    assistantStreamGate,
+    measureAssistantCommand,
     async (req: Request, res: Response) => {
       const parsed = parseBody(AssistantCommandSchema, req, res);
       if (!parsed) return;
@@ -310,8 +377,12 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       labelKey?: string;
       valueKey?: string;
     };
-    let rows = Array.isArray(body.rows) ? body.rows : [];
+    const incomingRows = Array.isArray(body.rows) ? body.rows : [];
+    let rows = incomingRows.slice(0, ASSISTANT_MAX_DASHBOARD_ROWS);
+    let inputRowCount = incomingRows.length;
+    let truncated = incomingRows.length > rows.length;
     if (body.fileBase64 && rows.length === 0) {
+      let fileCapped = false;
       try {
         const ExcelJS = await import('exceljs');
         const WorkbookCtor =
@@ -324,13 +395,19 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
           if (sheet) {
             const parsed: Array<Record<string, string | number>> = [];
             sheet.eachRow((row: any, rowNumber: number) => {
-              if (rowNumber === 1 || parsed.length >= 100) return;
+              if (rowNumber === 1) return;
+              if (parsed.length >= ASSISTANT_MAX_DASHBOARD_INPUT_ROWS) {
+                fileCapped = true;
+                return;
+              }
               const vals = Array.isArray(row.values) ? row.values.slice(1) : [];
               const label = String(vals[0] ?? `Linha ${rowNumber}`).trim();
               const valor = Number(String(vals[1] ?? 0).replace(',', '.')) || 0;
               if (label) parsed.push({ label, valor });
             });
             rows = parsed;
+            inputRowCount = parsed.length;
+            truncated = fileCapped;
           }
         }
       } catch {
@@ -343,7 +420,7 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       body.labelKey || 'label',
       body.valueKey || 'valor'
     );
-    res.json({ dashboard });
+    res.json({ dashboard, truncated, inputRowCount });
   });
 
   registerAssistantAutomationRoutes(router, { db, requireAuthOrCompanion, automationDeps });
@@ -548,7 +625,8 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
 
   router.post('/assistant/security/pin/verify', requireAuth, (req: Request, res: Response) => {
     const userId = String(getOwnerUserId(req) || 'admin');
-    const input = parseBody(AssistantPinSchema, req, res);
+    // Schema de verificação aceita PIN legado criado antes do limite 4–12.
+    const input = parseBody(AssistantPinVerifySchema, req, res);
     if (!input) return;
     const row = db
       .prepare('SELECT hash AS hashHex, salt AS saltHex FROM assistant_pin_vault WHERE user_id = ?')
@@ -596,7 +674,7 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     res.status(201).json({ ticket });
   });
 
-  router.post('/assistant/mobile/pair/exchange', (req: Request, res: Response) => {
+  router.post('/assistant/mobile/pair/exchange', pairExchangeLimit, (req: Request, res: Response) => {
     const pairingToken = String(req.body?.pairingToken || '');
     const deviceName = String(req.body?.deviceName || 'Celular');
     const result = exchangePairingTicketForDeviceToken(pairingToken, deviceName);
@@ -607,13 +685,27 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       });
       return;
     }
-    if ('deviceToken' in result) {
-      db.prepare(
-        `INSERT OR REPLACE INTO assistant_companion_devices (device_token, device_id, device_name, paired_at)
-         VALUES (?, ?, ?, ?)`
-      ).run(result.deviceToken, result.deviceId, deviceName.slice(0, 60), new Date().toISOString());
-    }
+    // O par persistente já é gravado pelo store SQLite (F7).
     res.json(result);
+  });
+
+  // F7 — lista de dispositivos pareados (sem token) e revogação por dispositivo.
+  router.get('/assistant/mobile/devices', requireAuth, (_req: Request, res: Response) => {
+    res.json({ devices: listPairedCompanionDevices() });
+  });
+
+  router.post('/assistant/mobile/devices/revoke', requireAuth, (req: Request, res: Response) => {
+    const deviceId = String(req.body?.deviceId || '').trim();
+    if (!deviceId) {
+      res.status(400).json({ detail: 'Informe o deviceId.', code: 'INVALID_DEVICE_ID' });
+      return;
+    }
+    const revoked = revokePersistentDeviceByDeviceId(deviceId);
+    if (!revoked) {
+      res.status(404).json({ detail: 'Dispositivo não encontrado.', code: 'DEVICE_NOT_FOUND' });
+      return;
+    }
+    res.json({ revoked: true });
   });
 
   router.post('/assistant/mobile/upload-to-folder', requireAuthOrCompanion, (req: Request, res: Response) => {

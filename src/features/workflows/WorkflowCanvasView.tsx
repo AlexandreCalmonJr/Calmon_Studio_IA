@@ -104,6 +104,7 @@ export const WorkflowCanvasView: React.FC = () => {
   const [templates, setTemplates] = useState<WorkflowTemplateItem[]>([]);
   const [runs, setRuns] = useState<WorkflowRunRecord[]>([]);
   const [installedAgents, setInstalledAgents] = useState<AgentInfo[]>([]);
+  const [agentSearch, setAgentSearch] = useState('');
   const [activeWorkflowId, setActiveWorkflowId] = useState<string | null>(null);
 
   const [workflowTitle, setWorkflowTitle] = useState('Rotina Proativa Inteligente');
@@ -247,6 +248,13 @@ export const WorkflowCanvasView: React.FC = () => {
       notify('Expressão Cron inválida. Use 5 campos (ex.: 0 9 * * *).', 'warning');
       return;
     }
+    const invalidAgentNodes = nodes.filter(
+      (n) => n.type === 'agent' && (!n.agentRole || !installedAgents.some((a) => a.role === n.agentRole))
+    );
+    if (invalidAgentNodes.length > 0) {
+      notify(`Não é possível salvar: etapa de agente inválida (${invalidAgentNodes.map((n) => n.title).join(', ')}).`, 'warning');
+      return;
+    }
     setSavingFlow(true);
     try {
       const saved = await saveWorkflowRecord({
@@ -291,6 +299,13 @@ export const WorkflowCanvasView: React.FC = () => {
   };
 
   const handleRunWorkflow = async () => {
+    const invalidAgentNodes = nodes.filter(
+      (n) => n.type === 'agent' && (!n.agentRole || !installedAgents.some((a) => a.role === n.agentRole))
+    );
+    if (invalidAgentNodes.length > 0) {
+      notify(`Fluxo contém etapa de agente inválida: ${invalidAgentNodes.map((n) => n.title).join(', ')}.`, 'warning');
+      return;
+    }
     setRunningFlow(true);
     setShowRunLog(true);
     if (nodes.length >= 4) {
@@ -1091,7 +1106,22 @@ export const WorkflowCanvasView: React.FC = () => {
                   <div className="calmon-popover__label" style={{ marginTop: '6px' }}>
                     Agentes instalados ({installedAgents.length})
                   </div>
-                  {(installedAgents.length > 0 ? installedAgents.slice(0, 10) : []).map((ag) => (
+                  <input
+                    className="calmon-input"
+                    type="search"
+                    placeholder="Buscar agente…"
+                    value={agentSearch}
+                    onChange={(e) => setAgentSearch(e.target.value)}
+                    style={{ marginBottom: '6px' }}
+                  />
+                  {(installedAgents.length > 0
+                    ? installedAgents
+                        .filter((ag) =>
+                          !agentSearch.trim() ||
+                          (ag.name || ag.role).toLowerCase().includes(agentSearch.trim().toLowerCase())
+                        )
+                        .slice(0, 20)
+                    : []).map((ag) => (
                     <Button
                       key={ag.role}
                       type="button"
@@ -1324,6 +1354,9 @@ export const WorkflowCanvasView: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--accent-light)' }}>
                   <Loader2 size={15} className="animate-spin" />
                   <span>Executando etapas do fluxo em sequência…</span>
+                  <Button type="button" variant="ghost" size="xs" onClick={() => { setRunningFlow(false); setNodes((prev) => prev.map((n) => ({ ...n, status: 'idle' }))); notify('Execução cancelada na interface. O backend pode continuar em segundo plano.', 'warning'); }}>
+                    Cancelar
+                  </Button>
                 </div>
               )}
 
@@ -1364,7 +1397,12 @@ export const WorkflowCanvasView: React.FC = () => {
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {activeRun.steps.map((step, idx) => (
+                    {activeRun.steps.map((step, idx) => {
+                      const stepNode = nodes.find((n) => n.id === step.node_id);
+                      const stepAgent = stepNode?.agentRole
+                        ? installedAgents.find((a) => a.role === stepNode.agentRole)
+                        : null;
+                      return (
                       <div
                         key={`${step.node_id}-${idx}`}
                         style={{
@@ -1381,15 +1419,21 @@ export const WorkflowCanvasView: React.FC = () => {
                           <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                             {idx + 1}. {step.title}
                           </span>
-                          <span className="calmon-tabular" style={{ fontSize: '0.7rem', color: '#4ade80', fontFamily: 'var(--font-mono)' }}>
-                            {step.duration_ms} ms
+                          <span style={{ fontSize: '0.7rem', color: step.status === 'success' ? '#4ade80' : '#f87171' }}>
+                            {step.status === 'success' ? 'OK' : 'Erro'}
                           </span>
                         </div>
+                        {stepAgent && (
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                            Agente: {stepAgent.name || stepAgent.role}
+                          </span>
+                        )}
                         <p style={{ margin: 0, fontSize: '0.74rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                           {step.output}
                         </p>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </>
               ) : (

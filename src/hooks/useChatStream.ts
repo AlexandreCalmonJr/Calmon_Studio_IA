@@ -544,8 +544,7 @@ export function useChatStream(
               'Uso: `/model <nome_do_modelo>` ou `/model auto` (para voltar ao modelo padrão de cada agente)\n\n' +
               'Exemplos de modelos disponíveis:\n' +
               '- `auto` (Segue o modelo configurado em cada agente)\n' +
-              '- `gemini-4-hydrogen` (Gemini Online padrão)\n' +
-              '- `gemini-3.1-flash-lite` (Gemini Online rápido)\n' +
+              '- `nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA Online)\n' +
               '- `qwen2.5-coder:7b` (Local Ollama — código)\n' +
               '- `llama3.2:3b` (Local Ollama — leve)\n\n' +
               '*Exemplo:* `/model qwen2.5-coder:7b`',
@@ -801,7 +800,7 @@ export function useChatStream(
             if (lastIdx >= 0 && next[lastIdx].sender === 'calmon') {
               next[lastIdx] = {
                 ...next[lastIdx],
-                statusMessage: statusPayload.message || 'Calmon IA · Maestro coordenando os especialistas...',
+                statusMessage: statusPayload.message || 'Calmon IA · Maestro delegando ao especialista...',
               };
             }
             return next;

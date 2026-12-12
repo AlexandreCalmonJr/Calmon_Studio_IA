@@ -63,7 +63,7 @@ const EMPTY_AGENT_ROW: AgentDraftRow = {
   handle: '',
   role: '',
   mission: '',
-  preferred_model: 'gemini-4-hydrogen',
+  preferred_model: 'auto',
   autonomy_level: 'ask_approval',
   skillsCsv: '',
 };
@@ -103,7 +103,7 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
       handle: '@kael',
       role: 'custom_specialist',
       mission: 'Executar tarefas técnicas especializadas com núcleo dedicado.',
-      preferred_model: 'gemini-4-hydrogen',
+      preferred_model: 'auto',
       autonomy_level: 'ask_approval',
       skillsCsv: 'Arquitetura Modular',
     },
@@ -165,7 +165,7 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
         handle: '@kael',
         role: 'custom_specialist',
         mission: 'Executar tarefas técnicas especializadas com núcleo dedicado.',
-        preferred_model: 'gemini-4-hydrogen',
+        preferred_model: 'auto',
         autonomy_level: 'ask_approval',
         skillsCsv: 'Arquitetura Modular',
       },
@@ -237,6 +237,14 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
 
     if (name.trim().length < 3) {
       setError('Informe um nome de pacote com pelo menos 3 caracteres.');
+      return;
+    }
+
+    const invalidAgents = agents.filter(
+      (ag) => (ag.proper_name.trim() || ag.name.trim()) && !ag.role.trim()
+    );
+    if (invalidAgents.length > 0) {
+      setError('Todo agente do pacote precisa de um papel (role) preenchido.');
       return;
     }
 
@@ -554,6 +562,23 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
                 <div key={idx} className="calmon-studio-repeater-card">
                   <div className="calmon-studio-repeater-head">
                     <strong>Agente #{idx + 1}</strong>
+                    <span
+                      className="badge"
+                      style={{
+                        fontSize: '0.7rem',
+                        color: ag.role.trim() ? '#4ade80' : '#f87171',
+                      }}
+                    >
+                      {ag.role.trim() ? 'OK' : 'Sem role'}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setAgents((prev) => [...prev, { ...prev[idx] }])}
+                    >
+                      Duplicar
+                    </Button>
                     {agents.length > 1 && (
                       <Button
                         type="button"

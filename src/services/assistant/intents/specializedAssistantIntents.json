@@ -237,6 +237,65 @@
           ]
         }
       ]
+    },
+    {
+      "category": "Conectores e Ferramentas (MCP e Studio)",
+      "intents": [
+        {
+          "name": "mcp_list_tools",
+          "description": "Listar as ferramentas disponíveis nos servidores MCP conectados.",
+          "slots": ["server"],
+          "examples": [
+            "Quais ferramentas MCP eu tenho?",
+            "Lista as tools do servidor MCP."
+          ]
+        },
+        {
+          "name": "mcp_call_tool",
+          "description": "Executar uma ferramenta de um servidor MCP conectado, com aprovação quando necessário.",
+          "slots": ["server", "tool", "arguments"],
+          "examples": [
+            "Usa a ferramenta de leitura do servidor MCP para abrir o arquivo.",
+            "Chama a tool de clima do MCP."
+          ]
+        },
+        {
+          "name": "mcp_add_server",
+          "description": "Cadastrar um novo servidor MCP no Cérebro local.",
+          "slots": ["name", "command", "url"],
+          "examples": [
+            "Adiciona um servidor MCP chamado arquivos.",
+            "Conecta um servidor MCP local."
+          ]
+        },
+        {
+          "name": "mcp_approve",
+          "description": "Aprovar, revogar ou bloquear a execução de um servidor MCP.",
+          "slots": ["server", "decision"],
+          "examples": [
+            "Aprova o servidor MCP de arquivos.",
+            "Revoga o acesso do servidor MCP."
+          ]
+        },
+        {
+          "name": "mcp_status",
+          "description": "Consultar o estado e a conexão dos servidores MCP.",
+          "slots": ["server"],
+          "examples": [
+            "Qual o status dos servidores MCP?",
+            "O servidor MCP está conectado?"
+          ]
+        },
+        {
+          "name": "studio_status",
+          "description": "Consultar o estado do Calmon Studio e do Control Plane.",
+          "slots": [],
+          "examples": [
+            "Como está o Studio?",
+            "Qual o status do Control Plane?"
+          ]
+        }
+      ]
     }
   ]
 }

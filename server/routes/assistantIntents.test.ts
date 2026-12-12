@@ -82,8 +82,10 @@ async function runIntent(
   });
 }
 
-test('cada uma das 90 intenções do catálogo tem handler executável', () => {
-  assert.equal(ALL_INTENTS.length, 90);
+test('cada intenção do catálogo tem handler executável', () => {
+  // O contrato completo (catálogo × detector × executor) vive em
+  // assistantIntentContract.test.ts; aqui basta garantir o handler real.
+  assert.ok(ALL_INTENTS.length >= 90);
   for (const intent of ALL_INTENTS) {
     assert.ok(
       ASSISTANT_INTENT_HANDLERS[intent.name],
@@ -328,8 +330,9 @@ test('studio_status confirma módulos e comandos do Calmon Studio', async () => 
   assert.match(execution.result?.reply ?? '', /comandos executáveis/);
 });
 
-test('conversa pura não é interceptada pelo executor', async () => {
-  for (const prompt of ['Bom dia!', 'Obrigado, valeu!', 'Até mais']) {
+test('conversa livre não é interceptada pelo executor', async () => {
+  // Saudações e despedidas são determinísticas (ver assistantIntentMeta.test.ts).
+  for (const prompt of ['Obrigado, valeu!', 'Tudo bem com você?']) {
     const execution = await runIntent(prompt);
     assert.equal(execution.handled, false, `"${prompt}" não deveria ser interceptado`);
   }

@@ -25,7 +25,10 @@ test('LocalSqliteBrainStore bootstraps WAL SQLite database on disk with all 12 c
     assert.equal(fs.existsSync(store1.dbPath), true);
 
     const tables = store1.getTableStats();
-    assert.equal(tables.length, 46); // 42 anteriores + 4 tabelas v5 (studio_project_chunks, user_quotas, usage_ledger, studio_module_usage)
+    // 42 anteriores + 4 tabelas v5 (studio_project_chunks, user_quotas, usage_ledger, studio_module_usage)
+    // + agent_references (pacotes de agente, PR 01 do plano de pacotes).
+    assert.equal(tables.length, 47);
+    assert.ok(tables.some((t) => t.table === 'agent_references'));
     assert.ok(tables.some((t) => t.table === 'brain_identity' && t.rows === 1));
     assert.ok(tables.some((t) => t.table === 'brain_profiles' && t.rows === 3));
     assert.ok(tables.some((t) => t.table === 'agent_workspaces' && t.rows === 1));
@@ -174,7 +177,7 @@ test('LocalSqliteBrainStore persists installed_packs and agent_cores across reop
     assert.equal(updatedCore.max_steps, 14);
     assert.equal(updatedCore.daily_budget_usd, 18);
 
-    const soulFilePath = path.join(tempDir, 'workspaces', 'agent_architect', 'SOUL.md');
+    const soulFilePath = path.join(tempDir, 'workspaces', 'u_admin', 'agent_architect', 'SOUL.md');
     assert.equal(fs.existsSync(soulFilePath), true);
     assert.ok(fs.readFileSync(soulFilePath, 'utf8').includes('Atlas Custom'));
 

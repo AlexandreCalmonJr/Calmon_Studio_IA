@@ -28,7 +28,7 @@ interface HybridTestResult {
 const DEFAULT_PROVIDER: ProviderCard = {
   id: 'gemini',
   name: 'Gemini (servidor)',
-  defaultModel: 'gemini-4-hydrogen',
+  defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
   baseUrl: 'https://generativelanguage.googleapis.com',
 };
 

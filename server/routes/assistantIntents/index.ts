@@ -2,7 +2,11 @@ import type { Request } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import type { LocalSqliteBrainStore } from '../../brain/sqliteBrainStore.ts';
 import type { OfflineBrainEngine } from '../../brain/offlineBrainEngine.ts';
-import { detectIntent, type DetectedIntent } from '../../../src/services/assistant/intents/intentDetector.ts';
+import {
+  detectIntent,
+  normalizeIntentText,
+  type DetectedIntent,
+} from '../../../src/services/assistant/intents/intentDetector.ts';
 import { generateAssistantReply } from '../../maestro/assistantLlm.ts';
 import { FINANCE_HANDLERS } from './finance.ts';
 import { HEALTH_HANDLERS } from './health.ts';
@@ -42,7 +46,20 @@ const HANDLERS: Record<string, IntentHandler> = {
 
 export const ASSISTANT_INTENT_HANDLERS: Record<string, IntentHandler> = HANDLERS;
 
-const NON_INTERCEPTED_INTENTS = new Set(['greeting', 'farewell', 'small_talk', 'unknown', 'fallback']);
+/**
+ * `greeting` e `farewell` são determinísticos (plano F1): respondem mesmo em
+ * air-gapped, sem depender de LLM. Conversa livre continua fora daqui.
+ */
+const NON_INTERCEPTED_INTENTS = new Set(['small_talk', 'unknown', 'fallback']);
+
+/** Saudação/despedida só é interceptada quando o texto é basicamente isso. */
+const GREETING_LEAD =
+  /^(oi|ola|bom dia|boa tarde|boa noite|e ai|eae|hey|salve|opa|tchau|ate logo|ate mais|falou|adeus)\b[\s,.!?]*/;
+
+function isSmallGreeting(prompt: string): boolean {
+  const rest = normalizeIntentText(prompt).replace(GREETING_LEAD, '').trim();
+  return rest.split(/\s+/).filter(Boolean).length <= 4;
+}
 
 /**
  * Intenções cujo Maestro já resolve melhor quando escolheu uma rota de ação
@@ -67,8 +84,11 @@ const MAESTRO_OWNED_INTENTS = new Set([
  * Modo 100% local: só executa intenções que não fazem chamadas externas.
  * Qualquer outra cai no bloqueio do pipeline Air-Gapped, que é explícito com
  * o usuário em vez de vazar dados silenciosamente.
+ *
+ * Esta lista é sobre REDE, não sobre risco: ações locais poderosas continuam
+ * aqui e são protegidas por `SENSITIVE_LOCAL_INTENTS` (confirmação explícita).
  */
-const AIR_GAPPED_SAFE_INTENTS = new Set([
+export const NETWORK_FREE_INTENTS = new Set([
   // Finanças
   'log_expense',
   'log_income',
@@ -110,6 +130,10 @@ const AIR_GAPPED_SAFE_INTENTS = new Set([
   'run_script',
   'control_media',
   // Meta
+  'greeting',
+  'farewell',
+  // `toggle_privacy_mode` é local, mas desligar o air-gapped por voz é
+  // recusado dentro do próprio handler (mudança só pela UI de governança).
   'toggle_privacy_mode',
   'confirm_action',
   'cancel',
@@ -122,6 +146,19 @@ const AIR_GAPPED_SAFE_INTENTS = new Set([
   // Cálculo
   'calculate',
   'convert_units',
+]);
+
+/**
+ * Ações locais com impacto relevante: exigem confirmação explícita. Não têm
+ * relação com rede — `execute_command` e `run_script` nunca ligam para fora.
+ */
+export const SENSITIVE_LOCAL_INTENTS = new Set([
+  'execute_command',
+  'run_script',
+  'manage_memory',
+  'confirm_action',
+  'cancel',
+  'undo',
 ]);
 
 export interface AssistantIntentInput {
@@ -148,6 +185,13 @@ export async function tryExecuteAssistantIntent(
   const detected = detectIntent(input.prompt);
   if (!detected) return { handled: false };
   if (NON_INTERCEPTED_INTENTS.has(detected.name)) return { handled: false };
+  // "oi, organiza minha agenda" não é saudação: segue para o LLM/Maestro.
+  if (
+    (detected.name === 'greeting' || detected.name === 'farewell') &&
+    !isSmallGreeting(input.prompt)
+  ) {
+    return { handled: false };
+  }
   if (
     input.routeActionKind &&
     input.routeActionKind !== 'chat' &&
@@ -160,8 +204,17 @@ export async function tryExecuteAssistantIntent(
   if (!handler) return { handled: false };
   const privacyMode =
     input.privacyMode ?? input.offlineBrain.getGovernancePrefs(input.userId).privacyMode;
-  if (privacyMode === 'air_gapped' && !AIR_GAPPED_SAFE_INTENTS.has(detected.name)) {
+  if (privacyMode === 'air_gapped' && !NETWORK_FREE_INTENTS.has(detected.name)) {
     return { handled: false };
+  }
+  if (SENSITIVE_LOCAL_INTENTS.has(detected.name)) {
+    console.log(
+      JSON.stringify({
+        event: 'assistant.intent_sensitive',
+        intent: detected.name,
+        privacyMode,
+      })
+    );
   }
 
   let ctx: IntentContext;

@@ -291,8 +291,70 @@ export function ensureChatStudioColumns(deps: ColumnDeps): void {
   }
 }
 
-export function ensureInitialRecords(deps: InitialRecordsDeps): void {
-  const { stmt, options } = deps;
+/**
+ * Garante colunas aditivas para pacotes de agente (`SOUL`/`MEMORY`/`SKILL` + referências).
+ *
+ * A tabela `agent_references` é criada pelo `SQLITE_SCHEMA_DDL` (CREATE TABLE IF NOT EXISTS)
+ * em toda abertura; aqui só evoluímos colunas de tabelas que já existiam.
+ */
+export function ensureAgentPackageColumns(deps: ColumnDeps): void {
+  const { db, stmt } = deps;
+  try {
+    const coreCols = new Set(
+      (stmt('PRAGMA table_info(agent_cores)').all() as Array<{ name: string }>).map((c) => c.name)
+    );
+    const coreAdds: Array<[string, string]> = [
+      ['skill_markdown', "TEXT NOT NULL DEFAULT ''"],
+      ['blueprint_id', 'TEXT'],
+      ['blueprint_version', 'INTEGER NOT NULL DEFAULT 0'],
+      ['package_hash', 'TEXT'],
+      ['customized_at', 'TEXT'],
+    ];
+    for (const [name, type] of coreAdds) {
+      if (!coreCols.has(name)) {
+        db.exec(`ALTER TABLE agent_cores ADD COLUMN ${name} ${type}`);
+      }
+    }
+  } catch {
+    // Não bloqueia se a tabela ainda não existir
+  }
+
+  try {
+    const referenceCols = new Set(
+      (stmt('PRAGMA table_info(agent_references)').all() as Array<{ name: string }>).map((c) => c.name)
+    );
+    if (!referenceCols.has('origin')) {
+      // 'blueprint' = veio do blueprint; 'user' = editado/criado pelo usuário.
+      db.exec(`ALTER TABLE agent_references ADD COLUMN origin TEXT NOT NULL DEFAULT 'blueprint'`);
+    }
+  } catch {
+    // Não bloqueia se a tabela ainda não existir
+  }
+
+  try {
+    const skillCols = new Set(
+      (stmt('PRAGMA table_info(skills)').all() as Array<{ name: string }>).map((c) => c.name)
+    );
+    const skillAdds: Array<[string, string]> = [
+      ['slug', 'TEXT'],
+      ['version', "TEXT NOT NULL DEFAULT '1.0.0'"],
+      ['when_to_use', "TEXT NOT NULL DEFAULT ''"],
+      ['keywords_json', "TEXT NOT NULL DEFAULT '[]'"],
+      ['body_markdown', "TEXT NOT NULL DEFAULT ''"],
+      ['content_hash', 'TEXT'],
+      ['blueprint_version', 'INTEGER NOT NULL DEFAULT 0'],
+    ];
+    for (const [name, type] of skillAdds) {
+      if (!skillCols.has(name)) {
+        db.exec(`ALTER TABLE skills ADD COLUMN ${name} ${type}`);
+      }
+    }
+  } catch {
+    // Não bloqueia se a tabela ainda não existir
+  }
+}
+
+export function ensureInitialRecords(deps: InitialRecordsDeps): void {  const { stmt, options } = deps;
   const now = nowIso();
   const existingIdentity = stmt('SELECT id FROM brain_identity LIMIT 1')
     .get() as { id: string } | undefined;

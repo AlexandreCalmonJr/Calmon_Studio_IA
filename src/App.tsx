@@ -970,6 +970,14 @@ const DashboardApp: React.FC = () => {
                               if (payload.disambiguation && payload.reply) {
                                 return payload as unknown as import('./features/assistant/hud/AssistantHudView').MaestroHudResponse;
                               }
+                              // F6-A: o HUD precisa do aviso de tools indisponíveis.
+                              if (
+                                (payload as { llm?: { toolsUnavailable?: boolean } }).llm
+                                  ?.toolsUnavailable &&
+                                payload.reply
+                              ) {
+                                return payload as unknown as import('./features/assistant/hud/AssistantHudView').MaestroHudResponse;
+                              }
                             }
                             if (streamed?.reply) return streamed.reply;
                           }
@@ -995,6 +1003,13 @@ const DashboardApp: React.FC = () => {
                               return cmdData as unknown as import('./features/assistant/hud/AssistantHudView').MaestroHudResponse;
                             }
                             if ((cmdData as { disambiguation?: unknown }).disambiguation && cmdData.reply) {
+                              return cmdData as unknown as import('./features/assistant/hud/AssistantHudView').MaestroHudResponse;
+                            }
+                            if (
+                              (cmdData as { llm?: { toolsUnavailable?: boolean } }).llm
+                                ?.toolsUnavailable &&
+                              cmdData.reply
+                            ) {
                               return cmdData as unknown as import('./features/assistant/hud/AssistantHudView').MaestroHudResponse;
                             }
                           }

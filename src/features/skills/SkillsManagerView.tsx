@@ -90,6 +90,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
   const [categoryTab, setCategoryTab] = useState<'all' | 'arch' | 'sec' | 'qa' | 'custom'>('all');
   const [domainFilter, setDomainFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [skillAgentFilter, setSkillAgentFilter] = useState<string>('all');
   const [editingSkill, setEditingSkill] = useState<SkillInfo | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createModalTab, setCreateModalTab] = useState<'create' | 'import'>('create');
@@ -338,9 +339,12 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
         (statusFilter === 'active' && isAct) ||
         (statusFilter === 'inactive' && !isAct);
 
-      return matchSearch && matchDomain && matchStatus && matchCategory;
+      const matchAgent =
+        skillAgentFilter === 'all' || (s.assigned_agents || []).includes(skillAgentFilter);
+
+      return matchSearch && matchDomain && matchStatus && matchCategory && matchAgent;
     });
-  }, [skills, searchQuery, domainFilter, statusFilter, categoryTab]);
+  }, [skills, searchQuery, domainFilter, statusFilter, categoryTab, skillAgentFilter]);
 
   const activeCount = skills.filter((s) => s.is_approved && !s.is_revoked).length;
 
@@ -892,6 +896,21 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                   <option value="all">Todos os Status</option>
                   <option value="active">Apenas Ativas</option>
                   <option value="inactive">Apenas Desativadas</option>
+                </select>
+
+                <select
+                  value={skillAgentFilter}
+                  onChange={(e) => setSkillAgentFilter(e.target.value)}
+                  aria-label="Filtrar por agente"
+                  className="calmon-select"
+                  style={{ width: 'auto', minWidth: '160px', fontSize: '0.8rem', padding: '7px 10px' }}
+                >
+                  <option value="all">Todos os Agentes</option>
+                  {agents.map((ag) => (
+                    <option key={ag.role} value={ag.role}>
+                      {ag.proper_name || ag.name || ag.role}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

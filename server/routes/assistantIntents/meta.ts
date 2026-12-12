@@ -46,9 +46,16 @@ export const confirmAction: IntentHandler = async (ctx: IntentContext): Promise<
   }
 
   const payload = JSON.parse(String(pending.payload || '{}')) as Record<string, unknown>;
-  ctx.db
-    .prepare("UPDATE assistant_intent_pending_actions SET status = 'executing' WHERE id = ? AND user_id = ?")
+  // Reivindicação atômica: só executa quem ainda vê a ação como pendente.
+  // Dois "confirmo" simultâneos nunca executam o mesmo comando duas vezes.
+  const claim = ctx.db
+    .prepare(
+      "UPDATE assistant_intent_pending_actions SET status = 'executing' WHERE id = ? AND user_id = ? AND status = 'pending'"
+    )
     .run(String(pending.id), ctx.userId);
+  if (Number((claim as { changes?: number }).changes || 0) !== 1) {
+    return ok('Essa ação já foi tratada.');
+  }
 
   try {
     if (pending.action_type === 'command' && typeof payload.command === 'string') {
@@ -59,12 +66,31 @@ export const confirmAction: IntentHandler = async (ctx: IntentContext): Promise<
         cwd: process.cwd(),
       });
       ctx.db
-        .prepare("UPDATE assistant_intent_pending_actions SET status = 'executed' WHERE id = ?")
-        .run(String(pending.id));
+        .prepare(
+          "UPDATE assistant_intent_pending_actions SET status = 'executed' WHERE id = ? AND user_id = ?"
+        )
+        .run(String(pending.id), ctx.userId);
       const output = `${stdout || ''}${stderr ? `\n${stderr}` : ''}`.trim().slice(0, 1200);
       return ok(`Comando executado. Saída: ${output || '(sem saída)'}`, {
         card: card('sistema', 'Comando executado', 'Sistema', output || 'Sem saída', 'Terminal local'),
       });
+    }
+    if (pending.action_type === 'memory_delete' && typeof payload.query === 'string') {
+      const query = String(payload.query).slice(0, 200);
+      const removed = ctx.db
+        .prepare(
+          'DELETE FROM assistant_intent_memory WHERE user_id = ? AND (key LIKE ? OR value LIKE ?)'
+        )
+        .run(ctx.userId, `%${query}%`, `%${query}%`);
+      ctx.db
+        .prepare(
+          "UPDATE assistant_intent_pending_actions SET status = 'executed' WHERE id = ? AND user_id = ?"
+        )
+        .run(String(pending.id), ctx.userId);
+      const count = Number((removed as { changes?: number }).changes || 0);
+      return ok(
+        count > 0 ? `Removi ${count} registro(s) da memória.` : 'Não encontrei nada na memória com esse termo.'
+      );
     }
     if (pending.action_type === 'script' && typeof payload.script === 'string') {
       const { stdout, stderr } = await execAsync(`"${process.execPath}" "${payload.script}"`, {
@@ -74,8 +100,10 @@ export const confirmAction: IntentHandler = async (ctx: IntentContext): Promise<
         cwd: process.cwd(),
       });
       ctx.db
-        .prepare("UPDATE assistant_intent_pending_actions SET status = 'executed' WHERE id = ?")
-        .run(String(pending.id));
+        .prepare(
+          "UPDATE assistant_intent_pending_actions SET status = 'executed' WHERE id = ? AND user_id = ?"
+        )
+        .run(String(pending.id), ctx.userId);
       const output = `${stdout || ''}${stderr ? `\n${stderr}` : ''}`.trim().slice(0, 1200);
       return ok(`Script executado. Saída: ${output || '(sem saída)'}`, {
         card: card('sistema', 'Script executado', 'Sistema', output || 'Sem saída', 'Runtime local'),
@@ -84,8 +112,10 @@ export const confirmAction: IntentHandler = async (ctx: IntentContext): Promise<
     return ok('Ação pendente não reconhecida.');
   } catch (error) {
     ctx.db
-      .prepare("UPDATE assistant_intent_pending_actions SET status = 'failed' WHERE id = ?")
-      .run(String(pending.id));
+      .prepare(
+        "UPDATE assistant_intent_pending_actions SET status = 'failed' WHERE id = ? AND user_id = ?"
+      )
+      .run(String(pending.id), ctx.userId);
     const message = error instanceof Error ? error.message : 'falha desconhecida';
     return ok(`A ação falhou: ${message.slice(0, 300)}`);
   }
@@ -135,6 +165,22 @@ export const togglePrivacyMode: IntentHandler = (ctx: IntentContext): IntentResu
   const normalized = normalizeIntentText(ctx.prompt);
   const wantsOff = /\b(desativar?|desligar?|sair|desligue|off)\b/.test(normalized);
   const prefs = ctx.offlineBrain.getGovernancePrefs(ctx.userId);
+
+  // F4/ADR-04: sair do air-gapped por voz é sensível — só pela UI de governança.
+  if (wantsOff && prefs.privacyMode === 'air_gapped') {
+    return ok(
+      'Para mudar o modo de privacidade, use o painel de governança. Por segurança, não faço isso por voz.',
+      {
+        card: card(
+          'sistema',
+          'Privacidade',
+          'Segurança',
+          'Alteração de modo de privacidade só pelo painel de governança.',
+          'Governança local'
+        ),
+      }
+    );
+  }
 
   if (/\b(historico|microfone|camera|mic)\b/.test(normalized)) {
     const feature = /\bhistorico\b/.test(normalized)

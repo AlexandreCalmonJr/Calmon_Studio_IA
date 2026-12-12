@@ -781,6 +781,13 @@ export async function handleAssistantCommand(
         model: llmReply.modelUsed,
         latencyMs: llmReply.latencyMs,
         ...(llmReply.toolCalls?.length ? { toolCalls: llmReply.toolCalls } : {}),
+        // F6-A: o HUD avisa quando o provedor ativo não executa ferramentas.
+        ...(llmReply.toolsEnabled === false && llmReply.toolsUnavailableReason
+          ? {
+              toolsUnavailable: true,
+              toolsUnavailableReason: llmReply.toolsUnavailableReason,
+            }
+          : {}),
       },
     });
     return;

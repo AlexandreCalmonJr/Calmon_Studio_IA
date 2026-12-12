@@ -36,6 +36,24 @@ export function getCalmonDesktopBridge(): CalmonDesktopBridge | null {
   return bridge || null;
 }
 
+export function isDesktopBridgeAvailable(): boolean {
+  return getCalmonDesktopBridge() !== null;
+}
+
+/** Aviso usado quando uma ação de dispositivo é pedida fora do app desktop. */
+export const DESKTOP_ONLY_MESSAGE =
+  'Esta ação precisa do app desktop. Abra o Calmon Studio no PC para executar.';
+
+/** Aviso usado quando a aprovação chega sem app desktop aberto. */
+export const DESKTOP_PENDING_MESSAGE =
+  'Ação aprovada. Ela será executada quando o app desktop estiver aberto.';
+
+export interface DrainResult {
+  executed: number;
+  failed: number;
+  desktopUnavailable: boolean;
+}
+
 export function isValidOutboxPayload(payload: unknown): payload is AutomationOutboxPayload {
   if (!payload || typeof payload !== 'object') return false;
   const record = payload as Record<string, unknown>;
@@ -117,9 +135,9 @@ async function executeWithBridge(
  * Executa e confirma as ações pendentes. Sem bridge (navegador puro) nada é
  * consumido, então o desktop pode processar depois.
  */
-export async function drainAutomationOutbox(): Promise<{ executed: number; failed: number }> {
+export async function drainAutomationOutbox(): Promise<DrainResult> {
   const bridge = getCalmonDesktopBridge();
-  if (!bridge) return { executed: 0, failed: 0 };
+  if (!bridge) return { executed: 0, failed: 0, desktopUnavailable: true };
 
   const actions = await listAutomationOutbox(20);
   let executed = 0;
@@ -141,5 +159,5 @@ export async function drainAutomationOutbox(): Promise<{ executed: number; faile
     }
   }
 
-  return { executed, failed };
+  return { executed, failed, desktopUnavailable: false };
 }

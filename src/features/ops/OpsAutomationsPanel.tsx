@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCheck, Plus, Play, RefreshCw, Send, X, Workflow } from 'lucide-react';
 import { notify } from '../../shared/common/Toast';
+import { fetchAgents } from '../../services/api/agents';
+import type { AgentInfo } from '../../types';
 import {
   ackAutomationOutboxItem,
   decideAutomation,
@@ -23,6 +25,7 @@ function newAutomationDraft() {
     id: `auto_${Date.now().toString(36)}`,
     triggerType: 'cron' as (typeof TRIGGER_TYPES)[number],
     actionPt: '',
+    agentId: '',
   };
 }
 
@@ -35,6 +38,7 @@ export const OpsAutomationsPanel: React.FC = () => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [draft, setDraft] = useState(newAutomationDraft);
+  const [installedAgents, setInstalledAgents] = useState<AgentInfo[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -58,6 +62,12 @@ export const OpsAutomationsPanel: React.FC = () => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    fetchAgents()
+      .then((list) => setInstalledAgents(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, []);
 
   const handleRun = async (id: string) => {
     setBusyId(id);
@@ -86,6 +96,11 @@ export const OpsAutomationsPanel: React.FC = () => {
         triggerType: draft.triggerType,
         actionPt: draft.actionPt.trim(),
       });
+      if (draft.agentId) {
+        try {
+          localStorage.setItem(`calmon_automation_agent_${draft.id.trim()}`, draft.agentId);
+        } catch {}
+      }
       notify(result.messagePt || 'Automação autorizada e registrada.', 'success');
       setDraft(newAutomationDraft());
       setShowCreate(false);
@@ -175,6 +190,21 @@ export const OpsAutomationsPanel: React.FC = () => {
                 </select>
               </label>
             </div>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.72rem', flex: '1 1 220px' }}>
+              Agente responsável (opcional)
+              <select
+                className="calmon-input"
+                value={draft.agentId}
+                onChange={(e) => setDraft({ ...draft, agentId: e.target.value })}
+              >
+                <option value="">Nenhum</option>
+                {installedAgents.map((ag) => (
+                  <option key={ag.role} value={ag.role}>
+                    {ag.name || ag.role}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.72rem' }}>
               Ação (em português)
               <textarea
@@ -235,6 +265,14 @@ export const OpsAutomationsPanel: React.FC = () => {
                     {automation.status}
                   </span>
                   <span className="badge">{automation.trigger_type}</span>
+                  {(() => {
+                    let agentId = '';
+                    try {
+                      agentId = localStorage.getItem(`calmon_automation_agent_${automation.id}`) || '';
+                    } catch {}
+                    const agent = installedAgents.find((a) => a.role === agentId);
+                    return agent ? <span className="badge">{agent.name || agent.role}</span> : null;
+                  })()}
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                   {automation.rule_text || 'Sem descrição da regra.'}
@@ -290,6 +328,11 @@ export const OpsAutomationsPanel: React.FC = () => {
                   </span>
                 </div>
                 {action.payload && <JsonBlock value={action.payload} />}
+                {action.payload && typeof (action.payload as any).error === 'string' && (
+                  <div style={{ fontSize: '0.72rem', color: '#f87171' }}>
+                    Erro: {(action.payload as any).error}
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   <Button
                     type="button"
@@ -336,6 +379,7 @@ export const OpsAutomationsPanel: React.FC = () => {
                 <th style={{ padding: '4px 6px' }}>Automação</th>
                 <th style={{ padding: '4px 6px' }}>Status</th>
                 <th style={{ padding: '4px 6px' }}>Resumo</th>
+                <th style={{ padding: '4px 6px' }}>Ação</th>
               </tr>
             </thead>
             <tbody>
@@ -351,6 +395,11 @@ export const OpsAutomationsPanel: React.FC = () => {
                     </span>
                   </td>
                   <td style={{ padding: '5px 6px' }}>{run.summary_pt || run.action_kind}</td>
+                  <td style={{ padding: '5px 6px' }}>
+                    <Button type="button" variant="ghost" size="xs" onClick={() => void handleRun(run.automation_id)} disabled={busyId === run.automation_id}>
+                      Reexecutar
+                    </Button>
+                  </td>
                 </tr>
               ))}
             </tbody>

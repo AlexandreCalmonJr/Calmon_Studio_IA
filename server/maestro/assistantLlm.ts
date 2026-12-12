@@ -16,6 +16,11 @@ import { getActiveHardwareProfile, serverState } from '../state/serverState.ts';
 import { resolveExternalCredentialForRequest } from '../state/providerVaultHelpers.ts';
 import { redactSecrets } from '../security/redaction.ts';
 import { buildAssistantToolPack } from '../control-plane/assistantTools.ts';
+import {
+  externalToolsEnabled,
+  providerSupportsTools,
+  type ToolUnavailableReason,
+} from '../providers/providerCapabilities.ts';
 import type { ToolContext } from '../control-plane/types.ts';
 
 export const ASSISTANT_LLM_TIMEOUT_MS = 25_000;
@@ -29,6 +34,10 @@ export interface AssistantLlmResult {
   latencyMs: number;
   /** Ferramentas realmente executadas pelo gateway neste turno. */
   toolCalls?: Array<{ tool: string; summary: string }>;
+  /** Se o turno recebeu declarações de ferramenta (F6-A). */
+  toolsEnabled?: boolean;
+  /** Por que as ferramentas não foram oferecidas, quando aplicável. */
+  toolsUnavailableReason?: ToolUnavailableReason;
 }
 
 export function buildAssistantSystemInstruction(input?: {
@@ -164,18 +173,46 @@ export async function generateAssistantReply(input: {
     : timeoutSignal;
 
   const history = normalizeAssistantHistory(input.history);
-  // Hoje o loop nativo de function calling é executado no caminho Gemini.
-  // Em Ollama/externo o modelo continua textual, sem prometer ferramentas.
-  const geminiToolCapable =
-    isGeminiApiConfigured() && serverState.providerConnectivity.gemini_connected !== false;
-  const toolPack =
-    input.toolContext && input.enableTools !== false && geminiToolCapable
-      ? buildAssistantToolPack(input.toolContext)
-      : null;
+  // F6-A/F6-B: o provedor que vai atender decide se há ferramentas. Gemini é
+  // nativo; externos exigem a flag `ASSISTANT_EXTERNAL_TOOLS`; Ollama é texto.
+  let externalProvider: ReturnType<typeof resolveExternalCredentialForRequest> = null;
+  try {
+    externalProvider = resolveExternalCredentialForRequest(input.req, input.store, input.userId);
+  } catch {
+    externalProvider = null;
+  }
+  const geminiReady =
+    providerSupportsTools('gemini') &&
+    isGeminiApiConfigured() &&
+    serverState.providerConnectivity.gemini_connected !== false;
+  const plannedProvider = geminiReady ? 'gemini' : externalProvider ? externalProvider.provider : 'ollama';
+  const allowExternalTools = externalToolsEnabled();
+  const toolsRequested = Boolean(input.toolContext) && input.enableTools !== false;
+  const toolsAllowed =
+    toolsRequested &&
+    providerSupportsTools(plannedProvider) &&
+    (plannedProvider === 'gemini' || allowExternalTools);
+  const toolPack = toolsAllowed && input.toolContext ? buildAssistantToolPack(input.toolContext) : null;
+  const toolsEnabled = Boolean(toolPack?.declarations.length);
+  const toolsUnavailableReason: ToolUnavailableReason | undefined =
+    toolsRequested && !toolsEnabled
+      ? providerSupportsTools(plannedProvider)
+        ? 'tools_disabled_by_flag'
+        : 'provider_not_tool_capable'
+      : undefined;
+  if (toolsUnavailableReason) {
+    console.info(
+      JSON.stringify({
+        event: 'assistant.tool_unavailable',
+        provider: plannedProvider,
+        reason: toolsUnavailableReason,
+      })
+    );
+  }
   const baseInstruction = buildAssistantSystemInstruction({
     assistantName: input.assistantName,
     specialistLabelPt: input.specialistLabelPt,
-    toolsEnabled: Boolean(toolPack?.declarations.length),
+    toolsEnabled,
     orchestration: input.orchestration || null,
   });
   const memory = String(input.memorySummary || '').trim();
@@ -195,11 +232,6 @@ export async function generateAssistantReply(input: {
     : undefined;
 
   try {
-    const externalProvider = resolveExternalCredentialForRequest(
-      input.req,
-      input.store,
-      input.userId
-    );
     const result = await runHybridInference({
       prompt,
       systemInstruction,
@@ -216,6 +248,9 @@ export async function generateAssistantReply(input: {
       signal,
       onToken,
       toolDeclarations: toolPack?.declarations,
+      // Provedores externos só recebem ferramentas com a flag ligada (F6-B).
+      neutralToolDeclarations:
+        toolPack && allowExternalTools ? toolPack.neutralDeclarations : undefined,
       executeTool: toolPack?.execute,
       onToolStep: toolPack ? input.onToolStep : undefined,
     });
@@ -232,15 +267,23 @@ export async function generateAssistantReply(input: {
         prompt_chars: prompt.length,
         history_turns: history.length,
         fallback_occurred: result.fallbackOccurred,
+        tools_enabled: toolsEnabled,
       })
     );
 
+    const realProvider = String(result.provider || 'llm');
+    // O provedor que respondeu pode diferir do planejado (fallback).
+    const realProviderTools =
+      providerSupportsTools(realProvider) && (realProvider === 'gemini' || allowExternalTools);
     return {
       text,
-      provider: String(result.provider || 'llm'),
+      provider: realProvider,
       modelUsed: String(result.modelUsed || ''),
       latencyMs: Number(result.latencyMs) || 0,
       toolCalls: Array.isArray(result.toolCallsExecuted) ? result.toolCallsExecuted : undefined,
+      toolsEnabled: toolsEnabled && realProviderTools,
+      toolsUnavailableReason:
+        toolsEnabled && !realProviderTools ? 'tools_disabled_by_flag' : toolsUnavailableReason,
     };
   } catch (err) {
     const message = redactSecrets(err instanceof Error ? err.message : String(err || ''));

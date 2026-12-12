@@ -42,7 +42,6 @@ interface Props {
  * Mantenha estes valores em sincronia com a tabela do backend.
  */
 const fallbackProviders: ProviderCard[] = [
-  { id: 'gemini', name: 'Gemini (servidor)', defaultModel: 'gemini-4-hydrogen', baseUrl: 'https://generativelanguage.googleapis.com' },
   { id: 'ollama', name: 'Ollama local', defaultModel: '', baseUrl: 'http://127.0.0.1:11434' },
   { id: 'anthropic', name: 'Anthropic (Claude)', defaultModel: 'claude-sonnet-4-20250514', baseUrl: 'https://api.anthropic.com' },
   { id: 'openai', name: 'OpenAI (GPT)', defaultModel: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1' },
