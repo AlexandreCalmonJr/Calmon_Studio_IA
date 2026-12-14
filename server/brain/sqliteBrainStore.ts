@@ -93,6 +93,7 @@ export class LocalSqliteBrainStore extends BrainStoreFacade {
   protected readonly workspaceMcpRepo: WorkspaceMcpRepository;
   protected readonly maintenanceRepo: MaintenanceRepository;
   private readonly stmtCache = new Map<string, ReturnType<DatabaseSync['prepare']>>();
+  private readonly stmtCacheMax = 256;
   private healthCache: {
     expiresAt: number;
     value: { ok: boolean; journalMode: string; dbSizeBytes: number; integrity: string };
@@ -107,11 +108,19 @@ export class LocalSqliteBrainStore extends BrainStoreFacade {
     this.tableStatsCache = null;
   }
 
-  /** Prepared statement cache por conexão (evita recompilar SQL em loops). */
+  /** Prepared statement cache por conexão (LRU limitado para não crescer sem teto). */
   private stmt(sql: string): ReturnType<DatabaseSync['prepare']> {
     const cached = this.stmtCache.get(sql);
-    if (cached) return cached;
+    if (cached) {
+      this.stmtCache.delete(sql);
+      this.stmtCache.set(sql, cached);
+      return cached;
+    }
     const prepared = this.db.prepare(sql);
+    if (this.stmtCache.size >= this.stmtCacheMax) {
+      const oldest = this.stmtCache.keys().next().value;
+      if (oldest !== undefined) this.stmtCache.delete(oldest);
+    }
     this.stmtCache.set(sql, prepared);
     return prepared;
   }
