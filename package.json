@@ -117,6 +117,9 @@
     "directories": {
       "output": "release"
     },
+    "asarUnpack": [
+      "services/**/*"
+    ],
     "files": [
       "dist/**/*",
       "dist-server/**/*",

@@ -24,7 +24,6 @@ let mainWindow = null;
 let spotlightWindow = null;
 let tray = null;
 let serverHandle = null;
-let pythonWorkerProc = null;
 let isQuitting = false;
 
 // Modo de teste automatizado (Playwright): dados em pasta temporária, sem tray,
@@ -82,44 +81,6 @@ function attachWindowNavigationGuards(win, port) {
       void shell.openExternal(url);
     }
   });
-}
-
-function startOptionalPythonWorker(appRoot) {
-  if (process.env.CALMON_ENABLE_PYTHON_WORKER === '0') return;
-  const workerDir = path.join(appRoot, 'services', 'python-worker');
-  if (!fs.existsSync(path.join(workerDir, 'app', 'main.py'))) return;
-
-  const venvPy =
-    process.platform === 'win32'
-      ? path.join(appRoot, '.venv', 'Scripts', 'python.exe')
-      : path.join(appRoot, '.venv', 'bin', 'python3');
-  const pythonBin =
-    process.env.PYTHON_BIN ||
-    (fs.existsSync(venvPy) ? venvPy : process.platform === 'win32' ? 'python' : 'python3');
-
-  try {
-    const child = spawn(
-      pythonBin,
-      ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8001'],
-      {
-        cwd: workerDir,
-        shell: false,
-        stdio: 'ignore',
-        windowsHide: true,
-        env: { ...process.env, PYTHONUNBUFFERED: '1' },
-      }
-    );
-    child.on('error', () => {
-      pythonWorkerProc = null;
-    });
-    child.on('exit', () => {
-      if (pythonWorkerProc === child) pythonWorkerProc = null;
-    });
-    pythonWorkerProc = child;
-    process.env.PYTHON_WORKER_URL = process.env.PYTHON_WORKER_URL || 'http://127.0.0.1:8001';
-  } catch {
-    pythonWorkerProc = null;
-  }
 }
 
 function findAvailablePort(preferredPort = 3000) {
@@ -282,6 +243,8 @@ async function bootDesktopApp() {
   const port = await findAvailablePort(3000);
 
   const appRoot = app.getAppPath();
+  // O supervisor Node (dono único do worker Python) resolve os sidecars a partir daqui.
+  process.env.CALMON_APP_ROOT = process.env.CALMON_APP_ROOT || appRoot;
   const distDir = path.join(appRoot, 'dist');
   const serverBundlePath = path.join(appRoot, 'dist-server', 'server.mjs');
 
@@ -354,7 +317,6 @@ async function bootDesktopApp() {
   });
   if (!E2E_MODE) setupTray(port);
 
-  startOptionalPythonWorker(appRoot);
   const serverModule = await import(pathToFileURL(serverBundlePath).href);
   serverHandle = await serverModule.startServer();
 
@@ -641,10 +603,6 @@ if (!gotSingleLock) {
   app.on('before-quit', async () => {
     isQuitting = true;
     try {
-      if (pythonWorkerProc && !pythonWorkerProc.killed) {
-        pythonWorkerProc.kill();
-        pythonWorkerProc = null;
-      }
       if (serverHandle?.close) {
         await serverHandle.close();
       }

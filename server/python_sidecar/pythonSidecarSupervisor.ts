@@ -122,13 +122,19 @@ export function resolveSidecarEntry(
   appRoot: string,
   pathExists: (candidate: string) => boolean = fs.existsSync
 ): SidecarEntryPoint | null {
-  const workerDir = path.join(appRoot, 'services', 'python-worker');
+  // Dentro do pacote final os sidecars rodam a partir de app.asar.unpacked
+  // (não é possível executar um processo com cwd dentro de um asar).
+  const root =
+    appRoot.includes('app.asar') && pathExists(appRoot.replace('app.asar', 'app.asar.unpacked'))
+      ? appRoot.replace('app.asar', 'app.asar.unpacked')
+      : appRoot;
+  const workerDir = path.join(root, 'services', 'python-worker');
   if (pathExists(path.join(workerDir, 'app', 'main.py'))) {
     return { module: 'app.main:app', cwd: workerDir };
   }
-  const sidecarDir = path.join(appRoot, 'server', 'python_sidecar');
+  const sidecarDir = path.join(root, 'server', 'python_sidecar');
   if (pathExists(path.join(sidecarDir, 'main.py'))) {
-    return { module: 'server.python_sidecar.main:app', cwd: appRoot };
+    return { module: 'server.python_sidecar.main:app', cwd: root };
   }
   return null;
 }

@@ -86,7 +86,7 @@ services:
     profiles: ["local-ai"]
     restart: unless-stopped
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - calmon_ollama_models:/root/.ollama
 
@@ -98,7 +98,7 @@ services:
     profiles: ["python-worker"]
     restart: unless-stopped
     ports:
-      - "${PYTHON_WORKER_PORT:-8001}:8001"
+      - "127.0.0.1:${PYTHON_WORKER_PORT:-8001}:8001"
     environment:
       - PYTHON_WORKER_PORT=8001
       - OPENCLAW_WORKSPACE_DIR=/app/storage/workspaces/default
@@ -127,7 +127,7 @@ services:
     depends_on:
       - calmon-brain-api
     ports:
-      - "${GO_GATEWAY_PORT:-8080}:8080"
+      - "127.0.0.1:${GO_GATEWAY_PORT:-8080}:8080"
     environment:
       - UPSTREAM_BRAIN_URL=http://calmon-brain-api:3000
       - PYTHON_WORKER_URL=http://calmon-python-worker:8001
