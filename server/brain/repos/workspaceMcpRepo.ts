@@ -30,6 +30,9 @@ export interface WorkspaceMcpRepositoryDeps {
   getIdentity: () => BrainIdentityModel;
 }
 
+/** Teto de conexões SQLite de workspace abertas simultaneamente. */
+const MAX_OPEN_WORKSPACE_STORES = 8;
+
 export class WorkspaceMcpRepository {
   private readonly db: DatabaseSync;
   private readonly stmt: (sql: string) => CachedStatement;
@@ -160,7 +163,12 @@ export class WorkspaceMcpRepository {
   public getWorkspaceStore(slug: string): WorkspaceMemoryStore {
     const clean = sanitizeWorkspaceSlug(slug);
     const cached = this.deps.workspaceStores.get(clean);
-    if (cached) return cached;
+    if (cached) {
+      // LRU: uso recente vai para o fim da fila.
+      this.deps.workspaceStores.delete(clean);
+      this.deps.workspaceStores.set(clean, cached);
+      return cached;
+    }
 
     const row = this.stmt('SELECT slug, name FROM agent_workspaces WHERE slug = ?')
       .get(clean) as { slug: string; name: string } | undefined;
@@ -176,6 +184,18 @@ export class WorkspaceMcpRepository {
       workspaceName: row.name,
       assistantName: identity?.assistant_name || 'Calmon IA',
     });
+    // Fecha a conexão menos usada antes de abrir outra (evita esgotar FDs/memória).
+    while (this.deps.workspaceStores.size >= MAX_OPEN_WORKSPACE_STORES) {
+      const oldestKey = this.deps.workspaceStores.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.deps.workspaceStores.get(oldestKey);
+      this.deps.workspaceStores.delete(oldestKey);
+      try {
+        oldest?.close();
+      } catch {
+        // melhor esforço: será reaberto sob demanda
+      }
+    }
     this.deps.workspaceStores.set(clean, store);
     return store;
   }

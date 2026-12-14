@@ -5,8 +5,10 @@
  * dispositivos pareados. A tabela `assistant_companion_devices` já existe; aqui
  * só garantimos a coluna aditiva `last_used_at` e o índice por device_id.
  *
- * Regra de segurança: o token nunca sai deste módulo (list() não o devolve).
+ * Regra de segurança: o token nunca sai deste módulo (list() não o devolve) e
+ * é persistido apenas como hash SHA-256; o valor em claro só existe em memória.
  */
+import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { CompanionDeviceRecord, CompanionTokenStore } from './companionPairingEngine.ts';
 
@@ -31,10 +33,52 @@ export function ensureCompanionDevicesSchema(db: DatabaseSync): void {
   }
 }
 
+const hashDeviceToken = (token: string): string =>
+  crypto.createHash('sha256').update(token, 'utf8').digest('hex');
+
+interface CompanionRow {
+  device_id: string;
+  device_name: string;
+  paired_at: string;
+  last_used_at?: string | null;
+  expires_at?: string | null;
+}
+
 export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionTokenStore {
   ensureCompanionDevicesSchema(db);
+
+  const selectByToken = (key: string): CompanionRow | undefined =>
+    db
+      .prepare(
+        'SELECT device_id, device_name, paired_at, last_used_at, expires_at FROM assistant_companion_devices WHERE device_token = ?'
+      )
+      .get(key) as CompanionRow | undefined;
+
+  /**
+   * Resolve a chave persistida para um token apresentado. Registros legados
+   * (token em claro) são migrados para hash no primeiro uso.
+   */
+  const resolveTokenKey = (token: string): string | null => {
+    const hashed = hashDeviceToken(token);
+    if (selectByToken(hashed)) return hashed;
+    if (selectByToken(token)) {
+      db.prepare('UPDATE assistant_companion_devices SET device_token = ? WHERE device_token = ?').run(
+        hashed,
+        token
+      );
+      return hashed;
+    }
+    return null;
+  };
+
   return {
     upsert(token, record) {
+      const hashed = hashDeviceToken(token);
+      // Remove eventual registro legado do mesmo dispositivo (token em claro).
+      db.prepare('DELETE FROM assistant_companion_devices WHERE device_id = ? AND device_token <> ?').run(
+        record.deviceId,
+        hashed
+      );
       db.prepare(
         `INSERT INTO assistant_companion_devices (device_token, device_id, device_name, paired_at, last_used_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?)
@@ -43,7 +87,7 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
            last_used_at = excluded.last_used_at,
            expires_at = excluded.expires_at`
       ).run(
-        token,
+        hashed,
         record.deviceId,
         record.deviceName,
         record.pairedAt,
@@ -52,19 +96,9 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
       );
     },
     get(token) {
-      const row = db
-        .prepare(
-          'SELECT device_id, device_name, paired_at, last_used_at, expires_at FROM assistant_companion_devices WHERE device_token = ?'
-        )
-        .get(token) as
-        | {
-            device_id: string;
-            device_name: string;
-            paired_at: string;
-            last_used_at?: string | null;
-            expires_at?: string | null;
-          }
-        | undefined;
+      const key = resolveTokenKey(token);
+      if (!key) return null;
+      const row = selectByToken(key);
       if (!row) return null;
       return {
         deviceId: row.device_id,
@@ -75,14 +109,16 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
       };
     },
     touch(token, at) {
-      db.prepare(
-        'UPDATE assistant_companion_devices SET last_used_at = ? WHERE device_token = ?'
-      ).run(at, token);
+      const key = resolveTokenKey(token);
+      if (!key) return;
+      db.prepare('UPDATE assistant_companion_devices SET last_used_at = ? WHERE device_token = ?').run(at, key);
     },
     remove(token) {
+      const key = resolveTokenKey(token);
+      if (!key) return false;
       const result = db
         .prepare('DELETE FROM assistant_companion_devices WHERE device_token = ?')
-        .run(token) as { changes?: number };
+        .run(key) as { changes?: number };
       return Number(result.changes || 0) > 0;
     },
     removeByDeviceId(deviceId) {
@@ -96,13 +132,7 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
         .prepare(
           'SELECT device_id, device_name, paired_at, last_used_at, expires_at FROM assistant_companion_devices ORDER BY paired_at DESC'
         )
-        .all() as Array<{
-        device_id: string;
-        device_name: string;
-        paired_at: string;
-        last_used_at?: string | null;
-        expires_at?: string | null;
-      }>;
+        .all() as CompanionRow[];
       return rows.map<CompanionDeviceRecord>((row) => ({
         deviceId: row.device_id,
         deviceName: row.device_name,

@@ -22,6 +22,13 @@ test('store SQLite: upsert, get, list e remove', () => {
   });
   assert.equal(store.get('tok_a')?.deviceName, 'Android');
   assert.equal(store.list().length, 1);
+  // O token em claro nunca é persistido: apenas o hash SHA-256 (64 hex).
+  const persisted = db
+    .prepare('SELECT device_token FROM assistant_companion_devices')
+    .all() as Array<{ device_token: string }>;
+  assert.equal(persisted.length, 1);
+  assert.notEqual(persisted[0].device_token, 'tok_a');
+  assert.match(persisted[0].device_token, /^[a-f0-9]{64}$/);
   assert.equal(store.remove('tok_a'), true);
   assert.equal(store.get('tok_a'), null);
   assert.equal(store.remove('tok_a'), false);
