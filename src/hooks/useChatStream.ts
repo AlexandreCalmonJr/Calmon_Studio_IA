@@ -20,6 +20,8 @@ import {
 } from '../features/chat/ChatHistoryDrawer';
 
 const STORAGE_MESSAGES_KEY = 'calmon_chat_messages_v1';
+/** Teto de mensagens persistidas por sessão (as mais recentes). */
+const MAX_PERSISTED_MESSAGES = 200;
 const STORAGE_SESSION_KEY = 'calmon_chat_session_id_v1';
 
 export const INITIAL_GREETING: ChatMessage = {
@@ -122,14 +124,16 @@ export function useChatStream(
     });
   }, []);
 
-  // Persistência automática: salva imediatamente quando novas mensagens entram e ao finalizar streaming
+  // Persistência automática: salva imediatamente quando novas mensagens entram e ao finalizar streaming.
+  // Janela limitada para não serializar conversas inteiras no main thread.
   useEffect(() => {
     if (deletedSessionsRef.current.has(sessionId)) return;
     if (loading && messages.length === 0) return;
+    const toPersist = messages.length > MAX_PERSISTED_MESSAGES ? messages.slice(-MAX_PERSISTED_MESSAGES) : messages;
     try {
-      localStorage.setItem(getAccountStorageKey(STORAGE_MESSAGES_KEY), JSON.stringify(messages));
-      if (messages.length > 0) {
-        saveSessionMessagesLocally(sessionId, messages);
+      localStorage.setItem(getAccountStorageKey(STORAGE_MESSAGES_KEY), JSON.stringify(toPersist));
+      if (toPersist.length > 0) {
+        saveSessionMessagesLocally(sessionId, toPersist);
       }
     } catch (e) {
       console.warn('Falha ao salvar mensagens no localStorage:', e);

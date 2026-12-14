@@ -176,6 +176,11 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
   const [loadingRuns, setLoadingRuns] = useState(false);
   const [resumingRun, setResumingRun] = useState(false);
   const [availableModels, setAvailableModels] = useState<FormattedChatModel[]>([]);
+  // Evita recriar o array a cada render (props do MessageBubble memoizado).
+  const bubbleModels = useMemo(
+    () => availableModels.map((mod) => ({ id: mod.id, label: mod.label })),
+    [availableModels]
+  );
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     try {
       return localStorage.getItem(getAccountStorageKey('calmon_selected_model')) || 'auto';
@@ -1248,7 +1253,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                     key={`${m.id || m.timestamp}-${idx}`}
                     message={m}
                     messageIndex={idx}
-                    availableModels={availableModels.map((mod) => ({ id: mod.id, label: mod.label }))}
+                    availableModels={bubbleModels}
                     onOpenArtifact={(art) => {
                       setWorkspaceOpen(false);
                       setSessionSettingsOpen(false);
