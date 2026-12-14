@@ -24,6 +24,7 @@ import { runHybridInference } from '../providers/hybridAiEngine.ts';
 import {
   evaluateAgentFolderPermission,
   isProtectedSecretPath,
+  isHardBlockedWorkspacePath,
   buildSimpleUnifiedDiff,
 } from '../../src/services/security/sentinelSecurity.ts';
 
@@ -193,14 +194,21 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
       fail(res, 400, 'missing_file_path', 'Informe o parâmetro path do arquivo.');
       return;
     }
+    if (isHardBlockedWorkspacePath(filePath)) {
+      fail(res, 403, 'protected_file', 'Acesso a segredos e bancos de dados é bloqueado nesta rota.');
+      return;
+    }
     const ideMatch = serverState.ideFiles.find((f) => f.path === filePath);
     if (ideMatch) {
       res.json({ path: ideMatch.path, content: ideMatch.content, source: 'ide_store' });
       return;
     }
+    const project = serverState.workspaceProjects.find((p) => String(p.id) === String(req.params.id));
+    const projectPath = project && typeof project.path === 'string' ? project.path : '';
+    const baseDir = projectPath && fs.existsSync(projectPath) ? projectPath : process.cwd();
     let resolved: string;
     try {
-      resolved = resolveSafeProjectFilePath(process.cwd(), filePath);
+      resolved = resolveSafeProjectFilePath(baseDir, filePath);
     } catch (err: any) {
       fail(res, 400, 'path_outside_workspace', err?.message || 'Caminho de arquivo fora do workspace.');
       return;
@@ -225,8 +233,15 @@ export function createWorkspaceRouter(deps?: WorkspaceRouterDeps): Router {
       fail(res, 400, 'missing_file_path', 'Caminho de arquivo obrigatório.');
       return;
     }
+    if (isHardBlockedWorkspacePath(filePath)) {
+      fail(res, 403, 'protected_file', 'Edição de segredos e bancos de dados é bloqueada nesta rota.');
+      return;
+    }
+    const project = serverState.workspaceProjects.find((p) => String(p.id) === String(req.params.id));
+    const projectPath = project && typeof project.path === 'string' ? project.path : '';
+    const baseDir = projectPath && fs.existsSync(projectPath) ? projectPath : process.cwd();
     try {
-      resolveSafeProjectFilePath(process.cwd(), filePath);
+      resolveSafeProjectFilePath(baseDir, filePath);
     } catch (err: any) {
       fail(res, 400, 'path_outside_workspace', err?.message || 'Caminho fora do workspace permitido.');
       return;
@@ -539,6 +554,11 @@ ${original}
 
     if (serverState.killSwitchActive) {
       fail(res, 403, 'kill_switch_active', 'Kill Switch Global ativo: alterações de código estão bloqueadas.');
+      return;
+    }
+
+    if (isHardBlockedWorkspacePath(filePath)) {
+      fail(res, 403, 'protected_file', 'Edição de segredos e bancos de dados é bloqueada nesta rota.');
       return;
     }
 

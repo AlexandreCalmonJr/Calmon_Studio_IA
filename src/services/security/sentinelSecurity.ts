@@ -59,6 +59,23 @@ export function isProtectedSecretPath(filePath: string): boolean {
   return PROTECTED_SECRET_PATTERNS.some((re) => re.test(clean));
 }
 
+/**
+ * Segredos e bancos de dados que nunca podem ser lidos/escritos pela rota
+ * genérica de workspace, independentemente do estado do Vault Lock.
+ */
+const HARD_BLOCKED_WORKSPACE_PATTERNS = [
+  /(^|[\\/])\.env(\.|$)/i,
+  /\.(db|sqlite|sqlite3)(-(wal|shm|journal))?$/i,
+  /\.(secret|pem|key)$/i,
+  /(^|[\\/])\.worker-token$/i,
+  /(^|[\\/])(secrets?|credentials)\.json$/i,
+];
+
+export function isHardBlockedWorkspacePath(filePath: string): boolean {
+  const clean = (filePath || '').trim();
+  return HARD_BLOCKED_WORKSPACE_PATTERNS.some((re) => re.test(clean));
+}
+
 export function scanAndRedactPii(input: string): PiiScanResult {
   let redacted = input || '';
   const findings: PiiFinding[] = [];

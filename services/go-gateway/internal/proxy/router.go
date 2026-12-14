@@ -113,14 +113,16 @@ func NewRouter(cfg *config.Config, startedAt time.Time) http.Handler {
 		})
 	})
 
-	// Crawler concorrente protegido por token interno opcional
+	// Crawler concorrente: fail-closed quando nenhum token interno foi configurado.
 	mux.HandleFunc("POST /gateway/crawl", func(w http.ResponseWriter, r *http.Request) {
-		if cfg.InternalGatewayToken != "" {
-			got := r.Header.Get("X-Gateway-Token")
-			if subtle.ConstantTimeCompare([]byte(got), []byte(cfg.InternalGatewayToken)) != 1 {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
-				return
-			}
+		if cfg.InternalGatewayToken == "" {
+			http.Error(w, "Gateway token não configurado", http.StatusServiceUnavailable)
+			return
+		}
+		got := r.Header.Get("X-Gateway-Token")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(cfg.InternalGatewayToken)) != 1 {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
 		}
 
 		var req crawlPayload

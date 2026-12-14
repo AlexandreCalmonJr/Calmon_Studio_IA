@@ -71,3 +71,34 @@ test('runRetentionCleanup deletes expired audit_logs and unpinned chat_messages 
   }
 });
 
+test('runRetentionCleanup deletes only expired auth_sessions (expires_at em ms, não ISO)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-retention-auth-'));
+  const store = createLocalSqliteBrainStore({ dataDir: dir });
+  const db = store.getDatabaseHandle();
+
+  try {
+    const now = Date.now();
+    db.prepare(
+      'INSERT INTO auth_users (username, display_name, role, salt, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run('alice', 'Alice', 'admin', 'salt', 'hash', new Date(now).toISOString(), new Date(now).toISOString());
+    db.prepare(
+      'INSERT INTO auth_sessions (session_id, username, role, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run('sess_expired', 'alice', 'admin', 'human', now - 120 * 86_400_000, now - 100 * 86_400_000);
+    db.prepare(
+      'INSERT INTO auth_sessions (session_id, username, role, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run('sess_valid', 'alice', 'admin', 'human', now, now + 86_400_000);
+
+    const summary = store.runRetentionCleanup(90);
+    assert.equal(summary.deleted.authSessions, 1);
+
+    const ids = (db.prepare('SELECT session_id FROM auth_sessions').all() as Array<{ session_id: string }>).map(
+      (row) => row.session_id,
+    );
+    assert.ok(ids.includes('sess_valid'));
+    assert.ok(!ids.includes('sess_expired'));
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

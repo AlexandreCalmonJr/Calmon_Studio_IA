@@ -121,6 +121,7 @@
       "dist/**/*",
       "dist-server/**/*",
       "electron/**/*",
+      "services/**/*",
       "models/**/*",
       "package.json"
     ],

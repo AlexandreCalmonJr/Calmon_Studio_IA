@@ -354,17 +354,24 @@ export async function startServer() {
   app.get('/livez', (_req, res) => {
     res.status(200).json({ status: 'ok', uptime_s: Math.round(process.uptime()) });
   });
-  app.get('/readyz', (_req, res) => {
+  app.get('/readyz', async (_req, res) => {
     if (isShuttingDown) {
       res.status(503).json({ status: 'shutting_down' });
       return;
     }
-    const health = localStore?.getDatabaseHealth?.();
-    if (health && health.ok === false) {
-      res.status(503).json({ status: 'degraded', database: health.integrity });
-      return;
+    try {
+      // quick_check roda em worker thread para não bloquear o event loop.
+      const health = localStore?.getDatabaseHealthAsync
+        ? await localStore.getDatabaseHealthAsync()
+        : localStore?.getDatabaseHealth?.();
+      if (health && health.ok === false) {
+        res.status(503).json({ status: 'degraded', database: health.integrity });
+        return;
+      }
+      res.status(200).json({ status: 'ready' });
+    } catch {
+      res.status(503).json({ status: 'degraded', database: 'check_failed' });
     }
-    res.status(200).json({ status: 'ready' });
   });
 
   app.use(

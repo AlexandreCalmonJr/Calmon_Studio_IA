@@ -92,9 +92,10 @@ export function applyVersionedMigrations(db: DatabaseSync): void {
       version: 2,
       name: '002_retention_cleanup_90d',
       run: () => {
-        const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+        // expires_at é INTEGER (ms) em auth_sessions; usar o mesmo tipo na comparação.
+        const cutoffMs = Date.now() - 90 * 24 * 60 * 60 * 1000;
         try {
-          db.prepare('DELETE FROM auth_sessions WHERE expires_at IS NOT NULL AND expires_at < ?').run(cutoff);
+          db.prepare('DELETE FROM auth_sessions WHERE expires_at IS NOT NULL AND expires_at < ?').run(cutoffMs);
         } catch {
           // Ignora se coluna não existir
         }

@@ -96,8 +96,10 @@ export class MaintenanceRepository {
     deleted.mcpToolLogs = Number(
       this.stmt('DELETE FROM mcp_tool_logs WHERE created_at < ?').run(cutoff).changes || 0,
     );
+    // auth_sessions.expires_at é INTEGER em milissegundos (models.ts); comparar com ISO TEXT apagaria todas as sessões.
+    const cutoffMs = Date.now() - safeDays * 86_400_000;
     deleted.authSessions = Number(
-      this.stmt('DELETE FROM auth_sessions WHERE expires_at IS NOT NULL AND expires_at < ?').run(cutoff).changes || 0,
+      this.stmt('DELETE FROM auth_sessions WHERE expires_at IS NOT NULL AND expires_at < ?').run(cutoffMs).changes || 0,
     );
 
     try {
