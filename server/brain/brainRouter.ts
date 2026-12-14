@@ -859,7 +859,7 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
           sessionId: `mcp:${server.id}`,
           workspaceSlug: wsStore.slug,
           jobType: 'mcp.workspace_backup',
-          task: () => store.createSqliteBackup(),
+          task: () => store.createSqliteBackupAsync(),
           summarize: (b) => `Backup MCP "${b.filename}" gerado (${(b.size_bytes / 1024).toFixed(1)} KB)`,
         });
         output = result;
@@ -973,9 +973,9 @@ export function createBrainRouter(deps: BrainRouterDeps): Router {
         sessionId: 'sqlite-backup',
         workspaceSlug: active.slug,
         jobType: 'sqlite.vacuum_backup',
-        task: () => {
+        task: async () => {
           deps.syncSnapshotBeforeExport();
-          return store.createSqliteBackup();
+          return store.createSqliteBackupAsync();
         },
         summarize: (b) => `Backup "${b.filename}" criado (${(b.size_bytes / 1024).toFixed(1)} KB)`,
       });
