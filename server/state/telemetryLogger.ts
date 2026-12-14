@@ -7,15 +7,44 @@ import { redactSecrets } from '../security/redaction.ts';
 
 export const realtimeClients = new Set<WebSocket>();
 
+type RealtimeClientIdentity = { sessionId?: string; username?: string };
+type RealtimeClientValidator = (identity: RealtimeClientIdentity) => boolean;
+
+let realtimeClientValidator: RealtimeClientValidator | null = null;
+
+/** Registra a checagem de sessão viva usada antes de cada entrega de evento. */
+export function setRealtimeClientValidator(validator: RealtimeClientValidator | null): void {
+  realtimeClientValidator = validator;
+}
+
+/** Revalida a sessão do cliente; fecha e remove o socket quando expirada/revogada. */
+function isRealtimeClientAuthorized(client: WebSocket): boolean {
+  if (!realtimeClientValidator) return true;
+  const session = (client as WebSocket & { calmonSession?: { session_id?: string; username?: string } })
+    .calmonSession;
+  const authorized = realtimeClientValidator({
+    sessionId: session?.session_id,
+    username: session?.username,
+  });
+  if (!authorized) {
+    realtimeClients.delete(client);
+    try {
+      client.close(1008, 'Session expired');
+    } catch {
+      // ignore dropped socket
+    }
+  }
+  return authorized;
+}
+
 export function broadcastRealtimeEvent(type: string, payload: unknown): void {
   const frame = JSON.stringify({ type, payload, timestamp: new Date().toISOString() });
   realtimeClients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      try {
-        client.send(frame);
-      } catch {
-        // ignore dropped socket
-      }
+    if (client.readyState !== WebSocket.OPEN || !isRealtimeClientAuthorized(client)) return;
+    try {
+      client.send(frame);
+    } catch {
+      // ignore dropped socket
     }
   });
 }
@@ -27,7 +56,7 @@ export function sendRealtimeEventToTarget(
 ): void {
   const frame = JSON.stringify({ type, payload, timestamp: new Date().toISOString() });
   realtimeClients.forEach((client) => {
-    if (client.readyState !== WebSocket.OPEN) return;
+    if (client.readyState !== WebSocket.OPEN || !isRealtimeClientAuthorized(client)) return;
     const clientSession = (
       client as WebSocket & { calmonSession?: { session_id?: string; username?: string } }
     ).calmonSession;

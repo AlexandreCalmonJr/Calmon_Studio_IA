@@ -232,7 +232,7 @@ export const users = new Map<string, UserAccount>([
 export const sessions = new Map<string, SessionRecord>();
 // Mesmo TTL usado por `auth_sessions.expires_at` no SQLite (24h). Sem esta
 // checagem o cache em memória tornaria a sessão imortal após o primeiro uso.
-const SESSION_TTL_MS = 86_400_000;
+export const SESSION_TTL_MS = 86_400_000;
 
 export const userProfiles = new Map<string, Record<string, string>>([
   [

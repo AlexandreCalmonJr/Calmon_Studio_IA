@@ -52,7 +52,7 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
       .prepare(
         'SELECT device_id, device_name, paired_at, last_used_at, expires_at FROM assistant_companion_devices WHERE device_token = ?'
       )
-      .get(key) as CompanionRow | undefined;
+      .get(key) as unknown as CompanionRow | undefined;
 
   /**
    * Resolve a chave persistida para um token apresentado. Registros legados
@@ -132,7 +132,7 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
         .prepare(
           'SELECT device_id, device_name, paired_at, last_used_at, expires_at FROM assistant_companion_devices ORDER BY paired_at DESC'
         )
-        .all() as CompanionRow[];
+        .all() as unknown as CompanionRow[];
       return rows.map<CompanionDeviceRecord>((row) => ({
         deviceId: row.device_id,
         deviceName: row.device_name,

@@ -47,7 +47,8 @@ import {
   hydrateServerStateFromSqlite,
   SessionRecord,
 } from './server/state/serverState.ts';
-import { recordRouteMetric } from './server/state/telemetryLogger.ts';
+import { SESSION_TTL_MS } from './server/state/authSessionManager.ts';
+import { recordRouteMetric, setRealtimeClientValidator } from './server/state/telemetryLogger.ts';
 import {
   createAuthRouter,
   createSystemRouter,
@@ -331,6 +332,15 @@ export async function startServer() {
   app.disable('x-powered-by');
   const trustProxyEnv = String(process.env.calmon_TRUST_PROXY || 'loopback').trim();
   app.set('trust proxy', trustProxyEnv === 'false' ? false : trustProxyEnv);
+
+  // Revalida a sessão antes de cada entrega de evento em tempo real (expiração/revogação/usuário inativo).
+  setRealtimeClientValidator(({ sessionId, username }) => {
+    if (!sessionId || !username) return false;
+    const session = sessions.get(sessionId);
+    const user = users.get(username);
+    if (!session || !user?.is_active) return false;
+    return Date.now() - session.created_at <= SESSION_TTL_MS;
+  });
 
   // Hardening HTTP: headers em todas as respostas e gzip só para JSON grande.
   app.use(securityHeaders());

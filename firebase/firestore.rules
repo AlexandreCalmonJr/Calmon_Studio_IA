@@ -33,21 +33,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Bootstrapped administrator fallback.
-    // In server runtime (Node.js): configured via process.env.BOOTSTRAP_ADMIN_EMAIL || 'alexandrecalmonjunior@gmail.com'.
-    // In Firestore Rules (CEL runtime): verifies verified email matches bootstrapped administrator.
+    // Admin privileges come from a server-provisioned document, never from a client email claim.
     function isBootstrappedAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'Alexandrecalmonjunior@gmail.com' ||
-        request.auth.token.email == 'alexandrecalmonjunior@gmail.com'
-      );
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        isBootstrappedAdmin() ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isBootstrappedAdmin();
     }
 
     function isHouseholdMember(householdId) {
