@@ -108,7 +108,10 @@
     "gen:agents-tools": "tsx scripts/contract/agents-tools.ts",
     "contract:axum:agents": "node scripts/contract/axum-agents.mjs",
     "contract:sqlite:agents": "tsx scripts/contract/sqlite-agents-equivalence.mjs",
-    "contract:rust-writes:agents": "node scripts/contract/rust-writes-agents.mjs"
+    "contract:rust-writes:agents": "node scripts/contract/rust-writes-agents.mjs",
+    "contract:sqlite:chat": "tsx scripts/contract/sqlite-chat-equivalence.mjs",
+    "contract:axum:chat": "node scripts/contract/axum-chat.mjs",
+    "contract:rust-writes:chat": "node scripts/contract/rust-writes-chat.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

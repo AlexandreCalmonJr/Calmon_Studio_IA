@@ -11,6 +11,7 @@
 //! `calmon-api` continua read-only.
 
 mod agents;
+mod chat;
 mod error;
 mod knowledge;
 mod maestro;
@@ -44,6 +45,11 @@ pub use agents::{
     AgentReference, AgentsRepository, AGENT_MEMORIES_NAMESPACE, AGENT_MEMORY_KEY_SEPARATOR,
     AGENT_ROUTES_NAMESPACE, AGENT_VERSIONS_NAMESPACE, AGENT_HISTORY_LIMIT,
     LEGACY_OWNER_USER_ID, MAX_REFERENCES_PER_AGENT, MAX_REFERENCE_BYTES,
+};
+pub use chat::{
+    chat_session_list_response, js_index_of, js_slice_range, js_trim, map_tasks_list,
+    parse_json_or, ChatRepository, ChatSessionDetail, ChatSessionListRow, ChatSessionPatch,
+    ChatSessionRecord, ACTIVE_MESSAGES_LIMIT, SEARCH_LIMIT, SESSIONS_DEFAULT_LIMIT,
 };
 pub use error::StorageError;
 pub use path::{database_path_from_env, resolve_db_path};

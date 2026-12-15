@@ -557,3 +557,40 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (319: 178 da API + 22 de contratos + 119 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS e, com a flag desligada, `contract:axum:skills`/`contract:axum:sync` PASS.
 - **Rollback:** remover `agents` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 5 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmos namespaces, mesmas transações, lease liberado por operação).
 - **Pendências:** G10 e 72 h de monitoramento; as 19 adiadas exigem dono de IA/SSE, ZIP/binário, blueprint/semeadura e arquivos de workspace no Axum; o CRUD do catálogo mexe em três namespaces + memória viva e só migra com contrato próprio (Fase 5).
+
+### 2026-12-15 — Lote O: domínio `chat` (21 rotas: 5 leituras, 4 escritas sob flag, 12 adiadas)
+
+- **Rotas** (`server/routes/chatRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
+  | # | Rota | Estado Node / SQLite / IA | Situação |
+  |---|---|---|---|
+  | 1 | `GET /chat/preflight` | cofre de provedores + conectividade/config viva | adiada (cofre + estado do Node) |
+  | 2 | `POST /chat/compare` | IA (2 modelos) | adiada (IA) |
+  | 3 | `GET /chat/sessions` | lê `chat_sessions`/`chat_messages` | **migrada** |
+  | 4 | `GET /chat/sessions/:id` | lê o banco + `tasks` da memória | **migrada** |
+  | 5 | `PATCH /chat/sessions/:id` | grava `chat_sessions` | **migrada sob flag** |
+  | 6 | `DELETE /chat/sessions/:id` | grava `chat_sessions` | **migrada sob flag** |
+  | 7 | `POST /chat/sessions/:id/fork` | copia sessão + mensagens | **migrada sob flag** |
+  | 8 | `POST /chat/sessions/:id/branch` | troca o branch ativo | **migrada sob flag** |
+  | 9 | `GET /chat/search` | FTS5 + fallback LIKE | **migrada** |
+  | 10 | `GET /chat/sessions/:id/export` | lê o banco → Markdown | **migrada** |
+  | 11 | `POST /chat` | IA + persistência do turno | adiada (IA) |
+  | 12 | `POST /chat/stream` | IA/SSE | adiada (IA/SSE) |
+  | 13 | `GET /chat/runs` | motor de runs duráveis | adiada (estado do Node) |
+  | 14 | `GET /chat/runs/stats` | idem | adiada (estado do Node) |
+  | 15 | `GET /chat/runs/:runId` | idem | adiada (estado do Node) |
+  | 16 | `POST /chat/runs/:runId/sandbox` | executa comando no sandbox | adiada (sandbox) |
+  | 17 | `POST /chat/runs/:runId/resume` | IA + retomada | adiada (IA) |
+  | 18 | `GET /chat/runs/:runId/artifacts/:artifactId/download` | artefato binário | adiada (binário) |
+  | 19 | `GET /tasks` | `tasksList` do Node via header | **migrada** |
+  | 20 | `DELETE /tasks/:id` | memória + `app_tasks` | adiada (memória é a fonte do `deleted`) |
+  | 21 | `POST /tasks/purge` | memória + `app_tasks` | adiada (idem, `max(mem, db)`) |
+- **Fronteira declarada:** as 12 adiadas dependem de IA/SSE (`chat`, `stream`, `compare`, `resume`), sandbox (`runs/:runId/sandbox`), binário (download de artefato), do motor de execuções duráveis em memória (`runs`, `runs/stats`, `runs/:runId`), do cofre/conectividade viva (`preflight`) ou da memória do Node como fonte da resposta (`tasks` DELETE/purge).
+- **src-rust:** `routes/chat.rs` monta as 5 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha) e as 4 escritas só com `CALMON_RUST_WRITES` contendo `chat`. `calmon-storage/src/chat.rs` porta `ChatRepository`: listagem/projeção de sessões, detalhe com metadados de ramo (`branch_index`/`branch_count`/`sibling_ids`), busca FTS5 → LIKE → complemento por título, export Markdown, patch (com upsert de `Nova conversa`), delete, fork transacional e troca de ramo. `SessionUser.username` é o `getOwnerUserId` (`user?.username || 'admin'`); o `admin` é o dono legado (defesa em profundidade, ADR-015).
+- **Estado via headers internos:** `X-Calmon-Chat-Tasks` (8.192 B, tarefas da sessão pedida) e `X-Calmon-Tasks-List` (32.768 B). Ausente → 503; inválido/acima do teto → 400; estado grande é OMITIDO (nunca truncado) e o Express atende.
+- **Envelopes:** 401 `{detail, code}`; 403 CSRF/senha `{detail, code}`; 404 de sessão `{detail, code:"not_found"}`; export 404 em `text/plain`; 422 de validação `{error:{code:"validation_error",fields}}`; lease/SQLite `{detail, error, code}`.
+- **Escritas sob flag:** lease (≤5 s) → epoch → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera; lease ocupado → **503 `writer_busy`**, epoch antigo → **409 `stale_epoch`**, falha do coordenador → **503 `writer_lease_error`**, SQLite → 500. Sem fallback no proxy; após 2xx o Express espelha a memória (PATCH atualiza `title`, DELETE remove a sessão).
+- **Como rodar:** `npm run contract:axum:chat`, `npm run contract:sqlite:chat` e `npm run contract:rust-writes:chat`.
+- **Resultado:** `cargo test --workspace` verde (336: 186 da API + 22 de contratos + 128 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS (equivalência 7 cenários; contrato 21 rotas; escrita 4 rotas confirmadas no SQLite, lease recusado com retry, Axum morto sem fallback, flag desligada) e, com a flag desligada, `contract:axum:sync` e `contract:axum:skills` PASS.
+- **Rollback:** remover `chat` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 4 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmo schema, mesmas transações, lease liberado por operação). As leituras voltam ao Express com `CALMON_USE_AXUM=0`.
+- **Pendências:** G10 e 72 h de monitoramento; IA/SSE/sandbox/binário, motor de runs e mutações de `tasks` exigem contrato próprio; a busca usa `LOWER()` do SQLite (ASCII) no fallback LIKE e `toLowerCase` no trecho, como o Node, com diferença Unicode documentada.
+

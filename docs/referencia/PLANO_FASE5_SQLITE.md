@@ -1729,3 +1729,65 @@ reconciliação (mesmos namespaces, mesmas transações, lease liberado por oper
   WAL + `busy_timeout` serializam, mas não há coordenação lógica: uma atualização
   concorrente pode perder escrita. Declarado; produto single-user (ADR-015).
 - G10 (remoção do caminho Node) e 72 h de monitoramento com a flag ligada seguem abertos.
+
+## Lote O da Fase 4: escritas do domínio `chat` sob flag
+
+### Escopo
+
+Quatro escritas do `chatRouter` passaram ao Axum com `CALMON_RUST_WRITES=chat`:
+`PATCH/DELETE /chat/sessions/:id` e `POST /chat/sessions/:id/fork|branch`. Todas operam
+somente em `chat_sessions`/`chat_messages`, com transação `BEGIN IMMEDIATE`, o que as torna
+seguras sob o protocolo do ADR-008. Continuam no Node: as rotas de IA/SSE (`/chat`, `/chat/stream`,
+`/chat/compare`, `/chat/runs/:runId/resume`), sandbox, download binário de artefato, o motor de
+runs duráveis, `preflight` (cofre/conectividade) e as mutações de `tasks` (a memória do Node é a
+fonte de `deleted`/`purged_count`).
+
+### Protocolo por operação
+
+`DomainWriter::with_lease` (um `WriterCoordinator` por processo): lease (≤5 s) →
+`WriteGuard::check` (epoch) → `ChatRepository::writable` → `BEGIN IMMEDIATE` → operação →
+fecha a conexão → libera o lease. Lease ocupado → 503 `writer_busy`; epoch antigo → 409
+`stale_epoch`; falha do coordenador → 503 `writer_lease_error`; SQLite → 500. O proxy do
+Express não tem fallback duplo: com o Axum morto a resposta é 503 `writer_unavailable`.
+
+### Equivalência
+
+`scripts/contract/sqlite-chat-equivalence.mjs` (`npm run contract:sqlite:chat`): 7 cenários em
+cópias do banco comparando listagem, detalhe com ramos, busca, export, patch, delete, fork e
+branch do Node com o example Rust `chat-equivalence` (feature `test-writable`). Normalização
+declarada: só valores do relógio (`<now>`) e ids gerados pelo fork (`<fork-session>`/
+`<fork-message-N>`); o estado final das tabelas também é comparado.
+
+### Contratos
+
+- `scripts/contract/axum-chat.mjs` (`npm run contract:axum:chat`): 21 rotas. 5 leituras
+  migradas comparadas Express off × on × Axum, 401 nas 21 (Express off/on), 404 de sessão de
+  outro dono, export Markdown/404 texto puro, 403 do guard CSRF e Axum 404/405 nas adiadas.
+- `scripts/contract/rust-writes-chat.mjs` (`npm run contract:rust-writes:chat`): as 4
+  escritas via Axum confirmadas direto no SQLite, segundo escritor recusado pelo lease
+  (503 `writer_busy`) e retry 200, Axum morto → 503 `writer_unavailable` sem fallback,
+  flag desligada → Node 200 e Axum 405/404, `quick_check` final ok.
+
+### Resultados
+
+- `cargo test --workspace`: verde (336: 186 da API + 22 de contratos + 128 de storage).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:chat`, `contract:sqlite:chat` e `contract:rust-writes:chat`: PASS.
+- Regressão com a flag desligada: `contract:axum:sync` e `contract:axum:skills` PASS.
+
+### Rollback
+
+Remover `chat` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum: o
+Express volta a atender as 4 escritas e o Axum deixa de registrá-las. Nenhum dado precisa de
+reconciliação (mesmo schema, mesmas transações, lease liberado por operação).
+
+### Riscos e pendências
+
+- `GET /chat/sessions/:id` depende de `X-Calmon-Chat-Tasks`: estado acima do teto é omitido
+  (nunca truncado) e o Axum responde 503 para o Express atender.
+- O fork copia conteúdo já redigido pelo Node na gravação original; não há segunda redação no
+  Rust (documentado no módulo).
+- O corte de strings é feito em unidades UTF-16; um par substituto partido é descartado
+  inteiro (o JS manteria o high surrogate isolado).
+- G10 (remoção do caminho Node) e 72 h de monitoramento com a flag ligada seguem abertos.
+

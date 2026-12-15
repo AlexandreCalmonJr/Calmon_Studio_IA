@@ -95,7 +95,7 @@ import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -942,6 +942,54 @@ export async function startServer() {
       '/api/v1/sync/delta',
       proxyStateRoute('/api/v1/sync/delta', syncStateHeaders, true)
     );
+
+    // --- Domínio chat (Lote O): 5 leituras migradas ---
+    // As sessões, a busca e o export leem o SQLite; `tasks` e as tarefas da
+    // sessão vêm da memória do Node por header interno. Acima do teto o header
+    // é OMITIDO (nunca truncado): o Axum responde 503 e o Express atende.
+    const MAX_TASKS_HEADER_BYTES = 32_768;
+    const MAX_SESSION_TASKS_HEADER_BYTES = 8_192;
+    const tasksStateHeaders = (): Record<string, string> => {
+      const tasks = boundedHeaderSafeJsonOrNull(
+        serverState.tasksList,
+        MAX_TASKS_HEADER_BYTES
+      );
+      return tasks ? { 'X-Calmon-Tasks-List': tasks } : {};
+    };
+    const sessionTasksHeaders = (req: Request): Record<string, string> => {
+      const sessionId = String(req.params.id || '');
+      const tasks = serverState.chatSessions.get(sessionId)?.tasks || [];
+      const raw = boundedHeaderSafeJsonOrNull(tasks, MAX_SESSION_TASKS_HEADER_BYTES);
+      return raw ? { 'X-Calmon-Chat-Tasks': raw } : {};
+    };
+    const proxyChatRead =
+      (stateHeaders: (req: Request) => Record<string, string> = () => ({})) =>
+      async (req: Request, res: Response, next: NextFunction) => {
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${req.originalUrl}`, {
+            headers: { ...sessionForwardHeaders(req), ...stateHeaders(req) },
+            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+          });
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          const body = await upstream.text();
+          res.status(upstream.status);
+          const contentType = upstream.headers.get('content-type');
+          if (contentType) res.setHeader('Content-Type', contentType);
+          res.send(body);
+        } catch (err) {
+          console.warn(
+            `[axum-proxy] GET ${req.path} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          next();
+        }
+      };
+
+    app.get('/api/v1/chat/sessions', proxyChatRead());
+    app.get('/api/v1/chat/sessions/:id/export', proxyChatRead());
+    app.get('/api/v1/chat/sessions/:id', proxyChatRead(sessionTasksHeaders));
+    app.get('/api/v1/chat/search', proxyChatRead());
+    app.get('/api/v1/tasks', proxyChatRead(tasksStateHeaders));
 
     // --- Domínio agents (Lote N): 8 leituras migradas ---
     // Estado em memória do Node via headers internos (tetos idênticos aos do
@@ -2247,6 +2295,78 @@ export async function startServer() {
     app.put('/api/v1/agent-routes/:role', proxyAgentsWrite);
     app.delete('/api/v1/agent-routes/:role', proxyAgentsWrite);
     app.post('/api/v1/agents/apply-model-recommendations', proxyAgentsWrite);
+  }
+
+  // Fase 5 (Lote O): CALMON_RUST_WRITES contendo `chat` delega ao Axum as 4
+  // escritas de sessão migradas, SEM fallback para o Express. As rotas de
+  // IA/SSE/sandbox/binário, o motor de runs duráveis e as mutações de `tasks`
+  // seguem no Express.
+  if (rustWriteDomains.has('chat')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    // Depois de 2xx, a memória do Express espelha o que mudou no SQLite (o
+    // handler Express só muta `title` no PATCH e remove a sessão no DELETE).
+    const refreshChatMemory = (req: Request, responseText: string) => {
+      const sessionId = String(req.params.id || '');
+      if (req.method === 'DELETE') {
+        serverState.chatSessions.delete(sessionId);
+        return;
+      }
+      if (req.method === 'PATCH') {
+        try {
+          const parsed = JSON.parse(responseText) as { session?: { title?: string } };
+          const memory = serverState.chatSessions.get(sessionId);
+          if (memory && parsed.session?.title) memory.title = parsed.session.title;
+        } catch {
+          // Resposta já validada pelo Axum; memória desatualizada não desfaz a escrita.
+        }
+      }
+    };
+
+    const proxyChatWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) refreshChatMemory(req, text);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de chat indisponível.',
+          error: 'Escritor Rust de chat indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    app.patch('/api/v1/chat/sessions/:id', proxyChatWrite);
+    app.delete('/api/v1/chat/sessions/:id', proxyChatWrite);
+    app.post('/api/v1/chat/sessions/:id/fork', proxyChatWrite);
+    app.post('/api/v1/chat/sessions/:id/branch', proxyChatWrite);
   }
 
   app.use(
