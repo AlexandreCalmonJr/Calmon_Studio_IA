@@ -75,6 +75,8 @@ const IGNORED_DIRS = new Set([
   'dist-server',
   'build',
   'release',
+  'target',
+  '.cargo',
   'android',
   '.playwright-cli',
   '.calmon-brain',
@@ -97,7 +99,7 @@ const CODE_EXTENSIONS = new Set([
   '.css',
 ]);
 
-const MAX_SCAN_FILES = 1200;
+const MAX_SCAN_FILES = 5000;
 const MAX_SCAN_DEPTH = 6;
 const MAX_LINE_COUNT_FILE_BYTES = 512 * 1024;
 
