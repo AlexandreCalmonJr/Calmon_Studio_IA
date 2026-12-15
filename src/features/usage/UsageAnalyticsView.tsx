@@ -17,6 +17,7 @@ import {
 import { PageHeader } from '../../shared/layout/PageHeader';
 import { TeamQuotasSection } from './TeamQuotasSection';
 import { Button } from '../../components/ui';
+import { usePollingWhileVisible } from '../../hooks/usePollingWhileVisible';
 
 type Metric = 'Custo' | 'Tokens' | 'Latência';
 type OpenMenu = 'agent' | 'metric' | 'period' | null;
@@ -111,26 +112,15 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
     await Promise.all([loadHardwareMetrics(), loadTelemetry()]);
   };
 
-  useEffect(() => {
-    void refresh();
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
+  // Poll de 30 s pausado com a aba oculta; ao voltar, atualiza na hora (como antes).
+  usePollingWhileVisible(
+    () => {
       void loadHardwareMetrics();
       void loadTelemetry();
-    }, 30000);
-    const handleVisibility = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void loadHardwareMetrics();
-        void loadTelemetry();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    },
+    30000,
+    { immediate: true, refreshOnResume: true }
+  );
 
   useEffect(() => {
     if (!openMenu) return;

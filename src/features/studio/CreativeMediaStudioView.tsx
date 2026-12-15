@@ -41,6 +41,7 @@ import {
 import { fetchModels } from '../../services/api/models';
 import { notify } from '../../shared/common/Toast';
 import { Button } from '../../components/ui';
+import { usePollingWhileVisible } from '../../hooks/usePollingWhileVisible';
 
 type StudioTab = 'spreadsheets' | 'images' | 'videos';
 
@@ -141,13 +142,10 @@ export const CreativeMediaStudioView: React.FC = () => {
   }, []);
 
   // Poll any running video jobs every 4 seconds (pausing when tab is hidden)
-  useEffect(() => {
-    const running = videos.filter((v) => v.status === 'running');
-    if (running.length === 0) return;
-
-    const timer = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      running.forEach((job) => {
+  const runningVideoJobs = videos.filter((v) => v.status === 'running');
+  usePollingWhileVisible(
+    () => {
+      runningVideoJobs.forEach((job) => {
         void pollStudioVideoApi(job.id)
           .then((updated) => {
             setVideos((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
@@ -159,10 +157,10 @@ export const CreativeMediaStudioView: React.FC = () => {
           })
           .catch(() => {});
       });
-    }, 4000);
-
-    return () => window.clearInterval(timer);
-  }, [videos]);
+    },
+    4000,
+    { enabled: runningVideoJobs.length > 0 }
+  );
 
   const imageProviderAvailable = geminiMediaConfigured || externalImageModels.length > 0;
   const videoProviderAvailable = geminiMediaConfigured || externalVideoModels.length > 0;

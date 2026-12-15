@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef, useCallback } from 'react';
 import {
   Mic,
   MicOff,
@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { detectWakeWord } from '../../../services/voice/voiceCompanion';
 import { useFocusTrap } from '../../../shared/common/useFocusTrap';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { usePollingWhileVisible } from '../../../hooks/usePollingWhileVisible';
 import { HolographicOrb } from '../mascot/HolographicOrb';
 import type { CalmonCoreVisualState } from '../../../services/assistant/core/calmonStateMachine';
 import {
@@ -60,7 +60,6 @@ function mapHudStateToSlimeState(state: AssistantCoreState): CalmonCoreVisualSta
       return 'IDLE';
   }
 }
-import { ExcelGenUiCard } from '../cards/ExcelGenUiCard';
 import {
   DEFAULT_BRIEFING_STEPS,
   LED_RING_STYLE_OPTIONS,
@@ -145,6 +144,24 @@ import {
   flushOfflineQueue as flushOfflineQueueService,
   OFFLINE_QUEUE_STORAGE_KEY,
 } from '../../../services/assistant/offline/offlineQueue';
+
+// Chunks sob demanda: recharts só é baixado quando o dashboard/lição aparece.
+const ExcelGenUiCard = lazy(() =>
+  import('../cards/ExcelGenUiCard').then((m) => ({ default: m.ExcelGenUiCard }))
+);
+const ProfessorLessonChart = lazy(() =>
+  import('./ProfessorLessonChart').then((m) => ({ default: m.ProfessorLessonChart }))
+);
+
+/** Fallback leve (sem recharts) que preserva as dimensões do cartão real. */
+const HudCardFallback: React.FC<{ minHeight?: number }> = ({ minHeight = 120 }) => (
+  <div
+    className="calmon-hud-spotlight-card"
+    aria-busy="true"
+    aria-hidden="true"
+    style={{ marginBottom: '10px', width: '100%', maxWidth: '540px', minHeight }}
+  />
+);
 
 export interface MaestroHudResponse {
   reply: string;
@@ -524,8 +541,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     }
   }, []);
 
+  // Relógio do topo: poll de 30 s pausado com a página oculta.
+  usePollingWhileVisible(() => setNowClock(new Date()), 30_000);
+
   useEffect(() => {
-    const timer = setInterval(() => setNowClock(new Date()), 30_000);
     const handleOnline = () => {
       setIsOnline(true);
       setCoreState((prev) => (prev === 'OFFLINE' ? 'IDLE' : prev));
@@ -543,7 +562,6 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {
-      clearInterval(timer);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
@@ -560,35 +578,28 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
 
   // A5 — processa ações de dispositivo disparadas por automações aprovadas.
   // Sem bridge desktop (navegador puro) as ações continuam pendentes.
-  useEffect(() => {
-    let cancelled = false;
-    const drain = async () => {
-      const result = await drainAutomationOutbox();
-      if (cancelled) return;
-      if (result.executed > 0) {
-        desktopPendingNotified.current = false;
-        setLiveAssistantCaption(
-          `Automação executada no dispositivo (${result.executed} ação(ões)).`
-        );
-        return;
-      }
-      if (result.desktopUnavailable && !desktopPendingNotified.current) {
-        desktopPendingNotified.current = true;
-        console.info(
-          JSON.stringify({ event: 'assistant.desktop_unavailable', reason: 'outbox_pending' })
-        );
-        setLiveAssistantCaption(
-          'Há ações aguardando o app desktop para serem executadas.'
-        );
-      }
-    };
-    void drain();
-    const interval = window.setInterval(() => void drain(), 60_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
+  const drainOutbox = useCallback(async () => {
+    const result = await drainAutomationOutbox();
+    if (result.executed > 0) {
+      desktopPendingNotified.current = false;
+      setLiveAssistantCaption(
+        `Automação executada no dispositivo (${result.executed} ação(ões)).`
+      );
+      return;
+    }
+    if (result.desktopUnavailable && !desktopPendingNotified.current) {
+      desktopPendingNotified.current = true;
+      console.info(
+        JSON.stringify({ event: 'assistant.desktop_unavailable', reason: 'outbox_pending' })
+      );
+      setLiveAssistantCaption(
+        'Há ações aguardando o app desktop para serem executadas.'
+      );
+    }
   }, []);
+
+  // Drain imediato ao montar + poll de 60 s pausado com a página oculta.
+  usePollingWhileVisible(() => void drainOutbox(), 60_000, { immediate: true });
 
   const startNewAssistantSession = useCallback(() => {
     const id = generateAssistantSessionId();
@@ -786,8 +797,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     [applyAudioDucking, isOnline, muted, startBargeInMonitor, stopSpeaking]
   );
 
-  useEffect(() => {
-    const deliver = (notification: { id?: string; title?: string; body?: string }) => {
+  const deliverHudNotification = useCallback(
+    (notification: { id?: string; title?: string; body?: string }) => {
       const id = String(notification.id || '');
       if (!id || seenNotificationIdsRef.current.has(id)) return;
       seenNotificationIdsRef.current.add(id);
@@ -805,29 +816,31 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
       }).catch(() => undefined);
-    };
+    },
+    [speakHudText]
+  );
 
-    const refresh = async () => {
-      try {
-        const response = await apiFetch(`${API_BASE}/assistant/notifications?status=unread&limit=50`);
-        if (!response.ok) return;
-        const result = (await response.json()) as { notifications?: Array<{ id: string; title: string; body: string }> };
-        result.notifications?.forEach(deliver);
-      } catch {
-        // A conexão pode estar offline; a próxima consulta recupera notificações persistidas.
-      }
-    };
+  const refreshHudNotifications = useCallback(async () => {
+    try {
+      const response = await apiFetch(`${API_BASE}/assistant/notifications?status=unread&limit=50`);
+      if (!response.ok) return;
+      const result = (await response.json()) as { notifications?: Array<{ id: string; title: string; body: string }> };
+      result.notifications?.forEach(deliverHudNotification);
+    } catch {
+      // A conexão pode estar offline; a próxima consulta recupera notificações persistidas.
+    }
+  }, [deliverHudNotification]);
 
+  useEffect(() => {
     const unsubscribe = subscribecalmonRealtime((event) => {
-      if (event.type === 'assistant_notification') deliver(event.payload || {});
+      if (event.type === 'assistant_notification') deliverHudNotification(event.payload || {});
     });
-    void refresh();
-    const poll = window.setInterval(() => void refresh(), 30_000);
-    return () => {
-      unsubscribe();
-      window.clearInterval(poll);
-    };
-  }, [speakHudText]);
+    void refreshHudNotifications();
+    return unsubscribe;
+  }, [deliverHudNotification, refreshHudNotifications]);
+
+  // Poll de 30 s pausado com a página oculta; o WebSocket em tempo real segue ativo.
+  usePollingWhileVisible(() => void refreshHudNotifications(), 30_000);
 
   useEffect(() => {
     const today = new Date().toDateString();
@@ -2727,7 +2740,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             </article>
           )}
 
-          {genUiDashboard && <ExcelGenUiCard dashboard={genUiDashboard} />}
+          {genUiDashboard && (
+            <Suspense fallback={<HudCardFallback minHeight={150} />}>
+              <ExcelGenUiCard dashboard={genUiDashboard} />
+            </Suspense>
+          )}
 
           {professorLesson && (
             <article className="calmon-hud-spotlight-card" style={{ marginBottom: '10px', width: '100%', maxWidth: '540px' }}>
@@ -2768,14 +2785,9 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 />
               )}
               <div style={{ width: '100%', height: 130, marginBottom: '10px' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={professorLesson.chartSeries}>
-                    <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
-                    <YAxis stroke="var(--text-muted)" fontSize={11} />
-                    <Tooltip />
-                    <Bar dataKey="value" fill="var(--success-color)" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <Suspense fallback={<div style={{ width: '100%', height: '100%' }} aria-hidden="true" />}>
+                  <ProfessorLessonChart series={professorLesson.chartSeries} />
+                </Suspense>
               </div>
               <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '8px' }}>
                 <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>

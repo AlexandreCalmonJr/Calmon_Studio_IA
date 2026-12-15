@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+
+// O recharts só entra quando o card realmente renderiza o gráfico.
+const ExcelGenUiChart = lazy(() =>
+  import('./ExcelGenUiChart').then((m) => ({ default: m.ExcelGenUiChart }))
+);
 
 export interface ExcelGenUiDashboardData {
   title: string;
@@ -52,14 +56,9 @@ export const ExcelGenUiCard: React.FC<{ dashboard: ExcelGenUiDashboardData }> = 
         ))}
       </div>
       <div style={{ width: '100%', height: 150 }}>
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={dashboard.chartSeries}>
-            <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} />
-            <YAxis stroke="#94a3b8" fontSize={11} />
-            <Tooltip />
-            <Bar dataKey="value" fill="#38bdf8" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
+        <Suspense fallback={<div style={{ width: '100%', height: '100%' }} aria-hidden="true" />}>
+          <ExcelGenUiChart data={dashboard.chartSeries} />
+        </Suspense>
       </div>
       {tableRows.length > 0 && (
         <div

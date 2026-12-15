@@ -11,6 +11,7 @@ import { TerminalLogConsole } from './TerminalLogConsole';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { notify } from '../../shared/common/Toast';
 import { Button } from '../../components/ui';
+import { usePollingWhileVisible } from '../../hooks/usePollingWhileVisible';
 import {
   buildLogExportFilename,
   filterServerLogs,
@@ -155,10 +156,9 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
     if (isAdmin) void loadInitialData();
   }, [levelFilter, isAdmin]);
 
-  useEffect(() => {
-    if (!isAdmin) return;
-    const interval = setInterval(async () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
+  // Telemetria a cada 15 s; pausa com a aba oculta e retoma ao voltar.
+  usePollingWhileVisible(
+    async () => {
       try {
         setMetrics(toModelMetrics(await fetchOverviewTelemetry(50)));
         setMetricsError(null);
@@ -167,9 +167,10 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
           error instanceof Error ? error.message : 'Falha ao carregar métricas.'
         );
       }
-    }, 15000);
-    return () => clearInterval(interval);
-  }, [isAdmin]);
+    },
+    15000,
+    { enabled: isAdmin }
+  );
 
   useEffect(() => {
     if (!isAdmin || !isStreaming) return;

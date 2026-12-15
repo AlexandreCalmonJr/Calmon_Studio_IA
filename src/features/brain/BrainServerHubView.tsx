@@ -29,6 +29,7 @@ import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { notify } from '../../shared/common/Toast';
 import { EmptyState, Skeleton, Button } from '../../components/ui';
 import { emitAppEvent } from '../../shared/state/appBus';
+import { usePollingWhileVisible } from '../../hooks/usePollingWhileVisible';
 import {
   buildDualModeServerArtifacts,
   DEFAULT_DEPLOYMENT_OPTIONS,
@@ -193,13 +194,9 @@ export const BrainServerHubView: React.FC<BrainServerHubViewProps> = ({
     [lastSuccessfulSyncAt, syncClockMs]
   );
 
-  // Atualiza apenas o relógio local a cada 30s para indicar frescor sem disparar novo fetch
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setSyncClockMs(Date.now());
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  // Atualiza apenas o relógio local a cada 30s para indicar frescor sem disparar novo fetch.
+  // Pausa com a página oculta e recalcula ao voltar.
+  usePollingWhileVisible(() => setSyncClockMs(Date.now()), 30_000, { refreshOnResume: true });
 
   const loadUpdatesStatus = async (silent = false) => {
     const seq = ++versionCheckSeqRef.current;

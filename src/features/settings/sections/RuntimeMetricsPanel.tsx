@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Activity, AlertTriangle, Clock, Database, ListOrdered, RefreshCw, ServerCog } from 'lucide-react';
 import { Button } from '../../../components/ui';
+import { usePollingWhileVisible } from '../../../hooks/usePollingWhileVisible';
 
 interface RouteMetric {
   route: string;
@@ -106,13 +107,8 @@ export const RuntimeMetricsPanel: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => {
-    void loadMetrics();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void loadMetrics();
-    }, REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [loadMetrics]);
+  // Refresh imediato + poll de 15 s pausado com a página oculta.
+  usePollingWhileVisible(() => void loadMetrics(), REFRESH_INTERVAL_MS, { immediate: true });
 
   const routes = metrics?.route_metrics ?? [];
   const totalRequests = routes.reduce((acc, r) => acc + r.count, 0);

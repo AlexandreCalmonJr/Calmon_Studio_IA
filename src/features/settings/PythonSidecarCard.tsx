@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Play, RefreshCw, Square, Terminal } from 'lucide-react';
 import {
   fetchPythonSidecarStatus,
@@ -8,6 +8,7 @@ import {
 } from '../../services/api/system';
 import { notify } from '../../shared/common/Toast';
 import { Button } from '../../components/ui';
+import { usePollingWhileVisible } from '../../hooks/usePollingWhileVisible';
 
 const STATE_LABELS: Record<PythonSidecarStatus['state'], string> = {
   disabled: 'Desativado',
@@ -57,13 +58,8 @@ export const PythonSidecarCard: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => {
-      void refresh();
-    }, 6000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+  // Status a cada 6 s; pausa com a página oculta e retoma ao voltar.
+  usePollingWhileVisible(() => void refresh(), 6000, { immediate: true });
 
   const run = async (action: 'start' | 'stop') => {
     if (busy) return;
