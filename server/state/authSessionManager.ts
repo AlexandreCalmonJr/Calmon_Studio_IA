@@ -410,13 +410,10 @@ export function passesCsrfOriginGuard(req: Request): boolean {
 
   if (!tokenOk) return false;
 
-  // O token double-submit já é a defesa principal. Alguns proxies reescrevem
-  // o Host interno, então a origem pública não casa com a lista; nesse caso
-  // aceitamos a origem presente (o navegador não deixa o atacante forjá-la)
-  // junto com o token válido.
+  // O token double-submit é necessário, mas não basta: a origem também precisa
+  // estar na allowlist (same-host, shell Tauri, loopback em dev, configuração).
   const allowedOrigins = getAllowedCsrfOrigins(req);
-  if (allowedOrigins.has(normalizedOrigin)) return true;
-  return Boolean(normalizedOrigin);
+  return allowedOrigins.has(normalizedOrigin);
 }
 
 export function setSessionCookie(req: Request, res: Response, sessionId: string) {
