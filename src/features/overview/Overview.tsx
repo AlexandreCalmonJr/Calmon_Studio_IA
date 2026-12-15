@@ -1,11 +1,9 @@
 import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import {
   Activity,
   ShieldCheck,
   Layers,
   BellRing,
-  AlertCircle,
   FolderKanban,
   MessageSquare,
   Sparkles,
@@ -32,7 +30,10 @@ import {
 import { fetchBrainMemories } from '../../services/api/brain';
 import { useCalmonCoreState } from '../../hooks/useCalmonCoreState';
 import { CalmonCoreHero } from '../assistant/hud/CalmonCoreHero';
-import { Card, CardHeader, CardBody, Button, Badge } from '../../components/ui';
+import { Alert, Badge, Button } from '../../components/ui';
+import { DataTable, EmptyState, Page, PageHeader, Section } from '../../components/ui/layout';
+import styles from './Overview.module.css';
+
 const ModelUsageCharts = lazy(() =>
   import('./ModelUsageCharts').then((m) => ({ default: m.ModelUsageCharts }))
 );
@@ -42,64 +43,19 @@ const ModelUsageCharts = lazy(() =>
  * Mantém o mesmo cabeçalho do painel real para não haver mudança visual.
  */
 const ModelUsageChartsSkeleton: React.FC = () => (
-  <section
-    className="glass-panel"
+  <Section
+    panel
     aria-busy="true"
-    aria-labelledby="overview-telemetry-skeleton-title"
-    style={{
-      padding: '22px',
-      borderRadius: '14px',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '18px',
-    }}
+    title="Uso de Modelos & Consumo de Tokens"
+    subtitle="Telemetria real de inferências e tokens registados para a sua conta."
   >
-    <div>
-      <h2
-        id="overview-telemetry-skeleton-title"
-        className="claude-serif-title"
-        style={{ fontSize: '1.12rem', fontWeight: 500, margin: 0 }}
-      >
-        Uso de Modelos &amp; Consumo de Tokens
-      </h2>
-      <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: '5px 0 0' }}>
-        Telemetria real de inferências e tokens registados para a sua conta.
-      </p>
-    </div>
-    <div
-      aria-hidden="true"
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
-        gap: '10px',
-      }}
-    >
+    <div className={styles.skeletonGrid} aria-hidden="true">
       {[0, 1, 2, 3].map((i) => (
-        <div
-          key={i}
-          className="glass-card"
-          style={{
-            height: '64px',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border-color)',
-            background: 'var(--bg-tertiary)',
-            opacity: 0.55,
-          }}
-        />
+        <div key={i} className={styles.skeletonStat} />
       ))}
     </div>
-    <div
-      aria-hidden="true"
-      className="glass-card"
-      style={{
-        height: '240px',
-        borderRadius: '12px',
-        border: '1px dashed var(--border-color)',
-        background: 'var(--bg-tertiary)',
-        opacity: 0.4,
-      }}
-    />
-  </section>
+    <div className={styles.skeletonChart} aria-hidden="true" />
+  </Section>
 );
 
 /**
@@ -158,6 +114,8 @@ interface OverviewProps {
   onNavigate?: (tab: string) => void;
 }
 
+type Tone = 'neutral' | 'success' | 'warning' | 'danger';
+
 const ENGINEERING_STARTER_PROMPTS = [
   {
     label: 'Diagnosticar projetos',
@@ -196,11 +154,11 @@ const statusLabel = (status?: string) => {
   return getStatusLabel(status);
 };
 
-const statusColor = (status?: string) => {
+const statusTone = (status?: string): Tone => {
   const normalized = (status || '').toLowerCase();
-  if (['operational', 'healthy', 'ready', 'active'].includes(normalized)) return 'var(--success-color)';
-  if (['offline', 'degraded', 'error', 'failed'].includes(normalized)) return 'var(--danger-color)';
-  return 'var(--text-secondary)';
+  if (['operational', 'healthy', 'ready', 'active'].includes(normalized)) return 'success';
+  if (['offline', 'degraded', 'error', 'failed'].includes(normalized)) return 'danger';
+  return 'neutral';
 };
 
 const MetricCard: React.FC<{
@@ -208,40 +166,31 @@ const MetricCard: React.FC<{
   value: React.ReactNode;
   detail: string;
   icon: React.ReactNode;
-  accentColor?: string;
-}> = ({ label, value, detail, icon, accentColor }) => (
-  <section
-    className="glass-card"
-    style={{
-      padding: '18px 20px',
-      minWidth: 0,
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '8px',
-    }}
-  >
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-      <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', fontWeight: 500 }}>
-        {label}
+  tone?: Tone;
+}> = ({ label, value, detail, icon, tone = 'neutral' }) => (
+  <div className={styles.metric} data-tone={tone}>
+    <div className={styles.metricTop}>
+      <span className={styles.metricLabel}>{label}</span>
+      <span className={styles.metricIcon} aria-hidden="true">
+        {icon}
       </span>
-      <span style={{ color: accentColor || 'var(--text-muted)', display: 'flex' }}>{icon}</span>
     </div>
-    <div
-      className="tabular-nums"
-      style={{
-        color: accentColor || 'var(--text-primary)',
-        fontSize: '1.45rem',
-        fontWeight: 700,
-        letterSpacing: '-0.02em',
-        lineHeight: 1.2,
-      }}
-    >
-      {value}
-    </div>
-    <p style={{ color: 'var(--text-muted)', fontSize: '0.78rem', lineHeight: 1.45, margin: 0 }}>
-      {detail}
-    </p>
-  </section>
+    <div className={styles.metricValue}>{value}</div>
+    <p className={styles.metricDetail}>{detail}</p>
+  </div>
+);
+
+const PanelList: React.FC<{
+  items: Array<{ key: string; label: React.ReactNode; badge: React.ReactNode }>;
+}> = ({ items }) => (
+  <ul className={styles.panelList}>
+    {items.map((item) => (
+      <li key={item.key} className={styles.panelItem}>
+        <span className={styles.panelItemLabel}>{item.label}</span>
+        {item.badge}
+      </li>
+    ))}
+  </ul>
 );
 
 export const Overview: React.FC<OverviewProps> = ({
@@ -325,6 +274,15 @@ export const Overview: React.FC<OverviewProps> = ({
   const runtimeStatus = health?.components?.model_runtime;
   const globalStatus = health?.status;
 
+  const connectionTone: Tone = healthError ? 'danger' : health ? 'success' : 'neutral';
+  const connectionLabel = healthLoading
+    ? 'Atualizando estado…'
+    : healthError
+      ? 'Falha na comunicação'
+      : health
+        ? 'Conectado ao servidor'
+        : 'Aguardando dados';
+
   const handleDismissOnboarding = () => {
     setOnboardingDismissed(true);
     try {
@@ -342,46 +300,79 @@ export const Overview: React.FC<OverviewProps> = ({
     }
   };
 
+  const monitoredServices = [
+    ['Núcleo de segurança', health?.components?.security_core] as const,
+    ['Motor de aprovações', health?.components?.approval_engine] as const,
+    ['Motor de modelos', health?.components?.model_runtime] as const,
+  ].map(([label, status], index) => ({ id: `service-${index}`, label, status }));
+
+  const quickLaunchItems = [
+    { id: 'creative_studio', label: 'Estúdio Criativo', desc: 'Planilhas, imagens e vídeos', icon: Wand2 },
+    { id: 'office', label: 'Escritório Isométrico', desc: 'Equipe e mesa redonda', icon: Building2 },
+    { id: 'tasks', label: 'Tarefas', desc: 'Delegar e acompanhar', icon: ListTodo },
+    { id: 'workflows', label: 'Monitor de Fluxos', desc: 'Rotinas e execuções', icon: Workflow },
+    { id: 'models', label: 'Modelos & Hardware', desc: 'GPU, Ollama e Arena', icon: Cpu },
+    { id: 'store', label: 'Loja Unificada', desc: 'Pacotes, núcleos e skills', icon: Store },
+  ];
+
+  const onboardingSteps = isSimpleMode
+    ? [
+        {
+          key: 'chat',
+          icon: MessageSquare,
+          title: `1. Converse com ${assistantName}`,
+          desc: 'Peça resumos, ideias, revisões de PDFs ou ajuda nos seus estudos de forma natural.',
+          onClick: () => handleQuickLaunch(),
+        },
+        {
+          key: 'tasks',
+          icon: ListTodo,
+          title: '2. Organize suas tarefas',
+          desc: 'Acompanhe o que está em andamento e o que já foi concluído na sua rotina.',
+          onClick: () => onNavigate?.('tasks'),
+        },
+        {
+          key: 'knowledge',
+          icon: BookOpen,
+          title: '3. Salve nos seus Cadernos',
+          desc: `Guarde anotações, pesquisas e lembretes para ${assistantName} recordar quando você precisar.`,
+          onClick: () => onNavigate?.('knowledge'),
+        },
+      ]
+    : [
+        {
+          key: 'chat',
+          icon: MessageSquare,
+          title: '1. Converse ou delegue',
+          desc: 'Peça código, análises ou planos no chat. Use @ para chamar um especialista.',
+          onClick: () => handleQuickLaunch(),
+        },
+        {
+          key: 'workspace',
+          icon: FolderKanban,
+          title: '2. Conecte um projeto',
+          desc: 'Vincule um repositório em Projetos para que os agentes leiam e editem o contexto real.',
+          onClick: () => onNavigate?.('workspace'),
+        },
+        {
+          key: 'agents',
+          icon: Bot,
+          title: '3. Conheça os especialistas',
+          desc: 'Explore os agentes de QA, Segurança e Engenharia ou abra seus favoritos pelo Dock inferior.',
+          onClick: () => onNavigate?.('agents'),
+        },
+      ];
+
   return (
-    <div className="calmon-page-shell">
+    <Page>
       <PageHeader
-        variant="flat"
         title={greeting.headline}
         subtitle={greeting.subtitle}
         actions={
-          <div
-            aria-live="polite"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              fontSize: '0.8rem',
-              color: healthError ? 'var(--danger-color)' : 'var(--text-secondary)',
-            }}
-          >
-            <span
-              aria-hidden="true"
-              style={{
-                width: '7px',
-                height: '7px',
-                borderRadius: '50%',
-                backgroundColor: healthError
-                  ? 'var(--danger-color)'
-                  : health
-                    ? 'var(--success-color)'
-                    : 'var(--text-muted)',
-              }}
-            />
-            <span>
-              {healthLoading
-                ? 'Atualizando estado…'
-                : healthError
-                  ? 'Falha na comunicação'
-                  : health
-                    ? 'Conectado ao servidor'
-                    : 'Aguardando dados'}
-            </span>
-          </div>
+          <span className={styles.connection} data-tone={connectionTone} role="status">
+            <span className={styles.connectionDot} aria-hidden="true" />
+            {connectionLabel}
+          </span>
         }
       />
 
@@ -400,367 +391,219 @@ export const Overview: React.FC<OverviewProps> = ({
       />
 
       {briefing?.briefing_line && (
-        <div
-          style={{
-            fontSize: '0.8rem',
-            color: 'var(--text-secondary)',
-            padding: '10px 14px',
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--bg-secondary)',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <Activity size={14} color="var(--accent-color)" style={{ flexShrink: 0 }} />
+        <p className={styles.briefing}>
+          <Activity size={14} aria-hidden="true" />
           <span>{briefing.briefing_line}</span>
-        </div>
+        </p>
       )}
 
       {/* Painéis Operacionais Reais (Agentes, Tarefas, Projetos e Memória) */}
       {!isSimpleMode && (
-        <section className="calmon-overview-panels" aria-label="Resumo operacional do Calmon Core">
-          <Card>
-            <CardHeader
-              title={
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <Bot size={15} aria-hidden="true" /> Agentes ativos
-                </span>
-              }
-              actions={
-                onNavigate && (
-                  <Button variant="ghost" size="sm" onClick={() => onNavigate('agents')}>
-                    Ver todos
-                  </Button>
-                )
-              }
-            />
-            <CardBody>
-              {!panelsLoaded ? (
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Carregando agentes…</p>
-              ) : recentAgents.length === 0 ? (
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhum agente disponível.</p>
-              ) : (
-                <ul className="calmon-overview-list">
-                  {recentAgents.map((ag) => (
-                    <li key={ag.role} className="calmon-overview-list__item">
-                      <span>{ag.proper_name || ag.name}</span>
-                      <Badge tone="neutral">{ag.preferred_model || 'auto'}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardBody>
-          </Card>
+        <div className={styles.panelGrid} role="group" aria-label="Resumo operacional do Calmon Core">
+          <Section
+            panel
+            title="Agentes ativos"
+            icon={<Bot size={15} />}
+            actions={
+              onNavigate && (
+                <Button variant="ghost" size="sm" onClick={() => onNavigate('agents')}>
+                  Ver todos
+                </Button>
+              )
+            }
+          >
+            {!panelsLoaded ? (
+              <p className={styles.panelHint} role="status">
+                Carregando agentes…
+              </p>
+            ) : recentAgents.length === 0 ? (
+              <EmptyState compact title="Nenhum agente disponível." />
+            ) : (
+              <PanelList
+                items={recentAgents.map((ag) => ({
+                  key: ag.role,
+                  label: ag.proper_name || ag.name,
+                  badge: <Badge tone="neutral">{ag.preferred_model || 'auto'}</Badge>,
+                }))}
+              />
+            )}
+          </Section>
 
-          <Card>
-            <CardHeader
-              title={
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <ListTodo size={15} aria-hidden="true" /> Tarefas recentes
-                </span>
-              }
-              actions={
-                onNavigate && (
-                  <Button variant="ghost" size="sm" onClick={() => onNavigate('tasks')}>
-                    Abrir
-                  </Button>
-                )
-              }
-            />
-            <CardBody>
-              {!panelsLoaded ? (
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Carregando tarefas…</p>
-              ) : recentTasks.length === 0 ? (
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhuma tarefa registrada.</p>
-              ) : (
-                <ul className="calmon-overview-list">
-                  {recentTasks.map((t, idx) => (
-                    <li key={t.id || idx} className="calmon-overview-list__item">
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {t.title || t.prompt || 'Tarefa'}
-                      </span>
-                      <Badge tone={t.status === 'completed' ? 'success' : 'neutral'}>
-                        {getStatusLabel(t.status || 'pending')}
-                      </Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardBody>
-          </Card>
+          <Section
+            panel
+            title="Tarefas recentes"
+            icon={<ListTodo size={15} />}
+            actions={
+              onNavigate && (
+                <Button variant="ghost" size="sm" onClick={() => onNavigate('tasks')}>
+                  Abrir
+                </Button>
+              )
+            }
+          >
+            {!panelsLoaded ? (
+              <p className={styles.panelHint} role="status">
+                Carregando tarefas…
+              </p>
+            ) : recentTasks.length === 0 ? (
+              <EmptyState compact title="Nenhuma tarefa registrada." />
+            ) : (
+              <PanelList
+                items={recentTasks.map((t, idx) => ({
+                  key: t.id || String(idx),
+                  label: t.title || t.prompt || 'Tarefa',
+                  badge: (
+                    <Badge tone={t.status === 'completed' ? 'success' : 'neutral'}>
+                      {getStatusLabel(t.status || 'pending')}
+                    </Badge>
+                  ),
+                }))}
+              />
+            )}
+          </Section>
 
-          <Card>
-            <CardHeader
-              title={
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <FolderKanban size={15} aria-hidden="true" /> Projetos
-                </span>
-              }
-              actions={
-                onNavigate && (
-                  <Button variant="ghost" size="sm" onClick={() => onNavigate('workspace')}>
-                    Abrir
-                  </Button>
-                )
-              }
-            />
-            <CardBody>
-              {!panelsLoaded ? (
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Carregando projetos…</p>
-              ) : recentProjects.length === 0 ? (
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhum projeto no workspace.</p>
-              ) : (
-                <ul className="calmon-overview-list">
-                  {recentProjects.map((p) => (
-                    <li key={p.id} className="calmon-overview-list__item">
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {p.name}
-                      </span>
-                      <Badge tone="accent">{p.status || 'ativo'}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardBody>
-          </Card>
+          <Section
+            panel
+            title="Projetos"
+            icon={<FolderKanban size={15} />}
+            actions={
+              onNavigate && (
+                <Button variant="ghost" size="sm" onClick={() => onNavigate('workspace')}>
+                  Abrir
+                </Button>
+              )
+            }
+          >
+            {!panelsLoaded ? (
+              <p className={styles.panelHint} role="status">
+                Carregando projetos…
+              </p>
+            ) : recentProjects.length === 0 ? (
+              <EmptyState compact title="Nenhum projeto no workspace." />
+            ) : (
+              <PanelList
+                items={recentProjects.map((p) => ({
+                  key: p.id,
+                  label: p.name,
+                  badge: <Badge tone="neutral">{p.status || 'ativo'}</Badge>,
+                }))}
+              />
+            )}
+          </Section>
 
-          <Card>
-            <CardHeader
-              title={
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <Brain size={15} aria-hidden="true" /> Memória & Contexto
-                </span>
-              }
-              actions={
-                onNavigate && (
-                  <Button variant="ghost" size="sm" onClick={() => onNavigate('knowledge')}>
-                    Explorar
-                  </Button>
-                )
-              }
-            />
-            <CardBody>
-              {!panelsLoaded ? (
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Carregando memórias…</p>
-              ) : recentMemories.length === 0 ? (
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Nenhuma memória salva ainda.</p>
-              ) : (
-                <ul className="calmon-overview-list">
-                  {recentMemories.map((m) => (
-                    <li key={m.id} className="calmon-overview-list__item">
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {m.title}
-                      </span>
-                      <Badge tone="info">{m.layer}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardBody>
-          </Card>
-        </section>
+          <Section
+            panel
+            title="Memória & Contexto"
+            icon={<Brain size={15} />}
+            actions={
+              onNavigate && (
+                <Button variant="ghost" size="sm" onClick={() => onNavigate('knowledge')}>
+                  Explorar
+                </Button>
+              )
+            }
+          >
+            {!panelsLoaded ? (
+              <p className={styles.panelHint} role="status">
+                Carregando memórias…
+              </p>
+            ) : recentMemories.length === 0 ? (
+              <EmptyState compact title="Nenhuma memória salva ainda." />
+            ) : (
+              <PanelList
+                items={recentMemories.map((m) => ({
+                  key: m.id,
+                  label: m.title,
+                  badge: <Badge tone="neutral">{m.layer}</Badge>,
+                }))}
+              />
+            )}
+          </Section>
+        </div>
       )}
 
       {/* Atalhos Rápidos das Principais Áreas */}
       {onNavigate && (
-        <section aria-label="Atalhos rápidos do workspace">
-          <div className="calmon-quick-launch-grid">
-            {[
-              { id: 'creative_studio', label: 'Estúdio Criativo', desc: 'Planilhas, imagens e vídeos', icon: Wand2 },
-              { id: 'office', label: 'Escritório Isométrico', desc: 'Equipe e mesa redonda', icon: Building2 },
-              { id: 'tasks', label: 'Tarefas', desc: 'Delegar e acompanhar', icon: ListTodo },
-              { id: 'workflows', label: 'Monitor de Fluxos', desc: 'Rotinas e execuções', icon: Workflow },
-              { id: 'models', label: 'Modelos & Hardware', desc: 'GPU, Ollama e Arena', icon: Cpu },
-              { id: 'store', label: 'Loja Unificada', desc: 'Pacotes, núcleos e skills', icon: Store },
-            ].map((item) => {
+        <Section title="Atalhos rápidos" subtitle="Áreas principais do workspace">
+          <nav className={styles.quickGrid} aria-label="Atalhos rápidos do workspace">
+            {quickLaunchItems.map((item) => {
               const Icon = item.icon;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className="calmon-choice-card glass-card"
-                  style={{ padding: '14px 16px' }}
+                  className={styles.quickCard}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', width: '100%' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 600, fontSize: '0.86rem', color: 'var(--text-primary)' }}>
-                      <Icon size={16} color="var(--accent-light)" />
-                      <span>{item.label}</span>
-                    </span>
-                    <ArrowRight size={14} color="var(--text-muted)" />
-                  </div>
-                  <p style={{ margin: '5px 0 0', fontSize: '0.76rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    {item.desc}
-                  </p>
+                  <span className={styles.quickIcon} aria-hidden="true">
+                    <Icon size={16} />
+                  </span>
+                  <span className={styles.quickText}>
+                    <span className={styles.quickLabel}>{item.label}</span>
+                    <span className={styles.quickDesc}>{item.desc}</span>
+                  </span>
+                  <ArrowRight size={14} className={styles.quickArrow} aria-hidden="true" />
                 </button>
               );
             })}
-          </div>
-        </section>
+          </nav>
+        </Section>
       )}
 
       {/* Guia de Primeiros Passos (apenas no Modo Simples, dispensável) */}
       {isSimpleMode && !onboardingDismissed && (
-        <section
-          aria-label="Primeiros passos no Calmon Studio"
-          className="glass-panel"
-          style={{
-            padding: '16px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                Primeiros passos
-              </span>
-              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                · 3 caminhos para aproveitar o workspace
-              </span>
-            </div>
+        <Section
+          title="Primeiros passos"
+          subtitle="3 caminhos para aproveitar o workspace"
+          actions={
             <Button
-              type="button"
               variant="ghost"
               size="xs"
               onClick={handleDismissOnboarding}
               aria-label="Ocultar guia de primeiros passos"
             >
-              <X size={13} />
+              <X size={13} aria-hidden="true" />
               <span>Ocultar</span>
             </Button>
+          }
+        >
+          <div className={styles.quickGrid}>
+            {onboardingSteps.map((step) => {
+              const Icon = step.icon;
+              return (
+                <button key={step.key} type="button" className={styles.quickCard} onClick={step.onClick}>
+                  <span className={styles.quickIcon} aria-hidden="true">
+                    <Icon size={15} />
+                  </span>
+                  <span className={styles.quickText}>
+                    <span className={styles.quickLabel}>{step.title}</span>
+                    <span className={styles.quickDesc}>{step.desc}</span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
-
-          <div className="calmon-onboarding-strip">
-            {isSimpleMode ? (
-              <>
-                <button
-                  type="button"
-                  className="calmon-choice-card"
-                  onClick={() => handleQuickLaunch()}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
-                    <MessageSquare size={15} color="var(--accent-light)" />
-                    <span>1. Converse com {assistantName}</span>
-                  </div>
-                  <p style={{ margin: '5px 0 0', fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    Peça resumos, ideias, revisões de PDFs ou ajuda nos seus estudos de forma natural.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  className="calmon-choice-card"
-                  onClick={() => onNavigate?.('tasks')}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
-                    <ListTodo size={15} color="var(--accent-light)" />
-                    <span>2. Organize suas tarefas</span>
-                  </div>
-                  <p style={{ margin: '5px 0 0', fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    Acompanhe o que está em andamento e o que já foi concluído na sua rotina.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  className="calmon-choice-card"
-                  onClick={() => onNavigate?.('knowledge')}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
-                    <BookOpen size={15} color="var(--accent-light)" />
-                    <span>3. Salve nos seus Cadernos</span>
-                  </div>
-                  <p style={{ margin: '5px 0 0', fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    Guarde anotações, pesquisas e lembretes para {assistantName} recordar quando você precisar.
-                  </p>
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="calmon-choice-card"
-                  onClick={() => handleQuickLaunch()}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
-                    <MessageSquare size={15} color="var(--accent-light)" />
-                    <span>1. Converse ou delegue</span>
-                  </div>
-                  <p style={{ margin: '5px 0 0', fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    Peça código, análises ou planos no chat. Use <strong>@</strong> para chamar um especialista.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  className="calmon-choice-card"
-                  onClick={() => onNavigate?.('workspace')}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
-                    <FolderKanban size={15} color="var(--accent-light)" />
-                    <span>2. Conecte um projeto</span>
-                  </div>
-                  <p style={{ margin: '5px 0 0', fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    Vincule um repositório em Projetos para que os agentes leiam e editem o contexto real.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  className="calmon-choice-card"
-                  onClick={() => onNavigate?.('agents')}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-primary)', fontWeight: 600, fontSize: '0.84rem' }}>
-                    <Bot size={15} color="var(--accent-light)" />
-                    <span>3. Conheça os especialistas</span>
-                  </div>
-                  <p style={{ margin: '5px 0 0', fontSize: '0.77rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    Explore os agentes de QA, Segurança e Engenharia ou abra seus favoritos pelo Dock inferior.
-                  </p>
-                </button>
-              </>
-            )}
-          </div>
-        </section>
+        </Section>
       )}
 
       {healthError && (
-        <div role="alert" className="calmon-error-banner">
-          <AlertCircle size={18} color="var(--danger-color)" style={{ flexShrink: 0 }} />
-          <div>
-            <strong style={{ color: 'var(--text-primary)', fontSize: '0.86rem' }}>
-              Não foi possível consultar a saúde do sistema.
-            </strong>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: '3px 0 0' }}>
-              {healthError} — Os indicadores abaixo não são substituídos por valores fictícios.
-            </p>
-          </div>
-        </div>
+        <Alert tone="danger" title="Não foi possível consultar a saúde do sistema.">
+          {healthError} — Os indicadores abaixo não são substituídos por valores fictícios.
+        </Alert>
       )}
 
       {isSimpleMode ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
-            gap: '14px',
-          }}
-        >
+        <div className={styles.metricGrid}>
           <MetricCard
             label="Assistente ativo"
             icon={<Sparkles size={16} />}
-            accentColor="var(--accent-light)"
             value={assistantName}
             detail="Personalize o nome ou alterne para o Modo Completo quando quiser."
           />
           <MetricCard
             label="Disponibilidade"
             icon={<Activity size={16} />}
-            accentColor={health ? statusColor(globalStatus) : undefined}
+            tone={health ? statusTone(globalStatus) : 'neutral'}
             value={health ? 'Online' : healthLoading ? 'Conectando…' : 'Verificando'}
             detail="Pronto para conversar, resumir arquivos e organizar tarefas."
           />
@@ -774,17 +617,11 @@ export const Overview: React.FC<OverviewProps> = ({
       ) : (
         <>
           {/* KPI Strip */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
-              gap: '14px',
-            }}
-          >
+          <div className={styles.metricGrid}>
             <MetricCard
               label="Estado do sistema"
               icon={<Activity size={16} />}
-              accentColor={health ? statusColor(globalStatus) : undefined}
+              tone={health ? statusTone(globalStatus) : 'neutral'}
               value={
                 healthLoading && !health
                   ? 'Carregando…'
@@ -805,7 +642,7 @@ export const Overview: React.FC<OverviewProps> = ({
             <MetricCard
               label="Motor de IA"
               icon={<Layers size={16} />}
-              accentColor={runtimeStatus ? statusColor(runtimeStatus) : undefined}
+              tone={runtimeStatus ? statusTone(runtimeStatus) : 'neutral'}
               value={healthLoading && !health ? 'Carregando…' : statusLabel(runtimeStatus)}
               detail={
                 runtimeStatus
@@ -816,19 +653,15 @@ export const Overview: React.FC<OverviewProps> = ({
             <MetricCard
               label="Execuções em andamento"
               icon={<ShieldCheck size={16} />}
-              value={
-                queue ? `${queue.active} ativa(s)` : healthLoading ? 'Carregando…' : 'Sem dados'
-              }
+              value={queue ? `${queue.active} ativa(s)` : healthLoading ? 'Carregando…' : 'Sem dados'}
               detail={
-                queue
-                  ? `${queue.waiting} solicitação(ões) na fila.`
-                  : 'Métrica indisponível nesta consulta.'
+                queue ? `${queue.waiting} solicitação(ões) na fila.` : 'Métrica indisponível nesta consulta.'
               }
             />
             <MetricCard
               label="Aprovações pendentes"
               icon={<BellRing size={16} />}
-              accentColor={pendingCount > 0 ? 'var(--warning-color)' : undefined}
+              tone={pendingCount > 0 ? 'warning' : 'neutral'}
               value={approvalsLoading ? 'Carregando…' : approvalsError ? 'Indisponível' : pendingCount}
               detail={
                 approvalsError
@@ -839,154 +672,79 @@ export const Overview: React.FC<OverviewProps> = ({
           </div>
 
           {/* Monitored Components + Operational Attention */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
-              gap: '16px',
-            }}
-          >
-            <section
-              className="glass-panel"
-              style={{
-                padding: '20px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '14px',
-              }}
+          <div className={styles.splitGrid}>
+            <Section
+              panel
+              title="Serviços monitorados"
+              subtitle="Status em tempo real reportado pelo backend da plataforma."
             >
-              <div>
-                <h2 style={{ fontSize: '1rem', fontWeight: 600, margin: 0 }}>
-                  Serviços monitorados
-                </h2>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: '4px 0 0' }}>
-                  Status em tempo real reportado pelo backend da plataforma.
-                </p>
-              </div>
               {healthLoading && !health ? (
-                <p role="status" style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', margin: 0 }}>
+                <p role="status" className={styles.panelHint}>
                   Consultando componentes…
                 </p>
               ) : health ? (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))',
-                    gap: '10px',
-                  }}
-                >
-                  {[
-                    ['Núcleo de segurança', health.components?.security_core],
-                    ['Motor de aprovações', health.components?.approval_engine],
-                    ['Motor de modelos', health.components?.model_runtime],
-                  ].map(([label, status]) => (
-                    <div
-                      key={label}
-                      style={{
-                        padding: '12px 14px',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-md)',
-                        background: 'var(--bg-tertiary)',
-                      }}
-                    >
-                      <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>{label}</div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '7px',
-                          marginTop: '6px',
-                          color: statusColor(status),
-                          fontSize: '0.86rem',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <span
-                          aria-hidden="true"
-                          style={{
-                            width: '7px',
-                            height: '7px',
-                            borderRadius: '50%',
-                            background: statusColor(status),
-                          }}
-                        />
-                        {statusLabel(status)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <DataTable
+                  label="Serviços monitorados"
+                  rows={monitoredServices}
+                  getRowKey={(row) => row.id}
+                  columns={[
+                    { key: 'label', header: 'Componente', render: (row) => row.label },
+                    {
+                      key: 'status',
+                      header: 'Estado',
+                      align: 'end',
+                      render: (row) => (
+                        <span className={styles.status} data-tone={statusTone(row.status)}>
+                          <span className={styles.statusDot} aria-hidden="true" />
+                          {statusLabel(row.status)}
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
               ) : (
-                <p role="status" style={{ color: 'var(--text-muted)', fontSize: '0.84rem', margin: 0 }}>
+                <p role="status" className={styles.panelHint}>
                   Componentes indisponíveis até que o backend responda.
                 </p>
               )}
-            </section>
+            </Section>
 
-            <section
-              className="glass-panel"
-              style={{
-                padding: '20px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: '12px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
-                <div>
-                  <h2 style={{ fontSize: '1rem', fontWeight: 600, margin: 0 }}>Atenção operacional</h2>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: '4px 0 0' }}>
-                    Resumo das decisões pendentes na Central de Aprovações.
-                  </p>
-                </div>
-                {pendingCount > 0 && onNavigate && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="xs"
-                    onClick={() => onNavigate('approvals')}
-                  >
+            <Section
+              panel
+              title="Atenção operacional"
+              subtitle="Resumo das decisões pendentes na Central de Aprovações."
+              actions={
+                pendingCount > 0 &&
+                onNavigate && (
+                  <Button variant="secondary" size="xs" onClick={() => onNavigate('approvals')}>
                     Revisar
-                    <ArrowRight size={12} />
+                    <ArrowRight size={12} aria-hidden="true" />
                   </Button>
-                )}
-              </div>
-
-              <div
-                style={{
-                  padding: '14px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
+                )
+              }
+            >
+              <div className={styles.attention}>
                 {approvalsError ? (
-                  <p role="alert" style={{ color: 'var(--danger-text)', fontSize: '0.84rem', margin: 0 }}>
+                  <p role="alert" className={styles.dangerText}>
                     {approvalsError}
                   </p>
                 ) : approvalsLoading ? (
-                  <p role="status" style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', margin: 0 }}>
-                    Consultando aprovações…
-                  </p>
+                  <p role="status">Consultando aprovações…</p>
                 ) : pendingCount > 0 ? (
-                  <p style={{ color: 'var(--text-primary)', fontSize: '0.86rem', margin: 0 }}>
-                    <strong className="tabular-nums" style={{ color: 'var(--warning-color)' }}>
-                      {pendingCount}
-                    </strong>{' '}
-                    operação(ões) aguardando análise na Central de Aprovações.
+                  <p>
+                    <strong className={styles.attentionStrong}>{pendingCount}</strong> operação(ões)
+                    aguardando análise na Central de Aprovações.
                   </p>
                 ) : (
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', margin: 0 }}>
-                    Tudo em dia — nenhuma aprovação pendente no momento.
-                  </p>
+                  <p>Tudo em dia — nenhuma aprovação pendente no momento.</p>
                 )}
               </div>
-            </section>
+            </Section>
           </div>
 
           <DeferredModelUsageCharts />
         </>
       )}
-    </div>
+    </Page>
   );
 };

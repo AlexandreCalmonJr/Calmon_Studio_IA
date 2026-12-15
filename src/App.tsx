@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { AuthGate } from './features/auth/AuthGate';
 import { PrimaryRail } from './shared/navigation/PrimaryRail';
 import { AppTopBar } from './shared/layout/AppTopBar';
+import { AppShell } from './shared/layout/AppShell';
 import { VOICE_HUD_STATE_EVENT, VOICE_HUD_TOGGLE_EVENT } from './shared/navigation/AiOrbButton';
 import { LaunchpadGlyph } from './shared/navigation/NavIcon';
 import { AgentInfo } from './types';
@@ -705,44 +706,15 @@ const DashboardApp: React.FC = () => {
   );
 
   return (
-    <div
-      className="calmon-app-root"
-      style={
-        {
-          display: 'flex',
-          height: '100dvh',
-          width: '100%',
-          minWidth: 0,
-          overflow: 'hidden',
-          backgroundColor: 'var(--bg-primary)',
-          backgroundImage: 'var(--app-canvas-gradient)',
-          fontFamily: 'var(--font-sans)',
-          position: 'relative',
-          '--calmon-dock-clearance': dockClearance,
-        } as React.CSSProperties
-      }
-    >
-      {/* Backdrop móvel quando a gaveta estiver aberta */}
-      {mobileNavOpen && (
-        <button
-          type="button"
-          aria-label="Fechar menu"
-          onClick={() => setMobileNavOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            border: 'none',
-            padding: 0,
-            backgroundColor: 'rgba(5, 7, 12, 0.68)',
-            backdropFilter: 'blur(2px)',
-            zIndex: 90,
-            cursor: 'pointer',
-          }}
-        />
-      )}
-
-      {/* Sidebar Flutuante macOS (256px expandida / 74px compacta / ocultável / gaveta no mobile) */}
-      <PrimaryRail
+    <AppShell
+      style={{ '--calmon-dock-clearance': dockClearance } as React.CSSProperties}
+      railOpen={mobileNavOpen}
+      onRailClose={() => setMobileNavOpen(false)}
+      mainInset={isFullscreenTab ? 'none' : activeTab === 'coding' ? 'compact' : 'page'}
+      mainScroll={isFullscreenTab ? 'hidden' : 'auto'}
+      rail={
+        /* Sidebar Flutuante macOS (256px expandida / 74px compacta / ocultável / gaveta no mobile) */
+        <PrimaryRail
         activeTab={activeTab}
         onNavigate={navigate}
         collapsed={isSidebarCollapsed}
@@ -761,28 +733,16 @@ const DashboardApp: React.FC = () => {
         onOpenSettings={() => navigate('settings')}
         onOpenHelp={() => navigate('learning')}
         onOpenProfile={() => setShowProfileModal(true)}
-      />
-
-      {/* Área Central */}
-      <div
-        className="calmon-main-stage"
-        style={{
-          flex: 1,
-          minWidth: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          height: '100dvh',
-          overflow: 'hidden',
-          backgroundColor: 'var(--bg-primary)',
-          position: 'relative',
-        }}
-      >
-        <Suspense fallback={null}>
-          <UpdateBanner />
-        </Suspense>
-        {/* Top Bar Global (Contrato SaaS limpo, sem sobreposição) */}
-        {!NO_HEADER_TABS.has(activeTab) && (
-          <AppTopBar
+        />
+      }
+      topbar={
+        <>
+          <Suspense fallback={null}>
+            <UpdateBanner />
+          </Suspense>
+          {/* Top Bar Global (Contrato SaaS limpo, sem sobreposição) */}
+          {!NO_HEADER_TABS.has(activeTab) && (
+            <AppTopBar
             isSidebarHidden={isSidebarHidden}
             onToggleSidebar={handleToggleSidebar}
             isSimpleMode={isSimpleMode}
@@ -811,23 +771,9 @@ const DashboardApp: React.FC = () => {
             onOpenProfileModal={() => setShowProfileModal(true)}
           />
         )}
-
-        {/* Viewport Principal das Telas */}
-        <main
-          style={{
-            flex: 1,
-            overflowY: isFullscreenTab ? 'hidden' : 'auto',
-            minWidth: 0,
-            minHeight: 0,
-            padding: isFullscreenTab
-              ? '0'
-              : activeTab === 'coding'
-                ? 'clamp(12px, 1.8vw, 20px) clamp(12px, 1.8vw, 20px) calc(14px + var(--calmon-dock-clearance, 0px))'
-                : 'var(--page-padding-y) var(--page-padding-x) calc(var(--page-padding-y) + var(--calmon-dock-clearance, 0px))',
-            backgroundColor: 'var(--bg-primary)',
-            backgroundImage: 'var(--app-canvas-gradient)',
-          }}
-        >
+        </>
+      }
+    >
           {!authLoaded ? (
             <ViewFallback />
           ) : !canAccessTab(activeTab) ? (
@@ -1219,8 +1165,8 @@ const DashboardApp: React.FC = () => {
               </ModuleErrorBoundary>
             </div>
           )}
-        </main>
-
+      dock={
+        <>
         {/* Dock Flutuante Inferior Estilo macOS (Favoritos | Agentes Instalados | Controles) */}
         {showAgentDock && (
           <Suspense fallback={null}>
@@ -1287,8 +1233,10 @@ const DashboardApp: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
-
+        </>
+      }
+      overlays={
+        <>
       {/* Launchpad macOS (Grade de Módulos) */}
       {launchpadOpen && (
         <Suspense fallback={null}>
@@ -1438,7 +1386,9 @@ const DashboardApp: React.FC = () => {
         <ApprovalPromptHost />
       </Suspense>
       <ToastContainer />
-    </div>
+        </>
+      }
+    </AppShell>
   );
 };
 

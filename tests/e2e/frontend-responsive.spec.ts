@@ -229,10 +229,13 @@ test('o título do navegador acompanha o módulo ativo e a marca Calmon Studio',
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/overview', { waitUntil: 'domcontentloaded' });
-  await page.locator('.jarvis-app-root').waitFor({ state: 'visible' });
+  await page.locator('#root').waitFor({ state: 'visible' });
   await expect(page).toHaveTitle('Visão Geral • Calmon Studio', { timeout: 15_000 });
 
-  await page.locator('.jarvis-sidebar').getByRole('button', { name: 'Tarefas' }).click();
+  await page
+    .getByRole('navigation', { name: 'Navegação Principal' })
+    .getByRole('button', { name: 'Tarefas' })
+    .click();
   await expect(page).toHaveURL(new RegExp('tasks$'));
   await expect(page).toHaveTitle('Tarefas • Calmon Studio', { timeout: 15_000 });
 });

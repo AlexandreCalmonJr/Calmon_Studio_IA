@@ -12,11 +12,13 @@ import {
   YAxis,
 } from 'recharts';
 import { Activity, BarChart3, Coins, RefreshCw } from 'lucide-react';
-import { Button } from '../../components/ui';
+import { Alert, Button, Segmented, Stat, StatGrid } from '../../components/ui';
+import { EmptyState, Section, Toolbar } from '../../components/ui/layout';
 import {
   OverviewTelemetryResponse,
   fetchOverviewTelemetry,
 } from '../../services/api/system';
+import styles from './ModelUsageCharts.module.css';
 
 interface TokenTimelinePoint {
   label: string;
@@ -34,6 +36,15 @@ interface ModelUsageBarPoint {
   tokensTotais: number;
   latenciaMediaMs: number;
 }
+
+/** Cores dos dados dos gráficos (SVG não resolve var() em atributos). */
+const CHART = {
+  prompt: '#3b82f6',
+  completion: '#22c55e',
+  failed: '#ef4444',
+  axis: '#7c8ca3',
+  grid: 'rgba(255, 255, 255, 0.06)',
+} as const;
 
 const formatCompactNumber = (value: number): string => {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
@@ -75,9 +86,7 @@ export const ModelUsageCharts: React.FC = () => {
       setError(null);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível carregar as métricas de uso de modelos.'
+        err instanceof Error ? err.message : 'Não foi possível carregar as métricas de uso de modelos.'
       );
     } finally {
       setLoading(false);
@@ -172,181 +181,99 @@ export const ModelUsageCharts: React.FC = () => {
   const hasChartData = tokenTimeline.length > 0 || modelUsageData.length > 0;
 
   return (
-    <section
-      className="glass-panel"
-      aria-labelledby="overview-telemetry-title"
-      style={{
-        padding: '22px',
-        borderRadius: '14px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '18px',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <h2
-            id="overview-telemetry-title"
-            className="claude-serif-title"
-            style={{ fontSize: '1.12rem', fontWeight: 500, margin: 0 }}
+    <Section
+      panel
+      title="Uso de Modelos & Consumo de Tokens"
+      subtitle="Telemetria real de inferências e tokens registados para a sua conta."
+      actions={
+        <Toolbar label="Controles da telemetria de modelos" align="end">
+          <Button
+            type="button"
+            onClick={() => void loadTelemetry()}
+            disabled={loading}
+            variant="secondary"
+            size="sm"
           >
-            Uso de Modelos &amp; Consumo de Tokens
-          </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: '5px 0 0' }}>
-            Telemetria real de inferências e tokens registados para a sua conta.
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          onClick={() => void loadTelemetry()}
-          disabled={loading}
-          variant="secondary"
-          size="sm"
-        >
-          <RefreshCw size={13} className={loading ? 'spin' : undefined} />
-          <span>{loading ? 'Atualizando…' : 'Atualizar métricas'}</span>
-        </Button>
-      </div>
-
+            <RefreshCw size={13} className={loading ? 'spin' : undefined} aria-hidden="true" />
+            <span>{loading ? 'Atualizando…' : 'Atualizar métricas'}</span>
+          </Button>
+        </Toolbar>
+      }
+    >
       {error && (
-        <div
-          role="alert"
-          className="glass-card"
-          style={{
-            padding: '12px 14px',
-            border: '1px solid rgba(248, 113, 113, 0.35)',
-            borderRadius: '10px',
-          }}
-        >
-          <strong style={{ color: 'var(--text-primary)', fontSize: '0.84rem' }}>
-            Telemetria de modelos indisponível.
-          </strong>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', margin: '4px 0 0' }}>
-            {error}
-          </p>
-        </div>
+        <Alert tone="danger" title="Telemetria de modelos indisponível.">
+          {error}
+        </Alert>
       )}
 
       {!error && summary && (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
-            gap: '10px',
-          }}
-        >
-          <div style={{ padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', background: 'var(--bg-tertiary)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)', fontSize: '0.76rem' }}>
-              <Coins size={14} color="var(--accent-light)" />
-              <span>Tokens consumidos</span>
-            </div>
-            <div className="tabular-nums" style={{ marginTop: '6px', fontSize: '1.2rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
-              {summary.total_tokens.toLocaleString('pt-BR')}
-            </div>
-          </div>
-
-          <div style={{ padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', background: 'var(--bg-tertiary)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)', fontSize: '0.76rem' }}>
-              <Activity size={14} color="var(--success-color)" />
-              <span>Inferências executadas</span>
-            </div>
-            <div className="tabular-nums" style={{ marginTop: '6px', fontSize: '1.2rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
-              {summary.total_inferences.toLocaleString('pt-BR')}{' '}
-              <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 400 }}>
-                ({summary.successful} ok / {summary.failed} falha)
-              </span>
-            </div>
-          </div>
-
-          <div style={{ padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', background: 'var(--bg-tertiary)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)', fontSize: '0.76rem' }}>
-              <BarChart3 size={14} color="var(--warning-color)" />
-              <span>Latência média</span>
-            </div>
-            <div className="tabular-nums" style={{ marginTop: '6px', fontSize: '1.2rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
-              {Math.round(summary.average_latency_ms)} ms
-            </div>
-          </div>
-
-          <div style={{ padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)', background: 'var(--bg-tertiary)' }}>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.76rem' }}>Custo registado</div>
-            <div className="tabular-nums" style={{ marginTop: '6px', fontSize: '1.2rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
-              US$ {summary.total_cost_usd.toFixed(4)}
-            </div>
-          </div>
-        </div>
+        <StatGrid>
+          <Stat
+            label="Tokens consumidos"
+            icon={<Coins size={14} aria-hidden="true" />}
+            value={summary.total_tokens.toLocaleString('pt-BR')}
+          />
+          <Stat
+            label="Inferências executadas"
+            icon={<Activity size={14} aria-hidden="true" />}
+            value={
+              <>
+                {summary.total_inferences.toLocaleString('pt-BR')}{' '}
+                <span className={styles.statAside}>
+                  ({summary.successful} ok / {summary.failed} falha)
+                </span>
+              </>
+            }
+          />
+          <Stat
+            label="Latência média"
+            icon={<BarChart3 size={14} aria-hidden="true" />}
+            value={`${Math.round(summary.average_latency_ms)} ms`}
+          />
+          <Stat label="Custo registado" value={`US$ ${summary.total_cost_usd.toFixed(4)}`} />
+        </StatGrid>
       )}
 
       {loading && !telemetry ? (
-        <p role="status" style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', margin: 0 }}>
+        <p role="status" className={styles.loading}>
           Consultando telemetria de modelos e tokens…
         </p>
       ) : !error && !hasChartData ? (
-        <div
-          style={{
-            padding: '24px',
-            borderRadius: '10px',
-            border: '1px dashed var(--border-color)',
-            textAlign: 'center',
-            color: 'var(--text-secondary)',
-            fontSize: '0.84rem',
-          }}
-        >
-          Nenhuma inferência registada nesta conta até ao momento. Os gráficos de consumo de tokens e modelos aparecerão automaticamente após as primeiras execuções.
-        </div>
+        <EmptyState
+          title="Nenhuma inferência registada nesta conta até ao momento."
+          description="Os gráficos de consumo de tokens e modelos aparecerão automaticamente após as primeiras execuções."
+        />
       ) : !error && hasChartData ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))',
-            gap: '16px',
-          }}
-        >
+        <div className={styles.chartGrid}>
           {/* Gráfico 1: Consumo de Tokens por Execução */}
-          <div
-            className="glass-card"
-            style={{
-              padding: '16px',
-              borderRadius: '12px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px',
-              minWidth: 0,
-            }}
-          >
+          <div className={styles.chartCard}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                Tokens Consumidos (Prompt vs. Resposta)
-              </h3>
-              <p style={{ margin: '3px 0 0', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+              <h3 className={styles.chartTitle}>Tokens Consumidos (Prompt vs. Resposta)</h3>
+              <p className={styles.chartHint}>
                 Últimas {tokenTimeline.length} execuções cronológicas
               </p>
             </div>
-            <div style={{ width: '100%', height: 240 }}>
+            <div className={styles.chartCanvas}>
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={tokenTimeline} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                   <defs>
                     <linearGradient id="promptTokensGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={CHART.prompt} stopOpacity={0.35} />
+                      <stop offset="95%" stopColor={CHART.prompt} stopOpacity={0.02} />
                     </linearGradient>
                     <linearGradient id="completionTokensGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#22c55e" stopOpacity={0.32} />
-                      <stop offset="95%" stopColor="#22c55e" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={CHART.completion} stopOpacity={0.32} />
+                      <stop offset="95%" stopColor={CHART.completion} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                  <XAxis dataKey="label" stroke="#7c8ca3" fontSize={11} tickLine={false} />
-                  <YAxis stroke="#7c8ca3" fontSize={11} tickLine={false} tickFormatter={formatCompactNumber} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
+                  <XAxis dataKey="label" stroke={CHART.axis} fontSize={11} tickLine={false} />
+                  <YAxis
+                    stroke={CHART.axis}
+                    fontSize={11}
+                    tickLine={false}
+                    tickFormatter={formatCompactNumber}
+                  />
                   <Tooltip
                     contentStyle={tooltipContentStyle}
                     formatter={(value, name) => [
@@ -363,7 +290,7 @@ export const ModelUsageCharts: React.FC = () => {
                   <Area
                     type="monotone"
                     dataKey="promptTokens"
-                    stroke="#3b82f6"
+                    stroke={CHART.prompt}
                     strokeWidth={2}
                     fillOpacity={1}
                     fill="url(#promptTokensGradient)"
@@ -371,7 +298,7 @@ export const ModelUsageCharts: React.FC = () => {
                   <Area
                     type="monotone"
                     dataKey="completionTokens"
-                    stroke="#22c55e"
+                    stroke={CHART.completion}
                     strokeWidth={2}
                     fillOpacity={1}
                     fill="url(#completionTokensGradient)"
@@ -382,50 +309,35 @@ export const ModelUsageCharts: React.FC = () => {
           </div>
 
           {/* Gráfico 2: Distribuição por Modelo */}
-          <div
-            className="glass-card"
-            style={{
-              padding: '16px',
-              borderRadius: '12px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px',
-              minWidth: 0,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+          <div className={styles.chartCard}>
+            <div className={styles.chartHeaderRow}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Distribuição por Modelo
-                </h3>
-                <p style={{ margin: '3px 0 0', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                  Comparativo entre modelos utilizados na conta
-                </p>
+                <h3 className={styles.chartTitle}>Distribuição por Modelo</h3>
+                <p className={styles.chartHint}>Comparativo entre modelos utilizados na conta</p>
               </div>
-              <div className="calmon-segmented">
-                <button
-                  type="button"
-                  onClick={() => setModelChartMetric('executions')}
-                  className={`calmon-segmented-btn ${modelChartMetric === 'executions' ? 'is-active' : ''}`}
-                >
-                  Execuções
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setModelChartMetric('tokens')}
-                  className={`calmon-segmented-btn ${modelChartMetric === 'tokens' ? 'is-active' : ''}`}
-                >
-                  Tokens
-                </button>
-              </div>
+              <Segmented
+                aria-label="Métrica do gráfico por modelo"
+                size="sm"
+                value={modelChartMetric}
+                onChange={setModelChartMetric}
+                options={[
+                  { id: 'executions', label: 'Execuções' },
+                  { id: 'tokens', label: 'Tokens' },
+                ]}
+              />
             </div>
 
-            <div style={{ width: '100%', height: 240 }}>
+            <div className={styles.chartCanvas}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={modelUsageData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                  <XAxis dataKey="model" stroke="#7c8ca3" fontSize={11} tickLine={false} />
-                  <YAxis stroke="#7c8ca3" fontSize={11} tickLine={false} tickFormatter={formatCompactNumber} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
+                  <XAxis dataKey="model" stroke={CHART.axis} fontSize={11} tickLine={false} />
+                  <YAxis
+                    stroke={CHART.axis}
+                    fontSize={11}
+                    tickLine={false}
+                    tickFormatter={formatCompactNumber}
+                  />
                   <Tooltip
                     contentStyle={tooltipContentStyle}
                     labelFormatter={(_label, payload) => payload?.[0]?.payload?.fullModel || String(_label)}
@@ -441,11 +353,11 @@ export const ModelUsageCharts: React.FC = () => {
                   <Legend wrapperStyle={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }} />
                   {modelChartMetric === 'executions' ? (
                     <>
-                      <Bar dataKey="sucessos" name="Sucessos" stackId="runs" fill="#22c55e" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="falhas" name="Falhas" stackId="runs" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="sucessos" name="Sucessos" stackId="runs" fill={CHART.completion} radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="falhas" name="Falhas" stackId="runs" fill={CHART.failed} radius={[4, 4, 0, 0]} />
                     </>
                   ) : (
-                    <Bar dataKey="tokensTotais" name="Tokens Totais" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="tokensTotais" name="Tokens Totais" fill={CHART.prompt} radius={[4, 4, 0, 0]} />
                   )}
                 </BarChart>
               </ResponsiveContainer>
@@ -453,6 +365,6 @@ export const ModelUsageCharts: React.FC = () => {
           </div>
         </div>
       ) : null}
-    </section>
+    </Section>
   );
 };
