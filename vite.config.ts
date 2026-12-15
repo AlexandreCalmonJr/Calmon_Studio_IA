@@ -43,15 +43,17 @@ export default defineConfig({
           if (norm.toLowerCase().includes('commonjshelpers')) {
             return 'vendor-react';
           }
+          // Helper de preload do Vite: sem regra explícita o Rollup o agrupa no
+          // chunk do pptxgenjs, forçando o entry a pré-carregar ~374 kB no 1º paint.
+          if (norm.includes('vite/preload-helper')) {
+            return 'vendor-react';
+          }
           if (norm.includes('node_modules')) {
             if (norm.includes('/react/') || norm.includes('/react-dom/') || norm.includes('/scheduler/')) {
               return 'vendor-react';
             }
             if (norm.includes('/recharts/') || norm.includes('/d3-')) {
               return 'vendor-charts';
-            }
-            if (norm.includes('/exceljs/')) {
-              return 'vendor-excel';
             }
             if (norm.includes('/html2canvas/')) {
               return 'vendor-html2canvas';

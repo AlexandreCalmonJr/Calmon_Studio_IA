@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef } from 'react';
 import { PageHeader } from '../../shared/layout/PageHeader';
 import {
   Activity,
@@ -36,6 +36,113 @@ import { Card, CardHeader, CardBody, Button, Badge } from '../../components/ui';
 const ModelUsageCharts = lazy(() =>
   import('./ModelUsageCharts').then((m) => ({ default: m.ModelUsageCharts }))
 );
+
+/**
+ * Skeleton leve (sem recharts) exibido até a seção entrar no viewport.
+ * Mantém o mesmo cabeçalho do painel real para não haver mudança visual.
+ */
+const ModelUsageChartsSkeleton: React.FC = () => (
+  <section
+    className="glass-panel"
+    aria-busy="true"
+    aria-labelledby="overview-telemetry-skeleton-title"
+    style={{
+      padding: '22px',
+      borderRadius: '14px',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '18px',
+    }}
+  >
+    <div>
+      <h2
+        id="overview-telemetry-skeleton-title"
+        className="claude-serif-title"
+        style={{ fontSize: '1.12rem', fontWeight: 500, margin: 0 }}
+      >
+        Uso de Modelos &amp; Consumo de Tokens
+      </h2>
+      <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: '5px 0 0' }}>
+        Telemetria real de inferências e tokens registados para a sua conta.
+      </p>
+    </div>
+    <div
+      aria-hidden="true"
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
+        gap: '10px',
+      }}
+    >
+      {[0, 1, 2, 3].map((i) => (
+        <div
+          key={i}
+          className="glass-card"
+          style={{
+            height: '64px',
+            borderRadius: 'var(--radius-md)',
+            border: '1px solid var(--border-color)',
+            background: 'var(--bg-tertiary)',
+            opacity: 0.55,
+          }}
+        />
+      ))}
+    </div>
+    <div
+      aria-hidden="true"
+      className="glass-card"
+      style={{
+        height: '240px',
+        borderRadius: '12px',
+        border: '1px dashed var(--border-color)',
+        background: 'var(--bg-tertiary)',
+        opacity: 0.4,
+      }}
+    />
+  </section>
+);
+
+/**
+ * Só importa ModelUsageCharts (e portanto o chunk de recharts) quando a seção
+ * se aproxima do viewport. Em ambientes sem IntersectionObserver, monta direto.
+ */
+const DeferredModelUsageCharts: React.FC = () => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [shouldLoad, setShouldLoad] = useState(false);
+
+  useEffect(() => {
+    if (shouldLoad) return;
+    const node = containerRef.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setShouldLoad(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoad(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '240px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldLoad]);
+
+  return (
+    <div ref={containerRef}>
+      {shouldLoad ? (
+        <Suspense fallback={<ModelUsageChartsSkeleton />}>
+          <ModelUsageCharts />
+        </Suspense>
+      ) : (
+        <ModelUsageChartsSkeleton />
+      )}
+    </div>
+  );
+};
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { getTimeBasedGreeting } from '../../services/assistant/core/assistantIdentity';
@@ -877,9 +984,7 @@ export const Overview: React.FC<OverviewProps> = ({
             </section>
           </div>
 
-          <Suspense fallback={null}>
-            <ModelUsageCharts />
-          </Suspense>
+          <DeferredModelUsageCharts />
         </>
       )}
     </div>

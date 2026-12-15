@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { AuthGate } from './features/auth/AuthGate';
 import { PrimaryRail } from './shared/navigation/PrimaryRail';
-import { AgentDock } from './shared/navigation/AgentDock';
 import { AppTopBar } from './shared/layout/AppTopBar';
 import { VOICE_HUD_STATE_EVENT, VOICE_HUD_TOGGLE_EVENT } from './shared/navigation/AiOrbButton';
 import { LaunchpadGlyph } from './shared/navigation/NavIcon';
@@ -19,14 +18,11 @@ import { useSystemPolling } from './hooks/useSystemPolling';
 import { subscribeAppEvent } from './shared/state/appBus';
 import { getUserProfile, type UserProfileData } from './services/security/userProfile';
 import { ToastContainer, notify } from './shared/common/Toast';
-import { ApprovalPromptHost } from './shared/common/ApprovalPromptHost';
 import {
   computeDockClearancePx,
   resolveDockFavoriteItems,
   resolveVisibleNavModules,
 } from './services/system/navigationShell';
-import { OfflineIndicator } from './shared/network/OfflineIndicator';
-import { UpdateBanner } from './shared/common/UpdateBanner';
 import { ErrorBanner } from './shared/layout/StateFeedback';
 import { pathForTab, tabFromLocation, updateDocumentTitle } from './router';
 import { API_BASE } from './services/api/client';
@@ -77,6 +73,18 @@ const VoiceCalibrationModal = lazy(() =>
 );
 const UserProfileModal = lazy(() =>
   import('./shared/common/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
+);
+const AgentDock = lazy(() =>
+  import('./shared/navigation/AgentDock').then((m) => ({ default: m.AgentDock }))
+);
+const UpdateBanner = lazy(() =>
+  import('./shared/common/UpdateBanner').then((m) => ({ default: m.UpdateBanner }))
+);
+const OfflineIndicator = lazy(() =>
+  import('./shared/network/OfflineIndicator').then((m) => ({ default: m.OfflineIndicator }))
+);
+const ApprovalPromptHost = lazy(() =>
+  import('./shared/common/ApprovalPromptHost').then((m) => ({ default: m.ApprovalPromptHost }))
 );
 
 // Code splitting: cada tela é carregada sob demanda
@@ -769,7 +777,9 @@ const DashboardApp: React.FC = () => {
           position: 'relative',
         }}
       >
-        <UpdateBanner />
+        <Suspense fallback={null}>
+          <UpdateBanner />
+        </Suspense>
         {/* Top Bar Global (Contrato SaaS limpo, sem sobreposição) */}
         {!NO_HEADER_TABS.has(activeTab) && (
           <AppTopBar
@@ -1213,29 +1223,31 @@ const DashboardApp: React.FC = () => {
 
         {/* Dock Flutuante Inferior Estilo macOS (Favoritos | Agentes Instalados | Controles) */}
         {showAgentDock && (
-          <AgentDock
-            activeAgentId={
-              activeTab === 'chat' && targetChatSessionId?.startsWith('agent_')
-                ? targetChatSessionId.slice(6)
-                : undefined
-            }
-            onSelectAgent={(agentId) => {
-              setTargetChatSessionId('agent_' + agentId);
-              navigate('chat');
-            }}
-            onAddAgent={() => navigate('agents')}
-            onHideDock={handleToggleAgentDock}
-            activeTab={activeTab}
-            onNavigate={navigate}
-            favoriteItems={dockFavoriteItems}
-            pendingApprovalsCount={pendingApprovalsCount}
-            isLaunchpadOpen={launchpadOpen}
-            onToggleLaunchpad={() => setLaunchpadOpen((prev) => !prev)}
-            isSidebarHidden={isSidebarHidden}
-            onToggleSidebarHidden={handleToggleSidebarHidden}
-            isMinimized={effectiveDockMinimized}
-            onToggleMinimized={handleToggleDockMinimized}
-          />
+          <Suspense fallback={null}>
+            <AgentDock
+              activeAgentId={
+                activeTab === 'chat' && targetChatSessionId?.startsWith('agent_')
+                  ? targetChatSessionId.slice(6)
+                  : undefined
+              }
+              onSelectAgent={(agentId) => {
+                setTargetChatSessionId('agent_' + agentId);
+                navigate('chat');
+              }}
+              onAddAgent={() => navigate('agents')}
+              onHideDock={handleToggleAgentDock}
+              activeTab={activeTab}
+              onNavigate={navigate}
+              favoriteItems={dockFavoriteItems}
+              pendingApprovalsCount={pendingApprovalsCount}
+              isLaunchpadOpen={launchpadOpen}
+              onToggleLaunchpad={() => setLaunchpadOpen((prev) => !prev)}
+              isSidebarHidden={isSidebarHidden}
+              onToggleSidebarHidden={handleToggleSidebarHidden}
+              isMinimized={effectiveDockMinimized}
+              onToggleMinimized={handleToggleDockMinimized}
+            />
+          </Suspense>
         )}
 
         {/* Válvula de escape centralizada caso barra lateral e Dock estejam ocultos em tela sem cabeçalho */}
@@ -1419,8 +1431,12 @@ const DashboardApp: React.FC = () => {
         </Suspense>
       )}
 
-      <OfflineIndicator />
-      <ApprovalPromptHost />
+      <Suspense fallback={null}>
+        <OfflineIndicator />
+      </Suspense>
+      <Suspense fallback={null}>
+        <ApprovalPromptHost />
+      </Suspense>
       <ToastContainer />
     </div>
   );
