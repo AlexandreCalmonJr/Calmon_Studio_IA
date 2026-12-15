@@ -65,7 +65,10 @@
     "test:e2e:desktop": "playwright test --config config/playwright.electron.config.ts",
     "test:e2e:modules": "playwright test --config config/playwright.config.ts frontend-modules.spec.ts frontend-modules-flows.spec.ts",
     "test:e2e:report": "playwright show-report",
-    "refresh:agent-references": "tsx scripts/agent-blueprints/refresh-references.ts"
+    "refresh:agent-references": "tsx scripts/agent-blueprints/refresh-references.ts",
+    "axum:dev": "cargo run -p calmon-api --manifest-path src-rust/Cargo.toml",
+    "axum:test": "cargo test --manifest-path src-rust/Cargo.toml",
+    "contract:axum:system": "node scripts/contract/axum-system-update-check.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

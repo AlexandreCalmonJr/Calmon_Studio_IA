@@ -1,0 +1,38 @@
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+
+/// Erro de API no envelope do Express: `{ detail, error, code }`.
+#[derive(Debug)]
+pub struct ApiError {
+    pub status: StatusCode,
+    pub code: &'static str,
+    pub detail: String,
+}
+
+impl ApiError {
+    pub fn not_found(detail: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::NOT_FOUND,
+            code: "not_found",
+            detail: detail.into(),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let detail = self.detail;
+        let body = serde_json::json!({
+            "detail": &detail,
+            "error": &detail,
+            "code": self.code,
+        });
+        (self.status, Json(body)).into_response()
+    }
+}
+
+/// Fallback para rotas que ainda não foram migradas para o Axum.
+pub async fn not_found() -> ApiError {
+    ApiError::not_found("Rota não encontrada no backend Axum.")
+}

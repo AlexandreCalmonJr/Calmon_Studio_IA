@@ -1,0 +1,20 @@
+//! API Axum do Calmon Studio.
+//!
+//! Durante a Fase 4 o Express continua sendo a porta pública; este processo
+//! escuta apenas em loopback e recebe os domínios já migrados via proxy.
+
+pub mod error;
+pub mod routes;
+pub mod state;
+
+use axum::Router;
+
+use crate::state::AppState;
+
+/// Monta o roteador completo com o estado compartilhado.
+pub fn build_app(state: AppState) -> Router {
+    Router::new()
+        .merge(routes::system::router())
+        .fallback(error::not_found)
+        .with_state(state)
+}

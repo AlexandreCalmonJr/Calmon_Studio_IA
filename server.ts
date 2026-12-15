@@ -387,6 +387,28 @@ export async function startServer() {
     }
   });
 
+  // Fase 4: com CALMON_USE_AXUM=1 delega SOMENTE a rota já migrada ao Axum
+  // (loopback). Timeout curto e fallback transparente para o handler Express:
+  // qualquer erro/indisponibilidade mantém o contrato atual do cliente.
+  if (process.env.CALMON_USE_AXUM === '1') {
+    const axumBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    app.get('/api/v1/system/update-check', async (_req, res, next) => {
+      try {
+        const upstream = await fetch(`${axumBaseUrl}/api/v1/system/update-check`, {
+          signal: AbortSignal.timeout(2000),
+        });
+        if (!upstream.ok) throw new Error(`axum_http_${upstream.status}`);
+        res.json(await upstream.json());
+      } catch (err) {
+        console.warn(
+          '[axum-proxy] GET /api/v1/system/update-check indisponível no Axum; usando Express:',
+          err instanceof Error ? err.message : err
+        );
+        next();
+      }
+    });
+  }
+
   app.use(
     '/api/v1',
     buildApiRouter({

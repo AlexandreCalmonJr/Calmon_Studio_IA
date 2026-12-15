@@ -69,3 +69,19 @@ Passos por domínio:
 | Duas implementações ativas | Domínio migrado some do Express após o gate |
 | Concorrência de escrita SQLite | Rust só lê até a Fase 5 |
 | Latência do proxy interno | Medir com o harness; comparar p95 |
+
+## Progresso
+
+### 2026-12-15 — primeira fatia: `GET /api/v1/system/update-check`
+
+- **Rota migrada:** `GET /api/v1/system/update-check` (antes em `server/routes/systemRouter.ts`) para o workspace `src-rust/`:
+  - `calmon-api`: Axum (rotas em `routes/system.rs`, `state.rs`, `error.rs`) escutando em `127.0.0.1:${CALMON_AXUM_PORT:-4310}`.
+  - `calmon-contracts`: DTO serde `UpdateCheckResponse` (mesma ordem de campos do `res.json` do Express).
+- **Proxy:** em `server.ts`, somente com `CALMON_USE_AXUM=1`, o Express delega essa única rota ao Axum com timeout de 2 s. Em erro/timeout ele loga `[axum-proxy]` e cai no handler Express (comportamento sem a variável é idêntico ao anterior).
+- **Como rodar:**
+  - `npm run axum:dev` (sobe o Axum; use `CALMON_AXUM_PORT` para outra porta).
+  - `npm run axum:test` (`cargo test` do workspace: handler via `tower::ServiceExt::oneshot`, status, content-type e JSON).
+  - `npm run contract:axum:system` (sobe Express + Axum em portas livres, compara status + JSON sem normalização; imprime `PASS`/`FAIL` e encerra ambos).
+  - Proxy local: `CALMON_USE_AXUM=1 CALMON_AXUM_PORT=4310 npm run dev` com o Axum já rodando.
+- **Resultado:** `cargo test` verde (3 testes), `npm run typecheck` verde e contrato Express × Axum `PASS` (`{"current_version":"4.1.7-contract",...}`). Proxy e fallback validados manualmente (Axum no ar → resposta do Axum; Axum morto → resposta do Express com log).
+- **Critério para a próxima rota:** só migrar quando (1) o contrato Express × Axum estiver verde para sucesso e erro, (2) o proxy tiver fallback comprovado, (3) nenhuma regra de negócio estiver duplicada e (4) o frontend funcionar sem reescrita. Próxima candidata: o restante do domínio `system` sem banco (health/versão) ou `sync`.
