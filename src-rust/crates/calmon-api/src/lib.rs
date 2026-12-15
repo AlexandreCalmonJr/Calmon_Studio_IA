@@ -3,6 +3,7 @@
 //! Durante a Fase 4 o Express continua sendo a porta pública; este processo
 //! escuta apenas em loopback e recebe os domínios já migrados via proxy.
 
+pub mod auth;
 pub mod error;
 pub mod routes;
 pub mod state;

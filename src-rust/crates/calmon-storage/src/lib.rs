@@ -1,0 +1,196 @@
+//! Acesso somente leitura ao SQLite compartilhado do Calmon Studio.
+//!
+//! Regra de ouro da Fase 4: o Node continua sendo o único escritor do banco.
+//! Este crate existe para que o lado Rust não tenha nem a possibilidade de
+//! emitir DDL/DML: a conexão é aberta em modo READ-ONLY e toda query passa por
+//! [`validate_read_query`] antes de chegar ao SQLite.
+
+mod error;
+mod path;
+mod query;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use sqlx::query::Query;
+use sqlx::sqlite::{SqliteArguments, SqliteConnectOptions, SqlitePoolOptions, SqliteRow};
+use sqlx::{Sqlite, SqlitePool};
+
+pub use error::StorageError;
+pub use path::{database_path_from_env, resolve_db_path};
+pub use query::{validate_read_query, Param};
+
+/// Pool SQLite aberto em modo somente leitura com validação de `SELECT`.
+#[derive(Debug, Clone)]
+pub struct ReadOnlyDb {
+    pool: SqlitePool,
+    path: PathBuf,
+}
+
+impl ReadOnlyDb {
+    /// Abre `path` em modo READ-ONLY com `busy_timeout` de 5 s.
+    ///
+    /// O arquivo precisa existir: caminho ausente vira
+    /// [`StorageError::DatabaseMissing`], nunca panic.
+    pub async fn connect(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let path = path.as_ref().to_path_buf();
+        path::ensure_database_file(&path)?;
+
+        let options = SqliteConnectOptions::new()
+            .filename(&path)
+            .read_only(true)
+            // Defesa extra: mesmo que a abertura read-only mude no futuro, a
+            // conexão recusa qualquer escrita.
+            .pragma("query_only", "true")
+            .busy_timeout(Duration::from_millis(5_000));
+
+        // O journal WAL já é configurado pelo Node; abrir em read-only não
+        // altera o journal_mode do banco.
+        let pool = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(options)
+            .await?;
+
+        Ok(Self { pool, path })
+    }
+
+    /// Resolve o caminho por `CALMON_SQLITE_PATH`/`SQLITE_DATA_DIR` e abre.
+    pub async fn connect_from_env() -> Result<Self, StorageError> {
+        Self::connect(database_path_from_env()).await
+    }
+
+    /// Caminho do banco aberto.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Executa um `SELECT` validado e devolve todas as linhas.
+    pub async fn fetch_all<'q>(
+        &self,
+        sql: &'q str,
+        params: &'q [Param],
+    ) -> Result<Vec<SqliteRow>, StorageError> {
+        validate_read_query(sql)?;
+        bind(sqlx::query(sql), params)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(StorageError::from)
+    }
+
+    /// Executa um `SELECT` validado e devolve no máximo uma linha.
+    pub async fn fetch_optional<'q>(
+        &self,
+        sql: &'q str,
+        params: &'q [Param],
+    ) -> Result<Option<SqliteRow>, StorageError> {
+        validate_read_query(sql)?;
+        bind(sqlx::query(sql), params)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(StorageError::from)
+    }
+}
+
+fn bind<'q>(
+    mut query: Query<'q, Sqlite, SqliteArguments<'q>>,
+    params: &'q [Param],
+) -> Query<'q, Sqlite, SqliteArguments<'q>> {
+    for param in params {
+        query = match param {
+            Param::Text(value) => query.bind(value),
+            Param::Int(value) => query.bind(*value),
+            Param::Null => query.bind(Option::<String>::None),
+        };
+    }
+    query
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ReadOnlyDb, StorageError};
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use sqlx::Row;
+
+    async fn seeded_database(dir: &std::path::Path) -> std::path::PathBuf {
+        let path = dir.join("brain.db");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE notas (id INTEGER PRIMARY KEY, texto TEXT NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO notas (texto) VALUES ('linha-1')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        path
+    }
+
+    #[tokio::test]
+    async fn le_select_em_modo_somente_leitura() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = seeded_database(dir.path()).await;
+        let db = ReadOnlyDb::connect(&path).await.unwrap();
+
+        let rows = db
+            .fetch_all("SELECT id, texto FROM notas ORDER BY id", &[])
+            .await
+            .unwrap();
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].get::<String, _>("texto"), "linha-1");
+    }
+
+    #[tokio::test]
+    async fn arquivo_ausente_retorna_erro_claro_sem_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = ReadOnlyDb::connect(dir.path().join("nao-existe.db"))
+            .await
+            .unwrap_err();
+
+        assert!(matches!(err, StorageError::DatabaseMissing(_)));
+        assert!(err.to_string().contains("não encontrado"));
+    }
+
+    #[tokio::test]
+    async fn conexao_recusa_escrita_mesmo_sem_validacao_de_sql() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = seeded_database(dir.path()).await;
+        let db = ReadOnlyDb::connect(&path).await.unwrap();
+
+        // Acesso ao pool privado: prova que o READ-ONLY vale na camada SQLite,
+        // independentemente da validação de SQL.
+        let result = sqlx::query("INSERT INTO notas (texto) VALUES ('proibido')")
+            .execute(&db.pool)
+            .await;
+
+        assert!(result.is_err(), "conexão read-only aceitou um INSERT");
+        let rows = db
+            .fetch_all("SELECT COUNT(*) AS total FROM notas", &[])
+            .await
+            .unwrap();
+        assert_eq!(rows[0].get::<i64, _>("total"), 1);
+    }
+
+    #[tokio::test]
+    async fn api_rejeita_escrita_antes_de_chegar_ao_sqlite() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = seeded_database(dir.path()).await;
+        let db = ReadOnlyDb::connect(&path).await.unwrap();
+
+        let result = db.fetch_all("DELETE FROM notas", &[]).await;
+
+        assert!(matches!(
+            result,
+            Err(StorageError::WriteQueryRejected { .. })
+        ));
+    }
+}

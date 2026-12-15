@@ -117,3 +117,16 @@ Passos por domínio:
 - **Contrato:** `npm run contract:axum:intelligence` (`scripts/contract/axum-intelligence-deferred.mjs`) sobe Axum + 2 Express (proxy off/on, diretórios SQLite separados, portas livres) e valida, para as 3 rotas: Express 401 idêntico com proxy off/on (`{detail, code:"unauthorized"}`), Axum 404 (não exposta), nenhum aviso `[axum-proxy]` e limpeza dos processos no `finally`.
 - **Resultado:** `cargo test` verde (10 testes: 7 da API + 3 de contratos), `npm run typecheck` verde e `contract:axum:intelligence` PASS (`Express 401 · Axum 404` nas 3 rotas).
 - **Pendências:** migrar `intelligence` só quando houver (1) validação de sessão compartilhada (ou proxy repassando credenciais) e (2) contrato de leitura do estado na Fase 5; até lá o domínio permanece no Express.
+
+### 2026-12-15 — infraestrutura de auth compartilhada + leitura SQLite (sem migrar rotas)
+
+- **Novo crate `calmon-storage`** (`src-rust/crates/calmon-storage`):
+  - pool SQLx SQLite **READ-ONLY** (`read_only(true)`, `query_only`, `busy_timeout` 5 s); WAL continua configurado só pelo Node;
+  - caminho: `CALMON_SQLITE_PATH` → `SQLITE_DATA_DIR/brain.db` → `./.calmon-brain/brain.db` (com expansão de `~`);
+  - arquivo ausente retorna erro claro (`DatabaseMissing`), nunca panic;
+  - API de consulta (`fetch_all`/`fetch_optional`) só aceita `SELECT`: `validate_read_query` rejeita `INSERT`/`UPDATE`/`DELETE`/`PRAGMA`/`ATTACH`/DDL e instruções empilhadas **antes** de chegar ao SQLite. A conexão read-only é a segunda barreira.
+- **Auth no `calmon-api`** (`auth.rs`): middleware `require_session` aceita `X-calmon-Session`, `Authorization: Bearer` ou cookie `calmon_session` (mesma precedência do Express), valida `auth_sessions.expires_at` (ms) no futuro e `auth_users.is_active = 1`, e injeta `SessionUser { session_id, username, role }` nas extensões. Ausente/inválida/expirada → **401** no envelope `{detail,error,code}` (`unauthorized`); banco indisponível → 503.
+- **RBAC:** `Role` (`admin`/`developer`/`auditor`), `require_role` e `role_guard` (adaptador para `middleware::from_fn`); papel insuficiente → **403** (`forbidden`).
+- **Sem migração de rota:** nenhum domínio passou a usar auth nesta fatia; `intelligence` continua adiado.
+- **Testes:** `cargo test` verde (29: 14 da API + 3 de contratos + 12 de storage), incluindo banco temporário com schema mínimo de `auth_users`/`auth_sessions`, sessão válida/expirada/usuário inativo, header/Bearer/cookie, precedência da credencial explícita, 401/403 e rejeição de escrita. `npm run typecheck` verde.
+- **Pendências:** repassar credenciais pelo proxy e definir a fonte de estado para migrar `intelligence`; CSRF/origin guard e `must_change_password` ainda não portados.

@@ -1,4 +1,7 @@
+use std::sync::Arc;
+
 use calmon_api::{build_app, state::AppState};
+use calmon_storage::ReadOnlyDb;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -11,9 +14,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|value| value.parse().ok())
         .unwrap_or(4310);
 
+    let mut state = AppState::from_env();
+    match ReadOnlyDb::connect_from_env().await {
+        Ok(storage) => {
+            tracing::info!(
+                path = %storage.path().display(),
+                "SQLite aberto em modo somente leitura"
+            );
+            state = state.with_storage(Arc::new(storage));
+        }
+        Err(err) => {
+            // O processo continua de pé: rotas que exigem sessão responderão
+            // 503 até o banco existir.
+            tracing::warn!(error = %err, "SQLite indisponível para autenticação");
+        }
+    }
+
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     tracing::info!(port, "calmon-api (Axum) ouvindo em 127.0.0.1");
 
-    axum::serve(listener, build_app(AppState::from_env())).await?;
+    axum::serve(listener, build_app(state)).await?;
     Ok(())
 }
