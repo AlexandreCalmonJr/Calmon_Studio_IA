@@ -10,6 +10,7 @@
 //! epoch, heartbeat) e nunca abre o banco para escrita. O runtime do
 //! `calmon-api` continua read-only.
 
+mod agents;
 mod error;
 mod knowledge;
 mod maestro;
@@ -36,6 +37,14 @@ use sqlx::query::Query;
 use sqlx::sqlite::{SqliteArguments, SqliteConnectOptions, SqlitePoolOptions, SqliteRow};
 use sqlx::{Sqlite, SqlitePool};
 
+pub use agents::{
+    agent_memory_key, infer_external_provider_from_model, is_gemini_model_id,
+    is_valid_agent_role_slug, normalize_agent_role_slug, normalize_owner_user_id,
+    normalize_persisted_agent_memory_entries, normalize_reference_path, split_agent_memory_key,
+    AgentReference, AgentsRepository, AGENT_MEMORIES_NAMESPACE, AGENT_MEMORY_KEY_SEPARATOR,
+    AGENT_ROUTES_NAMESPACE, AGENT_VERSIONS_NAMESPACE, AGENT_HISTORY_LIMIT,
+    LEGACY_OWNER_USER_ID, MAX_REFERENCES_PER_AGENT, MAX_REFERENCE_BYTES,
+};
 pub use error::StorageError;
 pub use path::{database_path_from_env, resolve_db_path};
 pub use query::{validate_read_query, Param};

@@ -29,6 +29,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::sync::router(state.clone()))
         .merge(routes::studios::router(state.clone()))
         .merge(routes::studio_extensions::router(state.clone()))
+        .merge(routes::agents::router(state.clone()))
         .fallback(error::not_found)
         .with_state(state)
 }

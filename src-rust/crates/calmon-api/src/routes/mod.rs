@@ -1,4 +1,5 @@
 pub mod intelligence;
+pub mod agents;
 pub mod knowledge;
 pub mod maestro;
 pub mod media;

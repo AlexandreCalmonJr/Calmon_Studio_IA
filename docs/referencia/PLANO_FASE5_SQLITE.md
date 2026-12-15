@@ -1667,3 +1667,65 @@ por operação).
   proxy omite e o Express atende (503 do Axum).
 - As 6 adiadas exigem dono de ZIP/binário, memória de apps e SSE/IA no Axum; G10 e o
   monitoramento de 72 h com a flag ligada seguem abertos.
+
+## Lote N da Fase 4: escritas do domínio `agents` sob flag
+
+### Escopo
+
+Cinco escritas do `agentsRouter` passaram ao Axum com `CALMON_RUST_WRITES=agents`:
+`POST/DELETE /agents/:role/memories(/:memoryId)`, `PUT/DELETE /agent-routes/:role` e
+`POST /agents/apply-model-recommendations`. Todas persistem um único namespace de
+`app_state_snapshots` (`agent_memories`, `agent_routes` ou `agents_list`), o que as torna
+seguras sob o protocolo do ADR-008. As demais escritas do domínio (CRUD do catálogo,
+pacote/núcleo, referências e import/export) continuam no Node: elas mutam três ou mais
+namespaces, gravam arquivos do workspace e `audit_logs`, ou dependem de IA/SSE/ZIP.
+
+### Protocolo por operação
+
+`DomainWriter::with_lease` (um `WriterCoordinator` por processo): lease (≤5 s) →
+`WriteGuard::check` (epoch) → `AgentsRepository::writable` → `BEGIN IMMEDIATE` → leitura do
+namespace, mutação e UPSERT → fecha a conexão → libera o lease. Lease ocupado → 503
+`writer_busy`; epoch antigo → 409 `stale_epoch`; falha do coordenador → 503
+`writer_lease_error`; SQLite → 500. O proxy do Express não tem fallback duplo para essas
+rotas: com o Axum morto a resposta é 503 `writer_unavailable`.
+
+### Contratos
+
+- `scripts/contract/axum-agents.mjs` (`npm run contract:axum:agents`): 32 rotas. 8 leituras
+  migradas comparadas Express off × on × Axum (normalizando só timestamps ISO e ids
+  `mem_<ms>`), 401 nas 8, 400 do path guard, 404 de agente/referência, headers internos
+  inválido (400) e ausente (503), 4 leituras adiadas (Express 200 off/on, Axum 404), ZIP de
+  export (status), 14 rotas adiadas de escrita/IA (401 off/on, Axum 404/405) e as 5
+  escritas com a flag desligada (Express atende, Axum 404/405) + 403 do guard CSRF.
+- `scripts/contract/sqlite-agents-equivalence.mjs` (`npm run contract:sqlite:agents`):
+  4 cenários em cópias do banco comparando `listAgentReferences`, `getAgentReference` e
+  `listAgentHistoryMessages` do Node com o example Rust read-only (resultados e ordem de
+  chaves idênticos, `quick_check` ok).
+- `scripts/contract/rust-writes-agents.mjs` (`npm run contract:rust-writes:agents`):
+  5 escritas via Axum confirmadas por leitura Express (memória recarregada), segundo
+  escritor recusado pelo lease (503 `writer_busy`) e retry 201, Axum morto → 503
+  `writer_unavailable` sem fallback, flag desligada → Node 201 e Axum 404/405,
+  `quick_check` final ok.
+
+### Resultados
+
+- `cargo test --workspace`: verde (319: 178 da API + 22 de contratos + 119 de storage).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:agents`, `contract:sqlite:agents` e `contract:rust-writes:agents`: PASS.
+- Regressão com a flag desligada: `contract:axum:skills` e `contract:axum:sync` PASS.
+
+### Rollback
+
+Remover `agents` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum: o
+Express volta a atender as 5 escritas e o Axum deixa de registrá-las. Nenhum dado precisa de
+reconciliação (mesmos namespaces, mesmas transações, lease liberado por operação).
+
+### Riscos e pendências
+
+- Estado acima do teto do header interno é omitido (nunca truncado): o Axum responde 503 e
+  o Express atende. `agent_memories`/`agent_versions` grandes dependem desse fallback.
+- O CRUD do catálogo continua escrevendo os mesmos namespaces pelo Node fora do lease
+  quando a flag está ligada (ex.: `PUT /agents/:role/config` também grava `agents_list`).
+  WAL + `busy_timeout` serializam, mas não há coordenação lógica: uma atualização
+  concorrente pode perder escrita. Declarado; produto single-user (ADR-015).
+- G10 (remoção do caminho Node) e 72 h de monitoramento com a flag ligada seguem abertos.

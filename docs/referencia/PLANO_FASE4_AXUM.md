@@ -510,3 +510,50 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (304: 169 da API + 22 de contratos + 113 de storage), os 3 contratos novos PASS (equivalência 7 cenários/69 operações; contrato 28 rotas; escrita 15 rotas confirmadas, lease recusado, Axum morto sem fallback, flag desligada) e, com a flag desligada, `contract:axum:studios`, `contract:axum:skills` e `contract:rust-writes:skills` PASS. `npm.cmd run typecheck` falha só por um erro pré-existente do worktree do usuário em `src/features/chat/ChatInput.tsx` (fora do escopo), sem erros em `server.ts`.
 - **Rollback:** remover `studio-extensions` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 15 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmo schema, mesmas transações, lease liberado por operação).
 - **Pendências:** G10 e 72 h de monitoramento; `documents`/`upload`/`inline-edit`/`provider-diagnostics` exigem contrato próprio de IA/binário/probes; o seed de prompts segue como escrita do Express no primeiro `GET`.
+
+### 2026-12-15 — Lote N: domínio `agents` (32 rotas: 8 leituras, 5 escritas sob flag, 19 adiadas)
+
+- **Rotas** (`server/routes/agentsRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
+  | # | Rota | Estado / banco | Corpo/resposta | Situação |
+  |---|---|---|---|---|
+  | 1 | `GET /agents` | `agents_list` + provisão de pacotes + semeadura | array | adiada (provisão/semeadura escrevem) |
+  | 2 | `GET /agents/cores` | `agent_cores` + provisão + semeadura | `{cores}` | adiada (idem) |
+  | 3 | `GET /agents/:role/core` | `agent_cores` (semeia se ausente) | `{core,readiness}` | adiada (escrita incidental) |
+  | 4 | `PUT /agents/:role/core` | `agent_cores` + `agent_routes` + `agents_list` + disco | `{core,readiness}` | adiada (multi-namespace + disco) |
+  | 5 | `POST /agents` | `agents_list` + `skills_list` + `agent_versions` | agente; 201/400 | adiada (multi-namespace) |
+  | 6 | `GET /agents/:role` | `agents_list` | agente; 404 | **migrada** (header interno) |
+  | 7 | `PUT /agents/:role/config` | `agents_list` + versões + rotas + core | agente; 404 | adiada (multi-namespace) |
+  | 8 | `PUT /agents/:role/skills` | `agents_list` + `skills_list` + versões | `{agent,attached_skill_ids}` | adiada (multi-namespace) |
+  | 9 | `DELETE /agents/:role` | `agents_list` + versões + `skills_list` | `{deleted,role,name}`; 400/404 | adiada (multi-namespace) |
+  | 10 | `GET /agents/:role/versions` | `agent_versions` | array | **migrada** (header interno) |
+  | 11 | `POST /agents/:role/rollback` | `agents_list` + versões | agente; 404 | adiada (multi-namespace) |
+  | 12 | `GET /agent-routes` | `agent_routes` (por dono) | `{routes}` | **migrada** (header interno) |
+  | 13 | `PUT /agent-routes/:role` | `agent_routes` (por dono) | rota | **migrada sob flag** |
+  | 14 | `DELETE /agent-routes/:role` | `agent_routes` (por dono) | `{deleted:true}` | **migrada sob flag** |
+  | 15 | `GET /agents/:role/memories` | `agent_memories` (por dono) | array | **migrada** (header interno) |
+  | 16 | `POST /agents/:role/memories` | `agent_memories` (por dono) | memória; 201 | **migrada sob flag** |
+  | 17 | `DELETE /agents/:role/memories/:memoryId` | `agent_memories` (por dono) | `{deleted:true}` | **migrada sob flag** |
+  | 18 | `GET /agents/:role/package` | núcleo + referências + blueprint (semeia) | pacote | adiada (semeadura/blueprint) |
+  | 19 | `PUT /agents/:role/package` | núcleo + referências + disco | pacote; 400/413/422 | adiada (disco + blueprint + cota) |
+  | 20 | `POST /agents/:role/package/restore` | idem 19 | pacote; 400/409 | adiada (idem) |
+  | 21 | `GET /agents/:role/references` | `agent_references` | `{agent_role,total,references}`; 400 | **migrada** (SQLite read-only) |
+  | 22 | `GET /agents/:role/references/:referencePath` | `agent_references` | resumo + conteúdo; 400/404 | **migrada** (SQLite read-only) |
+  | 23 | `PUT /agents/:role/references/:referencePath` | `agent_references` + arquivos + auditoria | resumo; 200/201/400/409/413/422 | adiada (disco + auditoria) |
+  | 24 | `DELETE /agents/:role/references/:referencePath` | idem 23 | `{deleted,path}`; 404 | adiada (idem) |
+  | 25 | `GET /agents/:role/package/export` | núcleo + referências → ZIP | binário | adiada (binário) |
+  | 26 | `POST /agents/:role/package/import` | ZIP + núcleo + referências | pacote; 201/400/413/422 | adiada (binário) |
+  | 27 | `POST /agents/:role/playground` | IA + histórico | resposta | adiada (IA) |
+  | 28 | `POST /agents/:role/task` | IA + histórico + `app_tasks` | tarefa | adiada (IA) |
+  | 29 | `POST /agents/:role/stream` | IA + SSE + histórico | SSE | adiada (IA/streaming) |
+  | 30 | `POST /agents/apply-model-recommendations` | `agents_list` | `{updated_count}` | **migrada sob flag** |
+  | 31 | `GET /agents/:role/history?session_id=` | `agent_conversation_history` (por dono) | `{agent_role,session_id,messages}` | **migrada** (SQLite read-only) |
+  | 32 | `GET /tools` | constante `capabilityManifest()` | array | **migrada** (estática) |
+- **Escopo por dono:** o catálogo de agentes é compartilhado; memórias, histórico e rotas pertencem ao dono da sessão (`normalizeOwnerUserId(session.username)`), como em `agentOwnerScope.ts` (defesa em profundidade, ADR-015). Entradas legadas só de papel continuam indo para o admin local de forma idempotente.
+- **src-rust:** `routes/agents.rs` monta as 8 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha) e as 5 escritas só com `CALMON_RUST_WRITES` contendo `agents`. `calmon-storage/src/agents.rs` porta `normalizeOwnerUserId`, a chave composta `owner\0role`, a normalização de legado, `normalizeAgentRoleSlug`/`isValidAgentRoleSlug`, o path guard `references/<slug>.md`, `inferExternalProviderFromModel`/`isGeminiModelId`, as consultas de referências e histórico e as escrituras de snapshot (`agent_memories`, `agent_routes`, `agents_list`) em `BEGIN IMMEDIATE`.
+- **Estado via headers internos:** `X-Calmon-Agents-List` (32.768 B), `X-Calmon-Agent-Versions` (12.288 B), `X-Calmon-Agent-Routes` (8.192 B), `X-Calmon-Agent-Memories` (32.768 B) e `X-Calmon-Hybrid-Config` (2.048 B, só no PUT de rota). Ausente → 503; inválido/acima do teto → 400; estado grande é omitido (nunca truncado) e o Express atende.
+- **`GET /tools`:** o manifesto de capacidades é gerado do Node para `agents_tools.json` (`npm run gen:agents-tools`) e validado byte a byte pelo contrato.
+- **Escritas sob flag:** lease (≤5 s) → epoch → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera; lease ocupado → **503 `writer_busy`**, epoch antigo → **409 `stale_epoch`**, falha do coordenador → **503 `writer_lease_error`**, SQLite → 500. O proxy não tem fallback; após 2xx recarrega `agents_list`, `agent_routes` e `agent_memories` (normalizadas) do snapshot. No boot com a flag, o Node semeia uma vez os três namespaces ausentes.
+- **Como rodar:** `npm run contract:axum:agents`, `npm run contract:sqlite:agents` e `npm run contract:rust-writes:agents`.
+- **Resultado:** `cargo test --workspace` verde (319: 178 da API + 22 de contratos + 119 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS e, com a flag desligada, `contract:axum:skills`/`contract:axum:sync` PASS.
+- **Rollback:** remover `agents` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 5 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmos namespaces, mesmas transações, lease liberado por operação).
+- **Pendências:** G10 e 72 h de monitoramento; as 19 adiadas exigem dono de IA/SSE, ZIP/binário, blueprint/semeadura e arquivos de workspace no Axum; o CRUD do catálogo mexe em três namespaces + memória viva e só migra com contrato próprio (Fase 5).

@@ -55,6 +55,7 @@ import {
   SessionRecord,
 } from './server/state/serverState.ts';
 import { SESSION_TTL_MS } from './server/state/authSessionManager.ts';
+import { normalizePersistedAgentMemoryEntries } from './server/agents/agentOwnerScope.ts';
 import { recordRouteMetric, setRealtimeClientValidator } from './server/state/telemetryLogger.ts';
 import {
   createAuthRouter,
@@ -94,7 +95,7 @@ import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -279,6 +280,28 @@ export function buildApiRouter(options?: {
       }
       if (localBrainStore.loadStateNamespace('approvals') == null) {
         localBrainStore.saveStateNamespace('approvals', serverState.approvals);
+      }
+    } catch {
+      // Best-effort: a primeira escrita Rust responde erro claro se faltar.
+    }
+  }
+
+  // Agents: as escritas migradas (memórias, rotas de modelo e
+  // apply-model-recommendations) operam sobre namespaces que o Axum não tem
+  // como semear a partir da memória do Node. Só grava o que ainda não existe.
+  if (rustWriteDomains.has('agents')) {
+    try {
+      if (localBrainStore.loadStateNamespace('agents_list') == null) {
+        localBrainStore.saveStateNamespace('agents_list', serverState.agentsList);
+      }
+      if (localBrainStore.loadStateNamespace('agent_routes') == null) {
+        localBrainStore.saveStateNamespace('agent_routes', serverState.agentRoutes);
+      }
+      if (localBrainStore.loadStateNamespace('agent_memories') == null) {
+        localBrainStore.saveStateNamespace(
+          'agent_memories',
+          Array.from(serverState.agentMemories.entries())
+        );
       }
     } catch {
       // Best-effort: a primeira escrita Rust responde erro claro se faltar.
@@ -918,6 +941,88 @@ export async function startServer() {
     app.get(
       '/api/v1/sync/delta',
       proxyStateRoute('/api/v1/sync/delta', syncStateHeaders, true)
+    );
+
+    // --- Domínio agents (Lote N): 8 leituras migradas ---
+    // Estado em memória do Node via headers internos (tetos idênticos aos do
+    // Axum). Acima do teto o header é OMITIDO (nunca truncado): o Axum responde
+    // 503 e o fallback Express preserva o contrato externo.
+    const MAX_AGENTS_STATE_HEADER_BYTES = 32_768;
+    const MAX_AGENT_VERSIONS_HEADER_BYTES = 12_288;
+    const MAX_AGENT_ROUTES_HEADER_BYTES = 8_192;
+    const MAX_AGENT_MEMORIES_HEADER_BYTES = 32_768;
+
+    const agentsStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const agents = boundedHeaderSafeJsonOrNull(
+        serverState.agentsList,
+        MAX_AGENTS_STATE_HEADER_BYTES
+      );
+      if (agents) headers['X-Calmon-Agents-List'] = agents;
+      const versions = boundedHeaderSafeJsonOrNull(
+        Array.from(serverState.agentVersions.entries()),
+        MAX_AGENT_VERSIONS_HEADER_BYTES
+      );
+      if (versions) headers['X-Calmon-Agent-Versions'] = versions;
+      const routes = boundedHeaderSafeJsonOrNull(
+        serverState.agentRoutes,
+        MAX_AGENT_ROUTES_HEADER_BYTES
+      );
+      if (routes) headers['X-Calmon-Agent-Routes'] = routes;
+      const memories = boundedHeaderSafeJsonOrNull(
+        Array.from(serverState.agentMemories.entries()),
+        MAX_AGENT_MEMORIES_HEADER_BYTES
+      );
+      if (memories) headers['X-Calmon-Agent-Memories'] = memories;
+      return headers;
+    };
+
+    const proxyAgentsRead = async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ) => {
+      try {
+        const upstream = await fetch(`${axumBaseUrl}${req.originalUrl}`, {
+          method: 'GET',
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...agentsStateHeaders(),
+          },
+          signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+        });
+        if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+        const body = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(body);
+      } catch (err) {
+        console.warn(
+          `[axum-proxy] GET ${req.path} indisponível no Axum; usando Express:`,
+          err instanceof Error ? err.message : err
+        );
+        next();
+      }
+    };
+
+    app.get('/api/v1/agents/:role/versions', proxyAgentsRead);
+    app.get('/api/v1/agent-routes', proxyAgentsRead);
+    app.get('/api/v1/agents/:role/memories', proxyAgentsRead);
+    app.get('/api/v1/agents/:role/references/:referencePath', proxyAgentsRead);
+    app.get('/api/v1/agents/:role/references', proxyAgentsRead);
+    app.get('/api/v1/agents/:role/history', proxyAgentsRead);
+    app.get('/api/v1/tools', proxyAgentsRead);
+    // `GET /agents/cores` é adiada e seria capturada por `:role`: deixa o
+    // Express atendê-la.
+    app.get('/api/v1/agents/:role', (req, res, next) =>
+      req.params.role === 'cores' ? next() : proxyAgentsRead(req, res, next)
     );
 
     // --- Domínio workflows (Lote D): 2 leituras migradas ---
@@ -2053,6 +2158,95 @@ export async function startServer() {
     app.put('/api/v1/usage/quotas', proxyStudioExtensionsWrite);
     app.post('/api/v1/studios/preferences/visit', proxyStudioExtensionsWrite);
     app.post('/api/v1/studios/preferences/favorite', proxyStudioExtensionsWrite);
+  }
+
+  // Fase 5 (Lote N): CALMON_RUST_WRITES contendo `agents` delega ao Axum as 5
+  // escritas migradas do domínio, SEM fallback para o Express. As rotas de IA,
+  // streaming, ZIP, pacote/núcleo e CRUD do catálogo seguem no Express.
+  if (rustWriteDomains.has('agents')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    // Depois de 2xx, a memória do Express é recarregada dos namespaces que o
+    // Axum acabou de gravar (as leituras seguintes continuam coerentes).
+    const refreshAgentsMemory = () => {
+      if (!localStore) return;
+      try {
+        const agents = localStore.loadStateNamespace<unknown>('agents_list');
+        if (Array.isArray(agents)) {
+          serverState.agentsList = agents as typeof serverState.agentsList;
+        }
+        const routes = localStore.loadStateNamespace<unknown>('agent_routes');
+        if (Array.isArray(routes)) {
+          serverState.agentRoutes = routes as typeof serverState.agentRoutes;
+        }
+        const memories = localStore.loadStateNamespace<unknown>('agent_memories');
+        if (Array.isArray(memories)) {
+          serverState.agentMemories.clear();
+          for (const [key, value] of normalizePersistedAgentMemoryEntries(memories)) {
+            serverState.agentMemories.set(key, value as Array<Record<string, unknown>>);
+          }
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    const proxyAgentsWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      // Estado do Node só exigido pelo PUT de rota de modelo (modelo padrão).
+      let hybridHeader: string | null = null;
+      if (req.method === 'PUT' && /\/agent-routes\//.test(req.path)) {
+        const raw = JSON.stringify(serverState.hybridConfig).replace(
+          /[\u007f-\uffff]/g,
+          (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
+        );
+        hybridHeader = Buffer.byteLength(raw, 'utf8') <= 2_048 ? raw : null;
+      }
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            // O modelo padrão da rota de modelo vem de hybridConfig.
+            ...(hybridHeader ? { 'X-Calmon-Hybrid-Config': hybridHeader } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) refreshAgentsMemory();
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de agents indisponível.',
+          error: 'Escritor Rust de agents indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    app.post('/api/v1/agents/:role/memories', proxyAgentsWrite);
+    app.delete('/api/v1/agents/:role/memories/:memoryId', proxyAgentsWrite);
+    app.put('/api/v1/agent-routes/:role', proxyAgentsWrite);
+    app.delete('/api/v1/agent-routes/:role', proxyAgentsWrite);
+    app.post('/api/v1/agents/apply-model-recommendations', proxyAgentsWrite);
   }
 
   app.use(

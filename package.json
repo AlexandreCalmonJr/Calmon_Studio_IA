@@ -104,7 +104,11 @@
     "contract:rust-writes:studios": "node scripts/contract/rust-writes-studios.mjs",
     "contract:axum:studio-extensions": "node scripts/contract/axum-studio-extensions.mjs",
     "contract:sqlite:studio-extensions": "tsx scripts/contract/sqlite-studio-extensions-equivalence.mjs",
-    "contract:rust-writes:studio-extensions": "node scripts/contract/rust-writes-studio-extensions.mjs"
+    "contract:rust-writes:studio-extensions": "node scripts/contract/rust-writes-studio-extensions.mjs",
+    "gen:agents-tools": "tsx scripts/contract/agents-tools.ts",
+    "contract:axum:agents": "node scripts/contract/axum-agents.mjs",
+    "contract:sqlite:agents": "tsx scripts/contract/sqlite-agents-equivalence.mjs",
+    "contract:rust-writes:agents": "node scripts/contract/rust-writes-agents.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
