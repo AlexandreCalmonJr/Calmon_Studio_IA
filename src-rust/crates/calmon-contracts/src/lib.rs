@@ -331,6 +331,61 @@ pub struct BrainSettingsResponse {
     pub auto_distill_enabled: bool,
 }
 
+/// Bloco `desktop_ai` de `GET /api/v1/sync/delta`.
+///
+/// Os booleanos vêm de `serverState.providerConnectivity` e o modelo padrão de
+/// `serverState.hybridConfig.default_model` (fallback `gemini-2.5-flash`),
+/// injetados pelo proxy em headers internos.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncDesktopAi {
+    pub ollama_connected: bool,
+    pub gemini_connected: bool,
+    pub default_model: String,
+}
+
+/// Bloco `counts` de `GET /api/v1/sync/delta` (tamanho de cada coleção).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncCounts {
+    pub agents: usize,
+    pub sessions: usize,
+    pub skills: usize,
+    pub media: usize,
+}
+
+/// Sessão de chat sincronizada (`GET /api/v1/sync/delta`).
+///
+/// `messages` é o branch ativo vindo do SQLite (`getChatSessionMessagesRelational`,
+/// 40 por sessão) ou, quando vazio, o fallback de `serverState.chatSessions`;
+/// fica como [`serde_json::Value`] porque o fallback carrega o objeto do Node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncSession {
+    pub session_id: String,
+    pub title: String,
+    pub first_prompt: String,
+    pub last_activity: String,
+    pub messages_count: i64,
+    pub messages: Vec<serde_json::Value>,
+}
+
+/// Resposta de `GET /api/v1/sync/delta` (server/routes/syncRouter.ts).
+///
+/// Ordem dos campos idêntica ao literal do Express. `agents`, `skills` e
+/// `media` são projeções das listas do Node (o Axum copia só os campos que o
+/// handler copia) e `paired_devices` é a contagem de dispositivos pareados.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncDeltaResponse {
+    pub sync_cursor: String,
+    pub owner_user_id: String,
+    pub desktop_ai: SyncDesktopAi,
+    pub counts: SyncCounts,
+    pub agents: Vec<serde_json::Value>,
+    pub sessions: Vec<SyncSession>,
+    pub skills: Vec<serde_json::Value>,
+    pub media: Vec<serde_json::Value>,
+    pub paired_devices: usize,
+    pub sqlite_ready: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -610,6 +665,50 @@ mod tests {
             })
             .unwrap(),
             r#"{"auto_distill_enabled":false}"#
+        );
+    }
+
+    #[test]
+    fn sync_delta_response_serializa_na_ordem_do_express() {
+        let response = super::SyncDeltaResponse {
+            sync_cursor: "2026-01-01T00:00:00.000Z".to_owned(),
+            owner_user_id: "admin".to_owned(),
+            desktop_ai: super::SyncDesktopAi {
+                ollama_connected: true,
+                gemini_connected: false,
+                default_model: "gemini-2.5-flash".to_owned(),
+            },
+            counts: super::SyncCounts {
+                agents: 1,
+                sessions: 1,
+                skills: 0,
+                media: 0,
+            },
+            agents: vec![serde_json::json!({"role":"calmon_master","name":"Maestro"})],
+            sessions: vec![super::SyncSession {
+                session_id: "sess_1".to_owned(),
+                title: "Conversa".to_owned(),
+                first_prompt: "Oi".to_owned(),
+                last_activity: "2026-01-01T00:00:00.000Z".to_owned(),
+                messages_count: 2,
+                messages: vec![serde_json::json!({"id":"m1","role":"user"})],
+            }],
+            skills: Vec::new(),
+            media: Vec::new(),
+            paired_devices: 0,
+            sqlite_ready: true,
+        };
+
+        assert_eq!(
+            serde_json::to_string(&response).unwrap(),
+            concat!(
+                r#"{"sync_cursor":"2026-01-01T00:00:00.000Z","owner_user_id":"admin","#,
+                r#""desktop_ai":{"ollama_connected":true,"gemini_connected":false,"default_model":"gemini-2.5-flash"},"#,
+                r#""counts":{"agents":1,"sessions":1,"skills":0,"media":0},"#,
+                r#""agents":[{"role":"calmon_master","name":"Maestro"}],"#,
+                r#""sessions":[{"session_id":"sess_1","title":"Conversa","first_prompt":"Oi","last_activity":"2026-01-01T00:00:00.000Z","messages_count":2,"messages":[{"id":"m1","role":"user"}]}],"#,
+                r#""skills":[],"media":[],"paired_devices":0,"sqlite_ready":true}"#,
+            )
         );
     }
 }

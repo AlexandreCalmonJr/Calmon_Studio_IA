@@ -19,6 +19,7 @@ mod path;
 mod query;
 mod recovery;
 mod skills;
+mod sync;
 #[cfg(any(test, feature = "test-writable"))]
 pub mod test_support;
 mod workflows;
@@ -73,6 +74,7 @@ pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
     SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
 };
+pub use sync::{SyncChatSession, SyncRepository};
 pub use workflows::{
     detect_deliverable_kind, js_len, js_slice, js_string, js_truthy, normalize_js_numbers,
     normalize_token, parse_workflow_prompt_to_graph, validate_cron_schedule, WorkflowError,

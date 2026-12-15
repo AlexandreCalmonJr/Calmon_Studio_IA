@@ -1351,5 +1351,77 @@ lease liberado por operação).
   documentado e coberto por payloads com strings/inteiros.
 - G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
 
+## Progresso do domínio `sync` (2026-12-15, Lote J)
+
+**Veredito:** leitura migrada, sem porta G9. As 2 rotas de
+`server/routes/syncRouter.ts`: `GET /sync/delta` foi para o Axum;
+`POST /sync/delta` continua no Express.
+
+### Fronteira declarada
+
+O POST só muta `serverState.chatSessions` em memória e emite eventos WebSocket
+(`sync_delta_applied`, `voice_calibration_synced`); ele não grava no SQLite.
+Não há escrita de banco para assumir sob lease, e mover o merge para o Axum
+deixaria a memória do Node desatualizada (segunda fonte da verdade) sem
+clientes WS no lado Rust. A rota permanece no Node até a Fase 5.
+
+### Operações migradas (`calmon-storage/src/sync.rs`)
+
+| Rota | Operação Rust |
+|---|---|
+| `GET /sync/delta` | `SyncRepository::list_chat_sessions_for_user` |
+| `GET /sync/delta` | `SyncRepository::get_chat_session_messages_relational` |
+| `GET /sync/delta` | `SyncRepository::now_iso` (cursor) |
+
+O repositório abre o banco em READ-ONLY (`SQLITE_OPEN_READ_ONLY` +
+`PRAGMA query_only`) e porta as duas consultas do `chatRepo.ts`: filtro por
+`chat_sessions.user_id`, `ORDER BY pinned DESC, updated_at DESC LIMIT 60`,
+contagem/última mensagem do branch ativo, preview cortado em 140 unidades
+UTF-16, mensagens `is_active_branch = 1` em ordem cronológica com limite 40 e
+os clamps de limite do JS.
+
+### Equivalência (`scripts/contract/sqlite-sync-equivalence.mjs`, npm `contract:sqlite:sync`)
+
+Banco temporário com o schema real (`SQLITE_SCHEMA_DDL`), sessões/mensagens
+semeadas pelo store Node, cópia para o lado Rust e as mesmas consultas nas duas
+implementações (example `sync-equivalence`, conexão READ-ONLY). Comparação de
+resultados (inclusive ordem das chaves) + `quick_check`. Normalização: nenhuma
+nos resultados; o corte de par substituto partido é a aproximação declarada e
+os cenários o evitam. 5 cenários: vazio; owner/ordenação/limite; mensagens do
+branch ativo com limites 40/2/0/negativo/1000; preview de 140 com acento e
+emoji; defaults e clamps. PASS.
+
+### Contrato (`scripts/contract/axum-sync.mjs`, npm `contract:axum:sync`)
+
+Express sem proxy × com proxy × Axum direto com 3 sessões semeadas: 200 nos 3
+backends (normalizando `sync_cursor` e `updated_at` de agentes/skills, gerados
+no boot de cada processo), `?since` nos 3, 401 nos 3, 400 de header inválido e
+503 de header ausente no Axum. POST (adiada): 401 e 200 idênticos off/on,
+Axum 405; o merge em memória aparece no fallback do GET seguinte via proxy.
+Nenhum aviso de fallback. PASS.
+
+### Resultados
+
+- `cargo test --workspace`: verde (273: 146 da API + 22 de contratos + 105 de
+  storage; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:sync` e `contract:sqlite:sync`: PASS.
+- Regressão: `contract:axum:skills` e `contract:axum:maestro` PASS.
+
+### Rollback
+
+`CALMON_USE_AXUM=0` (ou remover a variável) e reiniciar o Express: o GET volta
+ao handler Express e o Axum deixa de ser chamado. Não há flag/lease nem dado a
+reconciliar (somente leitura).
+
+### Riscos e pendências
+
+- O fallback de `chatSessions` depende de a memória do Node caber no teto de
+  8.192 B; acima disso o Axum responde 503 só quando precisaria dele e o
+  Express atende.
+- O corte UTF-16 do Rust descarta par substituto partido (o JS manteria o high
+  surrogate isolado); `?since` não-escalar é normalizado.
+- G10 e a migração do POST/da memória de `chatSessions` seguem abertos.
+
 
 

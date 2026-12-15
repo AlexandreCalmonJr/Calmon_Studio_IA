@@ -581,11 +581,19 @@ export async function startServer() {
 
     // Repassa a credencial e o estado atual; 4xx do Axum (ex.: 401) fazem parte
     // do contrato, então só 5xx/erro/timeout caem no handler Express.
+    // `forwardQuery` preserva a query string original (ex.: `since` do sync).
     const proxyStateRoute =
-      (route: string, stateHeaders: () => Record<string, string> = currentNodeStateHeaders) =>
+      (
+        route: string,
+        stateHeaders: () => Record<string, string> = currentNodeStateHeaders,
+        forwardQuery = false
+      ) =>
       async (req: Request, res: Response, next: NextFunction) => {
+        const queryIndex = req.originalUrl.indexOf('?');
+        const target =
+          forwardQuery && queryIndex >= 0 ? `${route}${req.originalUrl.slice(queryIndex)}` : route;
         try {
-          const upstream = await fetch(`${axumBaseUrl}${route}`, {
+          const upstream = await fetch(`${axumBaseUrl}${target}`, {
             headers: { ...sessionForwardHeaders(req), ...stateHeaders() },
             signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
           });
@@ -738,6 +746,79 @@ export async function startServer() {
         next();
       }
     });
+
+    // --- Domínio sync (Lote J): GET migrado ---
+    // Tetos do estado em memória do Node (idênticos aos do Axum). Acima do teto
+    // o header é OMITIDO (nunca truncado): o Axum responde 503 e cai no Express.
+    const MAX_SYNC_AGENTS_HEADER_BYTES = 32_768;
+    const MAX_SYNC_SKILLS_HEADER_BYTES = 12_288;
+    const MAX_SYNC_MEDIA_HEADER_BYTES = 12_288;
+    const MAX_PROVIDER_CONNECTIVITY_HEADER_BYTES = 2_048;
+    const MAX_HYBRID_CONFIG_HEADER_BYTES = 2_048;
+    const MAX_CHAT_SESSIONS_HEADER_BYTES = 8_192;
+
+    const syncStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {
+        'X-Calmon-Paired-Devices': String(serverState.pairedDevicesList.length),
+      };
+      const agents = boundedHeaderSafeJsonOrNull(
+        serverState.agentsList,
+        MAX_SYNC_AGENTS_HEADER_BYTES
+      );
+      if (agents) headers['X-Calmon-Agents-List'] = agents;
+      const skills = boundedHeaderSafeJsonOrNull(
+        serverState.skillsList,
+        MAX_SYNC_SKILLS_HEADER_BYTES
+      );
+      if (skills) headers['X-Calmon-Skills-List'] = skills;
+      // `serverState.mediaAssets || serverState.generatedImages || []`.
+      const rawMedia = ((serverState as unknown as Record<string, unknown>).mediaAssets ||
+        (serverState as unknown as Record<string, unknown>).generatedImages ||
+        []) as unknown;
+      const media = boundedHeaderSafeJsonOrNull(rawMedia, MAX_SYNC_MEDIA_HEADER_BYTES);
+      if (media) headers['X-Calmon-Media-Assets'] = media;
+      const provider = boundedHeaderSafeJsonOrNull(
+        serverState.providerConnectivity,
+        MAX_PROVIDER_CONNECTIVITY_HEADER_BYTES
+      );
+      if (provider) headers['X-Calmon-Provider-Connectivity'] = provider;
+      const hybrid = boundedHeaderSafeJsonOrNull(
+        serverState.hybridConfig,
+        MAX_HYBRID_CONFIG_HEADER_BYTES
+      );
+      if (hybrid) headers['X-Calmon-Hybrid-Config'] = hybrid;
+
+      // Fallback de `chatSessions`: só as sessões sem mensagens relacionais
+      // podem ser usadas pelo Axum, então só elas entram no header. Acima do
+      // teto o marker de overflow deixa o Axum decidir (503 só se precisar).
+      const fallbacks: Record<string, { first_prompt: string; messages: unknown[] }> = {};
+      for (const session of serverState.chatSessions.values()) {
+        let hasRelational = false;
+        try {
+          hasRelational =
+            (localStore?.getChatSessionMessagesRelational(session.session_id, 1).length ?? 0) > 0;
+        } catch {
+          hasRelational = false;
+        }
+        if (hasRelational) continue;
+        fallbacks[session.session_id] = {
+          first_prompt: session.first_prompt,
+          messages: session.messages.slice(-40),
+        };
+      }
+      const chatSessions = boundedHeaderSafeJsonOrNull(
+        fallbacks,
+        MAX_CHAT_SESSIONS_HEADER_BYTES
+      );
+      if (chatSessions) headers['X-Calmon-Chat-Sessions'] = chatSessions;
+      else headers['X-Calmon-Chat-Sessions-Overflow'] = '1';
+      return headers;
+    };
+
+    app.get(
+      '/api/v1/sync/delta',
+      proxyStateRoute('/api/v1/sync/delta', syncStateHeaders, true)
+    );
 
     // --- Domínio workflows (Lote D): 2 leituras migradas ---
     // Tetos do estado em memória do Node (idênticos aos do Axum). Acima do teto
