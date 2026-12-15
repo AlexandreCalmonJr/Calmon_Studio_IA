@@ -18,6 +18,14 @@ impl ApiError {
             detail: detail.into(),
         }
     }
+
+    pub fn bad_request(code: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            code,
+            detail: detail.into(),
+        }
+    }
 }
 
 impl IntoResponse for ApiError {

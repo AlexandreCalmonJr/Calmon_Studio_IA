@@ -29,9 +29,55 @@ impl UpdateCheckResponse {
     }
 }
 
+/// Resposta de `GET /api/v1/system/health` (server/routes/systemRouter.ts).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthResponse {
+    pub status: String,
+    pub components: HealthComponents,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthComponents {
+    pub security_core: String,
+    pub approval_engine: String,
+    pub model_runtime: String,
+    pub inference_queue: InferenceQueue,
+    pub kill_switch: KillSwitch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InferenceQueue {
+    pub active: u64,
+    pub waiting: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KillSwitch {
+    pub global_killed: bool,
+}
+
+impl HealthResponse {
+    /// Espelha o handler Express: o kill-switch degrada o status e contém o security_core.
+    pub fn from_kill_switch(global_killed: bool) -> Self {
+        Self {
+            status: if global_killed { "degraded" } else { "healthy" }.to_owned(),
+            components: HealthComponents {
+                security_core: if global_killed { "contained" } else { "active" }.to_owned(),
+                approval_engine: "ready".to_owned(),
+                model_runtime: "online".to_owned(),
+                inference_queue: InferenceQueue {
+                    active: 0,
+                    waiting: 0,
+                },
+                kill_switch: KillSwitch { global_killed },
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::UpdateCheckResponse;
+    use super::{HealthResponse, UpdateCheckResponse};
 
     #[test]
     fn serializa_no_formato_do_express() {
@@ -44,6 +90,42 @@ mod tests {
                 "update_available": false,
                 "channel": "stable",
                 "status": "ok",
+            })
+        );
+    }
+
+    #[test]
+    fn health_saudavel_serializa_como_o_express() {
+        let json = serde_json::to_value(HealthResponse::from_kill_switch(false)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status": "healthy",
+                "components": {
+                    "security_core": "active",
+                    "approval_engine": "ready",
+                    "model_runtime": "online",
+                    "inference_queue": { "active": 0, "waiting": 0 },
+                    "kill_switch": { "global_killed": false },
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn health_com_kill_switch_serializa_degradado() {
+        let json = serde_json::to_value(HealthResponse::from_kill_switch(true)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status": "degraded",
+                "components": {
+                    "security_core": "contained",
+                    "approval_engine": "ready",
+                    "model_runtime": "online",
+                    "inference_queue": { "active": 0, "waiting": 0 },
+                    "kill_switch": { "global_killed": true },
+                },
             })
         );
     }

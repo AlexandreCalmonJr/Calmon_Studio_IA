@@ -85,3 +85,16 @@ Passos por domínio:
   - Proxy local: `CALMON_USE_AXUM=1 CALMON_AXUM_PORT=4310 npm run dev` com o Axum já rodando.
 - **Resultado:** `cargo test` verde (3 testes), `npm run typecheck` verde e contrato Express × Axum `PASS` (`{"current_version":"4.1.7-contract",...}`). Proxy e fallback validados manualmente (Axum no ar → resposta do Axum; Axum morto → resposta do Express com log).
 - **Critério para a próxima rota:** só migrar quando (1) o contrato Express × Axum estiver verde para sucesso e erro, (2) o proxy tiver fallback comprovado, (3) nenhuma regra de negócio estiver duplicada e (4) o frontend funcionar sem reescrita. Próxima candidata: o restante do domínio `system` sem banco (health/versão) ou `sync`.
+
+### 2026-12-15 — segunda fatia: `GET /api/v1/system/health`
+
+- **Rota migrada:** `GET /api/v1/system/health` (antes em `server/routes/systemRouter.ts:64-75`) para o Axum:
+  - `calmon-api`: handler em `routes/system.rs` retornando `HealthResponse`.
+  - `calmon-contracts`: DTOs `HealthResponse`/`HealthComponents`/`InferenceQueue`/`KillSwitch` com a mesma ordem de campos do `res.json` do Express.
+- **Estado (kill-switch):** o Axum **não lê** estado do Node. O proxy injeta o header interno `X-Calmon-Kill-Switch` (`"1"` = true, `"0"`/ausente = false) a partir de `serverState.killSwitchActive`; qualquer outro valor responde **400** no envelope `{detail,error,code}` (`invalid_kill_switch_header`). **O Node continua sendo a fonte da verdade do kill-switch nesta fase.**
+- **Proxy:** em `server.ts`, somente com `CALMON_USE_AXUM=1`, o Express delega também essa rota ao Axum com timeout de 2 s; em erro/timeout loga `[axum-proxy]` e cai no handler Express.
+- **Como rodar:**
+  - `npm run axum:test` (`cargo test`: casos false, true, `"0"` explícito e header inválido via `tower::ServiceExt::oneshot`).
+  - `npm run contract:axum:system:health` (Express com proxy ativo × Axum no estado padrão false, depois Axum direto com header `"1"` validando o JSON true; falha se o proxy cair no fallback; encerra os dois processos no finally).
+- **Resultado:** `cargo test` verde (9 testes: 6 da API + 3 de contratos), `npm run typecheck` verde, `contract:axum:system` e `contract:axum:system:health` `PASS`.
+- **Pendências:** restante do domínio `system` sem banco (health/details exige auth e uptime dinâmico), validar o proxy com o frontend e repetir o gate acima antes da próxima rota.

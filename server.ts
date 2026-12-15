@@ -387,7 +387,7 @@ export async function startServer() {
     }
   });
 
-  // Fase 4: com CALMON_USE_AXUM=1 delega SOMENTE a rota já migrada ao Axum
+  // Fase 4: com CALMON_USE_AXUM=1 delega SOMENTE as rotas já migradas ao Axum
   // (loopback). Timeout curto e fallback transparente para o handler Express:
   // qualquer erro/indisponibilidade mantém o contrato atual do cliente.
   if (process.env.CALMON_USE_AXUM === '1') {
@@ -402,6 +402,24 @@ export async function startServer() {
       } catch (err) {
         console.warn(
           '[axum-proxy] GET /api/v1/system/update-check indisponível no Axum; usando Express:',
+          err instanceof Error ? err.message : err
+        );
+        next();
+      }
+    });
+    // O kill-switch segue no Node como fonte da verdade nesta fase: o valor é
+    // repassado ao Axum pelo header interno X-Calmon-Kill-Switch.
+    app.get('/api/v1/system/health', async (_req, res, next) => {
+      try {
+        const upstream = await fetch(`${axumBaseUrl}/api/v1/system/health`, {
+          headers: { 'X-Calmon-Kill-Switch': serverState.killSwitchActive ? '1' : '0' },
+          signal: AbortSignal.timeout(2000),
+        });
+        if (!upstream.ok) throw new Error(`axum_http_${upstream.status}`);
+        res.json(await upstream.json());
+      } catch (err) {
+        console.warn(
+          '[axum-proxy] GET /api/v1/system/health indisponível no Axum; usando Express:',
           err instanceof Error ? err.message : err
         );
         next();

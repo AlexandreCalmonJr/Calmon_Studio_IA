@@ -68,7 +68,8 @@
     "refresh:agent-references": "tsx scripts/agent-blueprints/refresh-references.ts",
     "axum:dev": "cargo run -p calmon-api --manifest-path src-rust/Cargo.toml",
     "axum:test": "cargo test --manifest-path src-rust/Cargo.toml",
-    "contract:axum:system": "node scripts/contract/axum-system-update-check.mjs"
+    "contract:axum:system": "node scripts/contract/axum-system-update-check.mjs",
+    "contract:axum:system:health": "node scripts/contract/axum-system-health.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
