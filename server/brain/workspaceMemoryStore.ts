@@ -405,7 +405,7 @@ export class WorkspaceMemoryStore {
       ? input.tags.map((t) => String(t).trim().toLowerCase().slice(0, 32)).filter(Boolean).slice(0, 8)
       : [];
     const confidence = Math.max(0.1, Math.min(1, Number(input.confidence ?? 0.92)));
-    const id = `mem_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+    const id = `mem_${Date.now().toString(36)}_${crypto.randomBytes(8).toString('hex')}`;
     const now = nowIso();
 
     this.db

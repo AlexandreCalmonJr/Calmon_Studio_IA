@@ -316,7 +316,7 @@ export class LocalSqliteBrainStore extends BrainStoreFacade {
 
   // ==================== AUDITORIA ====================
   public appendAuditLog(entry: { action: string; actor?: string; resource: string; detail?: string }): void {
-    const id = `aud_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+    const id = `aud_${Date.now().toString(36)}_${crypto.randomBytes(8).toString('hex')}`;
     this.stmt('INSERT INTO audit_logs (id, action, actor, resource, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, entry.action, entry.actor || 'system', entry.resource, entry.detail || '', nowIso());
   }
