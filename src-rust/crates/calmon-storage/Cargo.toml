@@ -106,6 +106,12 @@ name = "models-equivalence"
 name = "voice-equivalence"
 required-features = ["test-writable"]
 
+# Equivalência Node × Rust do domínio assistant (Fase 4/5, Lote S): roda em
+# CÓPIAS do banco com a feature de escrita de teste, nunca no runtime.
+[[example]]
+name = "assistant-equivalence"
+required-features = ["test-writable"]
+
 # Segundo escritor de teste (porta G9): adquire o lease e o mantém por N ms
 # para provar que outra instância é recusada. Não abre o banco.
 [[example]]

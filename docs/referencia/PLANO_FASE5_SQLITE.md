@@ -2009,3 +2009,118 @@ reconciliação (mesmo schema, mesmo snapshot, lease liberado por operação).
 - IA/TTS/STT, áudio binário, WebSocket, probes do worker Python e ZIP do app
   Android exigem contrato próprio. G10 (remoção do caminho Node) e 72 h de
   monitoramento seguem abertos.
+
+## Lote S da Fase 4: domínio `assistant` (2026-12-15)
+
+### Escopo
+
+Das 46 rotas de `assistantRouter.ts` (39) + `assistantAutomationRoutes.ts` (7),
+27 passaram ao Axum e 19 continuam no Express. Migradas: 17 leituras (sessões e
+turns, governança, memórias semânticas, auditoria, backup, fila offline,
+notificações, automações/execuções/outbox e as funções puras playbooks,
+meta/support, app-check, volume-clamp, lock-command e action-card) e 10 escritas
+sob flag (`DELETE /assistant/sessions/:sessionId`, `PUT /assistant/governance`,
+`DELETE /assistant/brain/memories`, `POST /assistant/brain/restore`,
+`POST /assistant/offline/queue|sync`,
+`POST /assistant/notifications/ack|ack-all`,
+`POST /assistant/automations/outbox/:id/ack` e
+`POST /assistant/automations/decide`). Adiadas: IA/SSE (`command`,
+`command/stream`), xlsx (`excel-dashboard`), rede (`connectors/*`,
+`briefing/live`), SO (`system/diagnostics`, `system/winget-search`), cofre/PIN
+(`security/pin*`), estado do Node (`metrics`, `winget-validate`, `mobile/pair*`,
+`mobile/devices*`), companion + notebooks (`upload-to-folder`) e o executor de
+automações (`automations/webhook`, `automations/:id/run`).
+
+### Operações migradas (`calmon-storage/src/assistant.rs`)
+
+`AssistantRepository` (read-only nas leituras; gravável só sob lease ou em
+cópia de teste) porta as consultas/mutações dos módulos reais:
+
+| Rota | Operação Rust |
+|---|---|
+| `GET /assistant/sessions` | `list_sessions` (subqueries de contagem e última mensagem, preview 140 UTF-16) |
+| `GET /assistant/sessions/:id` | `get_session` (limite 1..500, mensagens em ordem cronológica) |
+| `DELETE /assistant/sessions/:id` | `delete_session` (checa dono, apaga mensagens e sessão em `BEGIN IMMEDIATE`) |
+| `GET/PUT /assistant/governance` | `get_governance` / `set_governance` (upsert + auditoria) |
+| `GET/DELETE /assistant/brain/memories` | `list_memories` / `clear_memories` (+ auditoria) |
+| `GET /assistant/brain/audit` | `list_privacy_audit` |
+| `GET/POST /assistant/brain/backup|restore` | `export_backup` (SHA-256 do JSON das memórias) / `restore_backup` |
+| `GET/POST /assistant/offline/queue` | `list_offline_queue` / `enqueue_offline_action` |
+| `POST /assistant/offline/sync` | `mark_synced` |
+| `GET /assistant/notifications` | `list_notifications` (`SELECT *`, status `all` ou filtrado, LIMIT 50) |
+| `POST /assistant/notifications/ack|ack-all` | `ack_notification` / `ack_all_notifications` |
+| `GET /assistant/automations` | `list_automations` (50 por `decided_at DESC`) |
+| `GET /assistant/automations/runs` | `list_automation_runs` (30 por `fired_at DESC`) |
+| `GET /assistant/automations/outbox` | `list_outbox` (payload JSON parseado, limite 20/100) |
+| `POST .../outbox/:id/ack` | `ack_outbox_item` (id `aout_*` e status validados, só pendente) |
+| `POST /assistant/automations/decide` | `decide_automation` (upsert) |
+
+### Protocolo por operação
+
+`DomainWriter::with_lease`: lease (≤5 s) → `WriteGuard::check` (epoch) →
+`AssistantRepository::writable` → `BEGIN IMMEDIATE` → operação → fecha a
+conexão → libera o lease. Lease ocupado → 503 `writer_busy`; epoch antigo → 409
+`stale_epoch`; falha do coordenador → 503 `writer_lease_error`; SQLite → 500.
+O proxy do Express não tem fallback duplo: com o Axum morto a resposta é 503
+`writer_unavailable`.
+
+### Equivalência (`scripts/contract/sqlite-assistant-equivalence.mjs`, npm `contract:sqlite:assistant`)
+
+Banco temporário com o schema real dos módulos, cópia para o lado Rust, as
+mesmas 40 operações no Node (módulos reais; SQL do router espelhado em
+`listAutomations`/`listAutomationRuns`/`decideAutomation`, declarado) e no Rust
+(example `assistant-equivalence`, feature `test-writable`). Comparação de
+resultados + dump canônico de 10 tabelas + `quick_check`. Normalização
+declarada: timestamps ISO → `<ts>`, ids gerados `aud_*`/`oq_*` → `<id>` e
+ordenação canônica do dump (empates de timestamp e ids aleatórios). PASS.
+
+### Contratos
+
+- `scripts/contract/axum-assistant.mjs` (`npm run contract:axum:assistant`):
+  2 Express (proxy off/on, SQLite separados e semeados) + Axum. 17 leituras
+  comparadas Express off × on × Axum (sessões/turns, detalhe com limite, 404,
+  governança, memórias, auditoria, backup, fila, meta/support, app-check × 10,
+  volume-clamp 200/422, lock-command, action-card, notificações unread/all,
+  automações, runs, outbox), 401 × 17, 403 de CSRF cookie-only e as 10 escritas
+  sem flag + 19 adiadas com Express off/on idênticos e Axum 404/405. Nenhum
+  aviso `[axum-proxy]`. PASS.
+- `scripts/contract/rust-writes-assistant.mjs`
+  (`npm run contract:rust-writes:assistant`): as 10 escritas via Axum
+  confirmadas direto no SQLite (ou por leitura Express), 422 preservado,
+  segunda instância recusada pelo lease (503 `writer_busy`) e retry 200, Axum
+  morto → 503 `writer_unavailable` sem fallback e sem gravação, flag desligada
+  → Node escreve e Axum 405/404, `quick_check` final ok. PASS.
+
+### Resultados
+
+- `cargo test --workspace`: verde (410: 237 da API + 26 de contratos + 147 de
+  storage; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:assistant`, `contract:sqlite:assistant` e
+  `contract:rust-writes:assistant`: PASS.
+- Regressão com a flag desligada: `contract:axum:voice` PASS.
+
+### Rollback
+
+Remover `assistant` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar
+Express e Axum: o Express volta a atender as 10 escritas e o Axum deixa de
+registrá-las. As 17 leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada
+precisa de reconciliação (mesmo schema, mesmas transações, lease liberado por
+operação).
+
+### Riscos e pendências
+
+- O 422 do Axum mantém a forma `{error:{code:'validation_error',fields}}`, mas as
+  mensagens do zod são reproduzidas por aproximação; o contrato compara código +
+  chaves dos campos (declarado).
+- O SHA-256 de `restore` é calculado sobre a re-serialização do JSON: com
+  strings (o formato real do backup) é idêntico; números com representação
+  diferente (`1.0` × `1`) são a diferença declarada.
+- `restore` com `memories` inválido é atômico no Rust (ROLLBACK); o Express,
+  sem transação, gravaria os itens anteriores e depois responderia 500. Só o
+  caminho de erro patológico diverge; o banco nunca fica parcial no lado Rust.
+- O par substituto partido no corte UTF-16 é descartado no Rust (o JS manteria
+  o high surrogate isolado).
+- IA/SSE, xlsx, rede, SO, cofre/PIN, companion e o executor de automações
+  exigem contrato próprio. G10 (remoção do caminho Node) e 72 h de
+  monitoramento com a flag ligada seguem abertos.

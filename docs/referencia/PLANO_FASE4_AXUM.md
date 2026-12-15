@@ -699,3 +699,64 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (399: 231 da API + 26 de contratos + 142 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS (22 rotas: 7 leituras + 2 escritas sob flag, 13 adiadas; equivalência 2 cenários/11 operações; escrita com lease recusado, Axum morto sem fallback e flag desligada) e, com a flag desligada, `contract:axum:models` e `contract:axum:skills` PASS.
 - **Rollback:** remover `voice` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender `PUT /push/config` e `DELETE /devices/:id` e o Axum deixa de registrá-las. As leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada precisa de reconciliação (mesmo schema, mesmo snapshot, lease liberado por operação).
 - **Pendências:** G10 e 72 h de monitoramento; IA/TTS/STT, áudio, probes do sidecar, WebSocket e ZIP binário exigem contrato próprio; o 400 de `PUT /push/config` é atômico no Axum (o Express muta parcialmente a memória antes de validar o webhook), divergência declarada.
+
+### 2026-12-15 — Lote S: domínio `assistant` (46 rotas: 17 leituras, 10 escritas sob flag, 19 adiadas)
+
+- **Rotas** (`server/routes/assistantRouter.ts` 39 + `assistantAutomationRoutes.ts` 7, montadas em `/api/v1`; `requireAuth` na maioria, `requireAuthOrCompanion` em 6, 2 públicas, admin em `metrics`):
+  | # | Rota | Auth | Estado Node / banco / IA / SO | Situação |
+  |---|---|---|---|---|
+  | 1 | `GET /assistant/playbooks` | sessão | constante estática | **migrada** |
+  | 2 | `GET /assistant/metrics` | sessão + admin | métricas em memória | adiada (estado do Node) |
+  | 3 | `POST /assistant/command` | sessão/companion + rate limit | IA + ferramentas + memória | adiada (IA) |
+  | 4 | `POST /assistant/command/stream` | idem + gate | SSE | adiada (SSE) |
+  | 5 | `GET /assistant/sessions` | sessão | lê `assistant_sessions` | **migrada** |
+  | 6 | `GET /assistant/sessions/:sessionId` | sessão | idem + mensagens | **migrada** |
+  | 7 | `DELETE /assistant/sessions/:sessionId` | sessão | apaga as duas tabelas | **migrada sob flag** |
+  | 8 | `POST /assistant/excel-dashboard` | sessão | rows JSON ou xlsx (exceljs) | adiada (binário xlsx) |
+  | 9 | `GET /assistant/governance` | sessão | lê `assistant_governance_prefs` | **migrada** |
+  | 10 | `PUT /assistant/governance` | sessão | grava prefs + auditoria | **migrada sob flag** |
+  | 11 | `GET /assistant/brain/memories` | sessão | lê `offline_semantic_cache` | **migrada** |
+  | 12 | `DELETE /assistant/brain/memories` | sessão | apaga cache + auditoria | **migrada sob flag** |
+  | 13 | `GET /assistant/brain/audit` | sessão | lê `assistant_privacy_audit` | **migrada** |
+  | 14 | `GET /assistant/brain/backup` | sessão | lê cache + SHA-256 | **migrada** |
+  | 15 | `POST /assistant/brain/restore` | sessão | valida SHA-256 e grava cache | **migrada sob flag** |
+  | 16 | `GET /assistant/offline/queue` | sessão | lê `offline_sync_queue` | **migrada** |
+  | 17 | `POST /assistant/offline/queue` | sessão | grava `offline_sync_queue` | **migrada sob flag** |
+  | 18 | `POST /assistant/offline/sync` | sessão | atualiza `offline_sync_queue` | **migrada sob flag** |
+  | 19 | `GET /assistant/meta/support` | sessão | função pura | **migrada** |
+  | 20 | `POST /assistant/connectors/home-assistant` | sessão | rede externa | adiada (rede) |
+  | 21 | `POST /assistant/connectors/youtube-search` | sessão | rede externa | adiada (rede) |
+  | 22 | `POST /assistant/system/app-check` | sessão | allowlist estática | **migrada** |
+  | 23 | `POST /assistant/system/volume-clamp` | sessão | função pura | **migrada** |
+  | 24 | `POST /assistant/system/winget-validate` | sessão | lock em memória | adiada (estado do Node) |
+  | 25 | `GET /assistant/system/lock-command` | sessão | constante | **migrada** |
+  | 26 | `GET /assistant/system/diagnostics` | sessão/companion | executa diagnóstico no SO | adiada (SO) |
+  | 27 | `GET /assistant/system/winget-search` | sessão | executa winget | adiada (SO) |
+  | 28 | `GET /assistant/briefing/live` | sessão | Google APIs | adiada (rede) |
+  | 29 | `POST /assistant/security/pin` | sessão | DPAPI + cofre PIN | adiada (SO + cofre) |
+  | 30 | `POST /assistant/security/pin/verify` | sessão | cofre PIN | adiada (cofre/PIN) |
+  | 31 | `GET /assistant/notifications` | sessão | lê `assistant_intent_notifications` | **migrada** |
+  | 32 | `POST /assistant/notifications/ack` | sessão | grava a mesma tabela | **migrada sob flag** |
+  | 33 | `POST /assistant/notifications/ack-all` | sessão | grava a mesma tabela | **migrada sob flag** |
+  | 34 | `POST /assistant/mobile/pair/ticket` | sessão | bilhete efêmero | adiada (estado do Node) |
+  | 35 | `POST /assistant/mobile/pair/exchange` | pública + rate limit | pareamento em memória | adiada (estado do Node) |
+  | 36 | `GET /assistant/mobile/devices` | sessão | store de pareamento | adiada (estado do Node) |
+  | 37 | `POST /assistant/mobile/devices/revoke` | sessão | muta o store | adiada (estado do Node) |
+  | 38 | `POST /assistant/mobile/upload-to-folder` | sessão/companion | grava notebooks + auth companion | adiada (cross-domain + companion) |
+  | 39 | `POST /assistant/mobile/action-card` | sessão | função pura | **migrada** |
+  | 40 | `POST /assistant/automations/webhook/:id` | HMAC público | executor com efeitos externos | adiada (executor) |
+  | 41 | `GET /assistant/automations` | sessão | lê `assistant_automations` | **migrada** |
+  | 42 | `GET /assistant/automations/runs` | sessão | lê `assistant_automation_runs` | **migrada** |
+  | 43 | `POST /assistant/automations/:id/run` | sessão | executor | adiada (executor) |
+  | 44 | `GET /assistant/automations/outbox` | sessão | lê `assistant_automation_outbox` | **migrada** |
+  | 45 | `POST /assistant/automations/outbox/:id/ack` | sessão | grava o outbox | **migrada sob flag** |
+  | 46 | `POST /assistant/automations/decide` | sessão/companion | grava `assistant_automations` | **migrada sob flag** |
+- **Fronteira declarada:** as 19 adiadas dependem de IA/SSE (`command`, `command/stream`), xlsx binário (`excel-dashboard`), rede externa (`connectors/*`, `briefing/live`), execução no SO (`system/*`), cofre/PIN (`security/pin*`), estado efêmero do Node (`metrics`, `winget-validate`, `mobile/pair*`, `mobile/devices*`), auth de companion + escrita do domínio notebooks (`upload-to-folder`) ou do executor de automações com efeitos externos (`automations/webhook`, `automations/:id/run`). Nenhuma IA/streaming/áudio foi reimplementada.
+- **src-rust:** `routes/assistant.rs` monta as 17 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha) e as 10 escritas só com `CALMON_RUST_WRITES` contendo `assistant`. `calmon-storage/src/assistant.rs` (`AssistantRepository`) porta as consultas e mutações de `assistantSessions.ts`, `offlineBrainEngine.ts`, do notifier de intents e do outbox de automações, em `BEGIN IMMEDIATE`. As funções puras `describeMetaAccountSupport`, `resolveAllowedAppLaunch`, `clampSystemVolume`, `buildLockWorkstationCommand` e `buildActionableMobileNotification` foram portadas literalmente.
+- **Sem header de estado:** todas as 17 leituras migradas leem SQLite ou constantes; nenhuma depende de memória do Node. O proxy repassa credencial, CSRF/Origin/host, query string e corpo.
+- **Escritas sob flag:** lease (≤5 s) → epoch → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera; lease ocupado → **503 `writer_busy`**, epoch antigo → **409 `stale_epoch`**, falha do coordenador → **503 `writer_lease_error`**, SQLite → 500. O proxy não tem fallback para o Express; todo o estado é SQLite, então não há memória a recarregar após 2xx.
+- **server.ts:** `assistant` entra em `RUST_WRITE_DOMAINS`; as 17 leituras são proxiadas só com `CALMON_USE_AXUM=1`; as 10 escritas só com a flag; as 19 adiadas não são interceptadas.
+- **Como rodar:** `npm run contract:axum:assistant`, `npm run contract:sqlite:assistant` e `npm run contract:rust-writes:assistant`.
+- **Resultado:** `cargo test --workspace` verde (410: 237 da API + 26 de contratos + 147 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS (46 rotas: 17 migradas no contrato de leitura, 10 escritas provadas com lease recusado, Axum morto sem fallback e flag desligada; equivalência 40 operações) e, com a flag desligada, `contract:axum:voice` PASS.
+- **Rollback:** remover `assistant` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 10 escritas e o Axum deixa de registrá-las. As leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada precisa de reconciliação (mesmo schema, mesmas transações, lease liberado por operação).
+- **Pendências:** G10 e 72 h de monitoramento; IA/SSE, xlsx, rede, SO, cofre/PIN, companion e executor exigem contrato próprio quando migrarem; o 422 valida a mesma forma `{error:{code,fields}}`, mas as mensagens do zod são reproduzidas por aproximação (o contrato compara code + chaves, declarado).

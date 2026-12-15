@@ -119,7 +119,10 @@
     "contract:sqlite:models": "node scripts/contract/sqlite-models-equivalence.mjs",
     "contract:axum:voice": "node scripts/contract/axum-voice.mjs",
     "contract:sqlite:voice": "tsx scripts/contract/sqlite-voice-equivalence.mjs",
-    "contract:rust-writes:voice": "node scripts/contract/rust-writes-voice.mjs"
+    "contract:rust-writes:voice": "node scripts/contract/rust-writes-voice.mjs",
+    "contract:axum:assistant": "node scripts/contract/axum-assistant.mjs",
+    "contract:sqlite:assistant": "tsx scripts/contract/sqlite-assistant-equivalence.mjs",
+    "contract:rust-writes:assistant": "node scripts/contract/rust-writes-assistant.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

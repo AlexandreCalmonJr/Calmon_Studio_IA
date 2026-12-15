@@ -101,7 +101,7 @@ import { generateCompanionBridgeScript } from './src/services/voice/voiceCompani
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'voice']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'voice', 'assistant']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -1103,6 +1103,84 @@ export async function startServer() {
     app.get('/api/v1/companion/state', proxyStateRoute('/api/v1/companion/state', companionStateHeaders));
     app.get('/api/v1/companion/script', proxyStateRoute('/api/v1/companion/script', companionScriptStateHeaders));
     app.get('/api/v1/devices', proxyStateRoute('/api/v1/devices', devicesStateHeaders));
+
+    // --- Domínio assistant (Lote S): 17 leituras migradas ---
+    // Todo o estado lido aqui é SQLite ou constante pura (sem header interno):
+    // sessões/mensagens, governança, cache semântica, auditoria, backup,
+    // fila offline, notificações, automações/execuções/outbox e as rotas puras
+    // (playbooks, meta/support, app-check, volume-clamp, lock-command,
+    // action-card). As 19 adiadas (IA/SSE, xlsx, rede, SO, cofre/PIN, estado do
+    // Node, companion e executor) não são interceptadas.
+    const proxyAssistantRead =
+      (method: 'GET' | 'POST') => async (req: Request, res: Response, next: NextFunction) => {
+        const body = method === 'POST' ? await readRawBody(req) : undefined;
+        const queryIndex = req.originalUrl.indexOf('?');
+        const target =
+          queryIndex >= 0 ? `${req.path}${req.originalUrl.slice(queryIndex)}` : req.path;
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${target}`, {
+            method,
+            headers: {
+              ...sessionForwardHeaders(req),
+              ...(req.headers['x-csrf-token']
+                ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+                : {}),
+              ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+              ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+              ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+              ...(body
+                ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+                : {}),
+            },
+            body,
+            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+          });
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          const text = await upstream.text();
+          res.status(upstream.status);
+          const contentType = upstream.headers.get('content-type');
+          if (contentType) res.setHeader('Content-Type', contentType);
+          res.send(text);
+        } catch (err) {
+          console.warn(
+            `[axum-proxy] ${method} ${req.path} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          if (body) {
+            try {
+              req.body = JSON.parse(body.toString('utf8'));
+            } catch {
+              res.status(400).json({
+                error: 'Bad Request',
+                detail: 'JSON inválido no corpo da requisição.',
+                code: 'invalid_json',
+                status: 400,
+              });
+              return;
+            }
+            (req as Request & { _body?: boolean })._body = true;
+          }
+          next();
+        }
+      };
+
+    app.get('/api/v1/assistant/playbooks', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/sessions', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/sessions/:sessionId', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/governance', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/brain/memories', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/brain/audit', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/brain/backup', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/offline/queue', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/meta/support', proxyAssistantRead('GET'));
+    app.post('/api/v1/assistant/system/app-check', proxyAssistantRead('POST'));
+    app.post('/api/v1/assistant/system/volume-clamp', proxyAssistantRead('POST'));
+    app.get('/api/v1/assistant/system/lock-command', proxyAssistantRead('GET'));
+    app.post('/api/v1/assistant/mobile/action-card', proxyAssistantRead('POST'));
+    app.get('/api/v1/assistant/notifications', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/automations', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/automations/runs', proxyAssistantRead('GET'));
+    app.get('/api/v1/assistant/automations/outbox', proxyAssistantRead('GET'));
 
     // --- Domínio chat (Lote O): 5 leituras migradas ---
     // As sessões, a busca e o export leem o SQLite; `tasks` e as tarefas da
@@ -2881,6 +2959,66 @@ export async function startServer() {
 
     app.put('/api/v1/push/config', proxyVoiceWrite);
     app.delete('/api/v1/devices/:id', proxyVoiceWrite);
+  }
+
+  // Fase 5 (Lote S): CALMON_RUST_WRITES contendo `assistant` delega as 10
+  // escritas do domínio ao Axum, SEM fallback para o Express. Todo o estado
+  // dessas rotas vive no SQLite (o Express relê o banco a cada requisição),
+  // então não há memória a recarregar após o 2xx. As 19 adiadas (IA/SSE, xlsx,
+  // rede, SO, cofre/PIN, estado do Node, companion e executor de automações)
+  // não são interceptadas.
+  if (rustWriteDomains.has('assistant')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    const proxyAssistantWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de assistant indisponível.',
+          error: 'Escritor Rust de assistant indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    app.delete('/api/v1/assistant/sessions/:sessionId', proxyAssistantWrite);
+    app.put('/api/v1/assistant/governance', proxyAssistantWrite);
+    app.delete('/api/v1/assistant/brain/memories', proxyAssistantWrite);
+    app.post('/api/v1/assistant/brain/restore', proxyAssistantWrite);
+    app.post('/api/v1/assistant/offline/queue', proxyAssistantWrite);
+    app.post('/api/v1/assistant/offline/sync', proxyAssistantWrite);
+    app.post('/api/v1/assistant/notifications/ack', proxyAssistantWrite);
+    app.post('/api/v1/assistant/notifications/ack-all', proxyAssistantWrite);
+    app.post('/api/v1/assistant/automations/outbox/:id/ack', proxyAssistantWrite);
+    app.post('/api/v1/assistant/automations/decide', proxyAssistantWrite);
   }
 
   app.use(
