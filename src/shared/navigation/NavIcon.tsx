@@ -12,7 +12,9 @@ import {
   FileBarChart2,
   FolderKanban,
   GitBranch,
+  HardDrive,
   HelpCircle,
+  Info,
   Layers,
   LayoutDashboard,
   ListTodo,
@@ -21,6 +23,7 @@ import {
   Radio,
   Radar,
   Server,
+  ServerCog,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -116,6 +119,14 @@ export const NavIcon: React.FC<NavIconProps> = ({
       return <Settings size={size} color={color} className={className} />;
     case 'ops':
       return <Radar size={size} color={color} className={className} />;
+    case 'monitoring':
+      return <Activity size={size} color={color} className={className} />;
+    case 'services':
+      return <ServerCog size={size} color={color} className={className} />;
+    case 'storage':
+      return <HardDrive size={size} color={color} className={className} />;
+    case 'about':
+      return <Info size={size} color={color} className={className} />;
     default:
       return <LayoutDashboard size={size} color={color} className={className} />;
   }

@@ -138,6 +138,11 @@ export const CORE_ALWAYS_VISIBLE_TABS: readonly string[] = [
   'usage',
   'learning',
   'settings',
+  // Agregadores do redesign: sempre visíveis, sem exigir pacote da Loja.
+  'monitoring',
+  'services',
+  'storage',
+  'about',
   'not_found',
 ] as const;
 

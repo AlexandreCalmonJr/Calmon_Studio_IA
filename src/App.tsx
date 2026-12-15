@@ -239,12 +239,6 @@ const AboutView = lazy(() =>
  */
 const FULLSCREEN_TABS = new Set(['assistant', 'chat', 'workflows', 'settings', 'learning', 'skills', 'store']);
 const NO_HEADER_TABS = new Set(['assistant', 'chat', 'workflows']);
-/**
- * Páginas agregadoras novas: continuam acessíveis enquanto a navegação e os
- * pacotes da Loja ainda não as registram (entram em CORE_ALWAYS_VISIBLE_TABS
- * quando essa migração for feita).
- */
-const ALWAYS_AVAILABLE_TABS = new Set(['monitoring', 'services', 'storage', 'about']);
 
 const TAB_LABELS: Record<string, { section: string; title: string }> = {
   assistant: { section: 'Principal', title: 'Modo Assistente' },
@@ -842,7 +836,6 @@ const DashboardApp: React.FC = () => {
           ) : activeTab === 'not_found' ? (
             <NotFoundView onGoHome={() => navigate('overview')} />
           ) : installedPackIds &&
-            !ALWAYS_AVAILABLE_TABS.has(activeTab) &&
             !isTabUnlockedByPacks(activeTab, installedPackIds, customPacks) ? (
             (() => {
               const requiredPack = findPackProvidingTab(activeTab, customPacks);

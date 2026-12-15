@@ -42,7 +42,11 @@ export type NavIconKey =
   | 'learning'
   | 'settings'
   | 'remote'
-  | 'ops';
+  | 'ops'
+  | 'monitoring'
+  | 'services'
+  | 'storage'
+  | 'about';
 
 export interface NavigationModuleItem {
   id: string;
@@ -430,16 +434,48 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
 
   // Sistema & Loja
   {
+    id: 'monitoring',
+    label: 'Monitoramento',
+    shortLabel: 'Monitor',
+    description: 'Saúde do servidor, recursos do anfitrião, runtime, uso de modelos e logs.',
+    groupId: 'system',
+    groupTitle: 'Sistema & Loja',
+    iconKey: 'monitoring',
+    color: '#22c55e',
+    isSimpleCore: false,
+    isUtility: true,
+  },
+  {
+    id: 'services',
+    label: 'Serviços',
+    shortLabel: 'Serviços',
+    description: 'Node/Express, sidecar Python, SQLite, workers e gateway MCP.',
+    groupId: 'system',
+    groupTitle: 'Sistema & Loja',
+    iconKey: 'services',
+    color: '#0ea5e9',
+    isSimpleCore: false,
+    isUtility: true,
+  },
+  /**
+   * Consolidação do redesign: `monitoring` e `services` são as entradas
+   * canônicas de observabilidade e operação local. A Central de Operações
+   * mantém id e rota (`/operacoes`) por compatibilidade, mas passa a ser um
+   * atalho secundário no Launchpad para não duplicar o grupo Sistema.
+   */
+  {
     id: 'ops',
     label: 'Central de Operações',
     shortLabel: 'Operações',
-    description: 'Control Plane, automações, proatividade, métricas e conectores.',
+    description:
+      'Atalho legado para Control Plane, automações, proatividade e conectores (Monitoramento/Serviços são as entradas canônicas).',
     groupId: 'system',
     groupTitle: 'Sistema & Loja',
     iconKey: 'ops',
     color: '#ef4444',
     isSimpleCore: false,
     isUtility: true,
+    launchpadOnly: true,
   },
   {
     id: 'store',
@@ -487,6 +523,30 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Sistema & Loja',
     iconKey: 'settings',
     color: '#6366f1',
+    isSimpleCore: true,
+    isUtility: true,
+  },
+  {
+    id: 'storage',
+    label: 'Armazenamento & Backup',
+    shortLabel: 'Backup',
+    description: 'Disco, banco SQLite, backups, schema e exportação de dados.',
+    groupId: 'system',
+    groupTitle: 'Sistema & Loja',
+    iconKey: 'storage',
+    color: '#14b8a6',
+    isSimpleCore: true,
+    isUtility: true,
+  },
+  {
+    id: 'about',
+    label: 'Sobre o Calmon Studio',
+    shortLabel: 'Sobre',
+    description: 'Versão, atualizações, plataforma, runtime e licenças.',
+    groupId: 'system',
+    groupTitle: 'Sistema & Loja',
+    iconKey: 'about',
+    color: '#64748b',
     isSimpleCore: true,
     isUtility: true,
   },
@@ -755,6 +815,9 @@ export const DENSE_DOCK_AUTO_MINIMIZE_TABS: ReadonlySet<string> = new Set([
   'store',
   'workflows',
   'coding',
+  'monitoring',
+  'services',
+  'storage',
 ]);
 
 export function shouldAutoMinimizeDockForTab(tabId: string): boolean {

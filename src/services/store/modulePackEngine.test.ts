@@ -40,6 +40,14 @@ test('core tabs are always unlocked even with zero packs installed', () => {
   }
 });
 
+test('agregadores do redesign são núcleo e seguem desbloqueados sem pacotes', () => {
+  for (const tab of ['monitoring', 'services', 'storage', 'about']) {
+    assert.ok(CORE_ALWAYS_VISIBLE_TABS.includes(tab), `${tab} deve ser núcleo`);
+    assert.equal(isTabUnlockedByPacks(tab, []), true);
+    assert.equal(isTabUnlockedByPacks(tab, ['creative_productivity']), true);
+  }
+});
+
 test('summarizeInstalledPacks aggregates modules, agents, and study tracks accurately', () => {
   const summary = summarizeInstalledPacks(['engineering_architecture', 'fullstack_dev']);
   assert.equal(summary.totalPacks, 5);

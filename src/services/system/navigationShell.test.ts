@@ -211,6 +211,11 @@ test('PrimaryRail, AgentDock, and LaunchpadOverlay render cleanly via SSR across
   assert.ok(railHtml.includes('Ocultar barra lateral'));
   assert.ok(!railHtml.includes('>Tarefas<'));
   assert.ok(!railHtml.includes('<main'));
+  // Agregadores do redesign ficam no grupo Sistema da sidebar.
+  assert.ok(railHtml.includes('Monitoramento'));
+  assert.ok(railHtml.includes('Serviços'));
+  assert.ok(railHtml.includes('Armazenamento &amp; Backup'));
+  assert.ok(railHtml.includes('Sobre o Calmon Studio'));
 
   const hiddenRailHtml = renderToStaticMarkup(
     React.createElement(PrimaryRail, {
@@ -311,4 +316,43 @@ test('Central de Operações aparece no catálogo e respeita a permissão system
     canAccessTab: (tab) => tab !== 'ops',
   });
   assert.ok(!denied.some((item) => item.id === 'ops'));
+});
+
+test('agregadores do redesign ficam no grupo Sistema com ícones estáveis e aceitos no Dock', () => {
+  const expected = [
+    { id: 'monitoring', iconKey: 'monitoring' },
+    { id: 'services', iconKey: 'services' },
+    { id: 'storage', iconKey: 'storage' },
+    { id: 'about', iconKey: 'about' },
+  ] as const;
+
+  for (const { id, iconKey } of expected) {
+    const item = NAV_MODULES_CATALOG.find((entry) => entry.id === id);
+    assert.ok(item, `${id} deve existir no catálogo de navegação`);
+    assert.equal(item.groupId, 'system');
+    assert.equal(item.iconKey, iconKey);
+    assert.equal(item.launchpadOnly, undefined);
+  }
+
+  const visible = resolveVisibleNavModules({ includeLaunchpadOnly: true });
+  for (const { id } of expected) {
+    assert.ok(visible.some((item) => item.id === id), `${id} deve aparecer no Launchpad`);
+  }
+
+  const expectedIds = expected.map((entry) => entry.id);
+  assert.deepEqual(sanitizeDockFavorites(expectedIds), expectedIds);
+});
+
+test('Central de Operações mantém rota e vira atalho do Launchpad após consolidar com Monitoring/Services', () => {
+  const ops = NAV_MODULES_CATALOG.find((item) => item.id === 'ops');
+  assert.ok(ops);
+  assert.equal(ops.launchpadOnly, true);
+
+  const primary = resolveVisibleNavModules({ includeLaunchpadOnly: false });
+  assert.ok(!primary.some((item) => item.id === 'ops'));
+  assert.ok(primary.some((item) => item.id === 'monitoring'));
+  assert.ok(primary.some((item) => item.id === 'services'));
+
+  const launchpad = resolveVisibleNavModules({ includeLaunchpadOnly: true });
+  assert.ok(launchpad.some((item) => item.id === 'ops'));
 });

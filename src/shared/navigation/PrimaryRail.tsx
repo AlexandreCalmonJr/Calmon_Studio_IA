@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { emitAppEvent, subscribeAppEvent } from '../state/appBus';
 import { AiOrbButton } from './AiOrbButton';
 import {
+  Activity,
   LayoutDashboard,
   MessageSquare,
   Workflow,
@@ -10,11 +11,14 @@ import {
   FolderKanban,
   Store,
   HelpCircle,
+  HardDrive,
+  Info,
   Settings,
   MoreHorizontal,
   Pin,
   Check,
   Server,
+  ServerCog,
   Smartphone,
   Users,
   LogOut,
@@ -272,6 +276,19 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
         { id: 'quality', label: 'Qualidade QA', icon: CheckSquare },
         { id: 'design', label: 'Design Studio', icon: Palette },
         { id: 'executive_report', label: 'Relatório ROI', icon: FileBarChart2 },
+      ],
+    },
+    {
+      // Entradas canônicas do redesign para operação do sistema. A Central de
+      // Operações (`ops`) segue roteável em /operacoes e aparece só como
+      // atalho no Launchpad, evitando dois itens para o mesmo domínio.
+      title: 'Sistema',
+      collapsible: false,
+      items: [
+        { id: 'monitoring', label: 'Monitoramento', icon: Activity },
+        { id: 'services', label: 'Serviços', icon: ServerCog },
+        { id: 'storage', label: 'Armazenamento & Backup', icon: HardDrive },
+        { id: 'about', label: 'Sobre o Calmon Studio', icon: Info },
       ],
     },
   ];

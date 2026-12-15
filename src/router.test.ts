@@ -74,12 +74,6 @@ test('every canonical route is discoverable or has an explicit direct-entry reas
   const directEntryTabs = new Set([
     'assistant',
     'mobile_companion',
-    // Páginas agregadoras novas: acessíveis por URL direta enquanto a
-    // navegação (rail/launchpad) e os pacotes ainda não as registram.
-    'monitoring',
-    'services',
-    'storage',
-    'about',
   ]);
   const catalogIds = new Set(NAV_MODULES_CATALOG.map((item) => item.id));
   const missingRoutes = Object.keys(TAB_PATHS).filter(
