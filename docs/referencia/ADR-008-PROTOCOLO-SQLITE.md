@@ -161,6 +161,33 @@ A opção A fica como estado padrão até o piloto `skills` passar pelas portas 
 - O benchmark vira porteira: nenhum domínio alterna se o p95 regredir além do orçamento acordado.
 - O defeito de colisão de id em `audit_logs` deve ser tratado como caso explícito de equivalência.
 
+## 5. Modelo de posse por domínio na G9 (2026-12-15)
+
+A primeira escrita controlada em Rust (`skills`) fixou a leitura operacional do
+invariante 1: **o lease é por domínio, não global do aplicativo**.
+
+- `CALMON_RUST_WRITES` (default desligada) liga o domínio; `=skills` faz o
+  Axum atender as 6 rotas de escrita, com o Express proxiando sem fallback
+  (duas vias escrevendo o mesmo domínio violaria o invariante).
+- Cada operação adquire o lease, verifica o epoch, abre a conexão gravável,
+  executa (`BEGIN IMMEDIATE`), fecha a conexão e libera o lease. Conexão
+  gravável fora do lease não existe por construção.
+- O Node continua escrevendo os **outros** domínios com a própria conexão:
+  nenhuma rota passou a exigir o lease. Entre processos, o WAL +
+  `busy_timeout` serializam as escritas; o lease impede dois escritores do
+  mesmo domínio e recusa epoch antigo (409 `stale_epoch`; lease ocupado → 503
+  `writer_busy`).
+- Rollback: desligar a flag e reiniciar Express e Axum. O Node volta a ser o
+  único escritor de `skills`; nada precisa ser reconciliado (mesmo schema,
+  mesmo snapshot).
+
+Evidência: seção "Progresso G9" em `PLANO_FASE5_SQLITE.md`; contrato
+`scripts/contract/rust-writes-skills.mjs` (escrita Axum → leitura Express,
+segunda instância recusada, crash no meio da transação com `quick_check` ok e
+sem estado parcial, flag desligada devolvendo a escrita ao Node).
+
+---
+
 ## Pendências
 
 - Definir formato exato do arquivo de lease e onde ele vive (`<dataDir>/writer.lock`).

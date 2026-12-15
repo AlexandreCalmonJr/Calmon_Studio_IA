@@ -74,6 +74,7 @@
     "contract:axum:system:session": "node scripts/contract/axum-system-sidecar-onboarding.mjs",
     "contract:axum:skills": "node scripts/contract/axum-skills.mjs",
     "contract:sqlite:skills": "node scripts/contract/sqlite-skills-equivalence.mjs",
+    "contract:rust-writes:skills": "node scripts/contract/rust-writes-skills.mjs",
     "contract:axum:notebooks": "node scripts/contract/axum-notebooks.mjs",
     "contract:axum:media": "node scripts/contract/axum-media.mjs",
     "contract:axum:workflows": "node scripts/contract/axum-workflows.mjs",

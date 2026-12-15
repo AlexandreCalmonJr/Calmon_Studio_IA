@@ -67,6 +67,12 @@ pub const SAVE_SNAPSHOT_SQL: &str = "INSERT INTO app_state_snapshots \
 pub const LOAD_SNAPSHOT_SQL: &str =
     "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'skills_list'";
 
+/// Estado dos agentes para recalcular `installed_skills` (mesmas colunas que o
+/// upsert do Node grava em `agents`).
+pub const LIST_AGENTS_SQL: &str = "SELECT role, name, handle, description, system_prompt, \
+     preferred_model, autonomy_level, is_custom, installed_skills_json, version, updated_at \
+     FROM agents";
+
 /// Item de `listSkills` (mesmos 5 campos e mesma ordem do Node).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillSummary {
@@ -171,6 +177,10 @@ pub struct SkillState {
     pub created_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
+    /// Chaves desconhecidas preservadas no round-trip do snapshot: a escrita
+    /// Rust não pode descartar campos que o Node mantém em `skillsList`.
+    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, Value>,
 }
 
 impl SkillState {
@@ -292,11 +302,12 @@ impl SkillsRepository {
         Ok(Self { conn })
     }
 
-    /// Abre para escrita (só teste, equivalência e benchmark).
+    /// Abre para escrita: teste/equivalência (`test-writable`) ou runtime com
+    /// lease (`writer`, habilitado pelo calmon-api na porta G9).
     ///
     /// Reproduz os PRAGMAs de conexão do escritor Node: WAL,
     /// `synchronous=NORMAL`, `foreign_keys=ON` e `busy_timeout` de 5 s.
-    #[cfg(any(test, feature = "test-writable"))]
+    #[cfg(any(test, feature = "test-writable", feature = "writer"))]
     pub fn writable(path: impl AsRef<Path>) -> Result<Self, StorageError> {
         let conn = Connection::open_with_flags(
             path,
@@ -396,6 +407,11 @@ impl SkillsRepository {
         payload: &Value,
         now: &str,
     ) -> Result<(), StorageError> {
+        self.save_skills_snapshot_sync(payload, now)
+    }
+
+    /// Variante síncrona usada pelo runtime Axum sob lease (porta G9).
+    pub fn save_skills_snapshot_sync(&self, payload: &Value, now: &str) -> Result<(), StorageError> {
         let raw = serde_json::to_string(payload)?;
         self.save_snapshot_raw(&raw, now)
     }
@@ -405,6 +421,72 @@ impl SkillsRepository {
         let mut stmt = self.conn.prepare_cached(SAVE_SNAPSHOT_SQL)?;
         stmt.execute(params![raw, now])?;
         Ok(())
+    }
+
+    /// Estado em memória reconstruído do snapshot `skills_list` + `agents`.
+    /// É o que o Express mantém em `serverState` e o runtime Axum recarrega
+    /// dentro do lease antes de cada operação de escrita.
+    pub fn load_skills_state(&self) -> Result<SkillsStateInput, StorageError> {
+        let skills = match self.load_snapshot_raw()? {
+            None => Vec::new(),
+            Some(raw) if raw.is_empty() => Vec::new(),
+            Some(raw) => serde_json::from_str(&raw)?,
+        };
+        Ok(SkillsStateInput {
+            skills,
+            agents: self.list_agents()?,
+        })
+    }
+
+    fn load_snapshot_raw(&self) -> Result<Option<String>, StorageError> {
+        Ok(self
+            .conn
+            .query_row(LOAD_SNAPSHOT_SQL, [], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Linhas de `agents` no formato de `serverState.agentsList`.
+    pub fn list_agents(&self) -> Result<Vec<AgentState>, StorageError> {
+        let mut stmt = self.conn.prepare_cached(LIST_AGENTS_SQL)?;
+        let rows = stmt.query_map([], |row| {
+            let installed: String = row.get(8)?;
+            Ok(AgentState {
+                role: row.get(0)?,
+                name: row.get(1)?,
+                handle: row.get(2)?,
+                description: row.get(3)?,
+                system_prompt: row.get(4)?,
+                preferred_model: Some(row.get(5)?),
+                autonomy_level: Some(row.get(6)?),
+                is_custom: row.get::<_, i64>(7)? != 0,
+                installed_skills: serde_json::from_str(&installed).unwrap_or_default(),
+                version: Some(row.get(9)?),
+                updated_at: Some(row.get(10)?),
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Timestamp ISO-8601 com milissegundos, no mesmo formato de `nowIso()`.
+    pub fn now_iso(&self) -> Result<String, StorageError> {
+        Ok(self.conn.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Hex aleatório do próprio SQLite (`randomblob`), como `randomBytes(n)`.
+    pub fn random_hex(&self, bytes: u32) -> Result<String, StorageError> {
+        Ok(self.conn.query_row(
+            "SELECT lower(hex(randomblob(?1)))",
+            [bytes],
+            |row| row.get(0),
+        )?)
     }
 
     /// Transação de `syncWorkspaceSnapshot`: upsert de agentes e skills +
@@ -503,9 +585,18 @@ impl SkillsRepository {
         state: &mut SkillsStateInput,
         input: &CreateSkillInput,
     ) -> Result<SkillState, StorageError> {
+        self.create_skill_sync(state, input)
+    }
+
+    /// Variante síncrona usada pelo runtime Axum sob lease (porta G9).
+    pub fn create_skill_sync(
+        &self,
+        state: &mut SkillsStateInput,
+        input: &CreateSkillInput,
+    ) -> Result<SkillState, StorageError> {
         let id = match &input.id {
             Some(id) if !id.is_empty() => id.clone(),
-            _ => self.generate_skill_id().await?,
+            _ => self.generate_skill_id_sync()?,
         };
         let created = SkillState {
             id,
@@ -527,10 +618,11 @@ impl SkillsRepository {
             instructions: Some(input.instructions.clone().unwrap_or_default()),
             created_at: Some(input.now.clone()),
             updated_at: Some(input.now.clone()),
+            extra: serde_json::Map::new(),
         };
 
         state.skills.insert(0, created.clone());
-        self.persist_skills_state(state, &input.now).await?;
+        self.persist_skills_state_sync(state, &input.now)?;
         Ok(created)
     }
 
@@ -542,13 +634,23 @@ impl SkillsRepository {
         id: &str,
         now: &str,
     ) -> Result<Option<SkillState>, StorageError> {
+        self.toggle_approval_sync(state, id, now)
+    }
+
+    /// Variante síncrona usada pelo runtime Axum sob lease (porta G9).
+    pub fn toggle_approval_sync(
+        &self,
+        state: &mut SkillsStateInput,
+        id: &str,
+        now: &str,
+    ) -> Result<Option<SkillState>, StorageError> {
         let Some(target) = state.skills.iter_mut().find(|skill| skill.id == id) else {
             return Ok(None);
         };
         target.is_approved = !target.is_approved;
         target.updated_at = Some(now.to_owned());
         let toggled = target.clone();
-        self.persist_skills_state(state, now).await?;
+        self.persist_skills_state_sync(state, now)?;
         Ok(Some(toggled))
     }
 
@@ -556,6 +658,17 @@ impl SkillsRepository {
     /// recalcula `installed_skills` de todos os agentes e persiste numa
     /// transação `skills` + `agents` + `agent_skills`.
     pub async fn assign_agents(
+        &self,
+        state: &mut SkillsStateInput,
+        id: &str,
+        roles: &[String],
+        now: &str,
+    ) -> Result<Option<SkillState>, StorageError> {
+        self.assign_agents_sync(state, id, roles, now)
+    }
+
+    /// Variante síncrona usada pelo runtime Axum sob lease (porta G9).
+    pub fn assign_agents_sync(
         &self,
         state: &mut SkillsStateInput,
         id: &str,
@@ -587,12 +700,36 @@ impl SkillsRepository {
                 .collect();
         }
 
-        self.persist_skills_state(state, now).await?;
+        self.persist_skills_state_sync(state, now)?;
         Ok(Some(assigned))
     }
 
+    /// `DELETE /skills/:id`: o Node só remove da lista e persiste (o sync é
+    /// upsert-only, então a linha de `skills` permanece). `None` = 404.
+    pub fn remove_skill_sync(
+        &self,
+        id: &str,
+        now: &str,
+    ) -> Result<Option<SkillState>, StorageError> {
+        let mut state = self.load_skills_state()?;
+        let Some(index) = state.skills.iter().position(|skill| skill.id == id) else {
+            return Ok(None);
+        };
+        let removed = state.skills.remove(index);
+        self.persist_skills_state_sync(&state, now)?;
+        Ok(Some(removed))
+    }
+
+    /// `POST /skills/import-ecc`: insere a skill no início da lista e persiste.
+    pub fn import_skill_sync(&self, skill: &SkillState, now: &str) -> Result<(), StorageError> {
+        let mut state = self.load_skills_state()?;
+        state.skills.insert(0, skill.clone());
+        self.persist_skills_state_sync(&state, now)
+    }
+
     /// `persistSkills()` do Node: salva o snapshot e roda `syncWorkspaceSnapshot`.
-    async fn persist_skills_state(
+    /// Variante síncrona do runtime Axum (porta G9).
+    fn persist_skills_state_sync(
         &self,
         state: &SkillsStateInput,
         now: &str,
@@ -608,6 +745,11 @@ impl SkillsRepository {
     /// Gera id à prova de colisão: `skill_<ms>_<8 hex>` (mesmo formato do
     /// `newSkillId()` do Node, que usa `crypto.randomBytes(4)`).
     pub async fn generate_skill_id(&self) -> Result<String, StorageError> {
+        self.generate_skill_id_sync()
+    }
+
+    /// Variante síncrona de `generate_skill_id` (porta G9).
+    pub fn generate_skill_id_sync(&self) -> Result<String, StorageError> {
         let millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_millis())
@@ -900,6 +1042,7 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             instructions: Some(String::new()),
             created_at: Some("2026-01-01T00:00:00.000Z".to_owned()),
             updated_at: Some("2026-01-01T00:00:00.000Z".to_owned()),
+            extra: serde_json::Map::new(),
         }
     }
 

@@ -718,4 +718,95 @@ bancos existentes e sem perda de dados. O desenho completo está em
 - Porta G8 do piloto `skills` (72 h sem incidente / rollback) continua aberta;
   esta entrega cobre apenas o pré-requisito de schema consolidado.
 
+---
+
+## Progresso G9 (migração controlada do piloto `skills`) (2026-12-15)
+
+**Veredito:** PASS no teste de migração controlada. O domínio `skills` passa a
+poder ser servido pelo Axum em modo de escrita atrás de flag, com lease
+exclusivo por operação e rollback imediato.
+
+### Flag e roteamento
+
+- `CALMON_RUST_WRITES` (default desligada; lista separada por vírgula).
+  `=skills` liga as 6 rotas de escrita do domínio no Axum.
+- Desligada: nenhuma rota de escrita é registrada no proxy e o Axum não expõe
+  as rotas (404/405 como na Fase 4) — comportamento de hoje, byte a byte.
+- Ligada: `server.ts` registra o proxy das 6 rotas ANTES do `skillsRouter`.
+  Diferente do proxy de leitura, **não há fallback para o Express**: erro/timeout
+  do Axum responde 503 (`writer_unavailable`), porque duas vias escrevendo o
+  mesmo domínio violariam o ADR-008. Só uma via atende.
+- Após 2xx, o Express recarrega `skills_list` do SQLite (ou o objeto do
+  `ponytail` da resposta), então `GET /skills` enxerga a escrita do Axum.
+
+### Lease por operação (`calmon-api/src/skills_writer.rs`)
+
+Cada escrita: adquire o lease (`WriterCoordinator::acquire`, espera de até
+`CALMON_WRITER_LEASE_TIMEOUT_MS`, default 5 s) → `WriteGuard::check` (epoch) →
+abre a conexão gravável (`SkillsRepository::writable`, feature
+`calmon-storage/writer`) → executa a operação (`BEGIN IMMEDIATE`) → fecha a
+conexão → libera o lease. A conexão gravável nunca sobrevive ao lease (escopo +
+RAII). O trabalho roda em `spawn_blocking` (rusqlite é síncrono).
+
+Erros no envelope do Express: lease ocupado → **503 `writer_busy`**; epoch
+antigo → **409 `stale_epoch`** (mecanismo coberto pelo teste
+`guarda_recusa_epoch_antigo_apos_novo_dono` do `calmon-storage`); falha do
+SQLite → 500.
+
+### Modelo de propriedade (o lease NÃO é global do app)
+
+O Node continua escrevendo os demais domínios com a própria conexão. O lease
+protege o domínio `skills` entre instâncias/sessões: impede dois escritores de
+skills ao mesmo tempo e recusa epoch antigo. Entre processos, o WAL +
+`busy_timeout` (5 s nos dois lados) serializam as escritas no SQLite; o lease é
+a exclusão lógica por domínio, não um lock global do banco. Nenhuma rota do
+Node passou a exigir o lease.
+
+### Teste controlado (`scripts/contract/rust-writes-skills.mjs`, npm `contract:rust-writes:skills`)
+
+Banco temporário, Express + Axum reais, flag ligada:
+
+1. `POST /skills/create` via proxy → 201 no Axum; `GET /skills` no Express
+   confirma a skill (snapshot relido do SQLite).
+2. `POST /skills/:id/toggle` via Axum → 200; leitura Express confirma
+   `is_approved=false`.
+3. Segundo escritor: `writer-lease-hold` (outro processo) mantém o lease → o
+   Axum espera o timeout e responde **503 `writer_busy`**, sem alterar estado;
+   após a liberação, o retry passa (epoch 3 → 4).
+4. Crash do Axum no meio da transação (hook `CALMON_TEST_CRASH_IN_TX`, só em
+   build debug): skill + snapshot parciais abortados → reabertura com
+   `quick_check=ok`, **nenhum estado parcial** (rollback do WAL) e escrita
+   normal volta a funcionar depois.
+5. Flag desligada: Express volta a escrever (toggle 200 via Node) e um Axum
+   iniciado sem a flag responde 404 na rota de escrita.
+
+### Resultados
+
+- `npm run contract:rust-writes:skills`: PASS nos 5 blocos + `quick_check` final.
+- `npm run contract:axum:skills` e `npm run contract:sqlite:skills`: PASS com a
+  flag desligada (nenhuma regressão).
+- `cargo test --workspace`: verde (`calmon-api` 99, `calmon-contracts` 18,
+  `calmon-storage` 47; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+
+### Rollback
+
+Desligar `CALMON_RUST_WRITES` (ou remover `skills` da lista) e reiniciar
+Express e Axum. O Node volta a ser o único escritor; o Axum deixa de registrar
+as rotas. Nenhum dado precisa ser reconciliado: o Axum usa o mesmo schema e o
+mesmo snapshot do Node, e o lease é liberado a cada operação.
+
+### Riscos e pendências
+
+- `ponytail` é estado em memória (o Node também não persiste); reiniciar o
+  Axum perde o nível definido. Os 5 demais caminhos escrevem SQLite.
+- Após escrita do Axum, `serverState.agentsList` no Express pode ficar
+  defasado em `installed_skills` até reiniciar (só `skills_list` é recarregado).
+- O crash test mata o processo escritor Rust no meio de uma transação real do
+  mesmo caminho do Axum; o processo Axum é morto pelo hook de debug, não há
+  hook em release.
+- Remoção do caminho Node para `skills` (porta G10) não foi feita; a flag e os
+  dois caminhos coexistem de propósito.
+- Monitoramento de 72 h com a flag ligada (porta G8) continua pendente.
+
 

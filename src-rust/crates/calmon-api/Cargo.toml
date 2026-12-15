@@ -6,9 +6,12 @@ license.workspace = true
 
 [dependencies]
 calmon-contracts.workspace = true
-calmon-storage.workspace = true
+# `writer`: caminho de escrita em runtime, usado SÓ sob o lease do domínio
+# skills quando CALMON_RUST_WRITES=skills (porta G9).
+calmon-storage = { workspace = true, features = ["writer"] }
 axum.workspace = true
 tokio.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 tracing.workspace = true

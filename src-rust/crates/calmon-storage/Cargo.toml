@@ -8,6 +8,10 @@ license.workspace = true
 # Pool GRAVÁVEL para testes/binário de equivalência Node × Rust.
 # Nunca é habilitado pelo calmon-api nem pelo runtime.
 test-writable = []
+# Caminho de escrita em runtime (Fase 5, porta G9): habilitado SOMENTE pelo
+# calmon-api quando a flag CALMON_RUST_WRITES liga o domínio skills. Toda
+# escrita do runtime passa pelo lease do WriterCoordinator (ver skills_writer).
+writer = []
 
 [dependencies]
 rusqlite = { version = "0.32", default-features = false }
@@ -27,3 +31,8 @@ required-features = ["test-writable"]
 [[example]]
 name = "skills-bench"
 required-features = ["test-writable"]
+
+# Segundo escritor de teste (porta G9): adquire o lease e o mantém por N ms
+# para provar que outra instância é recusada. Não abre o banco.
+[[example]]
+name = "writer-lease-hold"

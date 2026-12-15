@@ -11,6 +11,15 @@ pub struct ApiError {
 }
 
 impl ApiError {
+    /// Construtor genérico para os erros de escrita lease/SQLite.
+    pub fn new(status: StatusCode, code: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            detail: detail.into(),
+        }
+    }
+
     pub fn not_found(detail: impl Into<String>) -> Self {
         Self {
             status: StatusCode::NOT_FOUND,

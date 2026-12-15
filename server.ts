@@ -175,6 +175,25 @@ export function buildApiRouter(options?: {
   // Hidrata estado persistido do SQLite WAL antes de montar os roteadores
   hydrateServerStateFromSqlite(localBrainStore);
 
+  // Fase 5 (porta G9): com a escrita de skills no Axum, o snapshot
+  // `skills_list` é a fonte do estado que o Rust recarrega sob lease. Se ele
+  // ainda não existe (primeiro boot), o Node o cria UMA vez aqui, antes de
+  // aceitar qualquer escrita proxied. Sem a flag, nada muda.
+  if (
+    String(process.env.CALMON_RUST_WRITES || '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .includes('skills')
+  ) {
+    try {
+      if (localBrainStore.loadStateNamespace('skills_list') == null) {
+        localBrainStore.saveStateNamespace('skills_list', serverState.skillsList);
+      }
+    } catch {
+      // Best-effort: a primeira escrita Rust responde erro claro se faltar.
+    }
+  }
+
   localBrainStore.seedPairedDevicesIfEmpty(serverState.pairedDevicesList);
   serverState.pairedDevicesList = localBrainStore.listPairedDevices();
   syncRuntimeToSqlite();
@@ -392,6 +411,27 @@ export async function startServer() {
     }
   });
 
+  // Helpers compartilhados pelos proxies do Axum (leitura da Fase 4 e escrita
+  // do domínio skills na porta G9).
+  // Credencial original da sessão (mesma precedência do Express/Axum).
+  const sessionForwardHeaders = (req: Request): Record<string, string> => {
+    const headers: Record<string, string> = {};
+    for (const name of ['x-calmon-session', 'authorization', 'cookie']) {
+      const value = req.headers[name];
+      if (typeof value === 'string' && value) headers[name] = value;
+    }
+    return headers;
+  };
+
+  const readRawBody = async (req: Request): Promise<Buffer | undefined> => {
+    if (req.method === 'GET' || req.method === 'HEAD') return undefined;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return chunks.length ? Buffer.concat(chunks) : undefined;
+  };
+
   // Fase 4: com CALMON_USE_AXUM=1 delega SOMENTE as rotas já migradas ao Axum
   // (loopback). Timeout curto e fallback transparente para o handler Express:
   // qualquer erro/indisponibilidade mantém o contrato atual do cliente.
@@ -422,16 +462,6 @@ export async function startServer() {
         if (Buffer.byteLength(candidate, 'utf8') <= limit) return candidate;
       }
       return headerSafeJson({ ...record, lastError: 'truncado' });
-    };
-
-    // Credencial original da sessão (mesma precedência do Express/Axum).
-    const sessionForwardHeaders = (req: Request): Record<string, string> => {
-      const headers: Record<string, string> = {};
-      for (const name of ['x-calmon-session', 'authorization', 'cookie']) {
-        const value = req.headers[name];
-        if (typeof value === 'string' && value) headers[name] = value;
-      }
-      return headers;
     };
 
     // O Node segue como fonte da verdade do estado nesta fase.
@@ -508,15 +538,6 @@ export async function startServer() {
     // --- Domínio notebooks (Lote B): 4 leituras migradas ---
     // Os GETs não têm corpo; a consulta (POST) é somente leitura no Axum, mas
     // exige repassar o corpo e os headers do guard CSRF para cookie-only.
-    const readRawBody = async (req: Request): Promise<Buffer | undefined> => {
-      if (req.method === 'GET' || req.method === 'HEAD') return undefined;
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      }
-      return chunks.length ? Buffer.concat(chunks) : undefined;
-    };
-
     const proxyNotebooksRoute =
       (method: 'GET' | 'POST') => async (req: Request, res: Response, next: NextFunction) => {
         const body = await readRawBody(req);
@@ -712,6 +733,92 @@ export async function startServer() {
         next();
       }
     });
+  }
+
+  // Fase 5 (porta G9): CALMON_RUST_WRITES=skills delega as 6 rotas de escrita do
+  // domínio skills ao Axum. Diferente do proxy de leitura, NÃO existe fallback
+  // para o Express: duas vias escrevendo o mesmo domínio violariam o ADR-008.
+  // Flag desligada (default) = nenhuma rota registrada aqui; o Express atende
+  // como hoje, byte a byte.
+  const rustWriteDomains = String(process.env.CALMON_RUST_WRITES || '')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  if (rustWriteDomains.includes('skills')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    // O Axum grava no SQLite; a memória do Express é recarregada do snapshot
+    // para que as leituras seguintes (GET /skills) reflitam a escrita.
+    const refreshSkillsMemory = () => {
+      if (!localStore) return;
+      try {
+        const saved = localStore.loadStateNamespace<unknown>('skills_list');
+        if (Array.isArray(saved)) {
+          serverState.skillsList = saved as typeof serverState.skillsList;
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    const proxySkillsWrite = async (req: Request, res: Response) => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) {
+          if (req.path === '/api/v1/skills/ponytail') {
+            try {
+              const parsed = JSON.parse(text);
+              if (parsed && typeof parsed === 'object') serverState.ponytailState = parsed;
+            } catch {
+              // Resposta não-JSON não altera a memória.
+            }
+          } else {
+            refreshSkillsMemory();
+          }
+        }
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de skills indisponível.',
+          error: 'Escritor Rust de skills indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    // As 6 rotas de escrita de skills (as mesmas do skillsRouter).
+    app.post('/api/v1/skills/:id/toggle', proxySkillsWrite);
+    app.post('/api/v1/skills/:id/assign-agents', proxySkillsWrite);
+    app.post('/api/v1/skills/ponytail', proxySkillsWrite);
+    app.post('/api/v1/skills/create', proxySkillsWrite);
+    app.post('/api/v1/skills/import-ecc', proxySkillsWrite);
+    app.delete('/api/v1/skills/:id', proxySkillsWrite);
   }
 
   app.use(
