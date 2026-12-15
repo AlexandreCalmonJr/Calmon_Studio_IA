@@ -56,7 +56,7 @@ const PASSWORD_CHANGE_EXEMPT_PATHS: [&str; 4] = [
 
 /// `expires_at` é INTEGER em milissegundos; o usuário precisa estar ativo.
 const SESSION_QUERY: &str = "\
-SELECT s.session_id, s.username, s.role, u.must_change_password \
+SELECT s.session_id, s.username, s.role, u.display_name, u.must_change_password \
 FROM auth_sessions s \
 JOIN auth_users u ON u.username = s.username \
 WHERE s.session_id = ?1 AND s.expires_at > ?2 AND u.is_active = 1 \
@@ -95,6 +95,9 @@ pub struct SessionUser {
     pub session_id: String,
     pub username: String,
     pub role: Role,
+    /// `auth_users.display_name`: usado por rotas que montam `owner_name`
+    /// (ex.: memórias do Cérebro no domínio `knowledge`).
+    pub display_name: String,
     /// `auth_users.must_change_password`: só as rotas de troca de senha podem
     /// ser usadas enquanto for `true`.
     pub must_change_password: bool,
@@ -123,6 +126,7 @@ pub async fn require_session(
     let session_id: String = row.try_get("session_id").map_err(invalid_session_data)?;
     let username: String = row.try_get("username").map_err(invalid_session_data)?;
     let role_raw: String = row.try_get("role").map_err(invalid_session_data)?;
+    let display_name: String = row.try_get("display_name").map_err(invalid_session_data)?;
     let must_change_password: i64 = row
         .try_get("must_change_password")
         .map_err(invalid_session_data)?;
@@ -132,6 +136,7 @@ pub async fn require_session(
         session_id,
         username,
         role,
+        display_name,
         must_change_password: must_change_password != 0,
     });
 

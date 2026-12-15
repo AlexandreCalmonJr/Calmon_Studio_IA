@@ -11,6 +11,7 @@
 //! `calmon-api` continua read-only.
 
 mod error;
+mod knowledge;
 mod notebooks;
 mod path;
 mod query;
@@ -44,6 +45,14 @@ pub use recovery::{
 pub use notebooks::{
     AddSourceInput, CreateDeliverableInput, CreateFolderInput, NotebookDeliverable, NotebookFolder,
     NotebookSource, NotebooksRepository,
+};
+pub use knowledge::{
+    can_user_read_memory, compute_text_embedding, cosine_similarity, distill_conversation_to_memory,
+    embedding_value, js_number, json_number, parse_namespace_array, search_brain_memories,
+    search_knowledge_documents, tokenize_semantic_text, DistillInput, KnowledgeRepository,
+    MemoryOwner, MemorySearchOptions, BRAIN_MEMORIES_NAMESPACE, EMBEDDING_DIMS,
+    KNOWLEDGE_DOCS_NAMESPACE, LOAD_STATE_SQL, MAX_PERSISTED_MEMORIES, SECURITY_FLAGS_NAMESPACE,
+    UPSERT_KNOWLEDGE_DOC_SQL,
 };
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,

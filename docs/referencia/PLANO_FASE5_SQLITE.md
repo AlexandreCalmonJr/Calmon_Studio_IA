@@ -1085,4 +1085,88 @@ snapshots e o lease é liberado por operação.
   normalizado no contrato.
 - G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
 
+## Progresso G9 do domínio `knowledge` (2026-12-15)
+
+### Flag
+
+`CALMON_RUST_WRITES` passa a aceitar `knowledge` (lista
+`skills,notebooks,workflows,workspace,knowledge`, validada nos dois lados).
+Vazio (default) = Node único escritor; sem a flag o Axum nem registra as 7
+rotas de escrita do domínio.
+
+### Operações migradas (`calmon-storage/src/knowledge.rs`)
+
+| Rota | Operação Rust |
+|---|---|
+| `POST /knowledge/index-text` | `build_indexed_document` + `index_document` |
+| `DELETE /knowledge/documents/:name` | `delete_document` |
+| `POST /brain/memories` | `build_manual_memory` + `create_memory` |
+| `POST /brain/distill` | `build_distilled_memory` + `create_memory` |
+| `PUT /brain/memories/:id` | `update_memory` |
+| `DELETE /brain/memories/:id` | `delete_memory` |
+| `PUT /brain/settings` | `save_settings` |
+
+`persistKnowledge` grava o snapshot `knowledge_docs` e o espelho upsert-only de
+`knowledge_documents` (o `syncWorkspaceSnapshot` também re-sincroniza
+`agents`/`skills`/`workflows`, mas isso continua no Node, dono desse estado).
+`persistMemories` grava `brain_memories.slice(0, 300)`; `PUT /brain/settings`
+grava `security_flags`. Cada operação roda em `BEGIN IMMEDIATE` sob o lease do
+domínio.
+
+### Equivalência (`scripts/contract/sqlite-knowledge-equivalence.mjs`, npm `contract:sqlite:knowledge`)
+
+Banco temporário com o schema real, cópia para o lado Rust, mesmas operações nas
+duas implementações e comparação de resultados + dump de `app_state_snapshots`
+e `knowledge_documents` (+ `quick_check`/`foreign_key_check`). Normalização
+declarada: só o `updated_at` real dos snapshots e nomes gerados
+`nota-<ms>.md`. 5 cenários: vazio/integridade, indexação (default, acentos,
+substituição, remoção, buscas), memórias (criar, destilar com/sem fonte web,
+editar/apagar com dono, buscas com filtros), settings e corte de 300 memórias.
+**PASS** (valida também a busca semântica e o embedding byte a byte contra o
+`secondBrain.ts`).
+
+### Contrato de escrita (`scripts/contract/rust-writes-knowledge.mjs`, npm `contract:rust-writes:knowledge`)
+
+Express + Axum reais: 7 escritas via proxy confirmadas por leitura Express
+e/ou snapshot; segunda instância recusada (503 `writer_busy`, epoch avança);
+Axum morto → 503 `writer_unavailable` sem fallback; flag desligada → Node
+escreve e Axum responde 404/405; `quick_check` final ok. **PASS**.
+
+### Leituras e contrato do domínio (`scripts/contract/axum-knowledge.mjs`, npm `contract:axum:knowledge`)
+
+4 leituras migradas (`knowledge/documents`, `knowledge/search` × 3 queries,
+`brain/memories` × 4 filtros, `assistants/federation`) comparadas
+Express off × on × Axum; 401 nas 4; validação de header (400) e ausência (503)
+na federation; as 6 adiadas provadas fora do proxy (401 on/off idênticos, 403
+cookie-only sem CSRF) e 404 no Axum. **PASS**.
+
+### Resultados
+
+- `cargo test --workspace`: verde (229: 122 da API + 21 de contratos + 86 de
+  storage; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:knowledge`, `contract:sqlite:knowledge` e
+  `contract:rust-writes:knowledge`: PASS.
+- Sem a flag: `contract:axum:skills`, `contract:axum:notebooks`,
+  `contract:axum:workflows`, `contract:axum:workspace`,
+  `contract:axum:intelligence` e `contract:rust-writes:skills` PASS.
+
+### Rollback
+
+Remover `knowledge` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar
+Express e Axum. O Node volta a ser o único escritor do domínio; o Axum deixa de
+registrar as rotas. Nada precisa ser reconciliado: mesmo schema, mesmos
+snapshots e o lease é liberado por operação.
+
+### Riscos e pendências
+
+- `GET /brain/memories` lê o snapshot persistido (máximo 300 memórias); a
+  memória do Node pode conter mais itens.
+- O replay do evento WS `brain_memory_updated` no proxy é best-effort: a
+  escrita é confirmada mesmo se o evento falhar.
+- `POST /knowledge/upload` (multipart, 5 MB), `POST /knowledge/index-folder`
+  (disco + path guard) e as 4 rotas de assistentes (estado em memória + WS)
+  continuam no Express e precisam de contrato próprio.
+- G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
+
 

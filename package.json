@@ -85,7 +85,10 @@
     "contract:axum:workspace": "node scripts/contract/axum-workspace.mjs",
     "contract:sqlite:workspace": "tsx scripts/contract/sqlite-workspace-equivalence.mjs",
     "contract:rust-writes:workspace": "node scripts/contract/rust-writes-workspace.mjs",
-    "contract:axum:intelligence": "node scripts/contract/axum-intelligence-deferred.mjs"
+    "contract:axum:intelligence": "node scripts/contract/axum-intelligence-deferred.mjs",
+    "contract:axum:knowledge": "node scripts/contract/axum-knowledge.mjs",
+    "contract:sqlite:knowledge": "tsx scripts/contract/sqlite-knowledge-equivalence.mjs",
+    "contract:rust-writes:knowledge": "node scripts/contract/rust-writes-knowledge.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

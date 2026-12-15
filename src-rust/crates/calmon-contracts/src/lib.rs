@@ -281,6 +281,56 @@ pub struct ErrorCodeBody {
     pub code: String,
 }
 
+/// Contadores de `GET /api/v1/brain/memories` (ordem do literal do Express).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrainMemoryCounts {
+    pub total: usize,
+    pub private: usize,
+    pub agent: usize,
+    pub household: usize,
+    pub pinned: usize,
+}
+
+/// Resposta de `GET /api/v1/brain/memories` (server/routes/knowledgeRouter.ts).
+///
+/// `memories` são os `BrainSearchHit` (`{memory, score}`) já filtrados e
+/// ordenados; ficam como [`serde_json::Value`] porque cada memória é
+/// `BrainMemoryItem` com campos opcionais preservados do snapshot do Node.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BrainMemoriesResponse {
+    pub memories: Vec<serde_json::Value>,
+    pub counts: BrainMemoryCounts,
+    pub auto_distill_enabled: bool,
+}
+
+/// Resposta de `GET /api/v1/assistants/federation`.
+///
+/// O estado de assistentes/mensagens/transferências vive só na memória do Node
+/// nesta fase: o proxy o injeta em headers internos e o Axum apenas hidrata o
+/// peer principal (`assistant_name` do perfil + `last_seen_at` do relógio).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FederationResponse {
+    pub peers: Vec<serde_json::Value>,
+    pub messages: Vec<serde_json::Value>,
+    pub shared_assets: Vec<serde_json::Value>,
+    pub household_memories_count: usize,
+}
+
+/// Item de `POST /api/v1/knowledge/search` (ordem do literal do Express).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KnowledgeSearchHit {
+    pub doc_name: String,
+    pub category: String,
+    pub score: f64,
+    pub snippet: String,
+}
+
+/// Resposta de `PUT /api/v1/brain/settings`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrainSettingsResponse {
+    pub auto_distill_enabled: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -523,6 +573,43 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
             r#"{"error":"Tarefa de vídeo não encontrada.","code":"not_found"}"#
+        );
+    }
+
+    #[test]
+    fn brain_memories_response_serializa_na_ordem_do_express() {
+        let raw = r#"{"memories":[{"memory":{"id":"mem_1","title":"Nota","layer":"household"},"score":0.88}],"counts":{"total":1,"private":0,"agent":0,"household":1,"pinned":0},"auto_distill_enabled":true}"#;
+        let response: super::BrainMemoriesResponse = serde_json::from_str(raw).unwrap();
+        assert_eq!(response.counts.household, 1);
+        assert_eq!(serde_json::to_string(&response).unwrap(), raw);
+    }
+
+    #[test]
+    fn federation_response_serializa_na_ordem_do_express() {
+        let raw = r#"{"peers":[{"id":"peer-principal","assistant_name":"Calmon IA","last_seen_at":"2026-01-01T00:00:00.000Z"}],"messages":[],"shared_assets":[],"household_memories_count":2}"#;
+        let response: super::FederationResponse = serde_json::from_str(raw).unwrap();
+        assert_eq!(response.peers.len(), 1);
+        assert_eq!(serde_json::to_string(&response).unwrap(), raw);
+    }
+
+    #[test]
+    fn knowledge_search_hit_e_settings_serializam_como_o_express() {
+        let hit = super::KnowledgeSearchHit {
+            doc_name: "arquitetura.md".to_owned(),
+            category: "projeto".to_owned(),
+            score: 0.94,
+            snippet: "Trecho".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_string(&hit).unwrap(),
+            r#"{"doc_name":"arquitetura.md","category":"projeto","score":0.94,"snippet":"Trecho"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&super::BrainSettingsResponse {
+                auto_distill_enabled: false
+            })
+            .unwrap(),
+            r#"{"auto_distill_enabled":false}"#
         );
     }
 }

@@ -312,3 +312,34 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (205: 113 da API + 18 de contratos + 74 de storage), `npm.cmd run typecheck` verde, `contract:axum:workspace` PASS (21 rotas: 8 migradas, 5 sob flag ausentes sem flag, 8 adiadas), `contract:sqlite:workspace` PASS (10 cenários) e `contract:rust-writes:workspace` PASS (5 escritas confirmadas por leitura Express/snapshot, lease recusado, Axum morto sem fallback, flag desligada, `quick_check` final). Regressão com a flag desligada: `contract:axum:workflows`, `contract:axum:skills`, `contract:rust-writes:skills` e `contract:sqlite:skills` PASS.
 - **Rollback:** remover `workspace` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 5 rotas e o Axum deixa de registrá-las. Nenhum dado precisa de reconciliação (mesmo schema, mesmos quatro snapshots, lease liberado por operação).
 - **Pendências:** G10 (remoção do caminho Node do domínio) e 72 h de monitoramento com a flag ligada; `import`, `file`, `export-zip`, `architecture/analyze`, `ide/propose`, `ide/apply`, `ide/checkpoints/:id/restore` e `workspace/symbols` exigem contratos próprios (disco, binário, IA, WS e worker Python).
+
+### 2026-12-15 — Lote G: domínio `knowledge` (17 rotas: 4 leituras, 7 escritas sob flag, 6 adiadas)
+
+- **Rotas** (`server/routes/knowledgeRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
+  | # | Rota | Auth | Estado / banco | Corpo/resposta | Situação |
+  |---|---|---|---|---|---|
+  | 1 | `GET /knowledge/documents` | sessão | lê `knowledge_docs` | array de docs | **migrada** |
+  | 2 | `POST /knowledge/index-text` | sessão | grava `knowledge_docs` + espelho | `{name,category,chunks,size_bytes,file_type,indexed_at,content}`; 201 | **migrada sob flag** |
+  | 3 | `POST /knowledge/upload` | sessão | multipart/binário 5 MB + grava | `{status,document,...doc}`; 201/400/413 | adiada (multipart) |
+  | 4 | `POST /knowledge/index-folder` | sessão | disco do processo + path guard + grava | `{status,folder,indexed_count}`; 200/400/404 | adiada (disco do Node) |
+  | 5 | `POST /knowledge/search` | sessão | só lê `knowledge_docs` | `{query,limit}` → `[{doc_name,category,score,snippet}]` | **migrada** |
+  | 6 | `DELETE /knowledge/documents/:name` | sessão | grava `knowledge_docs` + espelho | `{deleted:true}` | **migrada sob flag** |
+  | 7 | `GET /brain/memories` | sessão | lê `brain_memories` + `security_flags` | `{memories,counts,auto_distill_enabled}` | **migrada** |
+  | 8 | `POST /brain/memories` | sessão | grava `brain_memories` (300) | memória; 201/400 | **migrada sob flag** |
+  | 9 | `POST /brain/distill` | sessão | destilação pura + grava | memória; 201/400 | **migrada sob flag** |
+  | 10 | `PUT /brain/memories/:id` | sessão | grava `brain_memories` | memória; 200/404 | **migrada sob flag** |
+  | 11 | `DELETE /brain/memories/:id` | sessão | grava `brain_memories` | `{deleted:true}`; 200/404 | **migrada sob flag** |
+  | 12 | `PUT /brain/settings` | sessão | grava `security_flags` | `{auto_distill_enabled}` | **migrada sob flag** |
+  | 13 | `GET /assistants/federation` | sessão | lê peers/mensagens/assets/perfis do Node | `{peers,messages,shared_assets,household_memories_count}` | **migrada** |
+  | 14 | `PUT /assistants/peers/:id` | sessão | muta só memória do Node | peer; 200/404 | adiada (estado do Node) |
+  | 15 | `POST /assistants/relay` | sessão | muta memória + WS | `{message,reply,memory}`; 201/400 | adiada (estado do Node) |
+  | 16 | `POST /assistants/share-asset` | sessão | muta memória + WS | transfer; 201/400 | adiada (estado do Node) |
+  | 17 | `POST /assistants/shared-assets/:id/accept` | sessão | muta memória + WS | `{transfer,installed_name}`; 200/404 | adiada (estado do Node) |
+- **src-rust:** `routes/knowledge.rs` monta as 4 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha). `knowledge`, `brain/memories` GET e `knowledge/search` rodam direto no `calmon-storage` READ-ONLY (`app_state_snapshots`), sem headers de estado. `federation` recebe o estado em memória do Node por headers internos (`X-Calmon-Federation-Peers/Messages`, `X-Calmon-Shared-Assets`, `X-Calmon-User-Profiles`, `X-Calmon-Household-Memories`), com teto e omissão (nunca truncamento): ausente → 503, inválido/acima do teto → 400. A busca semântica de memórias (`tokenizeSemanticText`, `computeTextEmbedding`, `cosineSimilarity`, `searchBrainMemories`) e a destilação determinística foram portadas do `secondBrain.ts`.
+- **Envelopes:** 400/404 de handler saem `{detail, code}` (ex.: `api_error`, `not_found`), como o wrapper do Express; 401 `{detail, code}`; 403 CSRF `{detail, code:"forbidden"}`; erros internos de header/lease/SQLite no envelope `{detail,error,code}`.
+- **Escritas sob flag:** cada uma executa lease (≤5 s) → `WriteGuard::check` (epoch) → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Lease ocupado → **503 `writer_busy`**, epoch antigo → **409 `stale_epoch`**, falha do coordenador → **503 `writer_lease_error`**, SQLite → 500. `PUT /brain/settings` recebe as flags de segurança atuais do Node por `X-Calmon-Security-Flags`.
+- **server.ts:** o proxy de leitura repassa credencial, CSRF/Origin/host, query string e corpo; o de escrita (flag `knowledge`) não tem fallback e, após 2xx, recarrega `knowledge_docs`/`brain_memories` do snapshot, atualiza `brainAutoDistill` e reemite os eventos WS `brain_memory_updated` (o Axum não tem clientes WS). Upload/index-folder e as 4 escritas dos assistentes não são interceptadas.
+- **Como rodar:** `npm run contract:axum:knowledge`, `npm run contract:sqlite:knowledge` e `npm run contract:rust-writes:knowledge`.
+- **Resultado:** `cargo test --workspace` verde (229: 122 da API + 21 de contratos + 86 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS e, sem a flag, `contract:axum:skills/notebooks/workflows/workspace/intelligence` e `contract:rust-writes:skills` PASS.
+- **Rollback:** remover `knowledge` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 7 rotas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmo schema, mesmos snapshots, lease liberado por operação).
+- **Pendências:** G10 e 72 h de monitoramento; upload multipart (5 MB), index-folder (disco + path guard) e as 4 rotas de assistentes (estado em memória + WS) exigem contrato próprio; `GET /brain/memories` vê no máximo as 300 memórias persistidas (a memória do Node pode ter mais) e o replay do evento WS é best-effort no proxy.

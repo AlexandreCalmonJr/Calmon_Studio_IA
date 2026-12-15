@@ -39,7 +39,13 @@ pub const DEFAULT_STALE_AFTER: Duration = Duration::from_secs(10);
 const ACQUIRE_RETRY: Duration = Duration::from_millis(25);
 
 /// Domínios com escrita Rust suportada nesta fase.
-pub const KNOWN_WRITE_DOMAINS: &[&str] = &["skills", "notebooks", "workflows", "workspace"];
+pub const KNOWN_WRITE_DOMAINS: &[&str] = &[
+    "skills",
+    "notebooks",
+    "workflows",
+    "workspace",
+    "knowledge",
+];
 
 /// Lista validada de `CALMON_RUST_WRITES`.
 ///

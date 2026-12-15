@@ -1,4 +1,5 @@
 pub mod intelligence;
+pub mod knowledge;
 pub mod media;
 pub mod notebooks;
 pub mod skills;
