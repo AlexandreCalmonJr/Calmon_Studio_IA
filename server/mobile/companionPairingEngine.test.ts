@@ -7,10 +7,14 @@ import {
   createMemoryCompanionTokenStore,
   DEFAULT_COMPANION_TOKEN_TTL_DAYS,
   exchangePairingTicketForDeviceToken,
+  listPairedCompanionDevices,
   resetCompanionTokenStore,
   setCompanionTokenStore,
   verifyPersistentDeviceToken,
+  type CompanionOwnerResolver,
 } from './companionPairingEngine.ts';
+
+const activeOwner: CompanionOwnerResolver = () => 'active';
 
 test('companionPairingEngine emite QR/token único, rejeita reuso/expiração e gera token persistente', () => {
   const ticket = createCompanionPairingTicket('http://192.168.1.50:3000', 60_000);
@@ -19,7 +23,7 @@ test('companionPairingEngine emite QR/token único, rejeita reuso/expiração e 
   const ok = exchangePairingTicketForDeviceToken(ticket.pairingToken, 'Android Pessoal');
   assert.equal(ok.ok, true);
   if (ok.ok) {
-    assert.equal(verifyPersistentDeviceToken(ok.deviceToken), true);
+    assert.equal(verifyPersistentDeviceToken(ok.deviceToken, activeOwner), true);
   }
 
   // Reuso deve ser bloqueado
@@ -43,10 +47,10 @@ test('TTL: token de companion vence e some do store', () => {
   assert.equal(paired.ok, true);
   const token = paired.ok ? paired.deviceToken : '';
 
-  assert.equal(verifyPersistentDeviceToken(token), true, 'válido antes da validade');
+  assert.equal(verifyPersistentDeviceToken(token, activeOwner), true, 'válido antes da validade');
   const afterExpiry = Date.now() + companionTokenTtlMs() + 1_000;
-  assert.equal(verifyPersistentDeviceToken(token, afterExpiry), false, 'vencido não autentica');
-  assert.equal(verifyPersistentDeviceToken(token), false, 'token vencido é removido');
+  assert.equal(verifyPersistentDeviceToken(token, activeOwner, afterExpiry), false, 'vencido não autentica');
+  assert.equal(verifyPersistentDeviceToken(token, activeOwner), false, 'token vencido é removido');
 });
 
 test('TTL: env define dias e sofre clamp (1 a 3650)', () => {
@@ -77,10 +81,10 @@ test('last_used_at: no máximo uma escrita a cada 5 min por token', () => {
   const paired = exchangePairingTicketForDeviceToken(ticket.pairingToken, 'Pixel');
   const token = paired.ok ? paired.deviceToken : '';
 
-  verifyPersistentDeviceToken(token);
-  verifyPersistentDeviceToken(token);
+  verifyPersistentDeviceToken(token, activeOwner);
+  verifyPersistentDeviceToken(token, activeOwner);
   assert.equal(touches, 1, 'duas requisições seguidas não escrevem duas vezes');
-  verifyPersistentDeviceToken(token, Date.now() + 6 * 60_000);
+  verifyPersistentDeviceToken(token, activeOwner, Date.now() + 6 * 60_000);
   assert.equal(touches, 2, 'depois de 5 min grava de novo');
   resetCompanionTokenStore();
 });
@@ -107,4 +111,44 @@ test('buildActionableMobileNotification gera botões em português para aprovaç
   const shortTicket = createCompanionPairingTicket('http://192.168.1.50:3000', 60_000);
   const byCode = exchangePairingTicketForDeviceToken(shortTicket.code.toLowerCase(), 'iPhone');
   assert.equal(byCode.ok, true);
+});
+
+test('pareamento grava o dono e recusa token de dono inativo ou inexistente', () => {
+  resetCompanionTokenStore();
+  const ticket = createCompanionPairingTicket('http://127.0.0.1:3000', 60_000, 'alice');
+  assert.equal(ticket.ownerUserId, 'alice');
+  const paired = exchangePairingTicketForDeviceToken(ticket.pairingToken, 'Pixel');
+  assert.equal(paired.ok, true);
+  const token = paired.ok ? paired.deviceToken : '';
+  assert.equal(paired.ok ? paired.ownerUserId : '', 'alice');
+  assert.equal(listPairedCompanionDevices()[0]?.ownerUserId, 'alice', 'dono persistido no registro');
+
+  assert.equal(verifyPersistentDeviceToken(token, () => 'inactive'), false, 'dono inativo recusa');
+  assert.equal(verifyPersistentDeviceToken(token, () => 'missing'), false, 'dono inexistente recusa');
+  assert.equal(verifyPersistentDeviceToken(token, (owner) => (owner === 'alice' ? 'active' : 'missing')), true);
+  resetCompanionTokenStore();
+});
+
+test('registro legado sem dono é vinculado ao admin local uma única vez (política explícita)', () => {
+  resetCompanionTokenStore();
+  const store = createMemoryCompanionTokenStore();
+  setCompanionTokenStore(store);
+  store.upsert('tok_legado', {
+    deviceId: 'mob_legado',
+    deviceName: 'Celular antigo',
+    pairedAt: '2026-01-01T00:00:00.000Z',
+  });
+
+  assert.equal(
+    verifyPersistentDeviceToken('tok_legado', (owner) => (owner === 'admin' ? 'active' : 'missing')),
+    true,
+    'registro legado continua funcionando vinculado ao admin local'
+  );
+  assert.equal(store.get('tok_legado')?.ownerUserId, 'admin', 'vinculação persistida');
+  assert.equal(
+    verifyPersistentDeviceToken('tok_legado', () => 'inactive'),
+    false,
+    'depois de vinculado, dono inativo recusa'
+  );
+  resetCompanionTokenStore();
 });

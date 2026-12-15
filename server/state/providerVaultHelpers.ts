@@ -18,6 +18,7 @@ import {
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type { UserAccount } from './types.ts';
 import { selectLeastUsedKeyCandidate } from './tokenQuotaManager.ts';
+import { getCompanionCaller } from '../mobile/companionIdentity.ts';
 
 export const isHttpsReq = (req: Request): boolean => {
   const fwd = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
@@ -26,7 +27,11 @@ export const isHttpsReq = (req: Request): boolean => {
 
 export const getOwnerUserId = (req: Request): string => {
   const user = (req as Request & { calmonUser?: UserAccount }).calmonUser;
-  return user?.username || 'admin';
+  if (user?.username) return user.username;
+  // Companion autenticado por token de dispositivo: os dados pertencem ao
+  // dono vinculado no pareamento, nunca a um admin implícito.
+  const companion = getCompanionCaller(req);
+  return companion?.ownerUserId || 'admin';
 };
 
 export const readVaultCookieEnvelope = (req: Request, ownerUserId: string): CookieVaultEnvelope | null => {

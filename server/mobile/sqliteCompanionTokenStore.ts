@@ -3,7 +3,8 @@
  *
  * Antes os tokens viviam só em memória e o restart invalidava todos os
  * dispositivos pareados. A tabela `assistant_companion_devices` já existe; aqui
- * só garantimos a coluna aditiva `last_used_at` e o índice por device_id.
+ * só garantimos as colunas aditivas (`last_used_at`, `expires_at`,
+ * `owner_user_id`) de forma idempotente.
  *
  * Regra de segurança: o token nunca sai deste módulo (list() não o devolve) e
  * é persistido apenas como hash SHA-256; o valor em claro só existe em memória.
@@ -31,6 +32,11 @@ export function ensureCompanionDevicesSchema(db: DatabaseSync): void {
   if (!columns.some((column) => column.name === 'expires_at')) {
     db.exec('ALTER TABLE assistant_companion_devices ADD COLUMN expires_at TEXT');
   }
+  // Vínculo do dispositivo ao usuário dono (aditivo e idempotente). Registros
+  // antigos ficam NULL e seguem a política explícita de migração do engine.
+  if (!columns.some((column) => column.name === 'owner_user_id')) {
+    db.exec('ALTER TABLE assistant_companion_devices ADD COLUMN owner_user_id TEXT');
+  }
 }
 
 const hashDeviceToken = (token: string): string =>
@@ -40,6 +46,7 @@ interface CompanionRow {
   device_id: string;
   device_name: string;
   paired_at: string;
+  owner_user_id?: string | null;
   last_used_at?: string | null;
   expires_at?: string | null;
 }
@@ -50,7 +57,7 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
   const selectByToken = (key: string): CompanionRow | undefined =>
     db
       .prepare(
-        'SELECT device_id, device_name, paired_at, last_used_at, expires_at FROM assistant_companion_devices WHERE device_token = ?'
+        'SELECT device_id, device_name, paired_at, owner_user_id, last_used_at, expires_at FROM assistant_companion_devices WHERE device_token = ?'
       )
       .get(key) as unknown as CompanionRow | undefined;
 
@@ -80,10 +87,11 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
         hashed
       );
       db.prepare(
-        `INSERT INTO assistant_companion_devices (device_token, device_id, device_name, paired_at, last_used_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO assistant_companion_devices (device_token, device_id, device_name, paired_at, owner_user_id, last_used_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(device_token) DO UPDATE SET
            device_name = excluded.device_name,
+           owner_user_id = excluded.owner_user_id,
            last_used_at = excluded.last_used_at,
            expires_at = excluded.expires_at`
       ).run(
@@ -91,6 +99,7 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
         record.deviceId,
         record.deviceName,
         record.pairedAt,
+        record.ownerUserId || null,
         record.lastUsedAt || record.pairedAt,
         record.expiresAt || null
       );
@@ -104,6 +113,7 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
         deviceId: row.device_id,
         deviceName: row.device_name,
         pairedAt: row.paired_at,
+        ownerUserId: row.owner_user_id || undefined,
         lastUsedAt: row.last_used_at || undefined,
         expiresAt: row.expires_at || undefined,
       };
@@ -112,6 +122,14 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
       const key = resolveTokenKey(token);
       if (!key) return;
       db.prepare('UPDATE assistant_companion_devices SET last_used_at = ? WHERE device_token = ?').run(at, key);
+    },
+    updateOwner(token, ownerUserId) {
+      const key = resolveTokenKey(token);
+      if (!key) return;
+      db.prepare('UPDATE assistant_companion_devices SET owner_user_id = ? WHERE device_token = ?').run(
+        ownerUserId,
+        key
+      );
     },
     remove(token) {
       const key = resolveTokenKey(token);
@@ -130,13 +148,14 @@ export function createSqliteCompanionTokenStore(db: DatabaseSync): CompanionToke
     list() {
       const rows = db
         .prepare(
-          'SELECT device_id, device_name, paired_at, last_used_at, expires_at FROM assistant_companion_devices ORDER BY paired_at DESC'
+          'SELECT device_id, device_name, paired_at, owner_user_id, last_used_at, expires_at FROM assistant_companion_devices ORDER BY paired_at DESC'
         )
         .all() as unknown as CompanionRow[];
       return rows.map<CompanionDeviceRecord>((row) => ({
         deviceId: row.device_id,
         deviceName: row.device_name,
         pairedAt: row.paired_at,
+        ownerUserId: row.owner_user_id || undefined,
         lastUsedAt: row.last_used_at || undefined,
         expiresAt: row.expires_at || undefined,
       }));

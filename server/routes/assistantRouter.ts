@@ -1,5 +1,5 @@
-import { Router, type Request, type Response } from 'express';
-import { getOwnerUserId, requireAuth } from '../state/serverState.ts';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
+import { getOwnerUserId, recordAuditEntry, requireAuth, users } from '../state/serverState.ts';
 import { requireRole } from '../security/serverHardening.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { parseBody } from '../security/validateRequest.ts';
@@ -30,7 +30,8 @@ import { NotebookEngine } from '../notebooks/notebookEngine.ts';
 import { ensureAutomationExecutorSchema, executeAutomationRule } from '../maestro/automationExecutor.ts';
 import { deleteAssistantSession, ensureAssistantSessionsSchema, getAssistantSession, listAssistantSessions, normalizeAssistantSessionId } from '../maestro/assistantSessions.ts';
 import { acquireSystemActionLock, buildLockWorkstationCommand, clampSystemVolume, protectSecretWithWindowsDpapi, releaseSystemActionLock, resolveAllowedAppLaunch, runUserModeWindowsDiagnostics, sanitizeWingetPackageId, sealCalmonVaultPin, searchWingetPackages, verifyCalmonVaultPin, type SealedPinRecord } from '../system/itTechEngine.ts';
-import { buildActionableMobileNotification, createCompanionPairingTicket, exchangePairingTicketForDeviceToken, listPairedCompanionDevices, revokePersistentDeviceByDeviceId, setCompanionTokenStore, verifyPersistentDeviceToken } from '../mobile/companionPairingEngine.ts';
+import { buildActionableMobileNotification, authenticateCompanionDevice, createCompanionPairingTicket, exchangePairingTicketForDeviceToken, listPairedCompanionDevices, revokePersistentDeviceByDeviceId, setCompanionTokenStore, type CompanionOwnerStatus } from '../mobile/companionPairingEngine.ts';
+import { attachCompanionIdentity, type CompanionCallerIdentity } from '../mobile/companionIdentity.ts';
 import { createSqliteCompanionTokenStore } from '../mobile/sqliteCompanionTokenStore.ts';
 
 export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): Router {
@@ -184,13 +185,83 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
     res.json({ playbooks: ENRICHED_AGENT_PLAYBOOKS });
   });
 
-  const requireAuthOrCompanion: typeof requireAuth = (req, res, next) => {
+  // Dono do companion: usuário do diretório local; inexistente ou inativo recusa.
+  const resolveCompanionOwner = (ownerUserId: string): CompanionOwnerStatus => {
+    const owner = users.get(ownerUserId);
+    if (!owner) return 'missing';
+    return owner.is_active ? 'active' : 'inactive';
+  };
+
+  // Auditoria sem segredo: nunca registra o token, apenas quem/device/rota.
+  const auditCompanionEvent = (
+    req: Request,
+    actor: string,
+    action: string,
+    status: string,
+    details: string,
+    severity: 'info' | 'warning' = 'info'
+  ): void => {
+    try {
+      recordAuditEntry(
+        {
+          actor,
+          action,
+          resource: `${req.method} ${String(req.originalUrl || req.path).split('?')[0]}`,
+          status,
+          severity,
+          details,
+        },
+        deps.store
+      );
+    } catch {
+      // Auditoria nunca bloqueia autenticação nem pareamento.
+    }
+  };
+
+  /**
+   * Aceita sessão humana (requireAuth) ou token de companion. O companion
+   * recebe uma identidade restrita própria (`calmonCompanion`): dono para
+   * atribuição de dados, papel `companion` e escopos somente-leitura. Ele nunca
+   * herda `calmonSession`/`calmonUser` do dono, então `requireRole('admin')`
+   * continua negando acesso administrativo.
+   */
+  const requireAuthOrCompanion: RequestHandler = (req, res, next) => {
     const deviceToken = String(req.headers['x-companion-device-token'] || '').trim();
     if (deviceToken) {
       // O store persistente é o SQLite deste router (ver F7).
-      if (verifyPersistentDeviceToken(deviceToken)) {
+      const auth = authenticateCompanionDevice(deviceToken, { resolveOwner: resolveCompanionOwner });
+      if (auth.status === 'authorized') {
+        const identity: CompanionCallerIdentity = {
+          kind: 'companion',
+          viaCompanion: true,
+          deviceId: auth.device.deviceId,
+          deviceName: auth.device.deviceName,
+          ownerUserId: auth.device.ownerUserId,
+          role: 'companion',
+          scopes: ['studio:read'],
+        };
+        attachCompanionIdentity(req, identity);
+        auditCompanionEvent(
+          req,
+          `companion:${identity.ownerUserId}`,
+          'assistant.companion.auth',
+          'authorized',
+          `ownerUserId=${identity.ownerUserId}; deviceId=${identity.deviceId}; device=${identity.deviceName}; legacyOwnerAssigned=${auth.legacyOwnerAssigned}`
+        );
         next();
         return;
+      }
+      if (auth.status === 'denied') {
+        if (auth.deviceId) {
+          auditCompanionEvent(
+            req,
+            `companion:${auth.ownerUserId || 'desconhecido'}`,
+            'assistant.companion.auth',
+            auth.reason,
+            `deviceId=${auth.deviceId}; reason=${auth.reason}`,
+            'warning'
+          );
+        }
       }
     }
     requireAuth(req, res, next);
@@ -670,7 +741,16 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
   // Fase 7: Pareamento Mobile Companion (QR / código único sem login/senha)
   router.post('/assistant/mobile/pair/ticket', requireAuth, (req: Request, res: Response) => {
     const hostUrl = String(req.body?.hostUrl || `http://127.0.0.1:${process.env.PORT || 3000}`);
-    const ticket = createCompanionPairingTicket(hostUrl);
+    // O dono é quem autorizou o bilhete nesta sessão autenticada.
+    const ownerUserId = getOwnerUserId(req);
+    const ticket = createCompanionPairingTicket(hostUrl, undefined, ownerUserId);
+    auditCompanionEvent(
+      req,
+      `user:${ownerUserId}`,
+      'assistant.companion.pair_ticket',
+      'issued',
+      `ownerUserId=${ownerUserId}; hostUrl=${ticket.hostUrl}; expiresAtMs=${ticket.expiresAtMs}`
+    );
     res.status(201).json({ ticket });
   });
 
@@ -685,7 +765,14 @@ export function createAssistantRouter(deps: { store: LocalSqliteBrainStore }): R
       });
       return;
     }
-    // O par persistente já é gravado pelo store SQLite (F7).
+    auditCompanionEvent(
+      req,
+      `user:${result.ownerUserId}`,
+      'assistant.companion.pair',
+      'paired',
+      `ownerUserId=${result.ownerUserId}; deviceId=${result.deviceId}; device=${deviceName.replace(/\s+/g, ' ').slice(0, 60)}`
+    );
+    // O par persistente já é gravado pelo store SQLite (F7) com o dono.
     res.json(result);
   });
 
