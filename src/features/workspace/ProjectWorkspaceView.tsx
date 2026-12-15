@@ -29,20 +29,24 @@ import { FileViewerModal } from './FileViewerModal';
 import { ProjectMemoryModal } from './ProjectMemoryModal';
 import { ImportFolderModal } from './ImportFolderModal';
 import { notify } from '../../shared/common/Toast';
-import { PageHeader } from '../../shared/layout/PageHeader';
-import { Button } from '../../components/ui';
+import { Alert, Button, IconButton, Segmented } from '../../components/ui';
+import { DataTable, EmptyState, Grid, Page, PageHeader, Section, Toolbar } from '../../components/ui/layout';
+import styles from './ProjectWorkspaceView.module.css';
 
 interface ProjectWorkspaceViewProps {
   onSelectForChat?: (projectId: string) => void;
 }
+
+type ProjectCategory = 'all' | 'recent' | 'unorganized' | 'agents';
+type ViewMode = 'rows' | 'grid' | 'table';
 
 export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSelectForChat }) => {
   const [projects, setProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchFilter, setSearchFilter] = useState('');
-  const [activeCategory, setActiveCategory] = useState<'all' | 'recent' | 'unorganized' | 'agents'>('all');
-  const [viewMode, setViewMode] = useState<'rows' | 'grid' | 'table'>('rows');
+  const [activeCategory, setActiveCategory] = useState<ProjectCategory>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('rows');
   const [openingRoot, setOpeningRoot] = useState(false);
 
   const [fileModal, setFileModal] = useState<{
@@ -140,9 +144,9 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
       : 'Projetos de Agentes';
 
   return (
-    <div className="calmon-page-shell">
+    <Page width="wide" className={styles.page}>
       <PageHeader
-        icon={<FolderGit2 size={18} />}
+        icon={<FolderGit2 size={18} aria-hidden="true" />}
         title={pageTitle}
         subtitle="Gerencie repositórios locais, abra projetos no editor ou vincule diretamente ao chat."
         meta={[
@@ -152,7 +156,7 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
             : 'Diretório local sincronizado',
         ]}
         actions={
-          <>
+          <Toolbar label="Ações de workspaces" align="end">
             <Button
               type="button"
               onClick={handleOpenRootFolder}
@@ -161,8 +165,8 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
               size="sm"
               title="Abrir pasta geral de workspaces no Explorer"
             >
-              <ExternalLink size={14} />
-              <span className="hide-mobile">{openingRoot ? 'Abrindo…' : 'Explorer'}</span>
+              <ExternalLink size={14} aria-hidden="true" />
+              <span className={styles.actionLabel}>{openingRoot ? 'Abrindo…' : 'Explorer'}</span>
             </Button>
 
             <Button
@@ -172,264 +176,237 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
               size="sm"
               title="Webhooks de Notificação"
             >
-              <Layers size={14} />
-              <span className="hide-mobile">Webhooks</span>
+              <Layers size={14} aria-hidden="true" />
+              <span className={styles.actionLabel}>Webhooks</span>
             </Button>
 
-            <Button
-              type="button"
-              onClick={() => setShowImportModal(true)}
-              variant="primary"
-              size="sm"
-            >
-              <FolderPlus size={14} />
+            <Button type="button" onClick={() => setShowImportModal(true)} variant="primary" size="sm">
+              <FolderPlus size={14} aria-hidden="true" />
               <span>Anexar Pasta</span>
             </Button>
 
-            <Button
+            <IconButton
               type="button"
               onClick={loadProjects}
               disabled={loading}
               variant="secondary"
               size="xs"
-              className="ds-btn--icon"
               title="Atualizar workspaces"
               aria-label="Atualizar workspaces"
-            >
-              <RefreshCw size={14} className={loading ? 'spin' : ''} />
-            </Button>
-          </>
+              icon={<RefreshCw size={14} className={loading ? 'spin' : ''} aria-hidden="true" />}
+            />
+          </Toolbar>
         }
       />
 
-      {/* Barra Unificada de Filtros, Busca e Modo de Visualização */}
-      <div className="calmon-filter-bar">
-        <div className="calmon-search-box" style={{ flex: '1 1 240px', maxWidth: '340px' }}>
-          <Search size={14} />
+      <Toolbar label="Filtros de workspaces" align="between" className={styles.filters}>
+        <div className={styles.search}>
+          <Search size={14} aria-hidden="true" />
           <input
             type="text"
             value={searchFilter}
             onChange={(e) => setSearchFilter(e.target.value)}
             placeholder="Pesquisar workspace, stack ou caminho..."
             aria-label="Pesquisar workspace"
-            className="calmon-search-box__input"
+            className={styles.searchInput}
           />
           {searchFilter && (
-            <Button
+            <IconButton
               type="button"
               onClick={() => setSearchFilter('')}
               variant="ghost"
               size="xs"
-              className="ds-btn--icon"
               aria-label="Limpar busca"
-              style={{ width: '22px', height: '22px', padding: 0 }}
-            >
-              <X size={12} />
-            </Button>
+              icon={<X size={12} aria-hidden="true" />}
+            />
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <div className="calmon-segmented" role="tablist" aria-label="Categorias de workspace">
-            {[
-              { key: 'all', label: 'Todos', icon: Folder },
-              { key: 'recent', label: 'Recentes', icon: Clock },
-              { key: 'unorganized', label: 'Avulsos', icon: FileCode },
-              { key: 'agents', label: 'Agentes', icon: Bot },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeCategory === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setActiveCategory(tab.key as any)}
-                  className={`calmon-segmented-btn ${isActive ? 'is-active' : ''}`}
-                >
-                  <Icon size={13} />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+        <div className={styles.filterGroup}>
+          <Segmented<ProjectCategory>
+            aria-label="Categorias de workspace"
+            value={activeCategory}
+            onChange={setActiveCategory}
+            options={[
+              { id: 'all', label: 'Todos', icon: <Folder size={13} aria-hidden="true" /> },
+              { id: 'recent', label: 'Recentes', icon: <Clock size={13} aria-hidden="true" /> },
+              { id: 'unorganized', label: 'Avulsos', icon: <FileCode size={13} aria-hidden="true" /> },
+              { id: 'agents', label: 'Agentes', icon: <Bot size={13} aria-hidden="true" /> },
+            ]}
+          />
 
-          <div className="calmon-segmented" role="group" aria-label="Modo de visualização">
+          <div className={styles.tabs} role="group" aria-label="Modo de visualização">
             <button
               type="button"
               onClick={() => setViewMode('rows')}
-              className={`calmon-segmented-btn ${viewMode === 'rows' ? 'is-active' : ''}`}
+              className={styles.tab}
+              data-active={viewMode === 'rows'}
               title="Visualização em Linhas"
               aria-label="Visualização em Linhas"
               aria-pressed={viewMode === 'rows'}
             >
-              <List size={14} />
+              <List size={14} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => setViewMode('grid')}
-              className={`calmon-segmented-btn ${viewMode === 'grid' ? 'is-active' : ''}`}
+              className={styles.tab}
+              data-active={viewMode === 'grid'}
               title="Visualização em Grade"
               aria-label="Visualização em Grade"
               aria-pressed={viewMode === 'grid'}
             >
-              <LayoutGrid size={14} />
+              <LayoutGrid size={14} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`calmon-segmented-btn ${viewMode === 'table' ? 'is-active' : ''}`}
+              className={styles.tab}
+              data-active={viewMode === 'table'}
               title="Visualização em Tabela"
               aria-label="Visualização em Tabela"
               aria-pressed={viewMode === 'table'}
             >
-              <TableProperties size={14} />
+              <TableProperties size={14} aria-hidden="true" />
             </button>
           </div>
         </div>
-      </div>
+      </Toolbar>
 
-      {loadError && (
-        <div role="alert" className="calmon-error-banner">
-          <span>Não foi possível carregar os projetos: {loadError}</span>
-        </div>
-      )}
-
-      {/* Conteúdo */}
-      {filteredProjects.length === 0 && !loading ? (
-        <div className="calmon-empty-state" style={{ minHeight: '300px' }}>
-          <div
-            style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: 'var(--radius-lg)',
-              background: 'var(--bg-tertiary)',
-              border: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--text-muted)',
-            }}
+      <Section aria-label="Lista de workspaces" aria-busy={loading} className={styles.listSection}>
+        {loadError && (
+          <Alert
+            tone="danger"
+            title="Não foi possível carregar os projetos"
+            actions={
+              <Button type="button" onClick={loadProjects} variant="ghost" size="xs">
+                Tentar novamente
+              </Button>
+            }
           >
-            <FolderGit2 size={22} />
+            {loadError}
+          </Alert>
+        )}
+
+        {loading && projects.length === 0 && (
+          <div className={styles.loadingRow} role="status">
+            <RefreshCw size={14} className="spin" aria-hidden="true" />
+            <span>Carregando workspaces…</span>
           </div>
-          <h3 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
-            {searchFilter ? 'Nenhum workspace encontrado' : 'Nenhum projeto vinculado ainda'}
-          </h3>
-          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', maxWidth: '380px', margin: 0 }}>
-            {searchFilter
-              ? `Nenhum projeto corresponde à busca "${searchFilter}".`
-              : 'Os projetos que você anexa do computador ou que os agentes geram aparecem listados aqui.'}
-          </p>
-          <Button
-            type="button"
-            onClick={() => (searchFilter ? setSearchFilter('') : setShowImportModal(true))}
-            variant="primary"
-            size="sm"
-            style={{ marginTop: '6px' }}
-          >
-            {searchFilter ? 'Limpar filtro' : 'Anexar pasta local'}
-          </Button>
-        </div>
-      ) : viewMode === 'rows' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {filteredProjects.map((project) => (
-            <ProjectCard
-              key={project.id}
-              project={project}
-              layoutMode="row"
-              onOpenFile={handleOpenFile}
-              onSelectForChat={onSelectForChat}
-              onDeleteProject={handleDeleteProject}
-              onOpenMemory={(projId) => setMemoryProjectId(projId)}
-            />
-          ))}
-        </div>
-      ) : viewMode === 'grid' ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
-            gap: '14px',
-          }}
-        >
-          {filteredProjects.map((project) => (
-            <ProjectCard
-              key={project.id}
-              project={project}
-              layoutMode="grid"
-              onOpenFile={handleOpenFile}
-              onSelectForChat={onSelectForChat}
-              onDeleteProject={handleDeleteProject}
-              onOpenMemory={(projId) => setMemoryProjectId(projId)}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="calmon-table-wrap">
-          <table className="calmon-table">
-            <thead>
-              <tr>
-                <th>Nome</th>
-                <th>Tecnologia</th>
-                <th>Caminho Físico</th>
-                <th style={{ textAlign: 'right' }}>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredProjects.map((proj) => (
-                <tr key={proj.id}>
-                  <td style={{ fontWeight: 600 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Folder size={15} color="var(--accent-light)" />
-                      <span>{proj.name || proj.id}</span>
-                    </div>
-                  </td>
-                  <td style={{ color: 'var(--text-secondary)' }}>{proj.project_type || 'Geral'}</td>
-                  <td
-                    style={{
-                      color: 'var(--text-muted)',
-                      fontSize: '0.78rem',
-                      fontFamily: 'var(--font-mono)',
-                    }}
-                  >
-                    {proj.path || `workspace/${proj.id}`}
-                  </td>
-                  <td style={{ textAlign: 'right' }}>
-                    <div style={{ display: 'inline-flex', justifyContent: 'flex-end', gap: '6px' }}>
-                      {onSelectForChat && (
-                        <Button
-                          type="button"
-                          onClick={() => onSelectForChat(proj.id)}
-                          variant="ghost"
-                          size="xs"
-                          className="ds-btn--icon"
-                          title="Conversar com este workspace no chat"
-                          aria-label="Conversar com este workspace no chat"
-                        >
-                          <MessageSquare size={13} />
-                        </Button>
-                      )}
-                      <Button
+        )}
+
+        {filteredProjects.length === 0 && !loading && !loadError ? (
+          <EmptyState
+            icon={<FolderGit2 size={22} aria-hidden="true" />}
+            title={searchFilter ? 'Nenhum workspace encontrado' : 'Nenhum projeto vinculado ainda'}
+            description={
+              searchFilter
+                ? `Nenhum projeto corresponde à busca "${searchFilter}".`
+                : 'Os projetos que você anexa do computador ou que os agentes geram aparecem listados aqui.'
+            }
+            actions={
+              <Button
+                type="button"
+                onClick={() => (searchFilter ? setSearchFilter('') : setShowImportModal(true))}
+                variant="primary"
+                size="sm"
+              >
+                {searchFilter ? 'Limpar filtro' : 'Anexar pasta local'}
+              </Button>
+            }
+          />
+        ) : viewMode === 'rows' ? (
+          <div className={styles.projectList}>
+            {filteredProjects.map((project) => (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                layoutMode="row"
+                onOpenFile={handleOpenFile}
+                onSelectForChat={onSelectForChat}
+                onDeleteProject={handleDeleteProject}
+                onOpenMemory={(projId) => setMemoryProjectId(projId)}
+              />
+            ))}
+          </div>
+        ) : viewMode === 'grid' ? (
+          <Grid minItemWidth="wide" gap="md" className={styles.projectGrid}>
+            {filteredProjects.map((project) => (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                layoutMode="grid"
+                onOpenFile={handleOpenFile}
+                onSelectForChat={onSelectForChat}
+                onDeleteProject={handleDeleteProject}
+                onOpenMemory={(projId) => setMemoryProjectId(projId)}
+              />
+            ))}
+          </Grid>
+        ) : (
+          <DataTable
+            label="Workspaces vinculados"
+            rows={filteredProjects}
+            getRowKey={(project) => project.id}
+            emptyMessage="Nenhum workspace para exibir."
+            columns={[
+              {
+                key: 'name',
+                header: 'Nome',
+                render: (project) => (
+                  <div className={styles.tableProject}>
+                    <Folder size={15} aria-hidden="true" className={styles.tableProjectIcon} />
+                    <span>{project.name || project.id}</span>
+                  </div>
+                ),
+              },
+              {
+                key: 'tech',
+                header: 'Tecnologia',
+                render: (project) => (
+                  <span className={styles.tableTech}>{project.project_type || 'Geral'}</span>
+                ),
+              },
+              {
+                key: 'path',
+                header: 'Caminho Físico',
+                render: (project) => (
+                  <span className={styles.tablePath}>{project.path || `workspace/${project.id}`}</span>
+                ),
+              },
+              {
+                key: 'actions',
+                header: 'Ações',
+                align: 'end',
+                render: (project) => (
+                  <div className={styles.tableActions}>
+                    {onSelectForChat && (
+                      <IconButton
                         type="button"
-                        onClick={() => handleDeleteProject(proj.id)}
-                        variant="danger-ghost"
+                        onClick={() => onSelectForChat(project.id)}
+                        variant="ghost"
                         size="xs"
-                        className="ds-btn--icon"
-                        title="Remover workspace"
-                        aria-label="Remover workspace"
-                      >
-                        <Trash2 size={13} />
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+                        title="Conversar com este workspace no chat"
+                        aria-label="Conversar com este workspace no chat"
+                        icon={<MessageSquare size={13} aria-hidden="true" />}
+                      />
+                    )}
+                    <IconButton
+                      type="button"
+                      onClick={() => handleDeleteProject(project.id)}
+                      variant="danger-ghost"
+                      size="xs"
+                      title="Remover workspace"
+                      aria-label="Remover workspace"
+                      icon={<Trash2 size={13} aria-hidden="true" />}
+                    />
+                  </div>
+                ),
+              },
+            ]}
+          />
+        )}
+      </Section>
 
       {fileModal && (
         <FileViewerModal
@@ -458,11 +435,8 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
       )}
 
       {showWebhooksModal && (
-        <WebhooksModal
-          isOpen={showWebhooksModal}
-          onClose={() => setShowWebhooksModal(false)}
-        />
+        <WebhooksModal isOpen={showWebhooksModal} onClose={() => setShowWebhooksModal(false)} />
       )}
-    </div>
+    </Page>
   );
 };
