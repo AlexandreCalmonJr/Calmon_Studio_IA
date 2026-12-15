@@ -644,16 +644,19 @@ async function terminateTree(rootPid, { timeoutMs = 10_000 } = {}) {
 
   const deadline = Date.now() + timeoutMs;
   let remaining = await pidsAlive(pids);
-  while (remaining && remaining.length && Date.now() < deadline) {
-    await sleep(500);
+  // Critério de saída graciosa = processo raiz (shell) encerrado. Processos
+  // compartilhados do WebView2 podem sobreviver por instantes e não devem
+  // inflar o shutdownMs medido.
+  while (remaining && remaining.includes(rootPid) && Date.now() < deadline) {
+    await sleep(250);
     remaining = await pidsAlive(pids);
   }
   // Amostragem indisponível: não é possível provar que saiu; força por segurança.
   const verified = remaining !== null;
-  const graceful = verified && remaining.length === 0;
+  const graceful = verified && !remaining.includes(rootPid);
 
   let forced = false;
-  if (!graceful) {
+  if (!graceful || (remaining && remaining.length)) {
     forced = true;
     if (isWindows) {
       await execTaskkill(['/PID', String(rootPid), '/T', '/F']);
@@ -675,7 +678,7 @@ async function terminateTree(rootPid, { timeoutMs = 10_000 } = {}) {
     const forceDeadline = Date.now() + 10_000;
     let after = await pidsAlive(pids);
     while (after && after.length && Date.now() < forceDeadline) {
-      await sleep(500);
+      await sleep(250);
       after = await pidsAlive(pids);
     }
     remaining = after;
