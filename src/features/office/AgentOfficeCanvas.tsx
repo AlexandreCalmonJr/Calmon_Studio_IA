@@ -2,6 +2,10 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import type { OfficeAgent } from './AgentOfficeView';
 import type { LiveOfficeAgentStatus } from '../../services/api/orchestration';
 import { Button } from '../../components/ui';
+import {
+  isDocumentVisible,
+  subscribeDocumentVisibility,
+} from '../../hooks/usePageVisibility';
 
 interface AgentOfficeCanvasProps {
   agents: OfficeAgent[];
@@ -372,19 +376,27 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
     if (!ctx) return;
 
     let frameId = 0;
+    let disposed = false;
     let tick = 0;
+    // Gradiente de fundo só é recriado quando as dimensões do canvas mudam.
+    let backdropGradient: { width: number; height: number; gradient: CanvasGradient } | null = null;
 
     const render = () => {
+      frameId = 0;
+      if (disposed || !isDocumentVisible(document)) return;
       tick += 0.025;
       const width = canvas.width;
       const height = canvas.height;
 
       // 1. Deep Obsidian backdrop with subtle warm radial ambient
-      const bgGrad = ctx.createRadialGradient(width / 2, height * 0.48, 30, width / 2, height * 0.5, width * 0.6);
-      bgGrad.addColorStop(0, '#141925');
-      bgGrad.addColorStop(0.65, '#0d1017');
-      bgGrad.addColorStop(1, '#090b10');
-      ctx.fillStyle = bgGrad;
+      if (!backdropGradient || backdropGradient.width !== width || backdropGradient.height !== height) {
+        const bgGrad = ctx.createRadialGradient(width / 2, height * 0.48, 30, width / 2, height * 0.5, width * 0.6);
+        bgGrad.addColorStop(0, '#141925');
+        bgGrad.addColorStop(0.65, '#0d1017');
+        bgGrad.addColorStop(1, '#090b10');
+        backdropGradient = { width, height, gradient: bgGrad };
+      }
+      ctx.fillStyle = backdropGradient.gradient;
       ctx.fillRect(0, 0, width, height);
 
       // 2. Isometric room floor slab (16x16 diamond grid + 3D floor thickness)
@@ -696,11 +708,29 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
         ctx.restore();
       });
 
+      scheduleFrame();
+    };
+
+    const scheduleFrame = () => {
+      if (disposed || frameId !== 0 || !isDocumentVisible(document)) return;
       frameId = requestAnimationFrame(render);
     };
 
-    frameId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(frameId);
+    const unsubscribeVisibility = subscribeDocumentVisibility(document, (visible) => {
+      if (visible) {
+        scheduleFrame();
+      } else {
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+      }
+    });
+
+    scheduleFrame();
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      unsubscribeVisibility();
+    };
   }, []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {

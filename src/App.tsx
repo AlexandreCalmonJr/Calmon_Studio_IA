@@ -13,6 +13,7 @@ import {
   PanelBottom,
 } from 'lucide-react';
 import { useWakeWordListener } from './hooks/useWakeWordListener';
+import { usePageVisibility } from './hooks/usePageVisibility';
 import { useShellPreferences } from './hooks/useShellPreferences';
 import { useSystemPolling } from './hooks/useSystemPolling';
 import { subscribeAppEvent } from './shared/state/appBus';
@@ -1426,6 +1427,8 @@ const DashboardApp: React.FC = () => {
 };
 
 export const App: React.FC = () => {
+  // Mantém a classe global de visibilidade em <html> (pausa animações CSS quando oculto).
+  usePageVisibility();
   const [isMobileCompanionRoute, setIsMobileCompanionRoute] = useState(
     () => typeof window !== 'undefined' && tabFromLocation(window.location.pathname) === 'mobile_companion'
   );

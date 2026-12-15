@@ -649,3 +649,16 @@
   color: var(--text-secondary);
 }
 
+/* ==========================================================================
+   Page Visibility Pause
+   Quando o documento está oculto (janela minimizada/em segundo plano), o
+   WebView2 continua compondo frames. A regra única abaixo pausa todas as
+   animações CSS (inclusive as infinitas) e as retoma no estado em que estavam
+   ao voltar a ficar visível. A classe é aplicada por usePageVisibility.
+   ========================================================================== */
+:root.calmon-page-hidden *,
+:root.calmon-page-hidden *::before,
+:root.calmon-page-hidden *::after {
+  animation-play-state: paused;
+}
+

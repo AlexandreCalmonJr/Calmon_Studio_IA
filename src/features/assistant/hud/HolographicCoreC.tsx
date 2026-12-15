@@ -6,6 +6,10 @@ import {
   type LedRingStyle,
 } from '../../../services/assistant/hud/assistantHudEngine';
 import { getAssistantInitial } from '../../../services/assistant/core/assistantIdentity';
+import {
+  isDocumentVisible,
+  subscribeDocumentVisibility,
+} from '../../../hooks/usePageVisibility';
 
 export interface HolographicCoreCProps {
   assistantName: string;
@@ -73,10 +77,13 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
     }));
 
     let rafId = 0;
+    let disposed = false;
     let time = 0;
     let smoothedLevel = 0;
 
     const renderFrame = () => {
+      rafId = 0;
+      if (disposed || !isDocumentVisible(document)) return;
       const w = LOGICAL_SIZE;
       const h = LOGICAL_SIZE;
       const cx = w / 2;
@@ -216,11 +223,29 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
       }
 
       ctx.globalAlpha = 1;
+      scheduleFrame();
+    };
+
+    const scheduleFrame = () => {
+      if (disposed || rafId !== 0 || !isDocumentVisible(document)) return;
       rafId = requestAnimationFrame(renderFrame);
     };
 
-    rafId = requestAnimationFrame(renderFrame);
-    return () => cancelAnimationFrame(rafId);
+    const unsubscribeVisibility = subscribeDocumentVisibility(document, (visible) => {
+      if (visible) {
+        scheduleFrame();
+      } else {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    });
+
+    scheduleFrame();
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      unsubscribeVisibility();
+    };
   }, []);
 
   return (
