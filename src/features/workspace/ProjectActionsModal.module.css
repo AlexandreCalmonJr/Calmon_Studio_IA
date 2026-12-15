@@ -1,0 +1,276 @@
+/* ProjectActionsModal — central de ações do workspace sobre tokens do DS. */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.projectBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+
+.projectName {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.projectPath {
+  margin-top: 2px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  word-break: break-all;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.groupTitle {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.groupTitleDanger {
+  color: var(--danger-text);
+}
+
+.choiceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.choiceCard {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast);
+}
+
+.choiceCard:hover:not(:disabled) {
+  border-color: var(--border-hover);
+  background: var(--bg-hover);
+}
+
+.choiceCard:focus-visible {
+  outline: none;
+  border-color: var(--accent-light);
+  box-shadow: var(--focus-ring-subtle);
+}
+
+.choiceCard:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.choiceCardActive {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+}
+
+.choiceIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.choiceIconPurple {
+  background: var(--purple-soft);
+  color: var(--purple-text);
+}
+
+.choiceIconInfo {
+  background: var(--info-soft);
+  color: var(--info-text);
+}
+
+.choiceIconCyan {
+  background: var(--info-soft);
+  color: var(--info-color);
+}
+
+.choiceIconSuccess {
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+
+.choiceIconWarning {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+
+.choiceIconAccent {
+  background: var(--accent-soft-hover);
+  color: var(--accent-color);
+}
+
+.choiceIconNeutral {
+  background: var(--bg-tertiary);
+  color: var(--color-text-secondary);
+}
+
+.choiceBody {
+  min-width: 0;
+}
+
+.choiceTitle {
+  display: block;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.choiceTitleInfo {
+  color: var(--info-text);
+}
+
+.choiceTitleSuccess {
+  color: var(--success-text);
+}
+
+.choiceTitleAccent {
+  color: var(--accent-light);
+}
+
+.choiceDesc {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.toggleTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+.gitError {
+  margin-top: 10px;
+}
+
+.gitHistory {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: 10px;
+  padding: 10px var(--space-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+
+.gitEntry {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.gitEntry:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.gitHash {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--bg-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
+.gitEntryBody {
+  min-width: 0;
+}
+
+.gitMessage {
+  font-size: var(--font-size-xs);
+  color: var(--color-text);
+  word-break: break-word;
+}
+
+.gitMeta {
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
+}
+
+.gitEmpty {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.dangerCardInner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  white-space: normal;
+}
+
+.dangerIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  flex-shrink: 0;
+}
+
+.dangerTitle {
+  display: block;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--danger-text);
+}
+
+.dangerDesc {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.headerIcon {
+  color: var(--accent-color);
+}

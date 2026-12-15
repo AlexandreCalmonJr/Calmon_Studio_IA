@@ -27,7 +27,8 @@ import { notify } from '../../shared/common/Toast';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { ProjectActionsModal } from './ProjectActionsModal';
 import { humanizeLabel } from '../../types';
-import { Button } from '../../components/ui';
+import { Button, IconButton } from '../../components/ui';
+import styles from './ProjectCard.module.css';
 
 interface ProjectCardProps {
   project: {
@@ -208,17 +209,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
           <>
             Você está prestes a excluir todos os arquivos físicos do projeto{' '}
             <strong>{project.name || project.id}</strong> localizados em:
-            <code
-              style={{
-                fontSize: '0.74rem',
-                color: 'var(--text-primary)',
-                wordBreak: 'break-all',
-                display: 'block',
-                marginTop: '6px',
-              }}
-            >
-              {fullPath}
-            </code>
+            <code className={styles.confirmPath}>{fullPath}</code>
           </>
         }
       />
@@ -229,81 +220,36 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   if (layoutMode === 'row') {
     return (
       <>
-        <div
-          className="openbot-task-row"
-          style={{
-            padding: '13px 16px',
-            gap: '16px',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: '240px', flex: 1 }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-tertiary)',
-                border: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--accent-light)',
-                flexShrink: 0,
-              }}
-            >
-              <TechIcon size={17} />
+        <div className={styles.row}>
+          <div className={styles.rowMain}>
+            <div className={styles.iconBox}>
+              <TechIcon size={17} aria-hidden="true" />
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {project.name || humanizeLabel(project.id)}
-                </span>
-                <span className="meta-inline calmon-tabular" style={{ fontSize: '0.75rem' }}>
+            <div className={styles.rowInfo}>
+              <div className={styles.titleLine}>
+                <span className={styles.title}>{project.name || humanizeLabel(project.id)}</span>
+                <span className={styles.meta}>
                   <span>{techLabel}</span>
                   {project.size_formatted && <span>{project.size_formatted}</span>}
                 </span>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                <span
-                  style={{
-                    fontSize: '0.74rem',
-                    color: 'var(--text-muted)',
-                    fontFamily: 'var(--font-mono)',
-                    maxWidth: '340px',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                  title={fullPath}
-                >
+              <div className={styles.metaLine}>
+                <span className={styles.path} title={fullPath}>
                   {fullPath}
                 </span>
-                <Button
+                <IconButton
                   type="button"
                   onClick={handleCopyPath}
                   variant={copiedPath ? 'success' : 'ghost'}
                   size="xs"
-                  className="ds-btn--icon"
                   title="Copiar caminho da pasta"
                   aria-label="Copiar caminho da pasta"
-                  style={{ width: '24px', height: '24px' }}
-                >
-                  {copiedPath ? <Check size={11} /> : <Copy size={11} />}
-                </Button>
+                  icon={copiedPath ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
+                />
                 {project.description && (
-                  <span
-                    style={{
-                      fontSize: '0.76rem',
-                      color: 'var(--text-secondary)',
-                      maxWidth: '300px',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
+                  <span className={styles.description} title={project.description}>
                     · {project.description}
                   </span>
                 )}
@@ -311,7 +257,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0, flexWrap: 'wrap' }}>
+          <div className={styles.actions}>
             <Button
               type="button"
               onClick={handleOpenFolder}
@@ -320,7 +266,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               title="Abrir pasta no Explorer"
               disabled={openingFolder}
             >
-              <FolderOpen size={13} />
+              <FolderOpen size={13} aria-hidden="true" />
               <span>{openingFolder ? 'Abrindo…' : folderOpened ? 'Aberta' : 'Pasta'}</span>
             </Button>
 
@@ -332,7 +278,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               title="Abrir no Visual Studio Code"
               disabled={openingCode}
             >
-              <Code2 size={13} />
+              <Code2 size={13} aria-hidden="true" />
               <span>VS Code</span>
             </Button>
 
@@ -341,10 +287,10 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 href={getProjectPreviewUrl(project.id)}
                 target="_blank"
                 rel="noreferrer"
-                className="ds-btn ds-btn--ghost ds-btn--xs"
+                className={`ds-btn ds-btn--ghost ds-btn--xs ${styles.previewLink}`}
                 title="Visualizar preview web"
               >
-                <Globe size={13} />
+                <Globe size={13} aria-hidden="true" />
                 <span>Preview</span>
               </a>
             )}
@@ -355,10 +301,9 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 onClick={() => onSelectForChat(project.id)}
                 variant="secondary"
                 size="xs"
-                className="is-active"
                 title="Conversar no Chat com este workspace"
               >
-                <MessageSquare size={13} />
+                <MessageSquare size={13} aria-hidden="true" />
                 <span>Chat</span>
               </Button>
             )}
@@ -371,7 +316,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 size="xs"
                 title="Consultar memória e regras do projeto"
               >
-                <BookOpen size={13} />
+                <BookOpen size={13} aria-hidden="true" />
                 <span>Memória</span>
               </Button>
             )}
@@ -383,23 +328,21 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               size="xs"
               title="Mais opções (Git, Docker, ZIP)"
             >
-              <Settings size={13} />
+              <Settings size={13} aria-hidden="true" />
               <span>Opções</span>
             </Button>
 
             {onDeleteProject && (
-              <Button
+              <IconButton
                 type="button"
                 onClick={() => setShowConfirmDelete(true)}
                 variant="danger-ghost"
                 size="xs"
-                className="ds-btn--icon"
                 title="Excluir workspace"
                 aria-label="Excluir workspace"
                 disabled={deleting}
-              >
-                <Trash2 size={13} />
-              </Button>
+                icon={<Trash2 size={13} aria-hidden="true" />}
+              />
             )}
           </div>
         </div>
@@ -411,85 +354,41 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
   /* Visualização em Grade */
   return (
     <>
-      <div className="calmon-settings-card" style={{ gap: '14px' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-          <div
-            style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-tertiary)',
-              border: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--accent-light)',
-              flexShrink: 0,
-            }}
-          >
-            <TechIcon size={18} />
+      <div className={styles.card}>
+        <div className={styles.cardHeader}>
+          <div className={styles.cardIconBox}>
+            <TechIcon size={18} aria-hidden="true" />
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, flex: 1 }}>
-            <h3 style={{ fontSize: '0.96rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
-              {project.name || humanizeLabel(project.id)}
-            </h3>
+          <div className={styles.cardInfo}>
+            <h3 className={styles.cardTitle}>{project.name || humanizeLabel(project.id)}</h3>
 
-            <div className="meta-inline calmon-tabular" style={{ fontSize: '0.75rem' }}>
+            <div className={styles.meta}>
               <span>{techLabel}</span>
               {project.size_formatted && <span>{project.size_formatted}</span>}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-              <span
-                style={{
-                  fontSize: '0.74rem',
-                  color: 'var(--text-muted)',
-                  fontFamily: 'var(--font-mono)',
-                  maxWidth: '240px',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-                title={fullPath}
-              >
+            <div className={styles.cardPathLine}>
+              <span className={styles.cardPath} title={fullPath}>
                 {fullPath}
               </span>
-              <Button
+              <IconButton
                 type="button"
                 onClick={handleCopyPath}
                 variant={copiedPath ? 'success' : 'ghost'}
                 size="xs"
-                className="ds-btn--icon"
                 title="Copiar caminho da pasta"
                 aria-label="Copiar caminho da pasta"
-                style={{ width: '24px', height: '24px' }}
-              >
-                {copiedPath ? <Check size={11} /> : <Copy size={11} />}
-              </Button>
+                icon={copiedPath ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
+              />
             </div>
           </div>
         </div>
 
-        {project.description && (
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.45, margin: 0 }}>
-            {project.description}
-          </p>
-        )}
+        {project.description && <p className={styles.cardDescription}>{project.description}</p>}
 
-        <div
-          style={{
-            marginTop: 'auto',
-            paddingTop: '12px',
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '8px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+        <div className={styles.cardFooter}>
+          <div className={styles.cardActions}>
             <Button
               type="button"
               onClick={handleOpenFolder}
@@ -498,7 +397,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               title="Abrir pasta no Explorer"
               disabled={openingFolder}
             >
-              <FolderOpen size={13} />
+              <FolderOpen size={13} aria-hidden="true" />
               <span>{openingFolder ? 'Abrindo…' : folderOpened ? 'Aberta' : 'Pasta'}</span>
             </Button>
 
@@ -510,7 +409,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               title="Abrir no Visual Studio Code"
               disabled={openingCode}
             >
-              <Code2 size={13} />
+              <Code2 size={13} aria-hidden="true" />
               <span>VS Code</span>
             </Button>
 
@@ -519,10 +418,10 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 href={getProjectPreviewUrl(project.id)}
                 target="_blank"
                 rel="noreferrer"
-                className="ds-btn ds-btn--ghost ds-btn--xs"
+                className={`ds-btn ds-btn--ghost ds-btn--xs ${styles.previewLink}`}
                 title="Visualizar preview web"
               >
-                <Globe size={13} />
+                <Globe size={13} aria-hidden="true" />
                 <span>Preview</span>
               </a>
             )}
@@ -533,10 +432,9 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 onClick={() => onSelectForChat(project.id)}
                 variant="secondary"
                 size="xs"
-                className="is-active"
                 title="Conversar no Chat com este workspace"
               >
-                <MessageSquare size={13} />
+                <MessageSquare size={13} aria-hidden="true" />
                 <span>Chat</span>
               </Button>
             )}
@@ -549,7 +447,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
                 size="xs"
                 title="Consultar memória e regras do projeto"
               >
-                <BookOpen size={13} />
+                <BookOpen size={13} aria-hidden="true" />
                 <span>Memória</span>
               </Button>
             )}
@@ -561,7 +459,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               size="xs"
               title="Mais opções (Git, Docker, ZIP)"
             >
-              <Settings size={13} />
+              <Settings size={13} aria-hidden="true" />
               <span>Opções</span>
             </Button>
           </div>
@@ -575,7 +473,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
               title="Excluir workspace"
               disabled={deleting}
             >
-              <Trash2 size={13} />
+              <Trash2 size={13} aria-hidden="true" />
               <span>{deleting ? '…' : 'Excluir'}</span>
             </Button>
           )}

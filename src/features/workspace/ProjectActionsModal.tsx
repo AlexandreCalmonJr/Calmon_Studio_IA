@@ -18,7 +18,8 @@ import {
 } from 'lucide-react';
 import { humanizeLabel } from '../../types';
 import { fetchGitHistory } from '../../services/api/workspace';
-import { Button } from '../../components/ui';
+import { Alert, Button } from '../../components/ui';
+import styles from './ProjectActionsModal.module.css';
 
 interface GitHistoryEntry {
   hash?: string;
@@ -110,37 +111,22 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
       onClose={onClose}
       title={`Central de Ações — ${project.name || humanizeLabel(project.id)}`}
       subtitle={`Gerenciamento integrado do workspace: ${project.name || humanizeLabel(project.id)}`}
-      icon={<Sparkles size={20} color="var(--accent-color)" />}
+      icon={<Sparkles size={20} aria-hidden="true" className={styles.headerIcon} />}
       maxWidth="lg"
       footer={
-        <div style={{ display: 'flex', justifyContent: 'flex-end', width: '100%' }}>
-          <Button type="button" onClick={onClose}
-            variant="secondary">
+        <div className={styles.footer}>
+          <Button type="button" onClick={onClose} variant="secondary">
             Fechar
           </Button>
         </div>
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <div className={styles.body}>
         {/* Banner do Projeto */}
-        <div
-          style={{
-            padding: '12px 16px',
-            backgroundColor: 'var(--bg-secondary)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '10px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '12px',
-          }}
-        >
+        <div className={styles.projectBanner}>
           <div>
-            <div style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-              {project.name || humanizeLabel(project.id)}
-            </div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px', wordBreak: 'break-all' }}>
+            <div className={styles.projectName}>{project.name || humanizeLabel(project.id)}</div>
+            <div className={styles.projectPath}>
               <code>{fullPath}</code>
             </div>
           </div>
@@ -150,88 +136,77 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
             variant={copiedPath ? 'success' : 'ghost'}
             size="xs"
           >
-            {copiedPath ? <Check size={13} /> : <Copy size={13} />}
+            {copiedPath ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
             <span>{copiedPath ? 'Copiado!' : 'Copiar Caminho'}</span>
           </Button>
         </div>
 
         {/* Grupo 1: Ambiente de Trabalho & IDE */}
-        <div>
-          <div style={{ fontSize: '0.80rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
-            Ambiente Local & IDE
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
+        <div className={styles.group}>
+          <h4 className={styles.groupTitle}>Ambiente Local &amp; IDE</h4>
+          <div className={styles.choiceGrid}>
             <button
               type="button"
               onClick={onOpenCode}
               disabled={openingCode}
-              className="calmon-choice-card"
+              className={styles.choiceCard}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
-                <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(168, 85, 247, 0.15)', color: '#c084fc', flexShrink: 0 }}>
-                  <Code2 size={18} />
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {openingCode ? 'Iniciando VS Code...' : 'Visual Studio Code'}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                    Abre o workspace configurado diretamente no VS Code
-                  </div>
-                </div>
-              </div>
+              <span className={`${styles.choiceIcon} ${styles.choiceIconPurple}`}>
+                <Code2 size={18} aria-hidden="true" />
+              </span>
+              <span className={styles.choiceBody}>
+                <span className={styles.choiceTitle}>
+                  {openingCode ? 'Iniciando VS Code...' : 'Visual Studio Code'}
+                </span>
+                <span className={styles.choiceDesc}>
+                  Abre o workspace configurado diretamente no VS Code
+                </span>
+              </span>
             </button>
 
             <button
               type="button"
               onClick={onOpenFolder}
               disabled={openingFolder}
-              className="calmon-choice-card"
+              className={styles.choiceCard}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
-                <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', flexShrink: 0 }}>
-                  <FolderOpen size={18} />
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {openingFolder ? 'Abrindo...' : folderOpened ? 'Pasta Aberta ✓' : 'Windows Explorer'}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                    Acessa a pasta física dos arquivos no sistema operacional
-                  </div>
-                </div>
-              </div>
+              <span className={`${styles.choiceIcon} ${styles.choiceIconInfo}`}>
+                <FolderOpen size={18} aria-hidden="true" />
+              </span>
+              <span className={styles.choiceBody}>
+                <span className={styles.choiceTitle}>
+                  {openingFolder ? 'Abrindo...' : folderOpened ? 'Pasta Aberta ✓' : 'Windows Explorer'}
+                </span>
+                <span className={styles.choiceDesc}>
+                  Acessa a pasta física dos arquivos no sistema operacional
+                </span>
+              </span>
             </button>
           </div>
         </div>
 
         {/* Grupo 2: DevOps, Web & Exportação */}
-        <div>
-          <div style={{ fontSize: '0.80rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
-            DevOps, Web & Exportação
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
+        <div className={styles.group}>
+          <h4 className={styles.groupTitle}>DevOps, Web &amp; Exportação</h4>
+          <div className={styles.choiceGrid}>
             {project.has_web_preview && (
               <a
                 href={getProjectPreviewUrl(project.id)}
                 target="_blank"
                 rel="noreferrer"
-                className="calmon-choice-card"
-                style={{ textDecoration: 'none' }}
+                className={styles.choiceCard}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
-                  <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', flexShrink: 0 }}>
-                    <ExternalLink size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.86rem', fontWeight: 600, color: '#38bdf8' }}>
-                      Ver ao Vivo (Preview)
-                    </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                      Abre a pré-visualização web interativa no navegador
-                    </div>
-                  </div>
-                </div>
+                <span className={`${styles.choiceIcon} ${styles.choiceIconInfo}`}>
+                  <ExternalLink size={18} aria-hidden="true" />
+                </span>
+                <span className={styles.choiceBody}>
+                  <span className={`${styles.choiceTitle} ${styles.choiceTitleInfo}`}>
+                    Ver ao Vivo (Preview)
+                  </span>
+                  <span className={styles.choiceDesc}>
+                    Abre a pré-visualização web interativa no navegador
+                  </span>
+                </span>
               </a>
             )}
 
@@ -239,52 +214,45 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
               type="button"
               onClick={onDockerize}
               disabled={dockerizing}
-              className="calmon-choice-card"
+              className={styles.choiceCard}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
-                <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(6, 182, 212, 0.15)', color: '#06b6d4', flexShrink: 0 }}>
-                  <Boxes size={18} />
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {dockerizing ? 'Dockerizando...' : 'Dockerizar Projeto'}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                    Gera Dockerfile multi-stage e compose com 1 clique
-                  </div>
-                </div>
-              </div>
+              <span className={`${styles.choiceIcon} ${styles.choiceIconCyan}`}>
+                <Boxes size={18} aria-hidden="true" />
+              </span>
+              <span className={styles.choiceBody}>
+                <span className={styles.choiceTitle}>
+                  {dockerizing ? 'Dockerizando...' : 'Dockerizar Projeto'}
+                </span>
+                <span className={styles.choiceDesc}>
+                  Gera Dockerfile multi-stage e compose com 1 clique
+                </span>
+              </span>
             </button>
 
             <a
               href={getProjectExportZipUrl(project.id)}
               download
-              className="calmon-choice-card"
-              style={{ textDecoration: 'none' }}
+              className={styles.choiceCard}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
-                <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(52, 211, 153, 0.15)', color: '#34d399', flexShrink: 0 }}>
-                  <Archive size={18} />
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: '#34d399' }}>
-                    Baixar Pacote ZIP
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                    Exporta pacote limpo (sem node_modules, .venv, .git)
-                  </div>
-                </div>
-              </div>
+              <span className={`${styles.choiceIcon} ${styles.choiceIconSuccess}`}>
+                <Archive size={18} aria-hidden="true" />
+              </span>
+              <span className={styles.choiceBody}>
+                <span className={`${styles.choiceTitle} ${styles.choiceTitleSuccess}`}>
+                  Baixar Pacote ZIP
+                </span>
+                <span className={styles.choiceDesc}>
+                  Exporta pacote limpo (sem node_modules, .venv, .git)
+                </span>
+              </span>
             </a>
           </div>
         </div>
 
         {/* Grupo 3: Governança, IA & Versionamento */}
-        <div>
-          <div style={{ fontSize: '0.80rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
-            Governança, Memória & IA
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
+        <div className={styles.group}>
+          <h4 className={styles.groupTitle}>Governança, Memória &amp; IA</h4>
+          <div className={styles.choiceGrid}>
             {onSelectForChat && (
               <button
                 type="button"
@@ -292,21 +260,19 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
                   onSelectForChat(project.id);
                   onClose();
                 }}
-                className="calmon-choice-card is-active"
+                className={`${styles.choiceCard} ${styles.choiceCardActive}`}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
-                  <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'var(--accent-soft-hover)', color: 'var(--accent-color)', flexShrink: 0 }}>
-                    <MessageSquare size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--accent-light)' }}>
-                      Discutir no Chat
-                    </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                      Vincula o projeto ao Chat com os 26 agentes da Calmon IA
-                    </div>
-                  </div>
-                </div>
+                <span className={`${styles.choiceIcon} ${styles.choiceIconAccent}`}>
+                  <MessageSquare size={18} aria-hidden="true" />
+                </span>
+                <span className={styles.choiceBody}>
+                  <span className={`${styles.choiceTitle} ${styles.choiceTitleAccent}`}>
+                    Discutir no Chat
+                  </span>
+                  <span className={styles.choiceDesc}>
+                    Vincula o projeto ao Chat com os 26 agentes da Calmon IA
+                  </span>
+                </span>
               </button>
             )}
 
@@ -314,98 +280,60 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
               type="button"
               onClick={onRollback}
               disabled={rollingBack}
-              className="calmon-choice-card"
+              className={styles.choiceCard}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
-                <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', flexShrink: 0 }}>
-                  <RotateCcw size={18} />
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {rollingBack ? 'Revertendo...' : 'Desfazer Alteração (Git)'}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                    Restaura o commit anterior no repositório Git local
-                  </div>
-                </div>
-              </div>
+              <span className={`${styles.choiceIcon} ${styles.choiceIconWarning}`}>
+                <RotateCcw size={18} aria-hidden="true" />
+              </span>
+              <span className={styles.choiceBody}>
+                <span className={styles.choiceTitle}>
+                  {rollingBack ? 'Revertendo...' : 'Desfazer Alteração (Git)'}
+                </span>
+                <span className={styles.choiceDesc}>
+                  Restaura o commit anterior no repositório Git local
+                </span>
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => void toggleGitHistory()}
               disabled={gitLoading}
-              className={`calmon-choice-card${gitHistory ? ' is-active' : ''}`}
+              className={`${styles.choiceCard}${gitHistory ? ` ${styles.choiceCardActive}` : ''}`}
               aria-expanded={Boolean(gitHistory)}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', width: '100%' }}>
-                <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(148, 163, 184, 0.15)', color: '#cbd5e1', flexShrink: 0 }}>
-                  <GitBranch size={18} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {gitLoading ? 'Carregando histórico...' : 'Histórico Git'}
-                    {gitHistory ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                    Checkpoints e commits recentes deste projeto
-                  </div>
-                </div>
-              </div>
+              <span className={`${styles.choiceIcon} ${styles.choiceIconNeutral}`}>
+                <GitBranch size={18} aria-hidden="true" />
+              </span>
+              <span className={styles.choiceBody}>
+                <span className={`${styles.choiceTitle} ${styles.toggleTitle}`}>
+                  {gitLoading ? 'Carregando histórico...' : 'Histórico Git'}
+                  {gitHistory ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                </span>
+                <span className={styles.choiceDesc}>
+                  Checkpoints e commits recentes deste projeto
+                </span>
+              </span>
             </button>
           </div>
 
           {gitError && (
-            <div className="calmon-inline-alert is-error" role="alert" style={{ marginTop: '10px' }}>
-              <span>{gitError}</span>
-            </div>
+            <Alert tone="danger" className={styles.gitError} title="Histórico Git indisponível">
+              {gitError}
+            </Alert>
           )}
 
           {gitHistory && (
-            <div
-              style={{
-                marginTop: '10px',
-                border: '1px solid var(--border-color)',
-                borderRadius: '10px',
-                padding: '10px 12px',
-                backgroundColor: 'var(--bg-secondary)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-              }}
-            >
+            <div className={styles.gitHistory}>
               {gitHistory.length === 0 ? (
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  Nenhum commit ou checkpoint registrado.
-                </div>
+                <div className={styles.gitEmpty}>Nenhum commit ou checkpoint registrado.</div>
               ) : (
                 gitHistory.map((entry, index) => (
-                  <div
-                    key={`${entry.hash || 'commit'}-${index}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '10px',
-                      borderTop: index === 0 ? 'none' : '1px solid var(--border-subtle)',
-                      paddingTop: index === 0 ? 0 : '8px',
-                    }}
-                  >
-                    <code
-                      style={{
-                        fontSize: '0.72rem',
-                        padding: '2px 6px',
-                        borderRadius: '5px',
-                        backgroundColor: 'var(--surface-code, rgba(0,0,0,0.22))',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {entry.hash || '—'}
-                    </code>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-primary)', wordBreak: 'break-word' }}>
-                        {entry.message || 'Sem mensagem'}
-                      </div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                  <div key={`${entry.hash || 'commit'}-${index}`} className={styles.gitEntry}>
+                    <code className={styles.gitHash}>{entry.hash || '—'}</code>
+                    <div className={styles.gitEntryBody}>
+                      <div className={styles.gitMessage}>{entry.message || 'Sem mensagem'}</div>
+                      <div className={styles.gitMeta}>
                         {entry.author || 'autor desconhecido'} · {formatCommitDate(entry.date)}
                       </div>
                     </div>
@@ -417,10 +345,8 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
         </div>
 
         {/* Grupo 4: Zona Crítica */}
-        <div>
-          <div style={{ fontSize: '0.80rem', fontWeight: 700, color: '#f87171', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
-            Zona Crítica
-          </div>
+        <div className={styles.group}>
+          <h4 className={`${styles.groupTitle} ${styles.groupTitleDanger}`}>Zona Crítica</h4>
           <Button
             type="button"
             onClick={() => {
@@ -432,19 +358,17 @@ export const ProjectActionsModal: React.FC<ProjectActionsModalProps> = ({
             block
             className="ds-btn--start"
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', whiteSpace: 'normal' }}>
-              <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(248, 113, 113, 0.15)', flexShrink: 0 }}>
-                <Trash2 size={18} color="#f87171" />
-              </div>
-              <div>
-                <div style={{ fontSize: '0.86rem', fontWeight: 600, color: '#fca5a5' }}>
-                  Excluir Workspace
-                </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+            <span className={styles.dangerCardInner}>
+              <span className={styles.dangerIcon}>
+                <Trash2 size={18} aria-hidden="true" />
+              </span>
+              <span>
+                <span className={styles.dangerTitle}>Excluir Workspace</span>
+                <span className={styles.dangerDesc}>
                   Remove permanentemente a pasta local e todos os arquivos deste projeto
-                </div>
-              </div>
-            </div>
+                </span>
+              </span>
+            </span>
           </Button>
         </div>
       </div>

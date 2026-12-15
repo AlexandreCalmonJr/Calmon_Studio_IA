@@ -1,7 +1,7 @@
 /* ==========================================================================
    calmon AI Hub — Unified Obsidian Studio Design System
    Identidade: Linear monochrome (dark). Tipografia: Inter com fallback
-   system-ui (asset da Inter ainda não está em public/fonts) + JetBrains Mono.
+   system-ui (subsets em public/fonts) + JetBrains Mono.
    ========================================================================== */
 
 :root {
@@ -92,10 +92,10 @@
   --log-level-error: #f87171;
   --log-level-warning: #fbbf24;
 
-  /* Typography — Inter ainda não está em public/fonts; system-ui assume até o asset existir. */
+  /* Typography — Inter (latin/latin-ext) com fallback system-ui. */
   --font-display: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-serif: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Crisp Linear Geometry, Spacing & Density Scale */

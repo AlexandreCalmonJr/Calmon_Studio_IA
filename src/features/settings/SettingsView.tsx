@@ -19,6 +19,8 @@ import {
   Compass,
   Server,
   Bot,
+  HardDrive,
+  Info,
 } from 'lucide-react';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { Segmented, SearchField } from '../../components/ui';
@@ -73,6 +75,9 @@ const ArchitectureAgentView = lazy(() =>
 );
 
 const EMBEDDED_SETTINGS_TABS = new Set(['security', 'server_logs', 'architecture']);
+
+/** Itens que levam a páginas próprias (rotas), não a sub-abas embutidas. */
+const ROUTE_SHORTCUTS = new Set(['storage', 'about']);
 
 const WIDE_SETTINGS_TABS = new Set([
   'providers',
@@ -177,6 +182,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           },
         ]
       : []),
+    {
+      title: 'Páginas do sistema',
+      items: [
+        { id: 'storage', label: 'Armazenamento & Backup', icon: HardDrive },
+        { id: 'about', label: 'Sobre o Calmon Studio', icon: Info },
+      ],
+    },
   ];
 
   const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -197,16 +209,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     trailing?: React.ReactNode,
   ) => {
     const isActive = activeSubTab === id;
+    const isRouteShortcut = ROUTE_SHORTCUTS.has(id);
     return (
       <button
         key={id}
         type="button"
-        onClick={() => setActiveSubTab(id)}
+        onClick={() => {
+          if (isRouteShortcut) {
+            onNavigate?.(id);
+            return;
+          }
+          setActiveSubTab(id);
+        }}
         aria-current={isActive ? 'page' : undefined}
         className={styles.navItem}
       >
         <Icon size={15} aria-hidden />
         <span className={styles.navItemLabel}>{label}</span>
+        {isRouteShortcut && <ChevronRight size={13} aria-hidden className={styles.navItemChevron} />}
         {trailing}
       </button>
     );

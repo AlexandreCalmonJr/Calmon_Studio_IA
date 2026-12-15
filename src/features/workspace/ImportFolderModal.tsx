@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { AlertCircle, FolderSearch } from 'lucide-react';
+import { FolderSearch } from 'lucide-react';
 import { Modal } from '../../shared/common/Modal';
 import { importExternalFolder } from '../../api';
-import { Button } from '../../components/ui';
+import { Alert, Button, Input } from '../../components/ui';
+import styles from './ImportFolderModal.module.css';
 
 interface ImportFolderModalProps {
   isOpen: boolean;
@@ -46,58 +47,37 @@ export const ImportFolderModal: React.FC<ImportFolderModalProps> = ({
       title="Anexar Pasta do Computador à Calmon IA"
       maxWidth="md"
     >
-      <form onSubmit={handleImportSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+      <form onSubmit={handleImportSubmit} className={styles.form}>
+        <p className={styles.intro}>
           Informe o caminho absoluto de qualquer pasta ou projeto no seu computador (ex:{' '}
           <code>C:\meus-projetos\api-python</code> ou <code>D:\workspace\app-java</code>). O calmon registrará os
           arquivos com permissões seguras para auditoria e edição pelo chat.
         </p>
 
-        <div>
-          <label className="user-profile-field-label" htmlFor="import-folder-path">
-            Caminho da Pasta no Computador *
-          </label>
-          <input
-            id="import-folder-path"
-            type="text"
-            required
-            placeholder="Ex: C:\Users\SeuUsuario\Projetos\meu-backend"
-            value={importPath}
-            onChange={(e) => setImportPath(e.target.value)}
-            className="calmon-input"
-            style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
-          />
-        </div>
+        <Input
+          id="import-folder-path"
+          label="Caminho da Pasta no Computador"
+          type="text"
+          required
+          placeholder="Ex: C:\Users\SeuUsuario\Projetos\meu-backend"
+          value={importPath}
+          onChange={(e) => setImportPath(e.target.value)}
+          className={styles.monoInput}
+        />
 
-        <div>
-          <label className="user-profile-field-label" htmlFor="import-folder-name">
-            Nome de Identificação (Opcional)
-          </label>
-          <input
-            id="import-folder-name"
-            type="text"
-            placeholder="Ex: API de Autenticação"
-            value={importName}
-            onChange={(e) => setImportName(e.target.value)}
-            className="calmon-input"
-          />
-        </div>
+        <Input
+          id="import-folder-name"
+          label="Nome de Identificação (Opcional)"
+          type="text"
+          placeholder="Ex: API de Autenticação"
+          value={importName}
+          onChange={(e) => setImportName(e.target.value)}
+        />
 
-        {importError && (
-          <div role="alert" className="calmon-error-banner">
-            <AlertCircle size={15} />
-            <span>{importError}</span>
-          </div>
-        )}
+        {importError && <Alert tone="danger">{importError}</Alert>}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
-          <Button
-            type="button"
-            onClick={onClose}
-            variant="ghost"
-            size="sm"
-            disabled={importing}
-          >
+        <div className={styles.actions}>
+          <Button type="button" onClick={onClose} variant="ghost" size="sm" disabled={importing}>
             Cancelar
           </Button>
           <Button
@@ -106,7 +86,7 @@ export const ImportFolderModal: React.FC<ImportFolderModalProps> = ({
             size="sm"
             disabled={importing || !importPath.trim()}
           >
-            <FolderSearch size={14} />
+            <FolderSearch size={14} aria-hidden="true" />
             <span>{importing ? 'Escaneando Pasta…' : 'Anexar e Escanear'}</span>
           </Button>
         </div>

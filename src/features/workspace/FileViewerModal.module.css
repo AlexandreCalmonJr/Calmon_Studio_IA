@@ -1,0 +1,6 @@
+/* FileViewerModal — rodapé de ações do visualizador de arquivo. */
+
+.footer {
+  display: flex;
+  gap: var(--space-2);
+}

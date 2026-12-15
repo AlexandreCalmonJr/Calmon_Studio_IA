@@ -3,7 +3,9 @@ import { Modal } from '../../shared/common/Modal';
 import { Send, CheckCircle2 } from 'lucide-react';
 import { fetchWebhooksConfig, saveWebhooksConfig, testWebhooksNotification } from '../../api';
 import { notify } from '../../shared/common/Toast';
-import { Button } from '../../components/ui';
+import { Alert, Button } from '../../components/ui';
+import { FormField } from '../../components/ui/layout';
+import styles from './WebhooksModal.module.css';
 
 interface WebhooksModalProps {
   isOpen: boolean;
@@ -82,45 +84,29 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Notificações & Webhooks (Discord / Telegram)">
-      <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <form onSubmit={handleSave} className={styles.form}>
         {loadError && (
-          <div role="alert" style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(248, 113, 113, 0.3)', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
-            Não foi possível carregar as configurações atuais: {loadError}. Evite salvar alterações até confirmar os valores no servidor.
-          </div>
+          <Alert tone="danger" title="Não foi possível carregar as configurações atuais">
+            {loadError}. Evite salvar alterações até confirmar os valores no servidor.
+          </Alert>
         )}
-        <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+        <p className={styles.intro}>
           Receba avisos instantâneos no seu celular quando tarefas longas (exportações ZIP, dockerização ou auditorias de segurança) forem concluídas.
         </p>
 
         {/* Ativação Geral */}
-        <label
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '10px 14px',
-            borderRadius: '10px',
-            backgroundColor: enabled ? 'rgba(56, 189, 248, 0.12)' : 'rgba(255, 255, 255, 0.03)',
-            border: `1px solid ${enabled ? 'rgba(56, 189, 248, 0.3)' : 'rgba(255, 255, 255, 0.08)'}`,
-            cursor: 'pointer',
-          }}
-        >
+        <label className={styles.enableRow} data-enabled={enabled}>
           <input
             type="checkbox"
             checked={enabled}
             onChange={(e) => setEnabled(e.target.checked)}
-            style={{ width: '16px', height: '16px', accentColor: '#38bdf8' }}
+            className={styles.enableCheckbox}
           />
-          <span style={{ fontSize: '0.86rem', fontWeight: 600, color: enabled ? '#38bdf8' : 'var(--text-primary)' }}>
-            Ativar Notificações por Webhooks Locais
-          </span>
+          <span className={styles.enableLabel}>Ativar Notificações por Webhooks Locais</span>
         </label>
 
         {/* Discord */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <label htmlFor="webhooks-discord-url" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-            URL do Webhook do Discord:
-          </label>
+        <FormField id="webhooks-discord-url" label="URL do Webhook do Discord">
           <input
             id="webhooks-discord-url"
             type="text"
@@ -128,25 +114,13 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
             value={discordUrl}
             onChange={(e) => setDiscordUrl(e.target.value)}
             disabled={!enabled}
-            style={{
-              padding: '8px 12px',
-              borderRadius: '8px',
-              backgroundColor: 'rgba(255, 255, 255, 0.05)',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              color: 'var(--text-primary)',
-              fontSize: '0.82rem',
-              outline: 'none',
-              opacity: enabled ? 1 : 0.5,
-            }}
+            className={styles.control}
           />
-        </div>
+        </FormField>
 
         {/* Telegram */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label htmlFor="webhooks-telegram-token" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-              Token do Bot Telegram:
-            </label>
+        <div className={styles.fieldGrid}>
+          <FormField id="webhooks-telegram-token" label="Token do Bot Telegram">
             <input
               id="webhooks-telegram-token"
               type="text"
@@ -154,22 +128,10 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
               value={telegramToken}
               onChange={(e) => setTelegramToken(e.target.value)}
               disabled={!enabled}
-              style={{
-                padding: '8px 12px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
-                color: 'var(--text-primary)',
-                fontSize: '0.82rem',
-                outline: 'none',
-                opacity: enabled ? 1 : 0.5,
-              }}
+              className={styles.control}
             />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label htmlFor="webhooks-telegram-chat-id" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-              Chat ID do Telegram:
-            </label>
+          </FormField>
+          <FormField id="webhooks-telegram-chat-id" label="Chat ID do Telegram">
             <input
               id="webhooks-telegram-chat-id"
               type="text"
@@ -177,35 +139,24 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
               value={telegramChatId}
               onChange={(e) => setTelegramChatId(e.target.value)}
               disabled={!enabled}
-              style={{
-                padding: '8px 12px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
-                color: 'var(--text-primary)',
-                fontSize: '0.82rem',
-                outline: 'none',
-                opacity: enabled ? 1 : 0.5,
-              }}
+              className={styles.control}
             />
-          </div>
+          </FormField>
         </div>
 
         {/* Eventos selecionáveis */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-          <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-            Eventos que Disparam Notificação:
-          </span>
-          <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+        <div className={styles.events}>
+          <span className={styles.eventsTitle}>Eventos que Disparam Notificação:</span>
+          <div className={styles.eventRow}>
+            <label className={styles.eventLabel}>
               <input type="checkbox" checked={notifyOnExport} onChange={(e) => setNotifyOnExport(e.target.checked)} disabled={!enabled} />
               <span>Exportar Pacote ZIP</span>
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+            <label className={styles.eventLabel}>
               <input type="checkbox" checked={notifyOnDockerize} onChange={(e) => setNotifyOnDockerize(e.target.checked)} disabled={!enabled} />
               <span>Dockerização em 1 Clique</span>
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+            <label className={styles.eventLabel}>
               <input type="checkbox" checked={notifyOnLongTask} onChange={(e) => setNotifyOnLongTask(e.target.checked)} disabled={!enabled} />
               <span>Tarefas Longas do Chat</span>
             </label>
@@ -213,7 +164,7 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
         </div>
 
         {/* Botões de Ação */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px' }}>
+        <div className={styles.actions}>
           <Button
             type="button"
             onClick={handleTest}
@@ -221,26 +172,16 @@ export const WebhooksModal: React.FC<WebhooksModalProps> = ({ isOpen, onClose })
             variant="secondary"
             size="sm"
           >
-            <Send size={13} />
+            <Send size={13} aria-hidden="true" />
             <span>{testing ? 'Testando...' : 'Testar Conexão'}</span>
           </Button>
 
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <Button
-              type="button"
-              onClick={onClose}
-              variant="ghost"
-              size="sm"
-            >
+          <div className={styles.actionsRight}>
+            <Button type="button" onClick={onClose} variant="ghost" size="sm">
               Cancelar
             </Button>
-            <Button
-              type="submit"
-              disabled={saving || !!loadError}
-              variant="primary"
-              size="sm"
-            >
-              <CheckCircle2 size={14} />
+            <Button type="submit" disabled={saving || !!loadError} variant="primary" size="sm">
+              <CheckCircle2 size={14} aria-hidden="true" />
               <span>{saving ? 'Salvando...' : 'Salvar Configuração'}</span>
             </Button>
           </div>

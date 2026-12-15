@@ -4,7 +4,9 @@ import { BookOpen, Plus, Sparkles, RefreshCw } from 'lucide-react';
 import { fetchProjectMemory, saveProjectMemory } from '../../api';
 import { notify } from '../../shared/common/Toast';
 import { humanizeLabel } from '../../types';
-import { Button } from '../../components/ui';
+import { Alert, Badge, Button } from '../../components/ui';
+import { FormField } from '../../components/ui/layout';
+import styles from './ProjectMemoryModal.module.css';
 
 interface ProjectMemoryModalProps {
   isOpen: boolean;
@@ -69,13 +71,13 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
   const getCategoryBadge = (cat: string) => {
     switch (cat) {
       case 'architecture_decision':
-        return <span className="badge badge-purple">Decisão de Arquitetura</span>;
+        return <Badge tone="accent">Decisão de Arquitetura</Badge>;
       case 'coding_standard':
-        return <span className="badge badge-info">Padrão de Código</span>;
+        return <Badge tone="info">Padrão de Código</Badge>;
       case 'security_policy':
-        return <span className="badge badge-danger">Segurança</span>;
+        return <Badge tone="danger">Segurança</Badge>;
       default:
-        return <span className="badge badge-warning">Convenção</span>;
+        return <Badge tone="warning">Convenção</Badge>;
     }
   };
 
@@ -85,136 +87,58 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
       onClose={onClose}
       title="Memória Persistente & Regras do Projeto"
       subtitle={`Regras injetadas ativamente no prompt dos agentes para 'workspace/${projectId}'`}
-      icon={<BookOpen size={20} />}
+      icon={<BookOpen size={20} aria-hidden="true" />}
       maxWidth="xl"
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <div className={styles.body}>
         {/* Formulário para Adicionar Nova Memória */}
-        <form
-          onSubmit={handleSubmit}
-          className="glass-card"
-          style={{
-            padding: '18px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-            backgroundColor: 'var(--bg-secondary)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Sparkles size={16} color="var(--accent-color)" />
-            <h4 style={{ fontSize: '0.9rem', fontWeight: 600 }}>Registrar Nova Regra / Decisão</h4>
+        <form onSubmit={handleSubmit} className={styles.formCard}>
+          <div className={styles.formHeading}>
+            <Sparkles size={16} aria-hidden="true" />
+            <h4 className={styles.formTitle}>Registrar Nova Regra / Decisão</h4>
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: '12px',
-            }}
-          >
-            <div>
-              <label
-                htmlFor="project-memory-category"
-                style={{
-                  display: 'block',
-                  fontSize: '0.75rem',
-                  color: 'var(--text-secondary)',
-                  marginBottom: '4px',
-                }}
-              >
-                Categoria da Regra
-              </label>
+          <div className={styles.formGrid}>
+            <FormField id="project-memory-category" label="Categoria da Regra">
               <select
                 id="project-memory-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  backgroundColor: 'var(--bg-primary)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.84rem',
-                  outline: 'none',
-                }}
+                className={styles.control}
               >
                 <option value="coding_standard">Padrão de Código (Coding Standard)</option>
                 <option value="architecture_decision">Decisão de Arquitetura (ADR)</option>
                 <option value="convention">Convenção de Nomes / UI</option>
                 <option value="security_policy">Política de Segurança Estrita</option>
               </select>
-            </div>
+            </FormField>
 
-            <div>
-              <label
-                htmlFor="project-memory-key"
-                style={{
-                  display: 'block',
-                  fontSize: '0.75rem',
-                  color: 'var(--text-secondary)',
-                  marginBottom: '4px',
-                }}
-              >
-                Identificador / Chave (Ex: color_theme)
-              </label>
+            <FormField id="project-memory-key" label="Identificador / Chave (Ex: color_theme)">
               <input
                 id="project-memory-key"
                 type="text"
                 placeholder="Ex: naming_convention ou color_palette"
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '9px 12px',
-                  backgroundColor: 'var(--bg-primary)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  color: 'var(--text-primary)',
-                  fontSize: '0.84rem',
-                  outline: 'none',
-                }}
+                className={styles.control}
               />
-            </div>
+            </FormField>
           </div>
 
-          <div>
-            <label
-              htmlFor="project-memory-directive"
-              style={{
-                display: 'block',
-                fontSize: '0.75rem',
-                color: 'var(--text-secondary)',
-                marginBottom: '4px',
-              }}
-            >
-              Diretriz / Instrução Detalhada
-            </label>
+          <FormField id="project-memory-directive" label="Diretriz / Instrução Detalhada">
             <textarea
               id="project-memory-directive"
               rows={2}
-              placeholder="Ex: Use sempre tema dark com verde esmeralda #10b981 como destaque e validação de formulários."
+              placeholder="Ex: Use sempre tema dark com verde esmeralda como destaque e validação de formulários."
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '9px 12px',
-                backgroundColor: 'var(--bg-primary)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-                color: 'var(--text-primary)',
-                fontSize: '0.84rem',
-                outline: 'none',
-                resize: 'vertical',
-              }}
+              className={`${styles.control} ${styles.textarea}`}
             />
-          </div>
+          </FormField>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
-            <Button type="submit" disabled={saving || !key.trim() || !content.trim()}
-              variant="primary">
-              {saving ? <RefreshCw size={14} className="spin" /> : <Plus size={14} />}
+          <div className={styles.formActions}>
+            <Button type="submit" disabled={saving || !key.trim() || !content.trim()} variant="primary">
+              {saving ? <RefreshCw size={14} className="spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
               Salvar na Memória do Projeto
             </Button>
           </div>
@@ -222,17 +146,8 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
 
         {/* Lista de Memórias Existentes */}
         <div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: '10px',
-            }}
-          >
-            <h4 style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-              Memórias Ativas ({memories.length})
-            </h4>
+          <div className={styles.listHeader}>
+            <h4 className={styles.listTitle}>Memórias Ativas ({memories.length})</h4>
             <Button
               type="button"
               onClick={loadMemories}
@@ -240,72 +155,44 @@ export const ProjectMemoryModal: React.FC<ProjectMemoryModalProps> = ({
               size="xs"
               title="Recarregar memórias"
             >
-              <RefreshCw size={13} className={loading ? 'spin' : ''} /> Atualizar
+              <RefreshCw size={13} className={loading ? 'spin' : ''} aria-hidden="true" /> Atualizar
             </Button>
           </div>
 
           {loadError && (
-            <div role="alert" style={{ marginBottom: '10px', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(248, 113, 113, 0.3)', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
-              Não foi possível carregar as memórias: {loadError}
-            </div>
+            <Alert tone="danger" className={styles.alertSpacing} title="Não foi possível carregar as memórias">
+              {loadError}
+            </Alert>
           )}
           {loading ? (
-            <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
-              <RefreshCw size={20} className="spin" style={{ margin: '0 auto 8px' }} />
+            <div className={styles.loadingBox} role="status">
+              <RefreshCw size={20} className="spin" aria-hidden="true" />
               Carregando memórias do projeto...
             </div>
           ) : memories.length === 0 ? (
-            <div
-              style={{
-                textAlign: 'center',
-                padding: '32px',
-                border: '1px dashed var(--border-color)',
-                borderRadius: '12px',
-                color: 'var(--text-secondary)',
-              }}
-            >
+            <div className={styles.emptyBox}>
               Nenhuma memória ou regra cadastrada para este projeto ainda.
-              <br />
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              <span className={styles.emptyHint}>
                 Adicione regras de design, arquitetura ou padrões de código acima.
               </span>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div className={styles.list}>
               {memories.map((m, idx) => (
-                <div
-                  key={idx}
-                  className="glass-card"
-                  style={{
-                    padding: '14px 18px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div key={idx} className={styles.memoryCard}>
+                  <div className={styles.memoryHead}>
+                    <div className={styles.memoryIdentity}>
                       {getCategoryBadge(m.category)}
-                      <code style={{ fontSize: '0.82rem', color: 'var(--text-primary)', fontWeight: 600 }} title={m.key}>
+                      <code className={styles.memoryKey} title={m.key}>
                         {humanizeLabel(m.key)}
                       </code>
                     </div>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                    <span className={styles.memoryDate}>
                       {m.updated_at ? new Date(m.updated_at).toLocaleDateString() : ''}
                     </span>
                   </div>
 
-                  <p
-                    style={{
-                      fontSize: '0.84rem',
-                      color: 'var(--text-primary)',
-                      lineHeight: '1.5',
-                      whiteSpace: 'pre-wrap',
-                      marginTop: '4px',
-                    }}
-                  >
-                    {m.content}
-                  </p>
+                  <p className={styles.memoryContent}>{m.content}</p>
                 </div>
               ))}
             </div>

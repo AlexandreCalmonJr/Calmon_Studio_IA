@@ -3,6 +3,7 @@ import { Modal } from '../../shared/common/Modal';
 import { CodeViewer } from '../../shared/common/CodeViewer';
 import { FileCode, Download } from 'lucide-react';
 import { Button } from '../../components/ui';
+import styles from './FileViewerModal.module.css';
 
 interface FileViewerModalProps {
   isOpen: boolean;
@@ -46,16 +47,14 @@ export const FileViewerModal: React.FC<FileViewerModalProps> = ({
       onClose={onClose}
       title={filePath}
       subtitle={`Projeto: workspace/${projectId}/`}
-      icon={<FileCode size={20} />}
+      icon={<FileCode size={20} aria-hidden="true" />}
       maxWidth="xl"
       footer={
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <Button onClick={handleDownload}
-            variant="secondary">
-            <Download size={14} /> Baixar Arquivo
+        <div className={styles.footer}>
+          <Button onClick={handleDownload} variant="secondary">
+            <Download size={14} aria-hidden="true" /> Baixar Arquivo
           </Button>
-          <Button onClick={onClose}
-            variant="primary">
+          <Button onClick={onClose} variant="primary">
             Concluído
           </Button>
         </div>
