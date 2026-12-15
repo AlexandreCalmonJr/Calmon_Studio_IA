@@ -112,6 +112,11 @@ export default defineConfig({
     allowedHosts: true,
     hmr: false,
     ws: false,
+    watch: {
+      // Artefatos de build (Tauri/Electron/bench) não devem ser observados pelo Vite:
+      // no Windows o watcher recebe EBUSY em arquivos em uso durante a compilação.
+      ignored: ['**/src-tauri/target/**', '**/release/**', '**/bench-results/**'],
+    },
     proxy: {
       '/api': {
         target: apiProxyTarget,
