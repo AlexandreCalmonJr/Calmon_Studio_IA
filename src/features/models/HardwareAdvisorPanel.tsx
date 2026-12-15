@@ -32,7 +32,7 @@ interface HardwareAdvisorPanelProps {
 }
 
 const FIT_COLORS: Record<'gpu_smooth' | 'cpu_ok' | 'recommend_online', string> = {
-  gpu_smooth: '#4ade80',
+  gpu_smooth: 'var(--success-text)',
   cpu_ok: '#fbbf24',
   recommend_online: '#60a5fa',
 };
@@ -221,7 +221,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   style={{
                     fontSize: '0.72rem',
                     fontWeight: 600,
-                    color: advisor.providers.ollama_connected ? '#4ade80' : 'var(--text-muted)',
+                    color: advisor.providers.ollama_connected ? 'var(--success-text)' : 'var(--text-muted)',
                   }}
                 >
                   {advisor.providers.ollama_connected ? 'Conectado' : 'Desconectado'}
@@ -267,7 +267,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   style={{
                     fontSize: '0.72rem',
                     fontWeight: 600,
-                    color: advisor.providers.huggingface_connected ? '#4ade80' : '#fbbf24',
+                    color: advisor.providers.huggingface_connected ? 'var(--success-text)' : '#fbbf24',
                   }}
                 >
                   {advisor.providers.huggingface_connected ? 'Conectado' : 'Desconectado'}
@@ -588,7 +588,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                     <span
                       style={{
-                        color: rec.execution_mode === 'LOCAL' ? '#4ade80' : '#60a5fa',
+                        color: rec.execution_mode === 'LOCAL' ? 'var(--success-text)' : '#60a5fa',
                         fontWeight: 700,
                       }}
                     >
@@ -613,7 +613,7 @@ export const HardwareAdvisorPanel: React.FC<HardwareAdvisorPanelProps> = ({
                   {isApplying ? (
                     <Loader2 size={12} className="spin" />
                   ) : isApplied ? (
-                    <Check size={12} color="#4ade80" />
+                    <Check size={12} color="var(--success-text)" />
                   ) : null}
                   <span>{isApplied ? 'Aplicado' : 'Aplicar'}</span>
                 </Button>

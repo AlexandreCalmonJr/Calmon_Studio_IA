@@ -71,14 +71,14 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
       <section className="calmon-settings-card" style={{ gap: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <HardDrive size={17} color="#4ade80" />
+            <HardDrive size={17} color="var(--success-text)" />
             <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>
               Memória RAM
             </span>
           </div>
           <span
             className="calmon-tabular"
-            style={{ fontSize: '0.74rem', fontWeight: 600, color: '#4ade80', fontFamily: 'var(--font-mono)' }}
+            style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--success-text)', fontFamily: 'var(--font-mono)' }}
           >
             {ram.total_gb} GB total
           </span>
@@ -98,7 +98,7 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
         <div>
           <div style={{ marginBottom: '6px', display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem', gap: '8px' }}>
             <span style={{ color: 'var(--text-muted)' }}>Capacidade de carga</span>
-            <span style={{ fontWeight: 600, color: '#4ade80' }}>Suficiente para múltiplos LLMs</span>
+            <span style={{ fontWeight: 600, color: 'var(--success-text)' }}>Suficiente para múltiplos LLMs</span>
           </div>
           <div
             style={{
@@ -113,7 +113,7 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
               style={{
                 width: `${ram.percent || 30}%`,
                 height: '100%',
-                backgroundColor: '#4ade80',
+                backgroundColor: 'var(--success-text)',
                 transition: 'width 0.3s ease',
               }}
             />
@@ -130,7 +130,7 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
               Acelerador Gráfico (GPU)
             </span>
           </div>
-          <span style={{ fontSize: '0.74rem', fontWeight: 600, color: gpu.has_dedicated_gpu ? '#4ade80' : '#fbbf24' }}>
+          <span style={{ fontSize: '0.74rem', fontWeight: 600, color: gpu.has_dedicated_gpu ? 'var(--success-text)' : '#fbbf24' }}>
             {gpu.has_dedicated_gpu ? 'GPU Dedicada' : 'Integrados'}
           </span>
         </div>
@@ -148,7 +148,7 @@ export const HardwareSpecsCards: React.FC<HardwareSpecsCardsProps> = ({ cpu, ram
               </span>
             </div>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '7px', color: '#4ade80' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '7px', color: 'var(--success-text)' }}>
               <CheckCircle2 size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
               <span>Aceleração por GPU disponível para modelos locais pesados.</span>
             </div>
