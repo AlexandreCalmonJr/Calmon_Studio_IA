@@ -13,6 +13,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_PYTHON_WORKER_URL,
@@ -139,21 +140,142 @@ export function resolveSidecarEntry(
   return null;
 }
 
-/** PYTHON_BIN explícito → venv do projeto → python do PATH. */
+/** Origem do runtime Python resolvido (útil para logs e testes). */
+export type PythonBinarySource = 'calmon-python-home' | 'python-bin' | 'app-venv' | 'path';
+
+export interface PythonBinaryResolution {
+  binary: string;
+  source: PythonBinarySource;
+}
+
+export interface ResolvePythonBinaryOptions {
+  platform?: string;
+  env?: NodeJS.ProcessEnv;
+  pathExists?: (candidate: string) => boolean;
+  cwd?: string;
+  homeDir?: string;
+}
+
+function platformPath(platform: string): typeof path.posix {
+  return platform === 'win32' ? path.win32 : path.posix;
+}
+
+/** Expande `~` e devolve sempre um caminho absoluto normalizado. */
+export function normalizeRuntimePath(
+  raw: string,
+  options: { platform?: string; cwd?: string; homeDir?: string } = {}
+): string {
+  const platform = options.platform ?? process.platform;
+  const pathImpl = platformPath(platform);
+  const homeDir = options.homeDir ?? os.homedir();
+  const cwd = options.cwd ?? process.cwd();
+  const trimmed = raw.trim();
+  const expanded = trimmed === '~' ? homeDir : trimmed.replace(/^~(?=[\\/])/, homeDir);
+  const absolute = pathImpl.isAbsolute(expanded) ? expanded : pathImpl.resolve(cwd, expanded);
+  return pathImpl.normalize(absolute);
+}
+
+/** Executáveis candidatos dentro de um venv/prefixo Python. */
+export function pythonExecutableCandidates(
+  prefix: string,
+  platform: string = process.platform
+): string[] {
+  const pathImpl = platformPath(platform);
+  return platform === 'win32'
+    ? [pathImpl.join(prefix, 'Scripts', 'python.exe'), pathImpl.join(prefix, 'python.exe')]
+    : [pathImpl.join(prefix, 'bin', 'python3'), pathImpl.join(prefix, 'bin', 'python')];
+}
+
+function looksLikePath(value: string, platform: string): boolean {
+  const pathImpl = platformPath(platform);
+  return value.startsWith('~') || /[\\/]/.test(value) || pathImpl.isAbsolute(value);
+}
+
+function pathEntries(env: NodeJS.ProcessEnv, platform: string): string[] {
+  const delimiter = platform === 'win32' ? ';' : ':';
+  return (env.PATH || env.Path || '')
+    .split(delimiter)
+    .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
+    .filter(Boolean);
+}
+
+/**
+ * Resolve o runtime Python seguindo o ADR-007:
+ *  1. `CALMON_PYTHON_HOME` (venv/prefixo do usuário em userData);
+ *  2. `PYTHON_BIN` explícito;
+ *  3. `.venv` do `appRoot` (fallback de desenvolvimento);
+ *  4. `python`/`python3` encontrados no `PATH`.
+ *
+ * `CALMON_PYTHON_HOME` sem executável válido cai para os próximos candidatos
+ * (o ADR prevê fallback); se nada existir, lança erro explícito com os
+ * caminhos tentados. Nenhum processo é iniciado aqui.
+ */
+export function resolvePythonRuntime(
+  appRoot: string,
+  options: ResolvePythonBinaryOptions = {}
+): PythonBinaryResolution {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const pathExists = options.pathExists ?? fs.existsSync;
+  const cwd = options.cwd ?? process.cwd();
+  const homeDir = options.homeDir ?? os.homedir();
+  const pathImpl = platformPath(platform);
+  const tried: string[] = [];
+
+  const firstExisting = (candidates: string[]): string | null => {
+    for (const candidate of candidates) {
+      tried.push(candidate);
+      if (pathExists(candidate)) return candidate;
+    }
+    return null;
+  };
+
+  const pythonHome = (env.CALMON_PYTHON_HOME || '').trim();
+  if (pythonHome) {
+    const prefix = normalizeRuntimePath(pythonHome, { platform, cwd, homeDir });
+    const found = firstExisting(pythonExecutableCandidates(prefix, platform));
+    if (found) return { binary: found, source: 'calmon-python-home' };
+  }
+
+  const explicit = (env.PYTHON_BIN || '').trim();
+  if (explicit) {
+    // `PYTHON_BIN=python` continua sendo comando do PATH; caminhos são normalizados.
+    const binary = looksLikePath(explicit, platform)
+      ? normalizeRuntimePath(explicit, { platform, cwd, homeDir })
+      : explicit;
+    return { binary, source: 'python-bin' };
+  }
+
+  const venvBinary = firstExisting(
+    pythonExecutableCandidates(pathImpl.join(appRoot, '.venv'), platform)
+  );
+  if (venvBinary) return { binary: venvBinary, source: 'app-venv' };
+
+  const commands = platform === 'win32' ? ['python.exe', 'python3.exe'] : ['python3', 'python'];
+  const pathBinary = firstExisting(
+    pathEntries(env, platform).flatMap((dir) => commands.map((command) => pathImpl.join(dir, command)))
+  );
+  if (pathBinary) return { binary: pathBinary, source: 'path' };
+
+  const uniqueTried = [...new Set(tried)];
+  throw new Error(
+    `Runtime Python não encontrado. Tentei: ${
+      uniqueTried.length ? uniqueTried.join(', ') : 'nenhum caminho configurado'
+    }. Defina CALMON_PYTHON_HOME ou PYTHON_BIN, instale o Python, ou rode "npm run sidecar:install".`
+  );
+}
+
+/**
+ * Assinatura histórica: devolve apenas o binário.
+ * @throws quando nenhum runtime existe (ver `resolvePythonRuntime`).
+ */
 export function resolvePythonBinary(
   appRoot: string,
   platform: string = process.platform,
   env: NodeJS.ProcessEnv = process.env,
   pathExists: (candidate: string) => boolean = fs.existsSync
 ): string {
-  const explicit = (env.PYTHON_BIN || '').trim();
-  if (explicit) return explicit;
-  const venv =
-    platform === 'win32'
-      ? path.join(appRoot, '.venv', 'Scripts', 'python.exe')
-      : path.join(appRoot, '.venv', 'bin', 'python3');
-  if (pathExists(venv)) return venv;
-  return platform === 'win32' ? 'python' : 'python3';
+  return resolvePythonRuntime(appRoot, { platform, env, pathExists }).binary;
 }
 
 /** Health check curto: não bloqueia a subida do Node se o Python estiver lento. */
@@ -198,7 +320,18 @@ export function startPythonSidecarSupervisor(
   registerSidecarStatusSource(snapshot);
 
   const entry = resolveSidecarEntry(appRoot);
-  const pythonBin = entry ? resolvePythonBinary(appRoot) : null;
+  let pythonBin: string | null = null;
+  if (entry) {
+    try {
+      pythonBin = resolvePythonBinary(appRoot);
+    } catch (error) {
+      // O worker Python é opcional: sem runtime o Node continua e o frontend
+      // usa o fallback. Mantém o comando do PATH para o spawn reportar o erro
+      // e para o probe ainda detectar um sidecar externo já ativo.
+      pythonBin = process.platform === 'win32' ? 'python' : 'python3';
+      log(error instanceof Error ? error.message : String(error));
+    }
+  }
   const port = parseSidecarPort(url);
 
   // Garante que o roteador consulte a mesma URL usada pelo supervisor.

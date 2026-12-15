@@ -7,12 +7,21 @@ import {
   getRegisteredSidecarSupervisor,
   isSidecarAutostartEnabled,
   nextRestartDelay,
+  normalizeRuntimePath,
   parseSidecarPort,
   registerSidecarStatusSource,
   registerSidecarSupervisor,
   resolvePythonBinary,
+  resolvePythonRuntime,
   resolveSidecarEntry,
 } from './pythonSidecarSupervisor.ts';
+
+/** Filesystem fake: compara caminhos já normalizados pela plataforma simulada. */
+function fakeFiles(platform: 'win32' | 'linux', files: string[]): (candidate: string) => boolean {
+  const pathImpl = platform === 'win32' ? path.win32 : path.posix;
+  const known = new Set(files.map((file) => pathImpl.normalize(file)));
+  return (candidate) => known.has(pathImpl.normalize(candidate));
+}
 
 test('parseSidecarPort lê a porta da URL e cai no fallback', () => {
   assert.equal(parseSidecarPort('http://127.0.0.1:8001'), 8001);
@@ -52,15 +61,118 @@ test('resolveSidecarEntry prefere o worker completo e aceita o sidecar leve', ()
   assert.equal(resolveSidecarEntry(root, () => false), null);
 });
 
-test('resolvePythonBinary usa PYTHON_BIN, depois venv, depois PATH', () => {
+test('resolvePythonRuntime segue CALMON_PYTHON_HOME → PYTHON_BIN → .venv → PATH', () => {
   const root = 'C:/repo';
-  assert.equal(resolvePythonBinary(root, 'win32', { PYTHON_BIN: 'C:/py/python.exe' }, () => true), 'C:/py/python.exe');
+  const home = 'C:/Users/test';
+  const calmonHome = 'C:/Users/test/AppData/Local/Calmon Studio/python';
+  const calmonPython = path.win32.join(calmonHome, 'Scripts', 'python.exe');
+  const pyBin = path.win32.join('C:/py/bin', 'python.exe');
+  const venvPython = path.win32.join(root, '.venv', 'Scripts', 'python.exe');
+  const pathPython = path.win32.join('C:/Windows/py', 'python.exe');
+  const env = { CALMON_PYTHON_HOME: calmonHome, PYTHON_BIN: pyBin, PATH: 'C:/Windows/py' };
 
-  const venv = resolvePythonBinary(root, 'win32', {}, (candidate) => candidate.endsWith('python.exe'));
-  assert.ok(venv.endsWith('python.exe'));
+  const resolve = (files: string[], overrideEnv: NodeJS.ProcessEnv = env) =>
+    resolvePythonRuntime(root, {
+      platform: 'win32',
+      env: overrideEnv,
+      pathExists: fakeFiles('win32', files),
+      homeDir: home,
+    });
 
-  assert.equal(resolvePythonBinary(root, 'win32', {}, () => false), 'python');
-  assert.equal(resolvePythonBinary(root, 'linux', {}, () => false), 'python3');
+  assert.deepEqual(resolve([calmonPython, pyBin, venvPython, pathPython]), {
+    binary: calmonPython,
+    source: 'calmon-python-home',
+  });
+  assert.deepEqual(resolve([pyBin, venvPython, pathPython]), { binary: pyBin, source: 'python-bin' });
+  assert.deepEqual(resolve([venvPython, pathPython], { PATH: 'C:/Windows/py' }), {
+    binary: venvPython,
+    source: 'app-venv',
+  });
+  assert.deepEqual(resolve([pathPython], { PATH: 'C:/Windows/py' }), {
+    binary: pathPython,
+    source: 'path',
+  });
+});
+
+test('CALMON_PYTHON_HOME inválido cai para o próximo candidato (fallback do ADR)', () => {
+  const result = resolvePythonRuntime('C:/repo', {
+    platform: 'win32',
+    env: { CALMON_PYTHON_HOME: 'C:/missing', PYTHON_BIN: 'C:/py/python.exe' },
+    pathExists: () => false,
+  });
+  assert.equal(result.source, 'python-bin');
+  assert.equal(result.binary, path.win32.normalize('C:/py/python.exe'));
+});
+
+test('resolvePythonRuntime usa bin/python3 no POSIX e expande ~', () => {
+  const home = '/home/user';
+  const expected = path.posix.join(home, '.calmon', 'python', 'bin', 'python3');
+  const result = resolvePythonRuntime('/repo', {
+    platform: 'linux',
+    env: { CALMON_PYTHON_HOME: '~/.calmon/python' },
+    pathExists: (candidate) => candidate === expected,
+    homeDir: home,
+  });
+  assert.deepEqual(result, { binary: expected, source: 'calmon-python-home' });
+});
+
+test('normalizeRuntimePath expande ~ e resolve caminhos relativos', () => {
+  assert.equal(
+    normalizeRuntimePath('~/python', { platform: 'win32', homeDir: 'C:/Users/test', cwd: 'C:/repo' }),
+    path.win32.normalize('C:/Users/test/python')
+  );
+  assert.equal(
+    normalizeRuntimePath('runtime/python', { platform: 'linux', homeDir: '/home/u', cwd: '/repo' }),
+    '/repo/runtime/python'
+  );
+  assert.equal(normalizeRuntimePath('/abs/../abs/python3', { platform: 'linux' }), '/abs/python3');
+});
+
+test('PYTHON_BIN comando puro é preservado; caminho com ~ é normalizado', () => {
+  assert.equal(resolvePythonBinary('C:/repo', 'win32', { PYTHON_BIN: 'python' }, () => false), 'python');
+  const result = resolvePythonRuntime('C:/repo', {
+    platform: 'win32',
+    env: { PYTHON_BIN: '~/venv/Scripts/python.exe' },
+    pathExists: () => false,
+    homeDir: 'C:/Users/test',
+  });
+  assert.equal(result.binary, path.win32.normalize('C:/Users/test/venv/Scripts/python.exe'));
+  assert.equal(result.source, 'python-bin');
+});
+
+test('resolvePythonRuntime lê PATH/Path e ignora entradas vazias', () => {
+  const expected = path.win32.join('C:/tools/py', 'python.exe');
+  const result = resolvePythonRuntime('C:/repo', {
+    platform: 'win32',
+    env: { Path: ';;C:/tools/py;' },
+    pathExists: (candidate) => candidate === expected,
+  });
+  assert.deepEqual(result, { binary: expected, source: 'path' });
+});
+
+test('resolvePythonRuntime no POSIX prefere python3 no PATH', () => {
+  const result = resolvePythonRuntime('/repo', {
+    platform: 'linux',
+    env: { PATH: '/usr/bin' },
+    pathExists: (candidate) => candidate === '/usr/bin/python3' || candidate === '/usr/bin/python',
+  });
+  assert.equal(result.binary, '/usr/bin/python3');
+});
+
+test('resolvePythonRuntime falha com erro claro quando nada existe', () => {
+  assert.throws(
+    () => resolvePythonRuntime('C:/repo', { platform: 'win32', env: {}, pathExists: () => false }),
+    /Runtime Python não encontrado/
+  );
+  assert.throws(
+    () =>
+      resolvePythonRuntime('C:/repo', {
+        platform: 'win32',
+        env: { CALMON_PYTHON_HOME: 'C:/missing' },
+        pathExists: () => false,
+      }),
+    /missing.*Scripts.*python\.exe/i
+  );
 });
 
 test('registerSidecarStatusSource expõe o estado e falha de forma segura', () => {

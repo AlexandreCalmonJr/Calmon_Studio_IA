@@ -17,6 +17,8 @@ O plano exige: usuário final não instala Node/Python para funcionalidades bás
 5. **Degradação graciosa:** sem perfil IA, a UI informa disponibilidade (via `/health` lazy) e o app permanece funcional.
 6. O supervisor deve resolver o venv primeiro em `CALMON_PYTHON_HOME`/userData, com fallback para `PYTHON_BIN` e PATH.
 
+> **Nota de implementação (2026-12-15):** `resolvePythonBinary` (`server/python_sidecar/pythonSidecarSupervisor.ts`) aplica a precedência `CALMON_PYTHON_HOME` (venv do usuário; `Scripts/python.exe` no Windows e `bin/python3` no POSIX) → `PYTHON_BIN` → `.venv` do `appRoot` (fallback de desenvolvimento) → `python`/`python3` do `PATH`. Caminhos são normalizados (`~` expandido, sempre absolutos) e, se nada existir, a resolução falha com erro explícito; o supervisor registra o erro e mantém a degradação graciosa.
+
 ## Consequências
 
 - Instalador maior pelo runtime core; atualização do Python precisa preservar o venv instalado do usuário.
