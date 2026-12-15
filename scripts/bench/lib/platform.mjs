@@ -54,6 +54,15 @@ export function getFreePort(host = '127.0.0.1') {
   });
 }
 
+/** Testa se a porta pode ser ligada agora (guarda de porta do alvo Tauri). */
+export function isPortAvailable(port, host = '127.0.0.1') {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => resolve(false));
+    server.listen(port, host, () => server.close(() => resolve(true)));
+  });
+}
+
 /** Remove diretório temporário tolerando locks transitórios do SQLite no Windows. */
 export async function removeDirWithRetry(dir, attempts = 6) {
   if (!dir) return { removed: true, attempts: 0 };
@@ -126,6 +135,9 @@ export async function listProcesses() {
 /** Mapeia nome do processo para o componente agregado do relatório. */
 export function componentForProcess(name) {
   const normalized = String(name || '').toLowerCase().replace(/\.exe$/, '');
+  if (normalized.startsWith('calmon-desktop')) return 'tauri-shell';
+  if (normalized.startsWith('msedgewebview2')) return 'webview2';
+  if (normalized.startsWith('crashpad')) return 'webview2';
   if (normalized.startsWith('electron')) return 'electron';
   if (normalized.startsWith('node')) return 'node';
   if (normalized.startsWith('python')) return 'python';
@@ -330,5 +342,41 @@ export function detectPlaywright(repoRoot) {
     version,
     available,
     reason: available ? null : 'playwright/@playwright/test não instalado em node_modules',
+  };
+}
+
+/**
+ * Detecta o shell Tauri 2 de desenvolvimento.
+ *
+ * O harness inicia o executável de dev (`src-tauri/target/debug/calmon-desktop`)
+ * e reutiliza o backend Node via `CALMON_TAURI_DEV_URL`; o exe é obrigatório.
+ */
+export function detectTauriRuntime(repoRoot) {
+  const configPath = path.join(repoRoot, 'src-tauri', 'tauri.conf.json');
+  const config = readJsonIfExists(configPath);
+  const expectedBinary = path.join(
+    repoRoot,
+    'src-tauri',
+    'target',
+    'debug',
+    isWindows ? 'calmon-desktop.exe' : 'calmon-desktop',
+  );
+  const executablePath = fs.existsSync(expectedBinary) ? expectedBinary : null;
+  const cli = readJsonIfExists(path.join(repoRoot, 'node_modules', '@tauri-apps', 'cli', 'package.json'));
+  const available = Boolean(config && executablePath);
+  const reason = available
+    ? null
+    : !config
+      ? 'src-tauri/tauri.conf.json ausente'
+      : `executável de dev do Tauri ausente (${expectedBinary}); rode \`npm run desktop:tauri:dev\` ou \`cargo build\` em src-tauri`;
+  return {
+    version: config?.version || null,
+    identifier: config?.identifier || null,
+    configPath,
+    executablePath,
+    expectedBinary,
+    cliVersion: cli?.version || null,
+    available,
+    reason,
   };
 }

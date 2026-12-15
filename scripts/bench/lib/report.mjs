@@ -6,7 +6,7 @@ import path from 'node:path';
 import { round } from './metrics.mjs';
 
 const KEY_METRICS = {
-  A: ['startupMs', 'livez.p95', 'readyz.p95', 'authenticated.p95'],
+  A: ['startupMs', 'startupToReadyzMs', 'shellStartupMs', 'livez.p95', 'readyz.p95', 'authenticated.p95'],
   B: ['idle2CpuPercent', 'idle2RssDeltaMB', 'idle10CpuPercent', 'idle10RssDeltaMB'],
   C: ['navigationP50Ms', 'navigationP95Ms'],
   F: ['retrieval.p50', 'retrieval.p95', 'embeddingWrite.p50', 'embeddingWrite.p95'],
@@ -72,6 +72,9 @@ export function renderMarkdown(report) {
     `| Playwright | ${escapeCell(env.playwright?.available ? env.playwright.version : `indisponível: ${env.playwright?.reason || 'desconhecido'}`)} |`,
   );
   lines.push(
+    `| Tauri | ${escapeCell(env.tauri?.available ? `${env.tauri.version} (${env.tauri.executablePath})` : `indisponível: ${env.tauri?.reason || 'desconhecido'}`)} |`,
+  );
+  lines.push(
     `| Git | ${escapeCell(`${env.git?.shortCommit || '?'} · ${env.git?.branch || '?'}${env.git?.dirty ? ` · sujo (${env.git.dirtyFileCount} arquivos)` : ' · limpo'}`)} |`,
   );
   lines.push('');
@@ -87,6 +90,7 @@ export function renderMarkdown(report) {
   lines.push(`| Iterações de latência | ${escapeCell(config.iterations)} (warmup ${escapeCell(config.warmup)}) |`);
   lines.push(`| Janelas de repouso | ${escapeCell(`${config.idle2Ms} ms / ${config.idle10Ms} ms`)} |`);
   lines.push(`| Entrada do servidor | ${escapeCell(config.serverEntry || 'n/a')} |`);
+  lines.push(`| Entrada do Tauri | ${escapeCell(config.tauriEntry || 'n/a')} |`);
   lines.push(`| Diretório de saída | ${escapeCell(config.outDir)} |`);
   lines.push(`| Dados | diretório temporário descartável por execução (SQLITE_DATA_DIR/CALMON_USER_DATA_DIR) |`);
   lines.push('');

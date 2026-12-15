@@ -23,9 +23,18 @@ separa:
 - **alvo server** (`--target=server`): apenas `dist-server/server.mjs` com
   `SQLITE_DATA_DIR` temporário. Serve como fallback quando o binário do Electron
   não está disponível e para isolar o custo do servidor do custo do shell.
+- **alvo Tauri** (`--target=tauri`): shell Tauri 2 de dev
+  (`src-tauri/target/debug/calmon-desktop.exe`) reutilizando um backend Node
+  controlado pelo harness via `CALMON_TAURI_DEV_URL`, com `SQLITE_DATA_DIR`,
+  `WEBVIEW2_USER_DATA_FOLDER` e `APPDATA`/`LOCALAPPDATA` temporários. O backend
+  sobe na porta 3000 (o `devUrl` do shell é fixo nela), então a porta precisa
+  estar livre. Mede startup até `/readyz` + shell/WebView2, repouso, RAG, SQLite
+  e reinício; C/D/E ficam `requires-follow-up` (sem driver de UI WebView2).
+  Exige sessão interativa.
 
 `--target=auto` (padrão) usa Electron quando o binário existe e cai para server
-caso contrário, registrando o motivo no relatório.
+caso contrário, registrando o motivo no relatório. O alvo Tauri é sempre
+explícito (`--target=tauri`) e `--dry-run` mostra o plano sem abrir janela.
 
 ## Método
 
@@ -39,7 +48,9 @@ caso contrário, registrando o motivo no relatório.
    local em loopback + troca de senha inicial. Cada endpoint tem warmup e
    iterações cronometradas; falhas HTTP não entram no percentil.
 5. A árvore de processos é limitada aos descendentes do PID raiz iniciado pelo
-   harness. Nada fora dela é lido para agregação nem encerrado.
+   harness. Nada fora dela é lido para agregação nem encerrado. No alvo Tauri há
+   duas raízes (shell e backend Node), agregadas por componente
+   (`tauri-shell`, `webview2`, `node`, ...).
 6. O relatório grava ambiente, configuração, amostras brutas e resumo em JSON,
    além de um Markdown legível.
 
@@ -64,6 +75,20 @@ Critérios sugeridos para a Fase 1 (a definir com o time antes de comparar):
 - F/G: comparar p95 do servidor embarcado entre shells; o servidor deve ser o
   mesmo, então diferenças grandes indicam regressão de integração.
 
+## O que é comparável entre Electron e Tauri
+
+- **Comparável com cautela**: F (RAG/embeddings) e G (SQLite via API) medem o
+  mesmo backend Node; H (encerramento/reinício) mede o custo do shell e do
+  backend.
+- **Indicativo**: A (startup). O Electron inclui Playwright + renderer em modo
+  E2E oculto; o Tauri inclui backend Node + shell Tauri + WebView2 visível, e o
+  marco é `/readyz` + processos do shell, não paint do DOM.
+- **Parcialmente comparável**: B (repouso), pois o número de processos WebView2
+  difere do Chromium do Electron; compare tendência de RSS/CPU, não valor
+  absoluto.
+- **Não comparável**: C/D/E não são medidos no Tauri (sem driver de UI
+  WebView2 e sem provedor determinístico). Use o alvo Electron para C.
+
 ## Estado atual
 
 No ambiente de desenvolvimento atual (Windows 11, Electron 45, Playwright),
@@ -72,9 +97,16 @@ sucesso e produz o relatório em `bench-results/`. O modo quick usa 1 execução
 janelas encurtadas: serve para smoke test, **não** é baseline. D e E permanecem
 `requires-follow-up` até existir um provedor de inferência determinístico.
 
+O alvo Tauri foi implementado (`--target=tauri`, com `--dry-run` validado sem
+abrir janela) e mede A/B/F/G/H; C/D/E ficam `requires-follow-up`. A execução
+completa do baseline Tauri ainda não foi feita: exige sessão interativa, porta
+3000 livre e o exe de dev atualizado.
+
 ## Follow-ups
 
 - Configurar um provedor/modelo determinístico para D/E (ou um mock oficial).
+- Adotar um driver de UI para WebView2 (ex.: tauri-driver/WebDriver) para medir C
+  no alvo Tauri.
 - Executar `--runs=3` completo em máquina de referência e versionar a análise
   (não os artefatos brutos) para a comparação com Tauri.
 - Definir orçamentos numéricos de A/B/C/H antes de iniciar a Fase 2.

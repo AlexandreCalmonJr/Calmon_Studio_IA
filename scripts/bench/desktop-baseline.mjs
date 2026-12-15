@@ -2,23 +2,27 @@
 /**
  * Baseline desktop (Electron → Tauri, Fase 1) — harness reprodutível.
  *
- * Mede o app desktop (Electron via Playwright) ou, quando o binário do Electron
- * não está disponível, o servidor embarcado (dist-server/server.mjs) que o
- * Electron executa. Cada cenário roda N vezes (padrão 3) em instâncias novas,
- * com diretório de dados temporário, porta livre e árvore de processos própria.
+ * Mede o app desktop (Electron via Playwright), o shell Tauri 2 em modo dev ou,
+ * quando o binário do Electron não está disponível, o servidor embarcado
+ * (dist-server/server.mjs) que o Electron executa. Cada cenário roda N vezes
+ * (padrão 3) em instâncias novas, com diretório de dados temporário, porta livre
+ * e árvore de processos própria.
  *
  * Uso:
  *   node scripts/bench/desktop-baseline.mjs --quick
  *   node scripts/bench/desktop-baseline.mjs --scenarios=A,B,F,G --runs=3
  *   node scripts/bench/desktop-baseline.mjs --target=electron --scenarios=A,C,H
+ *   node scripts/bench/desktop-baseline.mjs --target=tauri --scenarios=A,B,F,G,H
+ *   node scripts/bench/desktop-baseline.mjs --target=tauri --dry-run
  *
  * Nada aqui mata processos que o harness não iniciou.
  */
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -35,7 +39,9 @@ import {
   collectSystemMetadata,
   detectElectronRuntime,
   detectPlaywright,
+  detectTauriRuntime,
   getFreePort,
+  isPortAvailable,
   listProcesses,
   readJsonIfExists,
   removeDirWithRetry,
@@ -48,6 +54,7 @@ import { writeReports } from './lib/report.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..');
 const isWindows = process.platform === 'win32';
+const execFileAsync = promisify(execFile);
 
 const ADMIN_PASSWORD = 'BenchAdminPassword123!';
 const NEW_ADMIN_PASSWORD = 'BenchAdminPassword456!';
@@ -87,6 +94,13 @@ const LIMITATIONS = [
   'Nenhum provedor de IA é configurado no harness; chat streaming e execução de agente ficam requires-follow-up para manter a medição determinística.',
   'No alvo Electron o app sobe em modo E2E (janela oculta, sem tray/updater), conforme tests/e2e-electron; o custo do Playwright no startup está incluído.',
   'Cenários de UI exigem binário do Electron + Playwright; sem eles, ficam requires-follow-up em vez de números inventados.',
+  'No alvo tauri o shell roda em modo dev (build debug) reutilizando um backend Node externo via CALMON_TAURI_DEV_URL; a janela real do WebView2 é aberta e não é dirigida por automação de UI.',
+  'Startup no alvo tauri vai até /readyz responder e os processos shell Tauri + WebView2 existirem; não mede paint do DOM nem interatividade do renderer.',
+  'No alvo tauri o backend roda com NODE_ENV=production (mesmo bundle do alvo server/Electron), não com o middleware Vite do `npm run dev`; compare entre alvos com isso em mente.',
+  'No alvo tauri, C (navegação) e D/E (chat/agente) ficam requires-follow-up: não há driver de UI WebView2 nem provedor determinístico.',
+  'Porta 3000 ocupada aborta o alvo tauri: o devUrl do shell é fixo em http://localhost:3000 (src-tauri/tauri.conf.json), então o backend precisa dela e o harness nunca reaproveita um servidor/app já em execução.',
+  'No alvo tauri, APPDATA/LOCALAPPDATA/WEBVIEW2_USER_DATA_FOLDER apontam para o diretório temporário da execução; logs do plugin Tauri podem escapar do isolamento.',
+  'Encerramento do alvo tauri: a janela principal usa hide-on-close (bandeja), então WM_CLOSE via taskkill /T normalmente não encerra; o harness espera alguns segundos e força a árvore inteira, verificando que não sobrou órfão.',
 ];
 
 function log(message) {
@@ -103,6 +117,7 @@ function parseArgs(argv) {
     target: 'auto',
     keepData: false,
     verbose: false,
+    dryRun: false,
     help: false,
   };
   const explicit = new Set();
@@ -120,6 +135,7 @@ function parseArgs(argv) {
     if (arg === '--quick') options.quick = true;
     else if (arg === '--keep-data') options.keepData = true;
     else if (arg === '--verbose') options.verbose = true;
+    else if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--scenarios' || arg.startsWith('--scenarios=')) {
       options.scenarios = readValue();
@@ -153,7 +169,8 @@ Uso: node scripts/bench/desktop-baseline.mjs [flags]
   --iterations=25     iterações de latência por endpoint (quick usa 5)
   --quick             smoke test curto (1 execução, janelas encurtadas)
   --out=bench-results diretório de saída (JSON + Markdown)
-  --target=auto       auto | server | electron
+  --target=auto       auto | server | electron | tauri
+  --dry-run           mostra o plano (alvo, portas, cenários) sem iniciar nada
   --keep-data         mantém diretórios temporários de dados
   --verbose           log detalhado
   -h, --help          esta ajuda
@@ -226,6 +243,23 @@ function checkBundleFreshness(repoRoot, bundlePath) {
   const sourcesMtime = newestMtimeMs([path.join(repoRoot, 'server.ts'), path.join(repoRoot, 'server'), path.join(repoRoot, 'src')]);
   if (sourcesMtime > bundleMtime + 1000) {
     return `dist-server/server.mjs (${new Date(bundleMtime).toISOString()}) está mais antigo que as fontes (${new Date(sourcesMtime).toISOString()}); rode o build do servidor antes de medir.`;
+  }
+  return null;
+}
+
+function checkTauriFreshness(repoRoot, executablePath) {
+  try {
+    const exeMtime = fs.statSync(executablePath).mtimeMs;
+    const sourcesMtime = newestMtimeMs([
+      path.join(repoRoot, 'src-tauri', 'src'),
+      path.join(repoRoot, 'src-tauri', 'Cargo.toml'),
+      path.join(repoRoot, 'src-tauri', 'tauri.conf.json'),
+    ]);
+    if (sourcesMtime > exeMtime + 1000) {
+      return `executável Tauri (${new Date(exeMtime).toISOString()}) está mais antigo que as fontes (${new Date(sourcesMtime).toISOString()}); rode \`npm run desktop:tauri:dev\` ou \`cargo build\` em src-tauri antes de medir.`;
+    }
+  } catch {
+    // stat indisponível: a detecção já reporta ausência do exe
   }
   return null;
 }
@@ -321,7 +355,7 @@ async function waitForChildExit(child, timeoutMs) {
 async function startServerTarget(ctx, opts = {}) {
   const ownDataDir = !opts.dataDir;
   const entry = resolveServerEntry(REPO_ROOT);
-  const port = await getFreePort();
+  const port = opts.port || (await getFreePort());
   const dataDir = opts.dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-bench-'));
   const startedAt = performance.now();
   let child;
@@ -494,14 +528,338 @@ async function startElectronTarget(ctx, opts = {}) {
   }
 }
 
-function startTarget(ctx, opts = {}) {
-  return ctx.target === 'electron' ? startElectronTarget(ctx, opts) : startServerTarget(ctx, opts);
+// ---------------------------------------------------------------------------
+// Alvo Tauri: shell Tauri 2 em modo dev + backend Node externo controlado
+// ---------------------------------------------------------------------------
+
+const TAURI_DEV_PORT = 3000;
+
+/**
+ * Ambiente do shell Tauri. Redireciona tudo o que o shell/WebView2 grava para o
+ * diretório temporário da execução (APPDATA/LOCALAPPDATA/WEBVIEW2_USER_DATA_FOLDER)
+ * e aponta o endpoint de dev para o backend iniciado pelo harness.
+ */
+function buildTauriEnv({ devUrl, runDir }) {
+  const env = sanitizedBaseEnv();
+  const dirs = {
+    appData: path.join(runDir, 'appdata'),
+    localAppData: path.join(runDir, 'localappdata'),
+    webview2: path.join(runDir, 'webview2'),
+  };
+  for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true });
+  Object.assign(env, {
+    CALMON_TAURI_DEV_URL: devUrl,
+    WEBVIEW2_USER_DATA_FOLDER: dirs.webview2,
+    APPDATA: dirs.appData,
+    LOCALAPPDATA: dirs.localAppData,
+    CALMON_ENABLE_PYTHON_WORKER: '0',
+  });
+  if (!isWindows) {
+    env.XDG_DATA_HOME = path.join(runDir, 'xdg-data');
+    env.XDG_CONFIG_HOME = path.join(runDir, 'xdg-config');
+    env.XDG_CACHE_HOME = path.join(runDir, 'xdg-cache');
+  }
+  return { env, dirs };
 }
 
-async function sampleProcessTree(rootPid) {
+/** Espera o exe Tauri e ao menos um processo WebView2 aparecerem na árvore. */
+async function waitForTauriShell({ rootPid, timeoutMs, isAlive }) {
+  const started = performance.now();
+  let lastTree = null;
+  let lastError = null;
+  while (performance.now() - started < timeoutMs) {
+    if (typeof isAlive === 'function' && !isAlive()) {
+      throw new Error('processo do shell Tauri encerrou antes da janela/WebView2 iniciar');
+    }
+    try {
+      const all = await listProcesses();
+      const tree = collectProcessTree(all, rootPid);
+      lastTree = tree;
+      const hasShell = tree.processes.some((proc) => proc.component === 'tauri-shell');
+      const hasWebview = tree.processes.some((proc) => proc.component === 'webview2');
+      if (hasShell && hasWebview) return { ms: performance.now() - started, tree };
+    } catch (error) {
+      lastError = error;
+    }
+    await sleep(250);
+  }
+  throw new Error(
+    `shell Tauri/WebView2 não apareceu na árvore do pid ${rootPid} em ${timeoutMs} ms` +
+      `${lastTree ? ` (última árvore: ${lastTree.processCount} processos)` : ''}` +
+      `${lastError ? ` · ${lastError.message}` : ''}`,
+  );
+}
+
+async function execTaskkill(args) {
+  try {
+    await execFileAsync('taskkill', args, { windowsHide: true, timeout: 20_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function snapshotTreePids(rootPid) {
   try {
     const all = await listProcesses();
-    return collectProcessTree(all, rootPid);
+    return collectProcessTree(all, rootPid).processes.map((proc) => proc.pid);
+  } catch {
+    return [];
+  }
+}
+
+/** PIDs ainda vivos; null quando a amostragem falhou (não dá para afirmar nada). */
+async function pidsAlive(pids) {
+  if (!pids.length) return [];
+  try {
+    const all = await listProcesses();
+    const alive = new Set(all.map((proc) => proc.pid));
+    return pids.filter((pid) => alive.has(pid));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Encerra SOMENTE a árvore descendente de rootPid (processo iniciado pelo harness).
+ *
+ * Windows: `taskkill /T` (WM_CLOSE) e, se necessário, `/T /F`. Unix: sinal ao
+ * process group (o filho é iniciado com detached: true). Ao final confirma que
+ * nenhum PID observado sobreviveu; remanescentes são forçados um a um.
+ */
+async function terminateTree(rootPid, { timeoutMs = 10_000 } = {}) {
+  if (!rootPid) return { graceful: false, forced: false, remaining: [], observed: [] };
+  const observed = await snapshotTreePids(rootPid);
+  const pids = [...new Set([rootPid, ...observed])];
+
+  if (isWindows) await execTaskkill(['/PID', String(rootPid), '/T']);
+  else {
+    try {
+      process.kill(-rootPid, 'SIGTERM');
+    } catch {
+      // grupo já saiu
+    }
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  let remaining = await pidsAlive(pids);
+  while (remaining && remaining.length && Date.now() < deadline) {
+    await sleep(500);
+    remaining = await pidsAlive(pids);
+  }
+  // Amostragem indisponível: não é possível provar que saiu; força por segurança.
+  const verified = remaining !== null;
+  const graceful = verified && remaining.length === 0;
+
+  let forced = false;
+  if (!graceful) {
+    forced = true;
+    if (isWindows) {
+      await execTaskkill(['/PID', String(rootPid), '/T', '/F']);
+      for (const pid of remaining || pids) await execTaskkill(['/PID', String(pid), '/F']);
+    } else {
+      try {
+        process.kill(-rootPid, 'SIGKILL');
+      } catch {
+        // já saiu
+      }
+      for (const pid of remaining || pids) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // já saiu
+        }
+      }
+    }
+    const forceDeadline = Date.now() + 10_000;
+    let after = await pidsAlive(pids);
+    while (after && after.length && Date.now() < forceDeadline) {
+      await sleep(500);
+      after = await pidsAlive(pids);
+    }
+    remaining = after;
+  }
+
+  if (remaining && remaining.length) log(`aviso: processos remanescentes após encerramento: ${remaining.join(', ')}`);
+  return { graceful, forced, remaining: remaining || [], observed: pids };
+}
+
+async function startTauriTarget(ctx, opts = {}) {
+  if (!ctx.tauri?.available) throw new TargetStartError(ctx.tauri?.reason || 'Tauri indisponível');
+  if (!(await isPortAvailable(TAURI_DEV_PORT))) {
+    throw new TargetStartError(
+      `porta ${TAURI_DEV_PORT} ocupada: encerre o servidor de dev (npm run dev) ou o app Calmon Studio em execução antes de medir o alvo tauri`,
+    );
+  }
+
+  const ownDataDir = !opts.dataDir;
+  const runDir = opts.dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-bench-tauri-'));
+  const startedAt = performance.now();
+  let backend = null;
+  let child = null;
+  let logs = null;
+
+  try {
+    // O devUrl do shell Tauri é fixo em http://localhost:3000 (tauri.conf.json);
+    // por isso o backend sobe na 3000, já verificada livre acima.
+    backend = await startServerTarget(ctx, { dataDir: path.join(runDir, 'sqlite'), port: TAURI_DEV_PORT });
+    const { env } = buildTauriEnv({ devUrl: backend.baseUrl, runDir });
+    child = spawn(ctx.tauri.executablePath, [], {
+      cwd: REPO_ROOT,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      detached: !isWindows,
+    });
+    logs = createLogCollector(child);
+    PENDING_SHELLS.add(child.pid);
+    let spawnError = null;
+    child.on('error', (error) => {
+      spawnError = error;
+    });
+
+    const shell = await waitForTauriShell({
+      rootPid: child.pid,
+      timeoutMs: ctx.startupTimeoutMs,
+      isAlive: () => !spawnError && child.exitCode === null && child.signalCode === null,
+    });
+
+    const readyMs = performance.now() - startedAt;
+    if (ctx.keepData) log(`dados preservados (--keep-data): ${runDir}`);
+    const knownTreePids = [...new Set(shell.tree.processes.map((proc) => proc.pid))];
+    let stopped = false;
+    const target = {
+      kind: 'tauri',
+      baseUrl: backend.baseUrl,
+      rootPid: child.pid,
+      treeRoots: [child.pid, backend.rootPid],
+      child,
+      backend,
+      page: null,
+      electronApp: null,
+      dataDir: runDir,
+      ownDataDir,
+      readyMs,
+      startupToReadyzMs: backend.readyMs,
+      shellStartupMs: shell.ms,
+      shellTree: shell.tree,
+      entry: { description: `${ctx.tauri.executablePath} + ${backend.entry.description}` },
+      logs,
+      async stop({ keepData = false } = {}) {
+        if (stopped) return { ms: 0, graceful: false, forced: false, cleanup: null };
+        stopped = true;
+        const startedStop = performance.now();
+        let tree = { graceful: false, forced: false, remaining: [] };
+        if (child && child.exitCode === null && child.signalCode === null) {
+          tree = await terminateTree(child.pid, { timeoutMs: 5_000 });
+        } else if (knownTreePids.length) {
+          // Shell já saiu (crash): garante que nenhum descendente observado no
+          // startup sobreviveu. Só toca em PIDs que eram comprovadamente nossos.
+          const alive = await pidsAlive(knownTreePids);
+          if (alive && alive.length) {
+            for (const pid of alive) {
+              if (isWindows) await execTaskkill(['/PID', String(pid), '/F']);
+              else {
+                try {
+                  process.kill(pid, 'SIGKILL');
+                } catch {
+                  // já saiu
+                }
+              }
+            }
+            const after = await pidsAlive(alive);
+            tree = { graceful: false, forced: true, remaining: after || [] };
+          }
+        }
+        const backendStop = backend ? await backend.stop({ keepData: true }) : null;
+        const ms = performance.now() - startedStop;
+        const cleanup = !keepData && ownDataDir ? await removeDirWithRetry(runDir) : null;
+        ACTIVE_TARGETS.delete(target);
+        return {
+          ms,
+          graceful: tree.graceful,
+          forced: tree.forced,
+          orphans: tree.remaining,
+          backend: backendStop,
+          windowsTerminate: isWindows,
+          cleanup,
+        };
+      },
+    };
+    ACTIVE_TARGETS.add(target);
+    PENDING_SHELLS.delete(child.pid);
+    return target;
+  } catch (error) {
+    try {
+      if (child && child.exitCode === null && child.signalCode === null) await terminateTree(child.pid, { timeoutMs: 5_000 });
+    } catch {
+      // best-effort
+    }
+    if (child) PENDING_SHELLS.delete(child.pid);
+    if (backend) {
+      try {
+        await backend.stop({ keepData: true });
+      } catch {
+        // best-effort
+      }
+    }
+    if (ownDataDir) await removeDirWithRetry(runDir);
+    if (error instanceof TargetStartError) throw error;
+    throw new TargetStartError(`Tauri não ficou pronto: ${error.message}`, logs?.tail?.() || '');
+  }
+}
+
+function startTarget(ctx, opts = {}) {
+  if (ctx.target === 'electron') return startElectronTarget(ctx, opts);
+  if (ctx.target === 'tauri') return startTauriTarget(ctx, opts);
+  return startServerTarget(ctx, opts);
+}
+
+/** Soma árvores de processos de raízes distintas (ex.: shell Tauri + backend Node). */
+function mergeProcessTrees(trees, rootPids) {
+  const processes = [];
+  const seen = new Set();
+  for (const tree of trees) {
+    for (const proc of tree.processes || []) {
+      if (seen.has(proc.pid)) continue;
+      seen.add(proc.pid);
+      processes.push(proc);
+    }
+  }
+  const byComponent = {};
+  let totalRssMB = 0;
+  let totalCpuSeconds = 0;
+  for (const proc of processes) {
+    const component = proc.component || 'other';
+    if (!byComponent[component]) byComponent[component] = { processCount: 0, rssMB: 0, cpuSeconds: 0 };
+    byComponent[component].processCount += 1;
+    byComponent[component].rssMB += proc.rssMB;
+    byComponent[component].cpuSeconds += proc.cpuSeconds;
+    totalRssMB += proc.rssMB;
+    totalCpuSeconds += proc.cpuSeconds;
+  }
+  for (const entry of Object.values(byComponent)) {
+    entry.rssMB = Math.round(entry.rssMB * 10) / 10;
+    entry.cpuSeconds = Math.round(entry.cpuSeconds * 100) / 100;
+  }
+  return {
+    sampledAt: new Date().toISOString(),
+    rootPids,
+    processCount: processes.length,
+    totalRssMB: Math.round(totalRssMB * 10) / 10,
+    totalCpuSeconds: Math.round(totalCpuSeconds * 100) / 100,
+    byComponent,
+    processes: processes.sort((a, b) => a.component.localeCompare(b.component) || a.pid - b.pid),
+  };
+}
+
+async function sampleProcessTree(rootPidOrPids) {
+  const rootPids = (Array.isArray(rootPidOrPids) ? rootPidOrPids : [rootPidOrPids]).filter(Boolean);
+  try {
+    const all = await listProcesses();
+    const trees = rootPids.map((pid) => collectProcessTree(all, pid));
+    if (trees.length === 1) return trees[0];
+    return mergeProcessTrees(trees, rootPids);
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
@@ -591,7 +949,7 @@ async function scenarioA(ctx) {
   const runs = await runRepeated(ctx, 'A', async (runIndex) => {
     const target = await startTarget(ctx);
     try {
-      const tree = await sampleProcessTree(target.rootPid);
+      const tree = await sampleProcessTree(target.treeRoots || target.rootPid);
       const session = await establishBenchSession(target.baseUrl, ctx);
       const livez = await measureEndpoint({
         baseUrl: target.baseUrl,
@@ -625,6 +983,12 @@ async function scenarioA(ctx) {
         status: 'measured',
         metrics: {
           startupMs: round(target.readyMs, 1),
+          ...(target.kind === 'tauri'
+            ? {
+                startupToReadyzMs: round(target.startupToReadyzMs, 1),
+                shellStartupMs: round(target.shellStartupMs, 1),
+              }
+            : {}),
           readyRssMB: tree?.totalRssMB ?? null,
           readyCpuSeconds: tree?.totalCpuSeconds ?? null,
           livez: compactLatency(livez),
@@ -646,13 +1010,13 @@ async function scenarioB(ctx) {
   const runs = await runRepeated(ctx, 'B', async (runIndex) => {
     const target = await startTarget(ctx);
     try {
-      const startTree = await sampleProcessTree(target.rootPid);
+      const startTree = await sampleProcessTree(target.treeRoots || target.rootPid);
       const started = performance.now();
       await sleep(ctx.idle2Ms);
-      const after2 = await sampleProcessTree(target.rootPid);
+      const after2 = await sampleProcessTree(target.treeRoots || target.rootPid);
       const elapsed2 = performance.now() - started;
       await sleep(Math.max(0, ctx.idle10Ms - ctx.idle2Ms));
-      const after10 = await sampleProcessTree(target.rootPid);
+      const after10 = await sampleProcessTree(target.treeRoots || target.rootPid);
       const elapsed10 = performance.now() - started;
       const delta2 = treeDelta(startTree, after2);
       const delta10 = treeDelta(startTree, after10);
@@ -756,7 +1120,11 @@ async function navigateModules(target, ctx) {
 
 async function scenarioC(ctx) {
   if (ctx.target !== 'electron') {
-    return followUp('C', SCENARIO_META.C.name, `Requer Electron + Playwright; alvo efetivo é '${ctx.target}'. ${ctx.electron.reason || ''}`.trim());
+    const reason =
+      ctx.target === 'tauri'
+        ? 'Alvo tauri sem automação de UI: a janela Tauri/WebView2 não é dirigida pelo harness (não há driver WebView2). Use --target=electron para navegação ou adote um driver de UI em follow-up.'
+        : `Requer Electron + Playwright; alvo efetivo é '${ctx.target}'. ${ctx.electron.reason || ''}`.trim();
+    return followUp('C', SCENARIO_META.C.name, reason);
   }
   if (!ctx.playwright.available) return followUp('C', SCENARIO_META.C.name, ctx.playwright.reason);
   const runs = await runRepeated(ctx, 'C', async (runIndex) => {
@@ -964,10 +1332,13 @@ async function scenarioH(ctx) {
       await removeDirWithRetry(dataDir);
     }
   });
-  const notes =
-    isWindows && ctx.target === 'server'
-      ? ['No Windows, o alvo server é encerrado via TerminateProcess: shutdownMs mede término forçado, não drenagem graciosa.']
-      : [];
+  const notes = [];
+  if (isWindows && ctx.target === 'server') {
+    notes.push('No Windows, o alvo server é encerrado via TerminateProcess: shutdownMs mede término forçado, não drenagem graciosa.');
+  }
+  if (ctx.target === 'tauri') {
+    notes.push('No alvo tauri, shutdownMs cobre shell Tauri + WebView2 + backend Node; taskkill /T (WM_CLOSE) é tentado antes do término forçado da árvore.');
+  }
   return finalizeScenario({ id: 'H', name: SCENARIO_META.H.name, metricLabel: SCENARIO_META.H.metricLabel, runs, notes });
 }
 
@@ -975,9 +1346,19 @@ const SCENARIO_RUNNERS = { A: scenarioA, B: scenarioB, C: scenarioC, D: scenario
 
 // Alvos vivos do harness. Em SIGINT/SIGTERM encerramos SOMENTE o que iniciamos.
 const ACTIVE_TARGETS = new Set();
+// Shells Tauri iniciados mas ainda não registrados como alvo (durante o startup).
+const PENDING_SHELLS = new Set();
 let shuttingDown = false;
 
 async function stopActiveTargets() {
+  for (const pid of [...PENDING_SHELLS]) {
+    try {
+      await terminateTree(pid, { timeoutMs: 2_000 });
+    } catch {
+      // best-effort
+    }
+    PENDING_SHELLS.delete(pid);
+  }
   for (const target of [...ACTIVE_TARGETS]) {
     try {
       await target.stop();
@@ -1048,16 +1429,50 @@ async function main() {
   const appPackage = readJsonIfExists(path.join(REPO_ROOT, 'package.json')) || {};
   const electron = detectElectronRuntime(REPO_ROOT);
   const playwright = detectPlaywright(REPO_ROOT);
+  const tauri = detectTauriRuntime(REPO_ROOT);
 
-  if (!['auto', 'server', 'electron'].includes(options.target)) {
-    throw new Error(`--target inválido: ${options.target} (use auto, server ou electron)`);
+  if (!['auto', 'server', 'electron', 'tauri'].includes(options.target)) {
+    throw new Error(`--target inválido: ${options.target} (use auto, server, electron ou tauri)`);
   }
   let target = options.target;
-  const warnings = [];
   if (target === 'auto') target = electron.available ? 'electron' : 'server';
+  const warnings = [];
+
+  if (options.dryRun) {
+    log(`dry-run: nada será iniciado · alvo solicitado: ${options.target} · alvo efetivo: ${target}`);
+    if (target === 'tauri') {
+      log(`Tauri: ${tauri.available ? `${tauri.executablePath} (config ${tauri.configPath})` : `INDISPONÍVEL (${tauri.reason})`}`);
+      log(`porta ${TAURI_DEV_PORT}: ${(await isPortAvailable(TAURI_DEV_PORT)) ? 'livre' : 'OCUPADA (o alvo tauri abortaria)'}`);
+      try {
+        log(`backend: ${resolveServerEntry(REPO_ROOT).description}`);
+      } catch (error) {
+        log(`backend: INDISPONÍVEL (${error.message})`);
+      }
+    } else if (target === 'electron') {
+      log(`Electron: ${electron.available ? electron.executablePath : `INDISPONÍVEL (${electron.reason})`}`);
+      log(`Playwright: ${playwright.available ? playwright.version : `INDISPONÍVEL (${playwright.reason})`}`);
+    } else {
+      try {
+        log(`backend: ${resolveServerEntry(REPO_ROOT).description}`);
+      } catch (error) {
+        log(`backend: INDISPONÍVEL (${error.message})`);
+      }
+    }
+    for (const id of scenariosSelected) {
+      let state = 'medido';
+      if (id === 'C' && target !== 'electron') state = 'requires-follow-up';
+      else if (id === 'D' || id === 'E') state = 'requires-follow-up';
+      log(`cenário ${id} (${SCENARIO_META[id].name}): ${state}`);
+    }
+    return;
+  }
+
   if (target === 'electron' && !electron.available) {
     if (options.target === 'electron') throw new Error(`alvo electron indisponível: ${electron.reason}`);
     target = 'server';
+  }
+  if (target === 'tauri' && !tauri.available) {
+    throw new Error(`alvo tauri indisponível: ${tauri.reason}`);
   }
   if (target === 'server' && !electron.available && options.target !== 'server') {
     warnings.push(`Electron indisponível (${electron.reason}); linha de base medida apenas no servidor embarcado, sem shell/renderer Electron.`);
@@ -1066,12 +1481,18 @@ async function main() {
   if (quick) warnings.push('Modo quick: janelas/iterações encurtadas e 1 execução por padrão; use apenas como smoke test.');
   if (isWindows && target === 'server') warnings.push('No Windows o encerramento do alvo server é TerminateProcess; H mede término forçado.');
   if (target === 'server') warnings.push('Cenários de UI (C/D/E) não são medidos no alvo server.');
+  if (target === 'tauri') {
+    warnings.push('Alvo tauri: shell em modo dev reutilizando o backend Node via CALMON_TAURI_DEV_URL; C/D/E ficam requires-follow-up (sem automação de UI/provedor).');
+    warnings.push('Alvo tauri: startup vai até shell Tauri + WebView2 prontos e /readyz responder; não mede paint do DOM.');
+    if (isWindows) warnings.push('Alvo tauri no Windows: encerramento tenta WM_CLOSE (taskkill /T) e força a árvore se necessário; verifique órfãos no relatório.');
+  }
 
   const ctx = {
     repoRoot: REPO_ROOT,
     target,
     electron,
     playwright,
+    tauri,
     runs,
     iterations,
     warmup,
@@ -1088,7 +1509,7 @@ async function main() {
   };
 
   let serverEntryDescription = null;
-  if (target === 'server') {
+  if (target === 'server' || target === 'tauri') {
     const entry = resolveServerEntry(REPO_ROOT);
     serverEntryDescription = entry.description;
     if (entry.mode === 'bundle') {
@@ -1096,15 +1517,26 @@ async function main() {
       if (stale) warnings.push(stale);
     }
   }
+  if (target === 'tauri') {
+    const stale = checkTauriFreshness(REPO_ROOT, tauri.executablePath);
+    if (stale) warnings.push(stale);
+  }
 
   const environment = await collectSystemMetadata();
   environment.app = { name: appPackage.name, version: appPackage.version };
   environment.electron = electron;
   environment.playwright = playwright;
+  environment.tauri = tauri;
   environment.git = await collectGitInfo(REPO_ROOT);
   if (environment.warning) warnings.push(environment.warning);
 
-  log(`alvo efetivo: ${target}${target === 'server' ? ' (servidor embarcado)' : ' (Electron via Playwright)'}`);
+  const targetLabel =
+    target === 'server'
+      ? ' (servidor embarcado)'
+      : target === 'electron'
+        ? ' (Electron via Playwright)'
+        : ' (shell Tauri 2 + WebView2, backend dev reutilizado)';
+  log(`alvo efetivo: ${target}${targetLabel}`);
   log(`cenários: ${scenariosSelected.join(', ')} · execuções: ${runs} · iterações: ${iterations}${quick ? ' · quick' : ''}`);
   for (const warning of [...new Set(warnings)]) log(`aviso: ${warning}`);
 
@@ -1148,6 +1580,7 @@ async function main() {
       outDir,
       quick,
       serverEntry: serverEntryDescription,
+      tauriEntry: target === 'tauri' ? `${tauri.executablePath} + ${serverEntryDescription}` : null,
       adminPassword: '<redacted>',
       keepData: options.keepData,
     },
