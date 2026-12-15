@@ -28,6 +28,7 @@ import { isBootstrapAdminUser } from '../security/serverHardening.ts';
 import { serverRateLimit, RATE_LIMITS, getClientIp } from '../security/rateLimiter.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { persistStateNamespace } from '../state/statePersistence.ts';
+import { getDeploymentMode } from '../state/deploymentMode.ts';
 
 export interface AuthRouterDeps {
   store?: LocalSqliteBrainStore;
@@ -38,6 +39,17 @@ export function createAuthRouter(deps?: AuthRouterDeps): Router {
   const store = deps?.store;
 
   // --- AUTH ---
+  // Modo de implantação (público, somente leitura) para a UI decidir o que
+  // mostrar: no modo local o caminho principal é "Entrar no modo local"; no
+  // modo servidor permanecem contas/RBAC. `local_login_available` reflete
+  // apenas a origem loopback, a mesma exigência de POST /auth/local.
+  router.get('/auth/mode', (req: Request, res: Response) => {
+    res.json({
+      mode: getDeploymentMode(),
+      local_login_available: isBootstrapRequestFromLoopback(req),
+    });
+  });
+
   router.get('/auth/me', (req: Request, res: Response) => {
     const session = getSessionFromReq(req);
     if (!session) {
