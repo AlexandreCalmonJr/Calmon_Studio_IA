@@ -409,6 +409,10 @@ heartbeat fresco adia a reaquisição até `stale_after` (padrão 10 s).
 
 ## Progresso G4 do domínio piloto `skills` (2026-12-15)
 
+> **Atualizado:** a seção "Progresso G4 (otimização do caminho Rust)", no fim
+> do documento, registra a otimização que levou a porta a **PASS**. O texto
+> abaixo fica como histórico do primeiro veredito.
+
 **Veredito: FAIL no critério do plano** (Rust p95 ≤ baseline + 10%). O
 benchmark está versionado e reproduzível; o número é o resultado, não um
 acidente de medição.
@@ -478,4 +482,83 @@ workload (só leitura, outros domínios) e NÃO é a baseline da G4; hoje
 - Reavaliar o critério com o coordenador: se a G4 exigir paridade de p95 no
   mesmo workload, o Rust precisa de otimização; se o ganho esperado for não
   bloquear o event loop, o critério deve ser reescrito e aprovado.
+
+---
+
+## Progresso G4 (otimização do caminho Rust) (2026-12-15)
+
+**Veredito: PASS.** Rust p95 **0,1720 ms** ≤ limite **0,1779 ms** (Node
+0,1617 ms + 10%). Antes da otimização: Rust p95 0,4779 ms (FAIL, ~3× o Node).
+
+### Gargalo medido
+
+O SQLx assíncrono paga, por statement, semáforo do pool + ida/volta pela worker
+thread da conexão. Até `getSkill` (um statement) custava ~3,5× o Node, e
+`toggleApproval`/`assignAgents` (persist = snapshot + sync com ~20 statements)
+dominavam o p95. Re-preparar cada escrita (`conn.execute`) somava mais ~40 µs
+por statement.
+
+### Mudanças (sem mudar semântica)
+
+1. `skills.rs`: conexão local síncrona `rusqlite` no domínio (o SQLite é do
+   mesmo processo). `SkillsRepository::read_only(path)` mantém o runtime
+   READ-ONLY (`SQLITE_OPEN_READ_ONLY` + `PRAGMA query_only`) e
+   `writable(path)` (só `cfg(test)`/`test-writable`) aplica os mesmos PRAGMAs
+   do escritor Node: WAL, `synchronous=NORMAL`, `foreign_keys`, `busy_timeout`
+   5 s, cache 64 MiB, mmap 256 MiB, `temp_store=MEMORY`.
+2. `prepare_cached` em todos os statements (equivalente ao `this.stmt()` do
+   Node); antes cada escrita re-preparava o SQL.
+3. `persist` sem clones: serialização única do snapshot e sync por fatias
+   emprestadas (`sync_parts`), em vez de clonar `skills`/`agents` e re-clonar
+   cada skill (`to_upsert`) a cada toggle/assign.
+4. Transação `BEGIN IMMEDIATE` com guarda RAII (`ImmediateTx`, ROLLBACK no
+   Drop), alinhada ao protocolo de escritor único (ADR-008).
+5. `getSkill` lê colunas por índice (sem busca linear por nome).
+6. Harness Rust do bench não serializa mais o retorno de cada operação
+   (`serde_json::to_value`); o Node devolve referências e não paga JSON. O
+   trabalho de banco continua dentro da amostra e o estado final segue
+   conferido igual (`skills=10`, `agents=5`, `links=36`).
+
+### Antes → depois (p50 por operação, ms)
+
+| Operação | Antes | Depois |
+|---|---|---|
+| `getSkill` | 0,0394 | 0,0096 |
+| `listSkills` | 0,0873 | 0,0294 |
+| `listSkillLinks` | 0,0877 | 0,0163 |
+| `upsertSkill` | 0,0437 | 0,0216 |
+| `linkSkillToAgent` | 0,0459 | 0,0114 |
+| `toggleApproval` | 0,4139 | 0,1631 |
+| `assignAgents` | 0,3689 | 0,1308 |
+| `syncSkillsTx` | 0,0981 | 0,0500 |
+
+### Números finais (mediana das 3 execuções do script)
+
+| Lado | p50 | p95 | p99 | throughput |
+|---|---|---|---|---|
+| Node | 0,0354 ms | **0,1617 ms** | 0,2382 ms | 15.474 ops/s |
+| Rust | 0,0224 ms | **0,1720 ms** | 0,2338 ms | 15.944 ops/s |
+
+Δp95 +6,37% (limite +10%), Δp50 −36,7%, Δp99 −1,85%, throughput +3,0%.
+Três execuções consecutivas: Rust p95 `0,1720 / 0,1715 / 0,1749`; Node
+`0,1617 / 0,1595 / 0,1697` → **PASS nas três**. Relatórios em
+`bench-results/final-run{1,2,3}`.
+
+### Validação
+
+- `cargo test --workspace`: verde (`calmon-api` 69, `calmon-contracts` 13,
+  `calmon-storage` 38; 0 falhas).
+- `npm run contract:sqlite:skills`: 13 cenários PASS + WAL PASS.
+- Runtime segue read-only: o teste `read_only_recusa_escrita` prova que a
+  conexão `read_only` recusa INSERT; a variante gravável só compila com
+  `test-writable`.
+
+### Pendências
+
+- `toggleApproval`/`assignAgents` ainda ficam ~5–10% acima do Node em p50
+  (persist da lista inteira, como o router); ganho maior exigiria mudar o
+  desenho do persist, fora da semântica atual.
+- Benchmark single-thread e banco sintético: não mede concorrência nem I/O
+  frio; o p95 do Node varia entre sessões (0,149–0,191 ms), então a margem do
+  critério deve ser lida junto dos relatórios.
 

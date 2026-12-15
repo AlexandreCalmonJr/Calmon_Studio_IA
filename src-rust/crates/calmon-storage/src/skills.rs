@@ -11,11 +11,12 @@
 //! gravável de `test_support`, compilado apenas em teste/binário de
 //! equivalência.
 
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{Row, Sqlite, SqlitePool};
 
 use crate::StorageError;
 
@@ -265,79 +266,110 @@ pub struct SyncOutcome {
     pub links: u64,
 }
 
-/// Repositório do domínio `skills` sobre um pool SQLx.
-#[derive(Debug, Clone)]
+/// Repositório do domínio `skills` sobre uma conexão SQLite local.
+///
+/// O SQLite é local (mesmo processo), então a conexão é síncrona
+/// (`rusqlite`): o custo de cada statement no driver assíncrono do SQLx
+/// (ida e volta pela worker thread da conexão) dominava o benchmark G4.
+/// A API pública continua assíncrona para não mudar os chamadores.
+#[derive(Debug)]
 pub struct SkillsRepository {
-    pool: SqlitePool,
+    conn: Connection,
 }
 
 impl SkillsRepository {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+    /// Abre o repositório em modo READ-ONLY (runtime de produção).
+    ///
+    /// Além do flag de abertura, liga `query_only` como o
+    /// [`crate::ReadOnlyDb`]: nenhuma escrita chega ao SQLite.
+    pub fn read_only(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_millis(5_000))?;
+        conn.pragma_update(None, "query_only", true)?;
+        Ok(Self { conn })
     }
 
-    /// Pool subjacente (o chamador decide se é read-only ou de teste).
-    pub fn pool(&self) -> &SqlitePool {
-        &self.pool
+    /// Abre para escrita (só teste, equivalência e benchmark).
+    ///
+    /// Reproduz os PRAGMAs de conexão do escritor Node: WAL,
+    /// `synchronous=NORMAL`, `foreign_keys=ON` e `busy_timeout` de 5 s.
+    #[cfg(any(test, feature = "test-writable"))]
+    pub fn writable(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_millis(5_000))?;
+        // Mesmos PRAGMAs de conexão do escritor Node (`SQLITE_SCHEMA_DDL`).
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; \
+             PRAGMA cache_size=-64000; PRAGMA temp_store=MEMORY; PRAGMA mmap_size=268435456; \
+             PRAGMA journal_size_limit=67108864; PRAGMA wal_autocheckpoint=1000;",
+        )?;
+        Ok(Self { conn })
+    }
+
+    /// Conexão subjacente (o chamador decide se é read-only ou de teste).
+    pub fn connection(&self) -> &Connection {
+        &self.conn
     }
 
     // ---------------------------------------------------------------- leitura
 
     /// `SELECT id, name, description, domain, instructions ... ORDER BY updated_at DESC LIMIT 500`.
     pub async fn list_skills(&self) -> Result<Vec<SkillSummary>, StorageError> {
-        let rows = sqlx::query(LIST_SKILLS_SQL).fetch_all(&self.pool).await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(SkillSummary {
-                    id: row.try_get("id")?,
-                    name: row.try_get("name")?,
-                    description: row.try_get("description")?,
-                    domain: row.try_get("domain")?,
-                    instructions: row.try_get("instructions")?,
-                })
+        let mut stmt = self.conn.prepare_cached(LIST_SKILLS_SQL)?;
+        let rows = stmt.query_map([], |row| {
+            Ok(SkillSummary {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                description: row.get(2)?,
+                domain: row.get(3)?,
+                instructions: row.get(4)?,
             })
-            .collect()
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     /// Linha completa ou `None` (mesmo `get()` do Node, que devolve `undefined`).
     pub async fn get_skill(&self, id: &str) -> Result<Option<Skill>, StorageError> {
-        let row = sqlx::query(GET_SKILL_SQL)
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
-        row.map(map_skill).transpose()
+        let mut stmt = self.conn.prepare_cached(GET_SKILL_SQL)?;
+        Ok(stmt.query_row([id], map_skill).optional()?)
     }
 
     /// `SELECT agent_role, skill_id FROM agent_skills LIMIT ?` (sem ORDER BY, como o Node).
     pub async fn list_skill_links(&self, limit: i64) -> Result<Vec<SkillLink>, StorageError> {
-        let rows = sqlx::query(LIST_LINKS_SQL)
-            .bind(limit)
-            .fetch_all(&self.pool)
-            .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(SkillLink {
-                    agent_role: row.try_get("agent_role")?,
-                    skill_id: row.try_get("skill_id")?,
-                })
+        let mut stmt = self.conn.prepare_cached(LIST_LINKS_SQL)?;
+        let rows = stmt.query_map([limit], |row| {
+            Ok(SkillLink {
+                agent_role: row.get(0)?,
+                skill_id: row.get(1)?,
             })
-            .collect()
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     /// `loadStateNamespace('skills_list')`: JSON parseado ou `None`.
     pub async fn load_skills_snapshot(&self) -> Result<Option<Value>, StorageError> {
-        let row = sqlx::query(LOAD_SNAPSHOT_SQL)
-            .fetch_optional(&self.pool)
-            .await?;
-        match row {
+        let raw: Option<String> = self
+            .conn
+            .query_row(LOAD_SNAPSHOT_SQL, [], |row| row.get(0))
+            .optional()?;
+        match raw {
             None => Ok(None),
-            Some(row) => {
-                let raw: String = row.try_get("payload_json")?;
-                if raw.is_empty() {
-                    return Ok(None);
-                }
-                Ok(Some(serde_json::from_str(&raw)?))
-            }
+            Some(raw) if raw.is_empty() => Ok(None),
+            Some(raw) => Ok(Some(serde_json::from_str(&raw)?)),
         }
     }
 
@@ -345,7 +377,7 @@ impl SkillsRepository {
 
     /// Upsert de skill (`ON CONFLICT(id) DO UPDATE`), sem apagar nada.
     pub async fn upsert_skill(&self, skill: &SkillUpsert) -> Result<(), StorageError> {
-        exec_upsert_skill(&self.pool, skill).await
+        exec_upsert_skill(&self.conn, skill)
     }
 
     /// `INSERT OR IGNORE`: devolve `true` se inseriu, `false` se já existia.
@@ -355,7 +387,7 @@ impl SkillsRepository {
         skill_id: &str,
         linked_at: &str,
     ) -> Result<bool, StorageError> {
-        exec_insert_link(&self.pool, agent_role, skill_id, linked_at).await
+        exec_insert_link(&self.conn, agent_role, skill_id, linked_at)
     }
 
     /// `saveStateNamespace('skills_list', payload)`.
@@ -365,11 +397,13 @@ impl SkillsRepository {
         now: &str,
     ) -> Result<(), StorageError> {
         let raw = serde_json::to_string(payload)?;
-        sqlx::query(SAVE_SNAPSHOT_SQL)
-            .bind(raw)
-            .bind(now)
-            .execute(&self.pool)
-            .await?;
+        self.save_snapshot_raw(&raw, now)
+    }
+
+    /// Grava o snapshot já serializado (evita serializar duas vezes).
+    fn save_snapshot_raw(&self, raw: &str, now: &str) -> Result<(), StorageError> {
+        let mut stmt = self.conn.prepare_cached(SAVE_SNAPSHOT_SQL)?;
+        stmt.execute(params![raw, now])?;
         Ok(())
     }
 
@@ -401,50 +435,64 @@ impl SkillsRepository {
         now: &str,
         validate_roles: bool,
     ) -> Result<SyncOutcome, StorageError> {
-        let valid_roles: std::collections::HashSet<&str> = snapshot
-            .agents
+        self.sync_parts(
+            &snapshot.agents,
+            &snapshot.skills,
+            now,
+            validate_roles,
+        )
+    }
+
+    /// Núcleo transacional compartilhado por `syncSkillsTx` e pelo `persist`:
+    /// recebe fatias emprestadas para não clonar o estado inteiro a cada escrita.
+    /// Usa `BEGIN IMMEDIATE` (protocolo do escritor único, ADR-008).
+    fn sync_parts(
+        &self,
+        agents: &[AgentState],
+        skills: &[SkillState],
+        now: &str,
+        validate_roles: bool,
+    ) -> Result<SyncOutcome, StorageError> {
+        let valid_roles: std::collections::HashSet<&str> = agents
             .iter()
             .filter(|agent| !agent.role.is_empty())
             .map(|agent| agent.role.as_str())
             .collect();
 
-        let mut tx = self.pool.begin().await?;
-        let result: Result<SyncOutcome, StorageError> = async {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let result: Result<SyncOutcome, StorageError> = (|| {
             let mut outcome = SyncOutcome::default();
-            for agent in &snapshot.agents {
+            for agent in agents {
                 if agent.role.is_empty() {
                     continue;
                 }
-                exec_upsert_agent(&mut *tx, agent, now).await?;
+                exec_upsert_agent(&self.conn, agent, now)?;
                 outcome.agents += 1;
             }
-            for skill in &snapshot.skills {
+            for skill in skills {
                 if skill.id.is_empty() {
                     continue;
                 }
-                exec_upsert_skill(&mut *tx, &skill.to_upsert(now)).await?;
+                exec_upsert_skill_state(&self.conn, skill, now)?;
                 outcome.skills += 1;
                 for role in &skill.assigned_agents {
                     if !validate_roles || valid_roles.contains(role.as_str()) {
-                        if exec_insert_link(&mut *tx, role, &skill.id, now).await? {
+                        if exec_insert_link(&self.conn, role, &skill.id, now)? {
                             outcome.links += 1;
                         }
                     }
                 }
             }
             Ok(outcome)
-        }
-        .await;
+        })();
 
         match result {
             Ok(outcome) => {
-                tx.commit().await?;
+                tx.commit()?;
                 Ok(outcome)
             }
-            Err(err) => {
-                let _ = tx.rollback().await;
-                Err(err)
-            }
+            // `Err` deixa o guarda fazer ROLLBACK no Drop.
+            Err(err) => Err(err),
         }
     }
 
@@ -549,13 +597,11 @@ impl SkillsRepository {
         state: &SkillsStateInput,
         now: &str,
     ) -> Result<(), StorageError> {
-        let payload = serde_json::to_value(&state.skills)?;
-        self.save_skills_snapshot(&payload, now).await?;
-        let snapshot = SkillsSyncSnapshot {
-            agents: state.agents.clone(),
-            skills: state.skills.clone(),
-        };
-        self.sync_skills_tx(&snapshot, now).await?;
+        // Uma única serialização (o Node faz `JSON.stringify` uma vez) e sync
+        // por empréstimo, sem clonar skills/agentes a cada escrita.
+        let raw = serde_json::to_string(&state.skills)?;
+        self.save_snapshot_raw(&raw, now)?;
+        self.sync_parts(&state.agents, &state.skills, now, true)?;
         Ok(())
     }
 
@@ -565,78 +611,129 @@ impl SkillsRepository {
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_millis())
             .unwrap_or(0);
-        let row = sqlx::query("SELECT lower(hex(randomblob(4))) AS suffix")
-            .fetch_one(&self.pool)
-            .await?;
-        let suffix: String = row.try_get("suffix")?;
+        let suffix: String = self
+            .conn
+            .query_row("SELECT lower(hex(randomblob(4))) AS suffix", [], |row| {
+                row.get("suffix")
+            })?;
         Ok(format!("skill_{millis}_{suffix}"))
     }
 }
 
-fn map_skill(row: sqlx::sqlite::SqliteRow) -> Result<Skill, StorageError> {
+/// Transação `BEGIN IMMEDIATE` sobre `&Connection` com ROLLBACK no Drop.
+///
+/// `rusqlite::Transaction` exige `&mut Connection`; o repositório mantém a
+/// conexão por `&self` (a API é assíncrona e compartilhada) e a semântica é a
+/// mesma: commit explícito ou rollback automático ao sair do escopo.
+struct ImmediateTx<'a> {
+    conn: &'a Connection,
+    finished: bool,
+}
+
+impl<'a> ImmediateTx<'a> {
+    fn begin(conn: &'a Connection) -> Result<Self, StorageError> {
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+        Ok(Self {
+            conn,
+            finished: false,
+        })
+    }
+
+    fn commit(mut self) -> Result<(), StorageError> {
+        self.conn.execute_batch("COMMIT")?;
+        self.finished = true;
+        Ok(())
+    }
+}
+
+impl Drop for ImmediateTx<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+    }
+}
+
+fn map_skill(row: &rusqlite::Row<'_>) -> rusqlite::Result<Skill> {
+    // Índices na ordem de `GET_SKILL_SQL`: `row.get("nome")` faria busca
+    // linear de coluna por campo.
     Ok(Skill {
-        id: row.try_get("id")?,
-        name: row.try_get("name")?,
-        origin: row.try_get("origin")?,
-        domain: row.try_get("domain")?,
-        description: row.try_get("description")?,
-        instructions: row.try_get("instructions")?,
-        is_approved: row.try_get::<i64, _>("is_approved")? != 0,
-        updated_at: row.try_get("updated_at")?,
-        slug: row.try_get("slug")?,
-        version: row.try_get("version")?,
-        when_to_use: row.try_get("when_to_use")?,
-        keywords_json: row.try_get("keywords_json")?,
-        body_markdown: row.try_get("body_markdown")?,
-        content_hash: row.try_get("content_hash")?,
-        blueprint_version: row.try_get("blueprint_version")?,
+        id: row.get(0)?,
+        name: row.get(1)?,
+        origin: row.get(2)?,
+        domain: row.get(3)?,
+        description: row.get(4)?,
+        instructions: row.get(5)?,
+        is_approved: row.get::<_, i64>(6)? != 0,
+        updated_at: row.get(7)?,
+        slug: row.get(8)?,
+        version: row.get(9)?,
+        when_to_use: row.get(10)?,
+        keywords_json: row.get(11)?,
+        body_markdown: row.get(12)?,
+        content_hash: row.get(13)?,
+        blueprint_version: row.get(14)?,
     })
 }
 
-async fn exec_upsert_skill<'e, E>(executor: E, skill: &SkillUpsert) -> Result<(), StorageError>
-where
-    E: sqlx::Executor<'e, Database = Sqlite>,
-{
-    sqlx::query(UPSERT_SKILL_SQL)
-        .bind(&skill.id)
-        .bind(&skill.name)
-        .bind(&skill.origin)
-        .bind(&skill.domain)
-        .bind(&skill.description)
-        .bind(&skill.instructions)
-        .bind(if skill.is_approved { 1_i64 } else { 0_i64 })
-        .bind(&skill.updated_at)
-        .execute(executor)
-        .await?;
+fn exec_upsert_skill(conn: &Connection, skill: &SkillUpsert) -> Result<(), StorageError> {
+    let mut stmt = conn.prepare_cached(UPSERT_SKILL_SQL)?;
+    stmt.execute(params![
+        &skill.id,
+        &skill.name,
+        &skill.origin,
+        &skill.domain,
+        &skill.description,
+        &skill.instructions,
+        if skill.is_approved { 1_i64 } else { 0_i64 },
+        &skill.updated_at
+    ])?;
     Ok(())
 }
 
-async fn exec_insert_link<'e, E>(
-    executor: E,
+fn exec_upsert_skill_state(
+    conn: &Connection,
+    skill: &SkillState,
+    now: &str,
+) -> Result<(), StorageError> {
+    // Mesmas regras de `SkillState::to_upsert`, mas por empréstimo: evita
+    // clonar instruções (que podem passar de 100 KB) a cada sincronização.
+    let name = if skill.name.is_empty() {
+        skill.id.as_str()
+    } else {
+        skill.name.as_str()
+    };
+    let origin = skill.origin.as_deref().unwrap_or("system");
+    let domain = skill.domain.as_deref().unwrap_or("geral");
+    let description = skill.description.as_deref().unwrap_or("");
+    let instructions = skill.instructions.as_deref().unwrap_or("");
+    let updated_at = skill.updated_at.as_deref().unwrap_or(now);
+    let mut stmt = conn.prepare_cached(UPSERT_SKILL_SQL)?;
+    stmt.execute(params![
+        &skill.id,
+        name,
+        origin,
+        domain,
+        description,
+        instructions,
+        if skill.is_approved { 1_i64 } else { 0_i64 },
+        updated_at
+    ])?;
+    Ok(())
+}
+
+fn exec_insert_link(
+    conn: &Connection,
     agent_role: &str,
     skill_id: &str,
     linked_at: &str,
-) -> Result<bool, StorageError>
-where
-    E: sqlx::Executor<'e, Database = Sqlite>,
-{
-    let result = sqlx::query(INSERT_LINK_SQL)
-        .bind(agent_role)
-        .bind(skill_id)
-        .bind(linked_at)
-        .execute(executor)
-        .await?;
-    Ok(result.rows_affected() == 1)
+) -> Result<bool, StorageError> {
+    let mut stmt = conn.prepare_cached(INSERT_LINK_SQL)?;
+    let affected = stmt.execute(params![agent_role, skill_id, linked_at])?;
+    Ok(affected == 1)
 }
 
-async fn exec_upsert_agent<'e, E>(
-    executor: E,
-    agent: &AgentState,
-    now: &str,
-) -> Result<(), StorageError>
-where
-    E: sqlx::Executor<'e, Database = Sqlite>,
-{
+fn exec_upsert_agent(conn: &Connection, agent: &AgentState, now: &str) -> Result<(), StorageError> {
     // Defaults idênticos a `brainTransferRepo.ts:175-187` (valores vazios caem
     // no default, como o `||` do Node).
     let name = if agent.name.is_empty() {
@@ -670,20 +767,20 @@ where
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| now.to_owned());
 
-    sqlx::query(UPSERT_AGENT_SQL)
-        .bind(&agent.role)
-        .bind(name)
-        .bind(handle)
-        .bind(&agent.description)
-        .bind(&agent.system_prompt)
-        .bind(preferred_model)
-        .bind(autonomy_level)
-        .bind(if agent.is_custom { 1_i64 } else { 0_i64 })
-        .bind(installed)
-        .bind(version)
-        .bind(updated_at)
-        .execute(executor)
-        .await?;
+    let mut stmt = conn.prepare_cached(UPSERT_AGENT_SQL)?;
+    stmt.execute(params![
+        &agent.role,
+        name,
+        handle,
+        &agent.description,
+        &agent.system_prompt,
+        preferred_model,
+        autonomy_level,
+        if agent.is_custom { 1_i64 } else { 0_i64 },
+        installed,
+        version,
+        updated_at
+    ])?;
     Ok(())
 }
 
@@ -751,7 +848,7 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             }
             sqlx::query(statement).execute(db.pool()).await.unwrap();
         }
-        let repo = SkillsRepository::new(db.pool().clone());
+        let repo = SkillsRepository::writable(db.path()).unwrap();
         (dir, db, repo)
     }
 
@@ -851,12 +948,12 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         repo.upsert_skill(&skill("s1", "um", "2026-01-01T00:00:00.000Z"))
             .await
             .unwrap();
-        sqlx::query(
-            "INSERT INTO agents (role, name, handle, updated_at) VALUES ('a1', 'a1', '@a1', 'x')",
-        )
-        .execute(repo.pool())
-        .await
-        .unwrap();
+        repo.connection()
+            .execute(
+                "INSERT INTO agents (role, name, handle, updated_at) VALUES ('a1', 'a1', '@a1', 'x')",
+                [],
+            )
+            .unwrap();
 
         assert!(repo
             .link_skill_to_agent("a1", "s1", "2026-01-01T00:00:00.000Z")
@@ -1009,13 +1106,13 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
             .sync_skills_tx_unvalidated(&snapshot, "2026-01-01T00:00:00.000Z")
             .await
             .unwrap_err();
-        assert!(matches!(err, StorageError::Sqlx(_)));
+        assert!(matches!(err, StorageError::Rusqlite(_)));
         assert!(repo.get_skill("s1").await.unwrap().is_none());
-        let row = sqlx::query("SELECT COUNT(*) AS total FROM agents")
-            .fetch_one(repo.pool())
-            .await
+        let total: i64 = repo
+            .connection()
+            .query_row("SELECT COUNT(*) AS total FROM agents", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(row.get::<i64, _>("total"), 0);
+        assert_eq!(total, 0);
     }
 
     #[tokio::test]
@@ -1125,13 +1222,26 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         }
         assert_eq!(count(&reader).await, 1);
 
-        let mut tx = db.pool().begin().await.unwrap();
-        exec_upsert_skill(&mut *tx, &skill("s2", "dois", "2026-01-02T00:00:00.000Z"))
-            .await
-            .unwrap();
+        let tx = repo.conn.unchecked_transaction().unwrap();
+        exec_upsert_skill(&tx, &skill("s2", "dois", "2026-01-02T00:00:00.000Z")).unwrap();
         // Transação aberta: o leitor WAL continua vendo o estado anterior.
         assert_eq!(count(&reader).await, 1);
-        tx.commit().await.unwrap();
+        tx.commit().unwrap();
         assert_eq!(count(&reader).await, 2);
+    }
+
+    #[tokio::test]
+    async fn read_only_recusa_escrita() {
+        let (_dir, db, repo) = test_db().await;
+        repo.upsert_skill(&skill("s1", "um", "2026-01-01T00:00:00.000Z"))
+            .await
+            .unwrap();
+        let ro = SkillsRepository::read_only(db.path()).unwrap();
+        assert!(ro.get_skill("s1").await.unwrap().is_some());
+        let err = ro
+            .upsert_skill(&skill("s2", "dois", "2026-01-02T00:00:00.000Z"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StorageError::Rusqlite(_)));
     }
 }

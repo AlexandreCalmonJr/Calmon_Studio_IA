@@ -159,7 +159,7 @@ async fn main() {
         .await
         .expect("abrir banco de teste para escrita");
     let mut session = Session {
-        repo: SkillsRepository::new(db.pool().clone()),
+        repo: SkillsRepository::writable(db.path()).expect("abrir repositório de skills"),
         db,
         state: file.state,
     };

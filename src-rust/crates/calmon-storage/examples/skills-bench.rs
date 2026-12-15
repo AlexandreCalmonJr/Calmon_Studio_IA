@@ -129,7 +129,7 @@ async fn main() {
     let open_ms = open_start.elapsed().as_secs_f64() * 1000.0;
 
     let mut session = Session {
-        repo: SkillsRepository::new(db.pool().clone()),
+        repo: SkillsRepository::writable(db.path()).expect("abrir repositório de skills"),
         db,
         state: file.state,
     };
@@ -179,33 +179,45 @@ async fn final_counts(pool: &sqlx::SqlitePool) -> Value {
     })
 }
 
-async fn run_op(session: &mut Session, op: &Op) -> Result<Value, calmon_storage::StorageError> {
+/// Executa a operação e descarta o retorno.
+///
+/// O retorno não é serializado de propósito: o lado Node devolve referências a
+/// objetos já montados pelo driver e não paga `JSON` por operação; converter o
+/// retorno Rust para `serde_json::Value` mediria o harness, não o repositório.
+/// O trabalho de banco (query + montagem das structs) continua dentro da
+/// operação cronometrada, e o estado final é conferido pelo script Node.
+async fn run_op(session: &mut Session, op: &Op) -> Result<(), calmon_storage::StorageError> {
     let repo = &session.repo;
-    Ok(match op {
-        Op::ListSkills => serde_json::to_value(repo.list_skills().await?)?,
-        Op::GetSkill { id } => serde_json::to_value(repo.get_skill(id).await?)?,
-        Op::ListSkillLinks { limit } => serde_json::to_value(repo.list_skill_links(*limit).await?)?,
+    match op {
+        Op::ListSkills => {
+            repo.list_skills().await?;
+        }
+        Op::GetSkill { id } => {
+            repo.get_skill(id).await?;
+        }
+        Op::ListSkillLinks { limit } => {
+            repo.list_skill_links(*limit).await?;
+        }
         Op::UpsertSkill { skill } => {
             repo.upsert_skill(skill).await?;
-            Value::Null
         }
         Op::LinkSkillToAgent {
             agent_role,
             skill_id,
             linked_at,
-        } => json!(
+        } => {
             repo.link_skill_to_agent(agent_role, skill_id, linked_at)
-                .await?
-        ),
+                .await?;
+        }
         Op::ToggleApproval { id, now } => {
-            serde_json::to_value(repo.toggle_approval(&mut session.state, id, now).await?)?
+            repo.toggle_approval(&mut session.state, id, now).await?;
         }
-        Op::AssignAgents { id, roles, now } => serde_json::to_value(
-            repo.assign_agents(&mut session.state, id, roles, now)
-                .await?,
-        )?,
+        Op::AssignAgents { id, roles, now } => {
+            repo.assign_agents(&mut session.state, id, roles, now).await?;
+        }
         Op::SyncSkillsTx { snapshot, now } => {
-            serde_json::to_value(repo.sync_skills_tx(snapshot, now).await?)?
+            repo.sync_skills_tx(snapshot, now).await?;
         }
-    })
+    }
+    Ok(())
 }

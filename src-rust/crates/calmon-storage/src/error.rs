@@ -33,6 +33,10 @@ pub enum StorageError {
     #[error("Falha ao consultar o SQLite: {0}")]
     Sqlx(#[from] sqlx::Error),
 
+    /// Erro devolvido pelo driver síncrono local (rusqlite/SQLite).
+    #[error("Falha ao consultar o SQLite: {0}")]
+    Rusqlite(#[from] rusqlite::Error),
+
     /// JSON inválido ao ler/gravar `app_state_snapshots` ou serializar estado.
     #[error("JSON inválido no domínio skills: {0}")]
     Json(#[from] serde_json::Error),
