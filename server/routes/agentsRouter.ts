@@ -12,7 +12,7 @@ import {
   nowIso,
   AgentServerRecord,
 } from '../state/serverState.ts';
-import { isGeminiModelId, runHybridInference } from '../providers/hybridAiEngine.ts';
+import { isGeminiApiConfigured, isGeminiModelId, runHybridInference } from '../providers/hybridAiEngine.ts';
 import { inferExternalProviderFromModel } from '../providers/providerEngine.ts';
 import { buildAgentRuntimeContext, type AgentRouteEntry } from '../agents/agentRuntime.ts';
 import { buildAgentPackagePrompt } from '../agents/agentPackagePrompt.ts';
