@@ -629,6 +629,56 @@ export async function startServer() {
       }
     });
 
+    // --- Domínio workflows (Lote D): 2 leituras migradas ---
+    // Tetos do estado em memória do Node (idênticos aos do Axum). Acima do teto
+    // o header é OMITIDO (nunca truncado): o Axum responde 503 e cai no Express.
+    const MAX_WORKFLOWS_HEADER_BYTES = 12_288;
+    const MAX_WORKFLOW_RUNS_HEADER_BYTES = 12_288;
+    const MAX_OFFICE_STATUSES_HEADER_BYTES = 8_192;
+    const MAX_ACTIVE_ROUNDTABLE_HEADER_BYTES = 8_192;
+    const MAX_RECENT_ROUNDTABLES_HEADER_BYTES = 12_288;
+
+    const workflowsStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const workflows = boundedHeaderSafeJsonOrNull(
+        serverState.savedWorkflows,
+        MAX_WORKFLOWS_HEADER_BYTES
+      );
+      if (workflows) headers['X-Calmon-Workflows'] = workflows;
+      const runs = boundedHeaderSafeJsonOrNull(
+        serverState.workflowRuns,
+        MAX_WORKFLOW_RUNS_HEADER_BYTES
+      );
+      if (runs) headers['X-Calmon-Workflow-Runs'] = runs;
+      return headers;
+    };
+
+    const officeStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const statuses = boundedHeaderSafeJsonOrNull(
+        Array.from(serverState.officeAgentStatuses.values()),
+        MAX_OFFICE_STATUSES_HEADER_BYTES
+      );
+      if (statuses) headers['X-Calmon-Office-Statuses'] = statuses;
+      const active = boundedHeaderSafeJsonOrNull(
+        serverState.activeRoundtable,
+        MAX_ACTIVE_ROUNDTABLE_HEADER_BYTES
+      );
+      if (active) headers['X-Calmon-Active-Roundtable'] = active;
+      const recent = boundedHeaderSafeJsonOrNull(
+        serverState.recentRoundtables,
+        MAX_RECENT_ROUNDTABLES_HEADER_BYTES
+      );
+      if (recent) headers['X-Calmon-Recent-Roundtables'] = recent;
+      return headers;
+    };
+
+    app.get('/api/v1/workflows', proxyStateRoute('/api/v1/workflows', workflowsStateHeaders));
+    app.get(
+      '/api/v1/office/state',
+      proxyStateRoute('/api/v1/office/state', officeStateHeaders)
+    );
+
     app.get('/api/v1/system/update-check', async (_req, res, next) => {
       try {
         const upstream = await fetch(`${axumBaseUrl}/api/v1/system/update-check`, {

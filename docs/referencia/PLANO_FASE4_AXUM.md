@@ -202,7 +202,6 @@ Passos por domínio:
 - **Pendências:** as 7 escritas seguem no Express até a Fase 5; o corte de `js_slice` em par substituto é descartado (o JS manteria o high surrogate isolado) e a remoção de acentos cobre letras latinas decomponíveis (documentado no módulo).
 
 ### 2026-12-15 — Lote C: domínio `media` (2 de 11 rotas migradas)
-
 - **Rotas** (`server/routes/mediaRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
   | Rota | Situação | Motivo |
   |---|---|---|
@@ -223,3 +222,25 @@ Passos por domínio:
 - **Contrato:** `npm run contract:axum:media` (`scripts/contract/axum-media.mjs`): 2 Express (proxy off/on, SQLite separados) + Axum lendo o do proxy. Migradas: `GET /spreadsheets` 200 × 3 (2 planilhas semeadas via `POST /spreadsheets/generate` com `useAi:false`; normalizando só id/createdAt), `GET /media/videos/:jobId` 200 × 3 (job real criado por `POST /media/videos` com chave fictícia; normalizando id/createdAt/status/progressMessage/error/completedAt), 404 de job inexistente × 3, 401 × 3, 400 de header inválido, 503 de overflow e de estado ausente no Axum. Adiadas: 401 off/on idênticos, Axum 404 e 403 cookie-only sem CSRF nas escritas.
 - **Resultado:** `cargo test` verde (145: 83 da API + 15 de contratos + 47 de storage), `npm run typecheck` verde e `contract:axum:media` `PASS` (11 rotas: 2 migradas, 9 adiadas documentadas).
 - **Pendências:** as 9 rotas restantes (arquivos binários, geração por IA e mutações do estado em memória) seguem no Express até a Fase 5; `GET /media/assets` só migra quando a galeria deixar de carregar `dataUrl` no estado.
+
+### 2026-12-15 — Lote D: domínio `workflows` (2 de 9 rotas migradas)
+
+- **Rotas** (`server/routes/workflowsRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
+  | Rota | Situação | Motivo |
+  |---|---|---|
+  | `GET /office/state` | **migrada** | só lê `officeAgentStatuses`/`activeRoundtable`/`recentRoundtables` (estado via headers) |
+  | `GET /workflows` | **migrada** | só lê `savedWorkflows`/`workflowRuns` (estado via headers) + templates estáticos |
+  | `POST /office/roundtable` | adiada | deliberação por IA, muta status/mesa/cérebro, persiste e emite WS |
+  | `POST /workflows/generate` | adiada | cria em `savedWorkflows` e persiste no SQLite |
+  | `POST /workflows` | adiada | cria em `savedWorkflows` e persiste no SQLite |
+  | `PUT /workflows/:id` | adiada | muta o fluxo e persiste no SQLite |
+  | `DELETE /workflows/:id` | adiada | remove de `savedWorkflows` e persiste no SQLite |
+  | `POST /workflows/:id/run` | adiada | inferência por IA, muta fluxo/execuções/cérebro, persiste e emite WS |
+  | `POST /artifacts/generate` | adiada | geração de artefato por IA (PPTX/PDF/PNG) |
+- **src-rust:** `routes/workflows.rs` monta as 2 leituras com a mesma cadeia do `requireAuth` (sessão → CSRF → senha). `GET /workflows` recebe `X-Calmon-Workflows` e `X-Calmon-Workflow-Runs` (teto 12.288 B cada) e aplica o mesmo corte do Express (`runs` em 20); `GET /office/state` recebe `X-Calmon-Office-Statuses` (8.192 B), `X-Calmon-Active-Roundtable` (8.192 B, objeto ou `null`) e `X-Calmon-Recent-Roundtables` (12.288 B, cortado em 6). Header ausente → **503**; inválido, tipo errado ou acima do teto → **400**.
+- **Templates:** `workflowTemplates` é uma constante **privada** de `workflowsRouter.ts` (não exportada), então o proxy não consegue repassá-la sem editar o router. Ela foi portada para `WORKFLOW_TEMPLATES_JSON` no Axum; o contrato compara Express × Axum byte a byte e falha em qualquer divergência. Propriedade: o Express segue como referência até a Fase 5; depois o Axum assume.
+- **calmon-contracts:** `WorkflowsResponse` (`workflows`/`runs`/`templates`) e `OfficeStateResponse` (`statuses`/`active_roundtable`/`recent_roundtables`), com elementos `serde_json::Value` (o fluxo é `any` no Express) e testes byte a byte (ordem de chaves preservada, mesa inativa `null`).
+- **server.ts:** o proxy injeta o estado em memória do Node nos headers internos. Estado acima do teto é **omitido**, nunca truncado: o Axum responde 503 e o handler Express atende. Só com `CALMON_USE_AXUM=1`.
+- **Contrato:** `npm run contract:axum:workflows` (`scripts/contract/axum-workflows.mjs`): 2 Express (proxy off/on, SQLite separados) + Axum lendo o do proxy. Migradas: `GET /workflows` e `GET /office/state` 200 × 3 (normalizando só `created_at`/`updated_at`/`last_run_at`/`started_at`/`finished_at`), round trip de `POST /workflows` no Express visível no GET via proxy, 401 × 3, 400 de header inválido/acima do teto e 503 de estado ausente no Axum. Adiadas: 401 off/on idênticos, Axum 404 (405 em `POST /workflows`, onde o caminho existe só para GET) e 403 cookie-only sem CSRF nas 7 escritas.
+- **Resultado:** `cargo test` verde (162: 97 da API + 18 de contratos + 47 de storage), `npm run typecheck` verde e `contract:axum:workflows` `PASS` (9 rotas: 2 migradas, 7 adiadas documentadas).
+- **Pendências:** as 7 escritas (incluindo IA e WS) seguem no Express até a Fase 5; `POST /office/roundtable` e `POST /workflows/:id/run` exigem um contrato próprio para IA/streaming quando o domínio fechar.

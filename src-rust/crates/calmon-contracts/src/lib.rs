@@ -245,6 +245,32 @@ pub struct SpreadsheetsResponse {
     pub items: Vec<serde_json::Value>,
 }
 
+/// Resposta de `GET /api/v1/workflows` (server/routes/workflowsRouter.ts).
+///
+/// `workflows` e `runs` vêm do estado do Node por headers internos (o Axum
+/// aplica o mesmo corte de leitura do Express: 20 execuções) e `templates` é a
+/// constante estática do domínio, portada para o Axum. Os elementos ficam como
+/// [`serde_json::Value`] porque o fluxo é `any` no Express; a feature
+/// `preserve_order` mantém as chaves na ordem recebida.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkflowsResponse {
+    pub workflows: Vec<serde_json::Value>,
+    pub runs: Vec<serde_json::Value>,
+    pub templates: Vec<serde_json::Value>,
+}
+
+/// Resposta de `GET /api/v1/office/state` (server/routes/workflowsRouter.ts).
+///
+/// `active_roundtable` é `RoundtableSession | null` no Express (daí
+/// [`serde_json::Value`], que carrega o objeto exatamente como o Node o montou);
+/// `recent_roundtables` recebe o mesmo corte de 6 do handler Express.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OfficeStateResponse {
+    pub statuses: Vec<serde_json::Value>,
+    pub active_roundtable: serde_json::Value,
+    pub recent_roundtables: Vec<serde_json::Value>,
+}
+
 /// Erro literal `{error, code}` usado por handlers do Express fora do wrapper.
 ///
 /// O mediaRouter responde 404 com `{ error }` e o wrapper da API acrescenta o
@@ -437,6 +463,54 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&response).unwrap(),
             format!(r#"{{"presets":{presets_raw},"items":{items_raw}}}"#)
+        );
+    }
+
+    #[test]
+    fn workflows_response_serializa_byte_a_byte_com_o_express() {
+        let workflows_raw = r#"[{"id":"wf_daily_english_clara","title":"Monitor de Estudos · Clara (08:00)","nodes":[{"id":"node-trigger","type":"trigger"},{"id":"node-agent-1","type":"agent","agentRole":"english_tutor"}],"connections":[{"from":"node-trigger","to":"node-agent-1"}],"schedule_enabled":true,"last_run_at":null,"last_run_status":"success","created_at":"2026-01-01T00:00:00.000Z","updated_at":"2026-01-01T00:00:00.000Z"}]"#;
+        let runs_raw = r#"[{"id":"run_seed_01","workflow_id":"wf_daily_english_clara","workflow_title":"Aula Diária de Inglês · Clara (08:00)","status":"success","steps":[{"node_id":"node-trigger","title":"Agendamento Cron","status":"success","output":"Gatilho 0 8 * * * disparado no horário.","duration_ms":14}],"summary":"Rotina executada com 3/3 etapas concluídas.","started_at":"2026-01-01T00:00:00.000Z","finished_at":"2026-01-01T00:00:01.000Z"}]"#;
+        let templates_raw = r#"[{"id":"tpl-morning-briefing","name":"Resumo Matinal do Dia","category":"Dia a Dia","description":"Todo dia às 07h30 reúne prioridades.","schedule_cron":"30 7 * * 1-5","schedule_label":"Seg-Sex às 07:30","prompt_seed":"Todo dia útil às 7h30 quero um resumo matinal"}]"#;
+        let response = super::WorkflowsResponse {
+            workflows: serde_json::from_str(workflows_raw).unwrap(),
+            runs: serde_json::from_str(runs_raw).unwrap(),
+            templates: serde_json::from_str(templates_raw).unwrap(),
+        };
+
+        assert_eq!(
+            serde_json::to_string(&response).unwrap(),
+            format!(r#"{{"workflows":{workflows_raw},"runs":{runs_raw},"templates":{templates_raw}}}"#)
+        );
+    }
+
+    #[test]
+    fn office_state_serializa_byte_a_byte_com_o_express() {
+        let statuses_raw = r#"[{"agent_role":"software_architect","agent_name":"Atlas","zone":"roundtable","activity":"Na Mesa Redonda: Arquitetura","mood":"debating","updated_at":"2026-01-01T00:00:00.000Z"}]"#;
+        let active_raw = r#"{"id":"rt_abc","topic":"Arquitetura","participants":[{"role":"software_architect","proper_name":"Atlas"}],"turns":[{"agent_role":"software_architect","stance":"Defender cache local"}],"verdict":"Cache local com invalidação.","action_items":["Medir p95"]}"#;
+        let recent_raw = r#"[{"id":"rt_old","topic":"Tema anterior","verdict":"Concluído."}]"#;
+        let response = super::OfficeStateResponse {
+            statuses: serde_json::from_str(statuses_raw).unwrap(),
+            active_roundtable: serde_json::from_str(active_raw).unwrap(),
+            recent_roundtables: serde_json::from_str(recent_raw).unwrap(),
+        };
+
+        assert_eq!(
+            serde_json::to_string(&response).unwrap(),
+            format!(r#"{{"statuses":{statuses_raw},"active_roundtable":{active_raw},"recent_roundtables":{recent_raw}}}"#)
+        );
+    }
+
+    #[test]
+    fn office_state_sem_mesa_ativa_serializa_null() {
+        let response = super::OfficeStateResponse {
+            statuses: Vec::new(),
+            active_roundtable: serde_json::Value::Null,
+            recent_roundtables: Vec::new(),
+        };
+
+        assert_eq!(
+            serde_json::to_string(&response).unwrap(),
+            r#"{"statuses":[],"active_roundtable":null,"recent_roundtables":[]}"#
         );
     }
 
