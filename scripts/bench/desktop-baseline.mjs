@@ -49,6 +49,13 @@ import {
   withTimeout,
 } from './lib/platform.mjs';
 import { establishBenchSession, measureEndpoint, requestJson, waitForReady } from './lib/http.mjs';
+import {
+  detectAiProviders,
+  measureSseRequest,
+  PROVIDER_ENV_VARS,
+  providerEnvFromProcess,
+  summarizeSseMeasurements,
+} from './lib/ai-stream.mjs';
 import { writeReports } from './lib/report.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -63,8 +70,8 @@ const SCENARIO_META = {
   A: { name: 'cold-start', metricLabel: 'Tempo até /readyz responder' },
   B: { name: 'idle', metricLabel: 'RSS/CPU em repouso (2 e 10 min)' },
   C: { name: 'navigation-10-modules', metricLabel: 'Navegação de 10 módulos (UI)' },
-  D: { name: 'chat-streaming', metricLabel: 'Chat em streaming (UI/SSE)' },
-  E: { name: 'agent-execution', metricLabel: 'Execução de agente' },
+  D: { name: 'chat-streaming', metricLabel: 'Chat em streaming (backend SSE, sem UI)' },
+  E: { name: 'agent-execution', metricLabel: 'Execução de agente (backend SSE, sem UI)' },
   F: { name: 'rag-embeddings', metricLabel: 'RAG/embeddings locais' },
   G: { name: 'sqlite-operations', metricLabel: 'Operações SQLite via API' },
   H: { name: 'shutdown-restart', metricLabel: 'Encerramento e reinício' },
@@ -91,13 +98,15 @@ const LIMITATIONS = [
   'O alvo server mede o servidor embarcado sem shell Electron/renderer; não substitui a linha de base completa do app desktop.',
   'Quick encurta janelas, iterações e usa 1 execução: é smoke test, não conclusão de baseline.',
   'p95/p99 com poucas iterações são indicativos; o relatório expõe n, mínimo, máximo, IQR e MAD.',
-  'Nenhum provedor de IA é configurado no harness; chat streaming e execução de agente ficam requires-follow-up para manter a medição determinística.',
+  'Nenhum provedor de IA é configurado pelo harness: D/E só medem quando o operador já tem uma chave no ambiente (NVIDIA_API_KEY, GEMINI_API_KEY, ...) e medem o backend Express via SSE, não o paint da UI.',
+  'D/E: "tokens recebidos" são eventos de token SSE (os provedores podem agrupar vários tokens por evento); TTFT é o ms até o primeiro evento de token e tokens/s usa eventos de token, não a contagem exata do tokenizador do modelo.',
+  'D/E herdam as chaves de provedor do ambiente do operador apenas no processo sob teste; os valores nunca aparecem em logs ou relatórios. Os demais cenários continuam sem provedor para manter a medição determinística.',
   'No alvo Electron o app sobe em modo E2E (janela oculta, sem tray/updater), conforme tests/e2e-electron; o custo do Playwright no startup está incluído.',
   'Cenários de UI exigem binário do Electron + Playwright; sem eles, ficam requires-follow-up em vez de números inventados.',
   'No alvo tauri o shell roda em modo dev (build debug) reutilizando um backend Node externo via CALMON_TAURI_DEV_URL; a janela real do WebView2 é aberta e não é dirigida por automação de UI.',
   'Startup no alvo tauri vai até /readyz responder e os processos shell Tauri + WebView2 existirem; não mede paint do DOM nem interatividade do renderer.',
   'No alvo tauri o backend roda com NODE_ENV=production (mesmo bundle do alvo server/Electron), não com o middleware Vite do `npm run dev`; compare entre alvos com isso em mente.',
-  'No alvo tauri, C (navegação) e D/E (chat/agente) ficam requires-follow-up: não há driver de UI WebView2 nem provedor determinístico.',
+  'No alvo tauri, C (navegação) fica requires-follow-up (sem driver de UI WebView2); D/E medem o backend Node compartilhado via SSE quando há provedor, sem paint da UI.',
   'Porta 3000 ocupada aborta o alvo tauri: o devUrl do shell é fixo em http://localhost:3000 (src-tauri/tauri.conf.json), então o backend precisa dela e o harness nunca reaproveita um servidor/app já em execução.',
   'No alvo tauri, APPDATA/LOCALAPPDATA/WEBVIEW2_USER_DATA_FOLDER apontam para o diretório temporário da execução; logs do plugin Tauri podem escapar do isolamento.',
   'Encerramento do alvo tauri: a janela principal usa hide-on-close (bandeja), então WM_CLOSE via taskkill /T normalmente não encerra; o harness espera alguns segundos e força a árvore inteira, verificando que não sobrou órfão.',
@@ -112,6 +121,10 @@ function parseArgs(argv) {
     scenarios: null,
     runs: null,
     iterations: null,
+    aiIterations: null,
+    aiModel: null,
+    streamTimeout: null,
+    agentRole: null,
     quick: false,
     out: null,
     target: 'auto',
@@ -146,6 +159,18 @@ function parseArgs(argv) {
     } else if (arg === '--iterations' || arg.startsWith('--iterations=')) {
       options.iterations = Number(readValue());
       explicit.add('iterations');
+    } else if (arg === '--ai-iterations' || arg.startsWith('--ai-iterations=')) {
+      options.aiIterations = Number(readValue());
+      explicit.add('aiIterations');
+    } else if (arg === '--ai-model' || arg.startsWith('--ai-model=')) {
+      options.aiModel = readValue();
+      explicit.add('aiModel');
+    } else if (arg === '--stream-timeout' || arg.startsWith('--stream-timeout=')) {
+      options.streamTimeout = Number(readValue());
+      explicit.add('streamTimeout');
+    } else if (arg === '--agent-role' || arg.startsWith('--agent-role=')) {
+      options.agentRole = readValue();
+      explicit.add('agentRole');
     } else if (arg === '--out' || arg.startsWith('--out=')) {
       options.out = readValue();
       explicit.add('out');
@@ -167,6 +192,10 @@ Uso: node scripts/bench/desktop-baseline.mjs [flags]
   --scenarios=A,B,F   cenários a executar (padrão: A,B,C,D,E,F,G,H)
   --runs=3            execuções por cenário (padrão 3; quick usa 1)
   --iterations=25     iterações de latência por endpoint (quick usa 5)
+  --ai-iterations=3   iterações de streaming SSE em D/E (quick usa 1)
+  --ai-model=MODELO   modelo opcional enviado em D/E (padrão: o do provedor)
+  --stream-timeout=180000  timeout total de cada stream SSE em ms
+  --agent-role=calmon_master  agente usado no cenário E
   --quick             smoke test curto (1 execução, janelas encurtadas)
   --out=bench-results diretório de saída (JSON + Markdown)
   --target=auto       auto | server | electron | tauri
@@ -273,10 +302,6 @@ function sanitizedBaseEnv() {
     'PGUSER',
     'PGPASSWORD',
     'PGDATABASE',
-    'GEMINI_API_KEY',
-    'GOOGLE_API_KEY',
-    'OPENAI_API_KEY',
-    'ANTHROPIC_API_KEY',
     'calmon_ALLOW_LAN',
     'calmon_ADMIN_TOKEN',
     'calmon_BOOTSTRAP_TOKEN',
@@ -292,10 +317,12 @@ function sanitizedBaseEnv() {
   ]) {
     delete env[key];
   }
+  // Chaves de provedores de IA só entram em D/E (ver providerEnvFromProcess).
+  for (const name of PROVIDER_ENV_VARS) delete env[name];
   return env;
 }
 
-function buildServerEnv(ctx, { port, dataDir }) {
+function buildServerEnv(ctx, { port, dataDir, inheritProviderEnv = false }) {
   const env = sanitizedBaseEnv();
   Object.assign(env, {
     NODE_ENV: 'production',
@@ -311,10 +338,12 @@ function buildServerEnv(ctx, { port, dataDir }) {
     CALMON_APP_VERSION: ctx.appVersion || 'bench',
     CALMON_BENCH: '1',
   });
+  // Somente D/E herdam provedores; sem chave o cenário fica requires-follow-up.
+  if (inheritProviderEnv) Object.assign(env, providerEnvFromProcess());
   return env;
 }
 
-function buildElectronEnv(ctx, { userDataDir }) {
+function buildElectronEnv(ctx, { userDataDir, inheritProviderEnv = false }) {
   const env = sanitizedBaseEnv();
   Object.assign(env, {
     NODE_ENV: 'production',
@@ -324,6 +353,7 @@ function buildElectronEnv(ctx, { userDataDir }) {
     CALMON_DISABLE_GPU: '1',
     ADMIN_PASSWORD,
   });
+  if (inheritProviderEnv) Object.assign(env, providerEnvFromProcess());
   return env;
 }
 
@@ -362,7 +392,7 @@ async function startServerTarget(ctx, opts = {}) {
   try {
     child = spawn(entry.command, entry.args, {
       cwd: REPO_ROOT,
-      env: buildServerEnv(ctx, { port, dataDir }),
+      env: buildServerEnv(ctx, { port, dataDir, inheritProviderEnv: Boolean(opts.inheritProviderEnv) }),
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -462,7 +492,7 @@ async function startElectronTarget(ctx, opts = {}) {
     electronApp = await playwright._electron.launch({
       args: [REPO_ROOT],
       cwd: REPO_ROOT,
-      env: buildElectronEnv(ctx, { userDataDir }),
+      env: buildElectronEnv(ctx, { userDataDir, inheritProviderEnv: Boolean(opts.inheritProviderEnv) }),
       timeout: ctx.startupTimeoutMs,
     });
     const page = await electronApp.firstWindow({ timeout: ctx.startupTimeoutMs });
@@ -706,7 +736,11 @@ async function startTauriTarget(ctx, opts = {}) {
   try {
     // O devUrl do shell Tauri é fixo em http://localhost:3000 (tauri.conf.json);
     // por isso o backend sobe na 3000, já verificada livre acima.
-    backend = await startServerTarget(ctx, { dataDir: path.join(runDir, 'sqlite'), port: TAURI_DEV_PORT });
+    backend = await startServerTarget(ctx, {
+      dataDir: path.join(runDir, 'sqlite'),
+      port: TAURI_DEV_PORT,
+      inheritProviderEnv: Boolean(opts.inheritProviderEnv),
+    });
     const { env } = buildTauriEnv({ devUrl: backend.baseUrl, runDir });
     child = spawn(ctx.tauri.executablePath, [], {
       cwd: REPO_ROOT,
@@ -1159,20 +1193,120 @@ async function scenarioC(ctx) {
   return finalizeScenario({ id: 'C', name: SCENARIO_META.C.name, metricLabel: SCENARIO_META.C.metricLabel, runs });
 }
 
-function scenarioD() {
-  return followUp(
-    'D',
-    SCENARIO_META.D.name,
-    'Requer provedor de inferência (Ollama/Gemini) e modelo configurado; o harness não configura provedores para manter a medição determinística.',
+const AI_CHAT_PROMPT = 'Responda em uma frase curta: quanto é 2 + 2?';
+const AI_AGENT_PROMPT = 'Tarefa de benchmark: responda em uma frase curta o que é 2 + 2.';
+
+function aiProviderReason(id) {
+  return (
+    `Nenhuma chave de provedor de IA no ambiente (${PROVIDER_ENV_VARS.join(', ')}); ` +
+    `o harness não configura provedores e o cenário ${id} mede o backend via SSE quando o operador fornece uma chave.`
   );
 }
 
-function scenarioE() {
-  return followUp(
-    'E',
-    SCENARIO_META.E.name,
-    'Requer provedor de inferência e um agente determinístico; sem provedor configurado não há número honesto a medir.',
-  );
+function compactSseSample(sample) {
+  return {
+    status: sample.status,
+    ok: sample.ok,
+    completed: sample.completed,
+    completionType: sample.completionType,
+    headersMs: round(sample.headersMs, 1),
+    firstEventMs: round(sample.firstEventMs, 1),
+    ttftMs: round(sample.ttftMs, 1),
+    durationMs: round(sample.durationMs, 1),
+    tokenEvents: sample.tokenEvents,
+    tokenChars: sample.tokenChars,
+    tokensPerSecond: sample.tokensPerSecond,
+    generationTokensPerSecond: sample.generationTokensPerSecond,
+    eventCounts: sample.eventCounts,
+    aborted: sample.aborted,
+    abortReason: sample.abortReason,
+    errors: sample.errors.slice(0, 3),
+  };
+}
+
+async function measureAiStream(ctx, target, session, { runIndex, path: routePath, prompt, isTokenEvent, completionTypes }) {
+  const measurements = [];
+  for (let index = 0; index < ctx.aiIterations; index += 1) {
+    measurements.push(
+      await measureSseRequest({
+        baseUrl: target.baseUrl,
+        path: routePath,
+        label: `${routePath} · iteração ${index + 1}`,
+        headers: session.headers,
+        body: {
+          prompt,
+          session_id: `bench_${runIndex}_${index}_${Date.now()}`,
+          ...(ctx.aiModel ? { model: ctx.aiModel } : {}),
+        },
+        timeoutMs: ctx.streamTimeoutMs,
+        isTokenEvent,
+        completionTypes,
+      }),
+    );
+  }
+  const summary = summarizeSseMeasurements(measurements);
+  if (!summary.iterationsOk) {
+    const firstError = measurements.find((entry) => entry.errors.length)?.errors[0] || 'sem evento de token';
+    throw new Error(`nenhuma iteração SSE válida (${firstError})`);
+  }
+  return { summary, samples: measurements.map(compactSseSample), session: { steps: session.steps, warnings: session.warnings } };
+}
+
+async function scenarioD(ctx) {
+  if (!ctx.aiProviders.length) return followUp('D', SCENARIO_META.D.name, aiProviderReason('D'));
+  const runs = await runRepeated(ctx, 'D', async (runIndex) => {
+    const target = await startTarget(ctx, { inheritProviderEnv: true });
+    try {
+      const session = await establishBenchSession(target.baseUrl, ctx);
+      const result = await measureAiStream(ctx, target, session, {
+        runIndex,
+        path: '/api/v1/chat/stream',
+        prompt: AI_CHAT_PROMPT,
+        isTokenEvent: (event) => event?.type === 'token',
+        completionTypes: ['done'],
+      });
+      return { run: runIndex, status: 'measured', metrics: result.summary, samples: result.samples, session: result.session };
+    } finally {
+      await target.stop();
+    }
+  });
+  return finalizeScenario({
+    id: 'D',
+    name: SCENARIO_META.D.name,
+    metricLabel: SCENARIO_META.D.metricLabel,
+    runs,
+    notes: [`Mede POST /api/v1/chat/stream (SSE) no backend, sem UI. Provedor(es) no ambiente: ${ctx.aiProviders.map((provider) => provider.id).join(', ')}.`],
+  });
+}
+
+async function scenarioE(ctx) {
+  if (!ctx.aiProviders.length) return followUp('E', SCENARIO_META.E.name, aiProviderReason('E'));
+  const runs = await runRepeated(ctx, 'E', async (runIndex) => {
+    const target = await startTarget(ctx, { inheritProviderEnv: true });
+    try {
+      const session = await establishBenchSession(target.baseUrl, ctx);
+      const result = await measureAiStream(ctx, target, session, {
+        runIndex,
+        path: `/api/v1/agents/${encodeURIComponent(ctx.agentRole)}/stream`,
+        prompt: AI_AGENT_PROMPT,
+        isTokenEvent: (event) =>
+          event?.type === 'assistant' &&
+          ((typeof event?.chunk === 'string' && event.chunk.length > 0) ||
+            (typeof event?.content === 'string' && event.content.length > 0)),
+        completionTypes: ['final'],
+      });
+      return { run: runIndex, status: 'measured', metrics: result.summary, samples: result.samples, session: result.session };
+    } finally {
+      await target.stop();
+    }
+  });
+  return finalizeScenario({
+    id: 'E',
+    name: SCENARIO_META.E.name,
+    metricLabel: SCENARIO_META.E.metricLabel,
+    runs,
+    notes: [`Mede POST /api/v1/agents/${ctx.agentRole}/stream (SSE) no backend, sem UI. Provedor(es) no ambiente: ${ctx.aiProviders.map((provider) => provider.id).join(', ')}.`],
+  });
 }
 
 async function scenarioF(ctx) {
@@ -1424,6 +1558,9 @@ async function main() {
   const quick = options.quick;
   const runs = positiveInteger(options.runs, '--runs', quick ? 1 : 3);
   const iterations = positiveInteger(options.iterations, '--iterations', quick ? 5 : 25);
+  const aiIterations = positiveInteger(options.aiIterations, '--ai-iterations', quick ? 1 : 3);
+  const streamTimeoutMs = positiveInteger(options.streamTimeout, '--stream-timeout', quick ? 60_000 : 180_000);
+  const agentRole = options.agentRole || 'calmon_master';
   const warmup = quick ? 1 : 3;
   const idle2Ms = quick ? 2_000 : 2 * 60_000;
   const idle10Ms = quick ? 5_000 : 10 * 60_000;
@@ -1434,6 +1571,7 @@ async function main() {
   const electron = detectElectronRuntime(REPO_ROOT);
   const playwright = detectPlaywright(REPO_ROOT);
   const tauri = detectTauriRuntime(REPO_ROOT);
+  const aiProviders = detectAiProviders();
 
   if (!['auto', 'server', 'electron', 'tauri'].includes(options.target)) {
     throw new Error(`--target inválido: ${options.target} (use auto, server, electron ou tauri)`);
@@ -1465,7 +1603,8 @@ async function main() {
     for (const id of scenariosSelected) {
       let state = 'medido';
       if (id === 'C' && target !== 'electron') state = 'requires-follow-up';
-      else if (id === 'D' || id === 'E') state = 'requires-follow-up';
+      else if ((id === 'D' || id === 'E') && !aiProviders.length) state = 'requires-follow-up';
+      else if (id === 'D' || id === 'E') state = 'medido (backend SSE, sem UI)';
       log(`cenário ${id} (${SCENARIO_META[id].name}): ${state}`);
     }
     return;
@@ -1484,11 +1623,20 @@ async function main() {
   if (runs < 3) warnings.push(`Apenas ${runs} execução(ões) por cenário: resultado não conclusivo (o harness exige >= 3 para concluir).`);
   if (quick) warnings.push('Modo quick: janelas/iterações encurtadas e 1 execução por padrão; use apenas como smoke test.');
   if (isWindows && target === 'server') warnings.push('No Windows o encerramento do alvo server é TerminateProcess; H mede término forçado.');
-  if (target === 'server') warnings.push('Cenários de UI (C/D/E) não são medidos no alvo server.');
+  if (target === 'server') warnings.push('Cenário de UI (C) não é medido no alvo server; D/E medem o backend (SSE), não o paint da UI.');
   if (target === 'tauri') {
-    warnings.push('Alvo tauri: shell em modo dev reutilizando o backend Node via CALMON_TAURI_DEV_URL; C/D/E ficam requires-follow-up (sem automação de UI/provedor).');
+    warnings.push('Alvo tauri: C fica requires-follow-up (sem driver de UI WebView2); D/E medem o backend Node compartilhado via SSE, sem paint da UI.');
     warnings.push('Alvo tauri: startup vai até shell Tauri + WebView2 prontos e /readyz responder; não mede paint do DOM.');
     if (isWindows) warnings.push('Alvo tauri no Windows: encerramento tenta WM_CLOSE (taskkill /T) e força a árvore se necessário; verifique órfãos no relatório.');
+  }
+  const aiScenariosSelected = scenariosSelected.some((id) => id === 'D' || id === 'E');
+  if (aiScenariosSelected && !aiProviders.length) {
+    warnings.push('D/E selecionados sem chave de provedor de IA no ambiente: ficam requires-follow-up.');
+  }
+  if (aiScenariosSelected && aiProviders.length) {
+    warnings.push(
+      `D/E herdam as chaves do ambiente apenas no processo sob teste (${aiProviders.map((provider) => provider.envVar).join(', ')}); valores não entram em logs/relatórios.`,
+    );
   }
 
   const ctx = {
@@ -1499,6 +1647,11 @@ async function main() {
     tauri,
     runs,
     iterations,
+    aiIterations,
+    aiModel: options.aiModel || null,
+    streamTimeoutMs,
+    agentRole,
+    aiProviders,
     warmup,
     idle2Ms,
     idle10Ms,
@@ -1542,6 +1695,13 @@ async function main() {
         : ' (shell Tauri 2 + WebView2, backend dev reutilizado)';
   log(`alvo efetivo: ${target}${targetLabel}`);
   log(`cenários: ${scenariosSelected.join(', ')} · execuções: ${runs} · iterações: ${iterations}${quick ? ' · quick' : ''}`);
+  if (aiScenariosSelected) {
+    log(
+      aiProviders.length
+        ? `provedor de IA no ambiente: ${aiProviders.map((provider) => `${provider.id} (${provider.envVar})`).join(', ')} · D/E medem o backend via SSE (sem UI)`
+        : 'nenhuma chave de provedor de IA no ambiente: D/E ficam requires-follow-up',
+    );
+  }
   for (const warning of [...new Set(warnings)]) log(`aviso: ${warning}`);
 
   const scenarioResults = [];
@@ -1578,6 +1738,11 @@ async function main() {
       scenarios: scenariosSelected,
       runs,
       iterations,
+      aiIterations,
+      aiModel: options.aiModel || null,
+      streamTimeoutMs,
+      agentRole,
+      aiProviders: aiProviders.map((provider) => ({ id: provider.id, envVar: provider.envVar })),
       warmup,
       idle2Ms,
       idle10Ms,

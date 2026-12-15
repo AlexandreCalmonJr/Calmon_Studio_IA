@@ -9,6 +9,8 @@ const KEY_METRICS = {
   A: ['startupMs', 'startupToReadyzMs', 'shellStartupMs', 'livez.p95', 'readyz.p95', 'authenticated.p95'],
   B: ['idle2CpuPercent', 'idle2RssDeltaMB', 'idle10CpuPercent', 'idle10RssDeltaMB'],
   C: ['navigationP50Ms', 'navigationP95Ms'],
+  D: ['ttftMs.p50', 'ttftMs.p95', 'durationMs.p50', 'durationMs.p95', 'tokensPerSecond.p50', 'errors'],
+  E: ['ttftMs.p50', 'ttftMs.p95', 'durationMs.p50', 'durationMs.p95', 'tokensPerSecond.p50', 'errors'],
   F: ['retrieval.p50', 'retrieval.p95', 'embeddingWrite.p50', 'embeddingWrite.p95'],
   G: ['overall.p50', 'overall.p95'],
   H: ['shutdownMs', 'restartReadyMs'],
@@ -88,11 +90,23 @@ export function renderMarkdown(report) {
   lines.push(`| Cenários | ${escapeCell((config.scenarios || []).join(', '))} |`);
   lines.push(`| Execuções por cenário | ${escapeCell(config.runs)} |`);
   lines.push(`| Iterações de latência | ${escapeCell(config.iterations)} (warmup ${escapeCell(config.warmup)}) |`);
+  lines.push(
+    `| Provedor de IA (D/E) | ${escapeCell(
+      config.aiProviders?.length
+        ? `${config.aiProviders.map((provider) => `${provider.id} (${provider.envVar})`).join(', ')} · modelo ${config.aiModel || 'do provedor'} · ${config.aiIterations} iteração(ões) · timeout ${config.streamTimeoutMs} ms`
+        : 'nenhum no ambiente (D/E requires-follow-up)',
+    )} |`,
+  );
+  lines.push(`| Agente do cenário E | ${escapeCell(config.agentRole)} |`);
   lines.push(`| Janelas de repouso | ${escapeCell(`${config.idle2Ms} ms / ${config.idle10Ms} ms`)} |`);
   lines.push(`| Entrada do servidor | ${escapeCell(config.serverEntry || 'n/a')} |`);
   lines.push(`| Entrada do Tauri | ${escapeCell(config.tauriEntry || 'n/a')} |`);
   lines.push(`| Diretório de saída | ${escapeCell(config.outDir)} |`);
   lines.push(`| Dados | diretório temporário descartável por execução (SQLITE_DATA_DIR/CALMON_USER_DATA_DIR) |`);
+  lines.push('');
+  lines.push(
+    'D/E medem o **backend Express** diretamente via SSE (`POST /api/v1/chat/stream` e `POST /api/v1/agents/<role>/stream`), sem renderer/UI: os números valem para os alvos server, Electron e Tauri que compartilham o mesmo backend, mas **não** medem paint da UI. TTFT = ms até o primeiro evento de token; tokens = eventos de token SSE.',
+  );
   lines.push('');
 
   lines.push('## Resumo dos cenários');

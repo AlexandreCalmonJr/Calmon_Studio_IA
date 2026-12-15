@@ -13,6 +13,9 @@ nunca mata processos que não iniciou.
 - `dist/` e `dist-server/` construídos para medir o mesmo bundle que o Electron
   executa (`npm run build` + `npm run build:server`). Se o bundle não existir, o
   harness cai para `node --import tsx server.ts`.
+- Para D/E: uma chave de provedor de IA no ambiente (`NVIDIA_API_KEY`,
+  `GEMINI_API_KEY`, `OPENAI_API_KEY`, ...), herdada só no processo sob teste.
+  Sem chave, D/E ficam `requires-follow-up`.
 - Para os cenários de UI: `electron` e `playwright` instalados em
   `node_modules` (o binário do Electron é obrigatório).
 - Para o alvo Tauri: executável de dev em
@@ -28,6 +31,15 @@ node scripts/bench/desktop-baseline.mjs --quick
 
 # Baseline completo (3 execuções por cenário; cenário B leva ~10 min por execução)
 node scripts/bench/desktop-baseline.mjs --runs=3
+
+# D/E no backend com um provedor do ambiente (a chave NUNCA vai para o relatório;
+# o harness só a herda no processo sob teste)
+$env:NVIDIA_API_KEY = '<sua-chave>'
+node scripts/bench/desktop-baseline.mjs --target=server --scenarios=D,E --runs=1 --ai-iterations=3
+
+# Mesmo D/E no app Electron/Tauri: medem o backend compartilhado via SSE, não a UI
+node scripts/bench/desktop-baseline.mjs --target=electron --scenarios=D,E --runs=1
+node scripts/bench/desktop-baseline.mjs --target=tauri --scenarios=D,E --runs=1
 
 # Subconjunto
 node scripts/bench/desktop-baseline.mjs --scenarios=A,B,F,G,H --runs=3
@@ -56,6 +68,10 @@ Os relatórios saem em `bench-results/desktop-baseline-<timestamp>.json` e `.md`
 | `--scenarios=A,B,...` | `A,B,C,D,E,F,G,H` | Cenários a executar |
 | `--runs=N` | `3` (quick: `1`) | Execuções independentes por cenário |
 | `--iterations=N` | `25` (quick: `5`) | Iterações cronometradas por endpoint |
+| `--ai-iterations=N` | `3` (quick: `1`) | Iterações de streaming SSE em D/E |
+| `--ai-model=MODELO` | do provedor | Modelo opcional enviado em D/E |
+| `--stream-timeout=MS` | `180000` (quick: `60000`) | Timeout total de cada stream SSE (o de inatividade é metade, até 60 s) |
+| `--agent-role=ROLE` | `calmon_master` | Agente usado no cenário E |
 | `--quick` | desligado | Smoke curto: 1 execução, janelas/iterações encurtadas |
 | `--out=DIR` | `bench-results` | Diretório dos artefatos |
 | `--target=auto\|server\|electron\|tauri` | `auto` | `auto` usa Electron se disponível, senão server; `tauri` precisa ser explícito |
@@ -71,20 +87,28 @@ Os relatórios saem em `bench-results/desktop-baseline-<timestamp>.json` e `.md`
 | A | cold-start | ms até `/readyz` responder 200; RSS/CPU da árvore logo após pronto | implementado |
 | B | idle | RSS e CPU em repouso nas janelas de 2 min e 10 min | implementado |
 | C | navigation-10-modules | 10 rotas do SPA via Playwright Electron: ms até `domcontentloaded` + `#root` montado | requer Electron + Playwright |
-| D | chat-streaming | `/api/v1/chat/stream` (SSE) de ponta a ponta | requires-follow-up |
-| E | agent-execution | `/api/v1/agents/:role/task` | requires-follow-up |
+| D | chat-streaming | `/api/v1/chat/stream` (SSE) no backend: TTFT, duração, tokens/s | implementado (requer chave de provedor no ambiente) |
+| E | agent-execution | `/api/v1/agents/:role/stream` (SSE) no backend: TTFT, duração, tokens/s | implementado (requer chave de provedor no ambiente) |
 | F | rag-embeddings | indexação de 20 documentos, busca e escrita de memória com embedding local | implementado |
 | G | sqlite-operations | latência de endpoints que leem/escrevem SQLite (sessões, audit, runs, memórias, escrita de knowledge) | implementado |
 | H | shutdown-restart | tempo de encerramento + tempo até a segunda instância responder `/readyz` | implementado |
 
-D e E exigem um provedor de inferência (Ollama/Gemini) e um modelo
-configurado. O harness não configura provedores para manter a medição
-determinística, então esses cenários são marcados explicitamente como
-`requires-follow-up` no relatório em vez de produzir números sem sentido.
+D e E medem o **backend Express via SSE**, sem UI: D usa
+`POST /api/v1/chat/stream` e E usa `POST /api/v1/agents/<role>/stream`
+(padrão `calmon_master`) depois de abrir sessão local. Eles só rodam quando há
+uma chave de provedor no ambiente do operador (`NVIDIA_API_KEY`,
+`GEMINI_API_KEY`, `OPENAI_API_KEY`, ...); o harness herda essas variáveis apenas
+no processo sob teste de D/E, nunca grava os valores em logs/relatórios e mantém
+os demais cenários sem provedor para preservar o determinismo. Sem chave, ambos
+ficam `requires-follow-up`. As métricas são TTFT (ms até o primeiro evento de
+token SSE), duração total, eventos de token recebidos, tokens/s, p50/p95/p99 e
+contagem de erros/não-2xx; o SSE é parseado com timeout total, timeout de
+inatividade e cancelamento do fetch/reader.
 
-No alvo Tauri (`--target=tauri`), A, B, F, G e H são medidos; C (navegação) e
-D/E ficam `requires-follow-up`: não há driver de UI para WebView2 no harness e
-nenhum provedor determinístico. O shell roda em modo dev (build debug)
+No alvo Tauri (`--target=tauri`), A, B, F, G e H são medidos; C (navegação)
+fica `requires-follow-up` porque não há driver de UI para WebView2 no harness.
+D/E rodam contra o backend Node compartilhado via SSE quando há provedor no
+ambiente (não medem a janela/WebView2). O shell roda em modo dev (build debug)
 reutilizando o backend Node iniciado pelo harness via `CALMON_TAURI_DEV_URL`; a
 janela real do WebView2 é aberta, sem automação de UI.
 
@@ -128,13 +152,21 @@ medição determinística e comparável; o preço é que o frontend servido é o
   (`POST /api/v1/auth/local`) e concluir a troca de senha inicial obrigatória
   (`POST /api/v1/auth/change-password`). Relata p50/p95/p99, n, mín, máx, IQR e
   MAD.
+- **D/E (backend SSE)**: `POST /api/v1/chat/stream` e
+  `POST /api/v1/agents/<role>/stream` com sessão local e provedor herdado do
+  ambiente. Por iteração: status HTTP, ms até headers, TTFT (primeiro evento de
+  token), duração total, eventos de token, tokens/s (total e só geração),
+  conclusão (`done`/`final`), timeout/abort e erros. O relatório agrega
+  p50/p95/p99 e contagens; nenhum texto gerado é gravado.
 
 Cada execução sobe uma instância nova com porta livre e diretório de dados
 temporário (`SQLITE_DATA_DIR` no alvo server; `CALMON_USER_DATA_DIR` +
 `CALMON_E2E=1` no alvo Electron; `SQLITE_DATA_DIR` + `WEBVIEW2_USER_DATA_FOLDER`
 + `APPDATA`/`LOCALAPPDATA` no alvo Tauri). O sidecar Python é desativado
 (`CALMON_ENABLE_PYTHON_WORKER=0`) e chaves de provedores/banco do ambiente são
-removidas para não vazar dados reais nem alterar o resultado.
+removidas para não vazar dados reais nem alterar o resultado — a exceção são
+D/E, que herdam as chaves de provedor apenas no processo sob teste (sem expor
+valores no relatório).
 
 ## Como interpretar
 
@@ -148,8 +180,9 @@ removidas para não vazar dados reais nem alterar o resultado.
 - **Tauri x Electron**: compare A/B/F/G/H com cautela. O startup Tauri inclui o
   backend Node + shell Tauri + WebView2, e não o Playwright; o Electron inclui
   Playwright e o renderer. F/G/H (API, SQLite, shutdown) são os mais comparáveis;
-  A é indicativo e B depende do número de processos WebView2. C/D/E não são
-  medidos no Tauri.
+  A é indicativo e B depende do número de processos WebView2. C não é medido no
+  Tauri; D/E medem o backend compartilhado via SSE quando há provedor, então são
+  comparáveis entre alvos (a variância vem do provedor, não do shell).
 - RSS agregado soma páginas compartilhadas; use para comparação relativa.
 - No Windows, o alvo server é encerrado via `TerminateProcess`; `shutdownMs`
   nesse alvo mede término forçado. Shutdown gracioso só é medido no Electron
@@ -169,10 +202,14 @@ removidas para não vazar dados reais nem alterar o resultado.
 - Cenários de UI dependem de Electron + Playwright; sem o binário, ficam
   `requires-follow-up`.
 - O alvo Tauri abre a janela real do WebView2 e exige sessão interativa; não é
-  adequado a CI sem display. C/D/E não têm automação de UI no Tauri.
+  adequado a CI sem display. C não tem automação de UI no Tauri; D/E medem o
+  backend via SSE, não a janela.
 - No alvo Tauri, a porta 3000 precisa estar livre: o `devUrl` do shell é fixo
   nela (`src-tauri/tauri.conf.json`), então o harness não reaproveita um
   servidor de dev/app já em execução.
 - Não há injeção de falhas, limite de memória ou medição de GPU.
+- D/E dependem do provedor externo: latência e tokens variam com rede/carga do
+  provedor. "Tokens" são eventos de token SSE (não a contagem do tokenizador) e
+  p95/p99 com 3 iterações são apenas indicativos.
 - O relatório quick serve para validar o harness, não para tomar decisão de
   migração.
