@@ -404,3 +404,78 @@ heartbeat fresco adia a reaquisição até `stale_after` (padrão 10 s).
   a etapa de backup/manifesto (G7).
 - Medição formal de `SQLITE_BUSY` e do tempo de handoff com o banco do
   benchmark (G5 mediu 1 s no banco mínimo do estresse).
+
+---
+
+## Progresso G4 do domínio piloto `skills` (2026-12-15)
+
+**Veredito: FAIL no critério do plano** (Rust p95 ≤ baseline + 10%). O
+benchmark está versionado e reproduzível; o número é o resultado, não um
+acidente de medição.
+
+### Desenho (`scripts/bench/skills-node-vs-rust.mjs` + `src-rust/.../examples/skills-bench.rs`)
+
+- Workload determinístico gerado UMA vez em `ops.json` e executado igual nos
+  dois lados, sobre cópias separadas do mesmo banco semeado (10 skills, 5
+  agentes, schema real via `SQLITE_SCHEMA_DDL`).
+- Por iteração: `listSkills`, `getSkill`, `listSkillLinks`, `upsertSkill`,
+  `linkSkillToAgent`, `toggleApproval`, `assignAgents` (+ `syncSkillsTx` a
+  cada 5). 500 iterações medidas + 50 de warmup → 3.600 operações medidas.
+- Node: store/repos (`sqliteBrainStore` + SQL de `brainTransferRepo`) e lógica
+  do `skillsRouter`; Rust: `SkillsRepository` (example `skills-bench`, feature
+  `test-writable`, perfil **release**).
+- 3 execuções independentes por lado (ordem Node/Rust alternada); o script foi
+  rodado 3 vezes → 9 execuções por lado. Abertura do pool/processo medida à
+  parte (`openMs`), fora das amostras por operação. Estado final conferido
+  igual (`skills=10`, `agents=5`, `links=36`) em todas as execuções.
+- Ambiente: Windows, Node 26.15.0, rustc 1.100.1, i5-8265U (4/8), WAL +
+  `synchronous=NORMAL` + cache 64 MiB + mmap 256 MiB, commit `eb29ea0`.
+
+### Números (mediana das 3 execuções do script; cada uma = mediana de 3 runs)
+
+| Lado | p50 | p95 | p99 | throughput |
+|---|---|---|---|---|
+| Node | 0,035 ms | **0,1574 ms** | 0,2222 ms | 15.969 ops/s |
+| Rust | 0,0841 ms | **0,4779 ms** | 0,6422 ms | 5.736 ops/s |
+
+p95 por execução do script: Node `0,154 / 0,1574 / 0,1604` ms; Rust
+`0,4669 / 0,4779 / 0,4882` ms. Δp50 ≈ +141%, Δp95 ≈ +204%, Δp99 ≈ +184%,
+throughput −64%.
+
+Por operação (p50/p95, Node × Rust, última execução): `getSkill`
+0,011/0,017 × 0,044/0,067; `listSkills` 0,035/0,053 × 0,094/0,149;
+`upsertSkill` 0,022/0,038 × 0,047/0,084; `linkSkillToAgent`
+0,011/0,015 × 0,049/0,079; `syncSkillsTx` 0,050/0,070 × 0,107/0,189;
+`toggleApproval` 0,151/0,239 × 0,449/0,638; `assignAgents`
+0,119/0,180 × 0,406/0,569.
+
+### Baseline usada
+
+A baseline da G4 é o **p95 do Node no mesmo workload**: 0,1574 ms → limite
+0,1731 ms. Rust p95 0,4779 ms ⇒ **FAIL**. O p95 oficial de 0,849 ms
+(`bench-results/sqlite-baseline-2026-12-15.txt`, `sqlite-read-bench`) é outro
+workload (só leitura, outros domínios) e NÃO é a baseline da G4; hoje
+`npm run bench:sqlite` deu p95 geral 1,06 ms (orçamento 20 ms), só contexto.
+
+### Causa provável e limitações
+
+- O SQLx prepara/decodifica cada statement a cada chamada, enquanto o Node usa
+  cache de prepared statements do store/repo; a diferença aparece até em
+  `getSkill` (uma linha), não só nas transações.
+- Node é síncrono (uma conexão `DatabaseSync`); Rust é assíncrono
+  (SQLx/tokio, pool de 1 conexão) e paga scheduling por operação.
+- `openMs` (não entra nas amostras): Node ≈ 24 ms (inclui `quick_check` + DDL),
+  Rust ≈ 4 ms (só conectar o pool); o spawn do processo Rust também fica fora.
+- Banco sintético que cabe no cache, uma máquina, single-thread: não mede I/O
+  frio, concorrência nem contenção. Com 3 execuções, p95/p99 são indicativos
+  (IQR/MAD no JSON).
+
+### Pendências
+
+- Otimizar o caminho Rust (statements preparados/cacheados por operação,
+  reduzir round-trips de `persist`) antes de reaprovar a G4; hoje o orçamento
+  de +10% não é atendido.
+- Reavaliar o critério com o coordenador: se a G4 exigir paridade de p95 no
+  mesmo workload, o Rust precisa de otimização; se o ganho esperado for não
+  bloquear o event loop, o critério deve ser reescrito e aprovado.
+

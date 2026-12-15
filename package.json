@@ -27,6 +27,7 @@
     "audit:agents": "tsx scripts/agent-blueprints/audit.ts",
     "test:python": "node scripts/sidecar-test.mjs",
     "bench:sqlite": "tsx scripts/bench/sqlite-read-bench.ts",
+    "bench:skills:node-vs-rust": "node scripts/bench/skills-node-vs-rust.mjs",
     "build": "tsc && vite build",
     "build:analyze": "tsc && vite build",
     "build:server": "esbuild server.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist-server/server.mjs --packages=external --external:vite --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\"",
