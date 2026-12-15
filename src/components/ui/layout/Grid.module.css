@@ -1,0 +1,30 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--grid-min, 260px)), 1fr));
+  gap: var(--grid-gap, var(--space-4));
+  min-width: 0;
+}
+
+.grid[data-min='card'] {
+  --grid-min: 260px;
+}
+
+.grid[data-min='panel'] {
+  --grid-min: 220px;
+}
+
+.grid[data-min='wide'] {
+  --grid-min: 320px;
+}
+
+.grid[data-gap='sm'] {
+  --grid-gap: var(--space-2);
+}
+
+.grid[data-gap='md'] {
+  --grid-gap: var(--space-3);
+}
+
+.grid[data-gap='lg'] {
+  --grid-gap: var(--space-5);
+}

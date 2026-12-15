@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ChatModelMenu } from './components/ChatModelMenu';
-import { OpenBotChatHeader } from './OpenBotChatHeader';
+import { registerCssModuleHook } from './cssModuleTestHook';
+
+registerCssModuleHook();
+const { OpenBotChatHeader } = await import('./OpenBotChatHeader');
 
 const options = [
   { id: 'auto-x', label: 'Modelo X', provider: 'Gemini Online', badge: 'Rápido', isCloud: true },
@@ -46,7 +49,7 @@ test('ChatModelMenu fechado não renderiza o popover', () => {
   assert.doesNotMatch(html, /role="listbox"/);
 });
 
-test('OpenBotChatHeader usa o Design System sem estilos inline', () => {
+test('OpenBotChatHeader usa o kit de layout sem estilos inline', () => {
   const html = renderToStaticMarkup(
     React.createElement(OpenBotChatHeader, {
       tabs: [
@@ -67,9 +70,12 @@ test('OpenBotChatHeader usa o Design System sem estilos inline', () => {
     })
   );
 
-  assert.match(html, /chat-header/);
+  assert.match(html, /role="toolbar"/);
+  assert.match(html, /aria-label="Abas de conversa"/);
   assert.match(html, /role="tablist"/);
   assert.match(html, /aria-selected="true"/);
+  assert.match(html, /Conversa 1/);
+  assert.match(html, /data-testid="chat-toggle-workspace-btn"/);
   assert.match(html, /ds-btn/);
   assert.match(html, /chat-model__trigger/);
   assert.match(html, /Workspace/);

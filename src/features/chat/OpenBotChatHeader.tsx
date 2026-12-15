@@ -11,8 +11,10 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { Button, IconButton } from '../../components/ui';
+import { PageHeader, Toolbar } from '../../components/ui/layout';
 import { FormattedChatModel } from '../../services/chat/chatModels';
 import { ChatModelMenu, type ChatModelOption } from './components/ChatModelMenu';
+import styles from './OpenBotChatHeader.module.css';
 
 export interface ChatTabItem {
   id: string;
@@ -44,7 +46,6 @@ interface OpenBotChatHeaderProps {
   workspaceStepCount?: number;
   workspaceRunning?: boolean;
   recoverableRunsCount?: number;
-  compactHeader?: boolean;
 }
 
 const FALLBACK_MODELS: ChatModelOption[] = [
@@ -110,9 +111,126 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
       ? `${recoverableRunsCount}!`
       : workspaceStepCount;
 
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) || tabs[0];
+  const activeModelLabel =
+    selectedModel === 'auto'
+      ? 'Automático (Agente)'
+      : modelOptions.find((option) => option.id === selectedModel)?.label || selectedModel;
+
   return (
-    <header className="chat-header">
-      <div className="chat-header__left">
+    <div className={styles.header}>
+      <PageHeader
+        headingLevel={2}
+        className={styles.pageHeader}
+        title={activeTab?.title || 'Nova conversa'}
+        meta={[
+          activeStudioProjectName ? (
+            <span className={styles.projectChip} key="studio-project">
+              <FolderKanban size={12} aria-hidden="true" />
+              <span className={styles.projectName}>{activeStudioProjectName}</span>
+              {onClearStudioProject && (
+                <IconButton
+                  size="sm"
+                  icon={<X size={11} aria-hidden="true" />}
+                  onClick={onClearStudioProject}
+                  aria-label="Sair do Projeto do Estúdio ativo"
+                />
+              )}
+            </span>
+          ) : null,
+          <span className={styles.modelMeta} key="model">
+            {activeModelLabel}
+          </span>,
+        ]}
+        actions={
+          <Toolbar label="Ações da conversa" align="end" className={styles.tools}>
+            {onToggleCompare && (
+              <Button
+                size="sm"
+                variant={compareMode ? 'primary' : 'ghost'}
+                data-testid="toggle-compare-models-btn"
+                onClick={onToggleCompare}
+                aria-pressed={compareMode}
+                title="Comparar 2 modelos lado a lado"
+                leftIcon={<Columns2 size={14} aria-hidden="true" />}
+              >
+                <span className="hide-mobile">Comparar</span>
+              </Button>
+            )}
+
+            {onOpenPromptLibrary && (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid="open-prompt-library-btn"
+                onClick={onOpenPromptLibrary}
+                title="Abrir Biblioteca de Prompts versionada (/prompt)"
+                leftIcon={<BookMarked size={14} aria-hidden="true" />}
+              >
+                <span className="hide-mobile">Prompts</span>
+              </Button>
+            )}
+
+            {onOpenArtifactStudio && (
+              <Button
+                size="sm"
+                variant="ghost"
+                data-testid="open-artifact-studio-btn"
+                onClick={onOpenArtifactStudio}
+                title="Abrir Canvas de Artefatos"
+                leftIcon={<Sparkles size={14} aria-hidden="true" />}
+              >
+                <span className="hide-mobile">Artefatos</span>
+              </Button>
+            )}
+
+            {onToggleWorkspace && (
+              <Button
+                size="sm"
+                variant={workspaceOpen ? 'primary' : 'ghost'}
+                data-testid="chat-toggle-workspace-btn"
+                onClick={onToggleWorkspace}
+                aria-pressed={workspaceOpen}
+                title="Abrir painel ao vivo de execução e checkpoints"
+                leftIcon={<PanelRight size={14} aria-hidden="true" />}
+              >
+                <span className="hide-mobile">Workspace</span>
+                {(workspaceRunning || workspaceStepCount > 0 || recoverableRunsCount > 0) && (
+                  <span className={styles.count}>· {workspaceBadge}</span>
+                )}
+              </Button>
+            )}
+
+            {onToggleSessionSettings && (
+              <IconButton
+                size="sm"
+                variant={sessionSettingsOpen || hasCustomSettings ? 'secondary' : 'ghost'}
+                data-testid="toggle-session-settings-btn"
+                onClick={onToggleSessionSettings}
+                aria-pressed={sessionSettingsOpen}
+                title="Ajustes da sessão (ThinkingLevel, memória e system prompt)"
+                aria-label="Ajustes da sessão"
+                icon={<SlidersHorizontal size={14} aria-hidden="true" />}
+              />
+            )}
+
+            <div ref={dropdownRef}>
+              <ChatModelMenu
+                options={modelOptions}
+                selectedId={selectedModel === 'auto' ? null : selectedModel}
+                open={modelDropdownOpen}
+                onToggle={() => setModelDropdownOpen((prev) => !prev)}
+                onClose={() => setModelDropdownOpen(false)}
+                onSelect={(id) => onSelectModel(id ?? 'auto')}
+                title="Modelos conectados"
+                autoHint="Usa o modelo configurado em cada agente"
+              />
+            </div>
+          </Toolbar>
+        }
+      />
+
+      <Toolbar label="Abas de conversa" className={styles.tabBar}>
         <IconButton
           size="sm"
           variant={isRailOpen ? 'secondary' : 'ghost'}
@@ -122,15 +240,13 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
           aria-label="Alternar lista de conversas"
         />
 
-        <span className="chat-header__divider" aria-hidden="true" />
-
-        <div className="chat-header__tabs" role="tablist" aria-label="Abas de conversa">
+        <div className={styles.tabs} role="tablist" aria-label="Abas de conversa">
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             return (
               <div
                 key={tab.id}
-                className="chat-header__tab"
+                className={styles.tab}
                 role="tab"
                 aria-selected={isActive}
                 aria-label={tab.title}
@@ -144,8 +260,8 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
                   }
                 }}
               >
-                <span className={`chat-header__tab-pill ${isActive ? 'is-active' : ''}`.trim()}>
-                  <span className="chat-header__tab-label">{tab.title}</span>
+                <span className={styles.tabPill} data-active={isActive}>
+                  <span className={styles.tabLabel}>{tab.title}</span>
                 </span>
 
                 {tabs.length > 1 && (
@@ -172,107 +288,7 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
           title="Nova aba de conversa"
           aria-label="Nova aba de conversa"
         />
-
-        {activeStudioProjectName && (
-          <div className="chat-header__project">
-            <FolderKanban size={12} color="var(--accent-light)" aria-hidden="true" />
-            <span className="chat-header__project-name">{activeStudioProjectName}</span>
-            {onClearStudioProject && (
-              <IconButton
-                size="sm"
-                icon={<X size={11} aria-hidden="true" />}
-                onClick={onClearStudioProject}
-                aria-label="Sair do Projeto do Estúdio ativo"
-              />
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="chat-header__tools">
-        {onToggleCompare && (
-          <Button
-            size="sm"
-            variant={compareMode ? 'primary' : 'ghost'}
-            data-testid="toggle-compare-models-btn"
-            onClick={onToggleCompare}
-            aria-pressed={compareMode}
-            title="Comparar 2 modelos lado a lado"
-            leftIcon={<Columns2 size={14} aria-hidden="true" />}
-          >
-            <span className="hide-mobile">Comparar</span>
-          </Button>
-        )}
-
-        {onOpenPromptLibrary && (
-          <Button
-            size="sm"
-            variant="ghost"
-            data-testid="open-prompt-library-btn"
-            onClick={onOpenPromptLibrary}
-            title="Abrir Biblioteca de Prompts versionada (/prompt)"
-            leftIcon={<BookMarked size={14} aria-hidden="true" />}
-          >
-            <span className="hide-mobile">Prompts</span>
-          </Button>
-        )}
-
-        {onOpenArtifactStudio && (
-          <Button
-            size="sm"
-            variant="ghost"
-            data-testid="open-artifact-studio-btn"
-            onClick={onOpenArtifactStudio}
-            title="Abrir Canvas de Artefatos"
-            leftIcon={<Sparkles size={14} color="var(--accent-light)" aria-hidden="true" />}
-          >
-            <span className="hide-mobile">Artefatos</span>
-          </Button>
-        )}
-
-        {onToggleWorkspace && (
-          <Button
-            size="sm"
-            variant={workspaceOpen ? 'primary' : 'ghost'}
-            data-testid="chat-toggle-workspace-btn"
-            onClick={onToggleWorkspace}
-            aria-pressed={workspaceOpen}
-            title="Abrir painel ao vivo de execução e checkpoints"
-            leftIcon={<PanelRight size={14} aria-hidden="true" />}
-          >
-            <span className="hide-mobile">Workspace</span>
-            {(workspaceRunning || workspaceStepCount > 0 || recoverableRunsCount > 0) && (
-              <span className="chat-header__count">· {workspaceBadge}</span>
-            )}
-          </Button>
-        )}
-
-        {onToggleSessionSettings && (
-          <IconButton
-            size="sm"
-            variant={sessionSettingsOpen || hasCustomSettings ? 'secondary' : 'ghost'}
-            data-testid="toggle-session-settings-btn"
-            onClick={onToggleSessionSettings}
-            aria-pressed={sessionSettingsOpen}
-            title="Ajustes da sessão (ThinkingLevel, memória e system prompt)"
-            aria-label="Ajustes da sessão"
-            icon={<SlidersHorizontal size={14} aria-hidden="true" />}
-          />
-        )}
-
-        <div ref={dropdownRef}>
-          <ChatModelMenu
-            options={modelOptions}
-            selectedId={selectedModel === 'auto' ? null : selectedModel}
-            open={modelDropdownOpen}
-            onToggle={() => setModelDropdownOpen((prev) => !prev)}
-            onClose={() => setModelDropdownOpen(false)}
-            onSelect={(id) => onSelectModel(id ?? 'auto')}
-            title="Modelos conectados"
-            autoHint="Usa o modelo configurado em cada agente"
-          />
-        </div>
-      </div>
-    </header>
+      </Toolbar>
+    </div>
   );
 };

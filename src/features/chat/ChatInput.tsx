@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
+﻿import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import {
   Square,
   Mic,
@@ -53,7 +53,9 @@ import { subscribeAppEvent } from '../../shared/state/appBus';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { formatAssistantPlaceholder } from '../../services/assistant/core/assistantIdentity';
 import { Button, IconButton } from '../../components/ui';
+import { Toolbar } from '../../components/ui/layout';
 import { ChatModelMenu } from './components/ChatModelMenu';
+import styles from './ChatInput.module.css';
 
 export type RealChatModel = FormattedChatModel;
 
@@ -622,11 +624,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   };
 
   return (
-    <div className={`chat-composer ${isFloatingCenter ? 'chat-composer--floating' : ''}`.trim()}>
+    <div className={styles.composer} data-floating={isFloatingCenter || undefined}>
       {/* Banner de Projeto Ativo no Contexto */}
       {activeProjectId && (
-        <div className="chat-composer__project">
-          <div className="chat-composer__project-info">
+        <div className={styles.projectBanner}>
+          <div className={styles.projectInfo}>
             <FolderGit2 size={14} color="var(--accent-light)" aria-hidden="true" />
             <span>
               Projeto ativo: <strong>{activeProjectName || humanizeLabel(activeProjectId)}</strong> Â· aÃ§Ãµes atuarÃ£o neste diretÃ³rio
@@ -644,17 +646,17 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           ref={inlinePopoverRef}
           role="listbox"
           aria-label={trigger.type === 'mention' ? 'Selecionar especialista' : 'Selecionar comando rÃ¡pido'}
-          className={`chat-popover chat-popover--inline ${
-            isFloatingCenter ? 'chat-popover--below' : 'chat-popover--above'
-          }`.trim()}
+          className={styles.popover}
+          data-variant="inline"
+          data-placement={isFloatingCenter ? 'below' : 'above'}
         >
-          <div className="chat-popover__header">
+          <div className={styles.popoverHeader}>
             <span>{trigger.type === 'mention' ? 'Chamar especialista (@)' : 'Comandos rÃ¡pidos (/)'}</span>
-            <span className="chat-popover__hint">â†‘â†“ Â· Enter</span>
+            <span className={styles.popoverHint}>â†‘â†“ Â· Enter</span>
           </div>
-          <div className="chat-popover__divider" />
+          <div className={styles.popoverDivider} />
 
-          <div ref={inlineListRef} className="chat-popover__list">
+          <div ref={inlineListRef} className={styles.popoverList}>
             {trigger.type === 'mention' &&
               filteredMentions.map((agent, idx) => (
                 <button
@@ -664,22 +666,23 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                   aria-selected={idx === highlightIndex}
                   onMouseEnter={() => setHighlightIndex(idx)}
                   onClick={() => applyInlineSelection(agent.mentionToken)}
-                  className={`chat-suggestion ${idx === highlightIndex ? 'is-active' : ''}`.trim()}
+                  className={styles.suggestion}
+                  data-active={idx === highlightIndex || undefined}
                 >
                   <span
-                    className="chat-suggestion__avatar"
+                    className={styles.suggestionAvatar}
                     style={agentColorStyle(agent.color)}
                     aria-hidden="true"
                   >
                     {getInitials(agent.properName)}
                   </span>
-                  <div className="chat-suggestion__body">
-                    <div className="chat-suggestion__row">
-                      <span className="chat-suggestion__name">{agent.properName}</span>
-                      <span className="chat-suggestion__role">Â· {agent.roleTitle}</span>
-                      <code className="chat-suggestion__handle">{agent.handle}</code>
+                  <div className={styles.suggestionBody}>
+                    <div className={styles.suggestionRow}>
+                      <span className={styles.suggestionName}>{agent.properName}</span>
+                      <span className={styles.suggestionRole}>Â· {agent.roleTitle}</span>
+                      <code className={styles.suggestionHandle}>{agent.handle}</code>
                     </div>
-                    <span className="chat-suggestion__meta">{agent.mission}</span>
+                    <span className={styles.suggestionMeta}>{agent.mission}</span>
                   </div>
                 </button>
               ))}
@@ -695,17 +698,18 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                     aria-selected={idx === highlightIndex}
                     onMouseEnter={() => setHighlightIndex(idx)}
                     onClick={() => applyInlineSelection(cmd.insertText)}
-                    className={`chat-suggestion ${idx === highlightIndex ? 'is-active' : ''}`.trim()}
+                    className={styles.suggestion}
+                    data-active={idx === highlightIndex || undefined}
                   >
-                    <div className="chat-suggestion__icon">
+                    <div className={styles.suggestionIcon}>
                       <IconComponent size={13} color="var(--accent-light)" />
                     </div>
-                    <div className="chat-suggestion__body">
-                      <div className="chat-suggestion__row">
-                        <code className="chat-suggestion__slug">{cmd.slug}</code>
-                        <span className="chat-suggestion__title">{cmd.title}</span>
+                    <div className={styles.suggestionBody}>
+                      <div className={styles.suggestionRow}>
+                        <code className={styles.suggestionSlug}>{cmd.slug}</code>
+                        <span className={styles.suggestionTitle}>{cmd.title}</span>
                       </div>
-                      <span className="chat-suggestion__meta">{cmd.desc}</span>
+                      <span className={styles.suggestionMeta}>{cmd.desc}</span>
                     </div>
                   </button>
                 );
@@ -716,7 +720,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
       {/* CÃ¡psula Flutuante de Entrada (Claude Capsule com Dropzone Universal) */}
       <div
-        className={`claude-capsule chat-capsule ${isDragging ? 'is-dragging' : ''}`.trim()}
+        className={styles.capsule}
+        data-dragging={isDragging || undefined}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDragging(true);
@@ -733,7 +738,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           type="file"
           multiple
           accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.sql,.csv,.yaml,.yml,.html,.css,.log"
-          className="chat-capsule__file-input"
+          className={styles.fileInput}
           onChange={(e) => {
             handleFiles(e.target.files);
             if (fileInputRef.current) fileInputRef.current.value = '';
@@ -742,7 +747,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
         {/* Banner de Drag & Drop ativo */}
         {isDragging && (
-          <div className="chat-capsule__dropzone">
+          <div className={styles.dropzone}>
             <Upload size={18} aria-hidden="true" />
             <span>Solte imagens (PNG/JPG/WEBP), PDFs ou cÃ³digo aqui (atÃ© 10 MB)</span>
           </div>
@@ -750,24 +755,25 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
         {/* Chips e miniaturas de Anexos Multimodais */}
         {attachedFiles.length > 0 && (
-          <div className="chat-capsule__attachments">
+          <div className={styles.attachments}>
             {attachedFiles.map((file, i) => (
               <div
                 key={`${file.name}-${i}`}
-                className={`chat-attachment ${file.kind === 'image' ? 'chat-attachment--image' : ''}`.trim()}
+                className={styles.attachment}
+                data-kind={file.kind}
               >
                 {file.kind === 'image' && file.previewUrl ? (
                   <img
                     src={file.previewUrl}
                     alt={file.name}
-                    className="chat-attachment__thumb"
+                    className={styles.attachmentThumb}
                   />
                 ) : (
                   <FileText size={14} color="var(--accent-light)" aria-hidden="true" />
                 )}
-                <div className="chat-attachment__info">
-                  <span className="chat-attachment__name">{file.name}</span>
-                  <span className="chat-attachment__meta">
+                <div className={styles.attachmentInfo}>
+                  <span className={styles.attachmentName}>{file.name}</span>
+                  <span className={styles.attachmentMeta}>
                     {file.kind.toUpperCase()} Â· {((file.sizeBytes || 0) / 1024).toFixed(1)} KB
                   </span>
                 </div>
@@ -797,13 +803,13 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           }
           aria-label={`Mensagem para ${assistantName}`}
           disabled={loading}
-          className="chat-capsule__input"
+          className={styles.capsuleInput}
         />
 
         {/* Linha Inferior com BotÃ£o +, Atalhos @ e /, Seletor de Modelo, Microfone e Envio */}
-        <div className="chat-capsule__toolbar">
+        <Toolbar label="Ferramentas do compositor" align="between" className={styles.capsuleToolbar}>
           {/* Lado Esquerdo: BotÃ£o + e atalhos rÃ¡pidos @ e / */}
-          <div className="chat-capsule__tools">
+          <div className={styles.capsuleTools}>
             <IconButton
               ref={plusButtonRef}
               size="sm"
@@ -848,7 +854,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           </div>
 
           {/* Lado Direito: Seletor de Modelo, Microfone e BotÃ£o de Envio */}
-          <div className="chat-capsule__actions">
+          <div className={styles.capsuleActions}>
             {/* Seletor de Modelo */}
             <ChatModelMenu
               options={modelOptions.map((model) => ({
@@ -890,8 +896,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
             {/* Indicador de Ditado por Voz */}
             {isListening && (
-              <span className="chat-capsule__listening">
-                <span className="chat-capsule__listening-dot" aria-hidden="true" />
+              <span className={styles.listening}>
+                <span className={styles.listeningDot} aria-hidden="true" />
                 Ouvindoâ€¦
               </span>
             )}
@@ -928,7 +934,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               />
             )}
           </div>
-        </div>
+        </Toolbar>
       </div>
 
       {/* Menu Popover do BotÃ£o + ancorado fora da cÃ¡psula para nunca cobrir o texto digitado */}
@@ -937,11 +943,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           ref={plusMenuRef}
           role="menu"
           aria-label="Contexto e atalhos do chat"
-          className={`chat-popover chat-popover--plus ${
-            isFloatingCenter ? 'chat-popover--below' : 'chat-popover--above'
-          }`.trim()}
+          className={styles.popover}
+          data-variant="plus"
+          data-placement={isFloatingCenter ? 'below' : 'above'}
         >
-          <div className="chat-popover__header">
+          <div className={styles.popoverHeader}>
             <span>Contexto e workspace</span>
           </div>
 
@@ -952,14 +958,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               setShowPlusMenu(false);
               fileInputRef.current?.click();
             }}
-            className="chat-menu-item"
+            className={styles.menuItem}
           >
-            <div className="chat-menu-item__icon">
+            <div className={styles.menuItemIcon}>
               <Paperclip size={13} color="var(--text-secondary)" aria-hidden="true" />
             </div>
-            <div className="chat-menu-item__text">
-              <span className="chat-menu-item__title">Anexar imagem, PDF ou cÃ³digo</span>
-              <span className="chat-menu-item__sub">PNG, JPG, WEBP, PDF ou texto (atÃ© 10 MB)</span>
+            <div className={styles.menuItemText}>
+              <span className={styles.menuItemTitle}>Anexar imagem, PDF ou cÃ³digo</span>
+              <span className={styles.menuItemSub}>PNG, JPG, WEBP, PDF ou texto (atÃ© 10 MB)</span>
             </div>
           </button>
 
@@ -971,14 +977,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 setShowPlusMenu(false);
                 onOpenPromptLibrary();
               }}
-              className="chat-menu-item"
+              className={styles.menuItem}
             >
-              <div className="chat-menu-item__icon">
+              <div className={styles.menuItemIcon}>
                 <BookMarked size={13} color="var(--accent-light)" aria-hidden="true" />
               </div>
-              <div className="chat-menu-item__text">
-                <span className="chat-menu-item__title">Biblioteca de Prompts</span>
-                <span className="chat-menu-item__sub">Templates versionados com {'{{variÃ¡veis}}'}</span>
+              <div className={styles.menuItemText}>
+                <span className={styles.menuItemTitle}>Biblioteca de Prompts</span>
+                <span className={styles.menuItemSub}>Templates versionados com {'{{variÃ¡veis}}'}</span>
               </div>
             </button>
           )}
@@ -991,16 +997,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 setShowPlusMenu(false);
                 onOpenProjectModal();
               }}
-              className="chat-menu-item"
+              className={styles.menuItem}
             >
-              <div className="chat-menu-item__icon">
+              <div className={styles.menuItemIcon}>
                 <FolderGit2 size={13} color="var(--text-secondary)" aria-hidden="true" />
               </div>
-              <div className="chat-menu-item__text">
-                <span className="chat-menu-item__title">
+              <div className={styles.menuItemText}>
+                <span className={styles.menuItemTitle}>
                   {activeProjectId ? 'Trocar projeto do Workspace' : 'Anexar projeto do Workspace'}
                 </span>
-                <span className="chat-menu-item__sub">Vincular repositÃ³rio ao contexto</span>
+                <span className={styles.menuItemSub}>Vincular repositÃ³rio ao contexto</span>
               </div>
             </button>
           )}
@@ -1014,15 +1020,17 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 onToggleWebSearch();
                 setShowPlusMenu(false);
               }}
-              className={`chat-menu-item chat-menu-item--between ${webSearchEnabled ? 'is-active' : ''}`.trim()}
+              className={styles.menuItem}
+              data-between
+              data-active={webSearchEnabled || undefined}
             >
-              <div className="chat-menu-item__main">
-                <div className="chat-menu-item__icon">
+              <div className={styles.menuItemMain}>
+                <div className={styles.menuItemIcon}>
                   <Globe size={13} color={webSearchEnabled ? 'var(--accent-light)' : 'var(--text-secondary)'} aria-hidden="true" />
                 </div>
-                <div className="chat-menu-item__text">
-                  <span className="chat-menu-item__title">Pesquisa Web ao vivo</span>
-                  <span className="chat-menu-item__sub">
+                <div className={styles.menuItemText}>
+                  <span className={styles.menuItemTitle}>Pesquisa Web ao vivo</span>
+                  <span className={styles.menuItemSub}>
                     {webSearchEnabled ? 'Ativada para esta conversa' : 'Consultar fontes externas'}
                   </span>
                 </div>
@@ -1040,15 +1048,17 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 onToggleWorkspace();
                 setShowPlusMenu(false);
               }}
-              className={`chat-menu-item chat-menu-item--between ${workspaceOpen ? 'is-active' : ''}`.trim()}
+              className={styles.menuItem}
+              data-between
+              data-active={workspaceOpen || undefined}
             >
-              <div className="chat-menu-item__main">
-                <div className="chat-menu-item__icon">
+              <div className={styles.menuItemMain}>
+                <div className={styles.menuItemIcon}>
                   <PanelRight size={13} color={workspaceOpen ? 'var(--accent-light)' : 'var(--text-secondary)'} aria-hidden="true" />
                 </div>
-                <div className="chat-menu-item__text">
-                  <span className="chat-menu-item__title">Workspace e checkpoints</span>
-                  <span className="chat-menu-item__sub">
+                <div className={styles.menuItemText}>
+                  <span className={styles.menuItemTitle}>Workspace e checkpoints</span>
+                  <span className={styles.menuItemSub}>
                     {workspaceOpen ? 'Painel aberto Ã  direita' : 'Passos, arquivos e retomada'}
                   </span>
                 </div>
@@ -1057,9 +1067,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             </button>
           )}
 
-          <div className="chat-popover__divider" />
+          <div className={styles.popoverDivider} />
 
-          <div className="chat-popover__header">
+          <div className={styles.popoverHeader}>
             <span>Atalhos da conversa</span>
           </div>
 
@@ -1070,14 +1080,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               setShowPlusMenu(false);
               insertTriggerSymbol('@');
             }}
-            className="chat-menu-item"
+            className={styles.menuItem}
           >
-            <div className="chat-menu-item__icon">
+            <div className={styles.menuItemIcon}>
               <AtSign size={13} color="var(--accent-light)" aria-hidden="true" />
             </div>
-            <div className="chat-menu-item__text">
-              <span className="chat-menu-item__title">Chamar especialista</span>
-              <span className="chat-menu-item__sub">Direciona para Kira, Atlas, Danteâ€¦</span>
+            <div className={styles.menuItemText}>
+              <span className={styles.menuItemTitle}>Chamar especialista</span>
+              <span className={styles.menuItemSub}>Direciona para Kira, Atlas, Danteâ€¦</span>
             </div>
           </button>
 
@@ -1085,14 +1095,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             type="button"
             role="menuitem"
             onClick={() => insertSlashPrefill('/debate')}
-            className="chat-menu-item"
+            className={styles.menuItem}
           >
-            <div className="chat-menu-item__icon">
+            <div className={styles.menuItemIcon}>
               <Users size={13} color="var(--text-secondary)" aria-hidden="true" />
             </div>
-            <div className="chat-menu-item__text">
-              <span className="chat-menu-item__title">Mesa Redonda (/debate)</span>
-              <span className="chat-menu-item__sub">Debate entre mÃºltiplos especialistas</span>
+            <div className={styles.menuItemText}>
+              <span className={styles.menuItemTitle}>Mesa Redonda (/debate)</span>
+              <span className={styles.menuItemSub}>Debate entre mÃºltiplos especialistas</span>
             </div>
           </button>
 
@@ -1103,14 +1113,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               setShowPlusMenu(false);
               insertTriggerSymbol('/');
             }}
-            className="chat-menu-item"
+            className={styles.menuItem}
           >
-            <div className="chat-menu-item__icon">
+            <div className={styles.menuItemIcon}>
               <Slash size={13} color="var(--text-secondary)" aria-hidden="true" />
             </div>
-            <div className="chat-menu-item__text">
-              <span className="chat-menu-item__title">Todos os comandos (/)</span>
-              <span className="chat-menu-item__sub">/audit, /test, /doc, /ponytail, /modelâ€¦</span>
+            <div className={styles.menuItemText}>
+              <span className={styles.menuItemTitle}>Todos os comandos (/)</span>
+              <span className={styles.menuItemSub}>/audit, /test, /doc, /ponytail, /modelâ€¦</span>
             </div>
           </button>
 
@@ -1122,14 +1132,14 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 setShowPlusMenu(false);
                 onExportChat();
               }}
-              className="chat-menu-item"
+              className={styles.menuItem}
             >
-              <div className="chat-menu-item__icon">
+              <div className={styles.menuItemIcon}>
                 <Download size={13} color="var(--text-secondary)" aria-hidden="true" />
               </div>
-              <div className="chat-menu-item__text">
-                <span className="chat-menu-item__title">Exportar conversa (.md)</span>
-                <span className="chat-menu-item__sub">Salvar histÃ³rico em Markdown</span>
+              <div className={styles.menuItemText}>
+                <span className={styles.menuItemTitle}>Exportar conversa (.md)</span>
+                <span className={styles.menuItemSub}>Salvar histÃ³rico em Markdown</span>
               </div>
             </button>
           )}

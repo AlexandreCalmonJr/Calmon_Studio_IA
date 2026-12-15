@@ -17,3 +17,5 @@ export { DataTable } from './DataTable';
 export type { DataTableProps, DataTableColumn } from './DataTable';
 export { FormField, getFormFieldAria } from './FormField';
 export type { FormFieldProps, FormFieldAria } from './FormField';
+export { Grid } from './Grid';
+export type { GridProps, GridGap, GridMinItemWidth } from './Grid';

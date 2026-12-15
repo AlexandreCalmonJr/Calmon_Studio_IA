@@ -14,16 +14,17 @@ import { AgentRouteModal } from './AgentRouteModal';
 import { AgentSchemaModeView } from './AgentSchemaModeView';
 import { AgentSkillsModal } from './AgentSkillsModal';
 import { AgentTemplateStoreGrid } from './AgentTemplateStoreGrid';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { AGENT_TEMPLATE_LIBRARY, canUninstallAgent } from '../../services/agents/agentTemplates';
-import { Button } from '../../components/ui';
+import { Alert, Button, IconButton } from '../../components/ui';
+import { EmptyState, Grid, Page, PageHeader, Section, Toolbar } from '../../components/ui/layout';
 import {
   fetchAllAgentCores,
   PACKS_UPDATED_EVENT,
   type AgentCoreEnvelope,
 } from '../../services/api/packs';
+import styles from './AgentCenterView.module.css';
 
 type AgentCategory = 'all' | 'studies' | 'creative' | 'security' | 'business' | 'dev';
 type AgentCenterSection = 'installed' | 'schema' | 'store';
@@ -33,6 +34,15 @@ interface AgentCenterViewProps {
   onOpenPackStore?: () => void;
   onOpenArchitecture?: () => void;
 }
+
+const CATEGORY_FILTERS: Array<{ id: AgentCategory; label: string }> = [
+  { id: 'all', label: 'Todos' },
+  { id: 'studies', label: 'Estudos & Pesquisa' },
+  { id: 'creative', label: 'Criativo & Docs' },
+  { id: 'security', label: 'Segurança' },
+  { id: 'business', label: 'Finanças' },
+  { id: 'dev', label: 'Engenharia' },
+];
 
 export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
   onOpenGitHubImport,
@@ -155,10 +165,16 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
     setCreatorOpen(true);
   };
 
+  const sectionTabs: Array<{ id: AgentCenterSection; label: string; icon: React.ReactNode }> = [
+    { id: 'installed', label: `Meus Agentes (${agents.length})`, icon: <Bot size={14} aria-hidden="true" /> },
+    { id: 'schema', label: `Modo Schema (${agents.length})`, icon: <Code2 size={14} aria-hidden="true" /> },
+    { id: 'store', label: `Loja de Agentes Prontos (${AGENT_TEMPLATE_LIBRARY.length})`, icon: <Sparkles size={14} aria-hidden="true" /> },
+  ];
+
   return (
-    <div className="calmon-page-shell">
+    <Page className={styles.page}>
       <PageHeader
-        icon={<Bot size={18} />}
+        icon={<Bot size={18} aria-hidden="true" />}
         title={isSimpleMode ? `Equipe de ${assistantName}` : 'Central de Agentes & Loja de Templates'}
         subtitle={
           isSimpleMode
@@ -170,7 +186,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           `${AGENT_TEMPLATE_LIBRARY.length} templates prontos na loja`,
         ]}
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <Toolbar label="Ações da central de agentes" align="end">
             <Button
               type="button"
               onClick={loadAgents}
@@ -178,36 +194,28 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
               variant="secondary"
               size="sm"
             >
-              <RefreshCw size={14} className={loading ? 'spin' : ''} />
+              <RefreshCw size={14} className={loading ? 'spin' : ''} aria-hidden="true" />
               <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
             </Button>
-            <Button type="button" onClick={openCreateModal}
-              variant="secondary"
-              size="sm">
-              <Plus size={14} />
+            <Button type="button" onClick={openCreateModal} variant="secondary" size="sm">
+              <Plus size={14} aria-hidden="true" />
               <span>Criar do zero</span>
             </Button>
             {onOpenArchitecture && (
-              <Button type="button" onClick={onOpenArchitecture}
-                variant="secondary"
-                size="sm">
-                <Compass size={14} />
+              <Button type="button" onClick={onOpenArchitecture} variant="secondary" size="sm">
+                <Compass size={14} aria-hidden="true" />
                 <span>Agente de Arquitetura</span>
               </Button>
             )}
             {onOpenPackStore && (
-              <Button type="button" onClick={onOpenPackStore}
-                variant="secondary"
-                size="sm">
-                <Package size={14} />
+              <Button type="button" onClick={onOpenPackStore} variant="secondary" size="sm">
+                <Package size={14} aria-hidden="true" />
                 <span>Loja de Pacotes</span>
               </Button>
             )}
             {onOpenGitHubImport && (
-              <Button type="button" onClick={onOpenGitHubImport}
-                variant="secondary"
-                size="sm">
-                <GitBranch size={14} />
+              <Button type="button" onClick={onOpenGitHubImport} variant="secondary" size="sm">
+                <GitBranch size={14} aria-hidden="true" />
                 <span>Importar do GitHub</span>
               </Button>
             )}
@@ -217,63 +225,43 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
               variant="primary"
               size="sm"
             >
-              <Store size={14} />
-              <span>
-                {section === 'store' ? 'Ver meus instalados' : 'Loja de Agentes Prontos'}
-              </span>
+              <Store size={14} aria-hidden="true" />
+              <span>{section === 'store' ? 'Ver meus instalados' : 'Loja de Agentes Prontos'}</span>
             </Button>
-          </div>
+          </Toolbar>
         }
       />
 
-      {/* Alternador Principal: Meus Agentes Instalados vs Modo Schema vs Loja de Agentes Prontos */}
-      <div
-        className="calmon-segmented"
-        role="tablist"
-        aria-label="Seções da central de agentes"
-        style={{ alignSelf: 'flex-start' }}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'installed'}
-          onClick={() => setSection('installed')}
-          className={`calmon-segmented-btn ${section === 'installed' ? 'is-active' : ''}`}
-        >
-          <Bot size={14} />
-          <span>Meus Agentes ({agents.length})</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'schema'}
-          onClick={() => setSection('schema')}
-          className={`calmon-segmented-btn ${section === 'schema' ? 'is-active' : ''}`}
-        >
-          <Code2 size={14} />
-          <span>Modo Schema ({agents.length})</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'store'}
-          onClick={() => setSection('store')}
-          className={`calmon-segmented-btn ${section === 'store' ? 'is-active' : ''}`}
-        >
-          <Sparkles size={14} />
-          <span>Loja de Agentes Prontos ({AGENT_TEMPLATE_LIBRARY.length})</span>
-        </button>
+      {/* Alternador principal: instalados, modo schema ou loja. */}
+      <div className={styles.tabs} role="tablist" aria-label="Seções da central de agentes">
+        {sectionTabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={section === tab.id}
+            data-active={section === tab.id}
+            onClick={() => setSection(tab.id)}
+            className={styles.tab}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        ))}
       </div>
 
       {loadError && (
-        <div role="alert" className="calmon-error-banner" style={{ justifyContent: 'space-between' }}>
-          <span>Não foi possível carregar os agentes: {loadError}</span>
-          <Button type="button" onClick={loadAgents}
-            variant="ghost"
-            size="xs">
-            Tentar novamente
-          </Button>
-        </div>
+        <Alert
+          tone="danger"
+          title="Não foi possível carregar os agentes"
+          actions={
+            <Button type="button" onClick={loadAgents} variant="ghost" size="xs">
+              Tentar novamente
+            </Button>
+          }
+        >
+          {loadError}
+        </Alert>
       )}
 
       {section === 'store' ? (
@@ -295,374 +283,248 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           onOpenFullInspector={(agent) => setSelectedCoreAgent(agent)}
         />
       ) : (
-        <>
-          {/* Barra Unificada de Busca e Categorias */}
-          <div className="calmon-filter-bar">
-            <div className="calmon-search-box" style={{ flex: '1 1 240px', maxWidth: '380px' }}>
-              <Search size={14} />
+        <Section
+          title="Especialistas instalados"
+          subtitle="Cada agente traz mascote, motor de roteamento e habilidades próprias."
+          aria-busy={loading}
+        >
+          {/* Busca e categorias */}
+          <Toolbar label="Filtros de especialistas" align="between" className={styles.filters}>
+            <div className={styles.search}>
+              <Search size={14} aria-hidden="true" />
               <input
                 type="text"
                 placeholder="Buscar por nome próprio (Kira, Clara, Newton...), @handle ou missão..."
                 aria-label="Filtrar especialistas"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="calmon-search-box__input"
+                className={styles.searchInput}
               />
               {search && (
-                <Button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  variant="ghost"
+                <IconButton
                   size="xs"
-                  className="ds-btn--icon"
+                  variant="ghost"
+                  onClick={() => setSearch('')}
                   aria-label="Limpar busca"
-                  style={{ width: '22px', height: '22px', padding: 0 }}
-                >
-                  <X size={12} />
-                </Button>
+                  icon={<X size={12} aria-hidden="true" />}
+                />
               )}
             </div>
 
-            <div className="calmon-segmented" role="tablist" aria-label="Categorias de agentes" style={{ flexWrap: 'wrap' }}>
-              {[
-                { id: 'all', label: `Todos (${agents.length})` },
-                { id: 'studies', label: 'Estudos & Pesquisa' },
-                { id: 'creative', label: 'Criativo & Docs' },
-                { id: 'security', label: 'Segurança' },
-                { id: 'business', label: 'Finanças' },
-                { id: 'dev', label: 'Engenharia' },
-              ].map((cat) => (
+            <div className={styles.tabs} role="tablist" aria-label="Categorias de agentes">
+              {CATEGORY_FILTERS.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   role="tab"
                   aria-selected={categoryFilter === cat.id}
-                  onClick={() => setCategoryFilter(cat.id as AgentCategory)}
-                  className={`calmon-segmented-btn ${categoryFilter === cat.id ? 'is-active' : ''}`}
+                  data-active={categoryFilter === cat.id}
+                  onClick={() => setCategoryFilter(cat.id)}
+                  className={styles.tab}
                 >
-                  {cat.label}
+                  {cat.id === 'all' ? `${cat.label} (${agents.length})` : cat.label}
                 </button>
               ))}
             </div>
-          </div>
+          </Toolbar>
 
           {filteredAgents.length === 0 && !loading && !loadError && (
-            <div role="status" className="calmon-empty-state">
-              <Bot size={22} color="var(--text-muted)" />
-              <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                {agents.length === 0
+            <EmptyState
+              icon={<Bot size={22} aria-hidden="true" />}
+              title={
+                agents.length === 0
                   ? 'Nenhum especialista encontrado.'
-                  : 'Nenhum especialista corresponde aos filtros selecionados.'}
-              </p>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setSearch('');
-                    setCategoryFilter('all');
-                  }}
-                  variant="secondary"
-                  size="xs"
-                >
-                  Limpar filtros
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => setSection('store')}
-                  variant="primary"
-                  size="xs"
-                >
-                  Explorar Loja de Agentes Prontos
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Grid de Especialistas com Mascotes */}
-          <div className="calmon-card-grid">
-        {filteredAgents.map((agent) => {
-          const isOnlineModel =
-            agent.routing_policy === 'online_only' ||
-            (agent.preferred_model || '').toLowerCase().startsWith('gemini-');
-          const modeLabel =
-            agent.routing_policy === 'local_only'
-              ? 'LOCAL · Ollama'
-              : isOnlineModel
-                ? 'ONLINE · Gemini'
-                : 'HÍBRIDO · Local/Gemini';
-          const modelDisplay = getModelLabel(agent.preferred_model);
-          const properName = agent.proper_name || getAgentLabel(agent.role);
-          const handleLabel = agent.handle || `@${agent.role.split('_')[0]}`;
-
-          return (
-            <article
-              key={agent.role}
-              className="calmon-settings-card"
-              style={{
-                justifyContent: 'space-between',
-                gap: '14px',
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
-                  <MascotAvatar
-                    mascot={agent.mascot}
-                    role={agent.role}
-                    name={properName}
-                    size={46}
-                  />
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' }}>
-                      <h3
-                        style={{
-                          fontSize: '1rem',
-                          fontWeight: 700,
-                          color: 'var(--text-primary)',
-                          margin: 0,
-                        }}
-                      >
-                        {properName}
-                      </h3>
-                      <span
-                        style={{
-                          fontSize: '0.74rem',
-                          fontFamily: 'var(--font-mono)',
-                          color: 'var(--accent-light)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {handleLabel}
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '0.78rem',
-                        color: 'var(--text-secondary)',
-                        marginTop: '2px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {agent.name || getAgentLabel(agent.role)}
-                    </div>
-                  </div>
-                </div>
-
-                <p
-                  style={{
-                    fontSize: '0.82rem',
-                    color: 'var(--text-secondary)',
-                    margin: 0,
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {agent.mission}
-                </p>
-
-                {(() => {
-                  const matchedTpl = AGENT_TEMPLATE_LIBRARY.find(
-                    (t) =>
-                      t.templateId === agent.template_id ||
-                      t.role === agent.role ||
-                      t.handle.toLowerCase() === handleLabel.toLowerCase()
-                  );
-                  const skillLabels =
-                    agent.installed_skills && agent.installed_skills.length > 0
-                      ? agent.installed_skills
-                      : matchedTpl
-                        ? matchedTpl.skills.map((sk) => sk.name)
-                        : [];
-                  if (skillLabels.length === 0) return null;
-                  return (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '10px' }}>
-                      {skillLabels.slice(0, 3).map((label) => (
-                        <span
-                          key={label}
-                          style={{
-                            fontSize: '0.7rem',
-                            padding: '2px 7px',
-                            borderRadius: '6px',
-                            backgroundColor: 'var(--bg-primary)',
-                            border: '1px solid var(--border-subtle)',
-                            color: 'var(--text-secondary)',
-                          }}
-                        >
-                          {label}
-                        </span>
-                      ))}
-                      {skillLabels.length > 3 && (
-                        <span
-                          style={{
-                            fontSize: '0.7rem',
-                            padding: '2px 7px',
-                            borderRadius: '6px',
-                            backgroundColor: 'var(--accent-soft)',
-                            border: '1px solid var(--border-accent)',
-                            color: 'var(--accent-light)',
-                            fontWeight: 600,
-                          }}
-                        >
-                          +{skillLabels.length - 3} habilidades
-                        </span>
-                      )}
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <div
-                style={{
-                  paddingTop: '12px',
-                  borderTop: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                  fontSize: '0.75rem',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Motor</span>
-                  <span
-                    style={{
-                      color: isOnlineModel ? 'var(--info-color)' : 'var(--success-color)',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {modeLabel}
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Modelo</span>
-                  <span
-                    style={{
-                      color: 'var(--text-primary)',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.73rem',
-                      textAlign: 'right',
-                    }}
-                  >
-                    {modelDisplay}
-                  </span>
-                </div>
-
-                {agentCoresByRole[agent.role] && (
-                  <div
-                    style={{
-                      color: 'var(--text-secondary)',
-                      fontSize: '0.72rem',
-                      marginTop: '2px',
-                    }}
-                  >
-                    <span>Núcleo: {agentCoresByRole[agent.role].readiness.orchestrationLabel}</span>
-                    <span aria-hidden="true"> · </span>
-                    <span className="tabular-nums mono">
-                      {agentCoresByRole[agent.role].core.max_steps} passos
-                    </span>
-                    <span aria-hidden="true"> · </span>
-                    <span className="tabular-nums mono">
-                      ${agentCoresByRole[agent.role].core.daily_budget_usd}/dia
-                    </span>
-                  </div>
-                )}
-
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem', marginTop: '2px' }}>
-                  <span>{agent.strict_focus ? 'Foco estrito' : 'Escopo flexível'}</span>
-                  <span aria-hidden="true"> · </span>
-                  <span>{agent.is_read_only ? 'Somente leitura' : 'Pode propor ações'}</span>
-                  <span aria-hidden="true"> · </span>
-                  <span className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
-                    v{agent.version || 1}
-                  </span>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  paddingTop: '2px',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  style={{ flex: '1 1 82px' }}
-                  onClick={() => setSelectedCoreAgent(agent)}
-                  aria-label={`Configurar núcleo de ${properName} (${handleLabel})`}
-                >
-                  <Cpu size={13} />
-                  <span>Núcleo</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  style={{ flex: '1 1 88px' }}
-                  onClick={() => setSelectedPackageAgent(agent)}
-                  aria-label={`Editar pacote SOUL, MEMORY, SKILL e referências de ${properName}`}
-                >
-                  <Package size={13} />
-                  <span>Pacote</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  style={{ flex: '1 1 88px' }}
-                  onClick={() => setSelectedSkillsAgent(agent)}
-                >
-                  <BookOpen size={13} />
-                  <span>Habilidades</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  style={{ flex: '1 1 78px' }}
-                  onClick={() => openEditModal(agent)}
-                >
-                  <SlidersHorizontal size={13} />
-                  <span>Editar</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  style={{ flex: '1 1 78px' }}
-                  onClick={() => setSelectedPlaygroundAgent(agent)}
-                >
-                  <Play size={13} />
-                  <span>Testar</span>
-                </Button>
-                {canUninstallAgent(agent) && (
+                  : 'Nenhum especialista corresponde aos filtros selecionados.'
+              }
+              actions={
+                <>
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="xs"
-                    className="ds-btn--icon"
-                    style={{
-                      color: '#f87171',
-                      borderColor: 'rgba(239, 68, 68, 0.28)',
-                      flexShrink: 0,
+                    onClick={() => {
+                      setSearch('');
+                      setCategoryFilter('all');
                     }}
-                    title={`Desinstalar ${properName}`}
-                    aria-label={`Desinstalar ${properName}`}
-                    onClick={() => setPendingUninstall(agent)}
+                    variant="secondary"
+                    size="xs"
                   >
-                    <Trash2 size={14} />
+                    Limpar filtros
                   </Button>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-        </>
+                  <Button type="button" onClick={() => setSection('store')} variant="primary" size="xs">
+                    Explorar Loja de Agentes Prontos
+                  </Button>
+                </>
+              }
+            />
+          )}
+
+          <Grid minItemWidth="card" gap="md" className={styles.agentGrid}>
+            {filteredAgents.map((agent) => {
+              const isOnlineModel =
+                agent.routing_policy === 'online_only' ||
+                (agent.preferred_model || '').toLowerCase().startsWith('gemini-');
+              const modeLabel =
+                agent.routing_policy === 'local_only'
+                  ? 'LOCAL · Ollama'
+                  : isOnlineModel
+                    ? 'ONLINE · Gemini'
+                    : 'HÍBRIDO · Local/Gemini';
+              const modelDisplay = getModelLabel(agent.preferred_model);
+              const properName = agent.proper_name || getAgentLabel(agent.role);
+              const handleLabel = agent.handle || `@${agent.role.split('_')[0]}`;
+              const core = agentCoresByRole[agent.role];
+
+              return (
+                <article key={agent.role} className={styles.card}>
+                  <div>
+                    <div className={styles.cardHeader}>
+                      <MascotAvatar
+                        mascot={agent.mascot}
+                        role={agent.role}
+                        name={properName}
+                        size={46}
+                      />
+                      <div className={styles.identity}>
+                        <div className={styles.nameRow}>
+                          <h3 className={styles.name}>{properName}</h3>
+                          <span className={styles.handle}>{handleLabel}</span>
+                        </div>
+                        <div className={styles.role}>{agent.name || getAgentLabel(agent.role)}</div>
+                      </div>
+                    </div>
+
+                    <p className={styles.mission}>{agent.mission}</p>
+
+                    {(() => {
+                      const matchedTpl = AGENT_TEMPLATE_LIBRARY.find(
+                        (t) =>
+                          t.templateId === agent.template_id ||
+                          t.role === agent.role ||
+                          t.handle.toLowerCase() === handleLabel.toLowerCase()
+                      );
+                      const skillLabels =
+                        agent.installed_skills && agent.installed_skills.length > 0
+                          ? agent.installed_skills
+                          : matchedTpl
+                            ? matchedTpl.skills.map((sk) => sk.name)
+                            : [];
+                      if (skillLabels.length === 0) return null;
+                      return (
+                        <div className={styles.skills}>
+                          {skillLabels.slice(0, 3).map((label) => (
+                            <span key={label} className={styles.skill}>
+                              {label}
+                            </span>
+                          ))}
+                          {skillLabels.length > 3 && (
+                            <span className={styles.skillMore}>+{skillLabels.length - 3} habilidades</span>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  <div className={styles.meta}>
+                    <div className={styles.metaRow}>
+                      <span className={styles.metaLabel}>Motor</span>
+                      <span className={styles.metaValue} data-online={isOnlineModel}>
+                        {modeLabel}
+                      </span>
+                    </div>
+
+                    <div className={styles.metaRow}>
+                      <span className={styles.metaLabel}>Modelo</span>
+                      <span className={styles.metaModel}>{modelDisplay}</span>
+                    </div>
+
+                    {core && (
+                      <div className={styles.coreInfo}>
+                        <span>Núcleo: {core.readiness.orchestrationLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className={styles.mono}>{core.core.max_steps} passos</span>
+                        <span aria-hidden="true">·</span>
+                        <span className={styles.mono}>${core.core.daily_budget_usd}/dia</span>
+                      </div>
+                    )}
+
+                    <div className={styles.scaleInfo}>
+                      <span>{agent.strict_focus ? 'Foco estrito' : 'Escopo flexível'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{agent.is_read_only ? 'Somente leitura' : 'Pode propor ações'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className={styles.mono}>v{agent.version || 1}</span>
+                    </div>
+                  </div>
+
+                  <div className={styles.actions}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className={styles.action}
+                      onClick={() => setSelectedCoreAgent(agent)}
+                      aria-label={`Configurar núcleo de ${properName} (${handleLabel})`}
+                    >
+                      <Cpu size={13} aria-hidden="true" />
+                      <span>Núcleo</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className={styles.actionWide}
+                      onClick={() => setSelectedPackageAgent(agent)}
+                      aria-label={`Editar pacote SOUL, MEMORY, SKILL e referências de ${properName}`}
+                    >
+                      <Package size={13} aria-hidden="true" />
+                      <span>Pacote</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className={styles.actionWide}
+                      onClick={() => setSelectedSkillsAgent(agent)}
+                    >
+                      <BookOpen size={13} aria-hidden="true" />
+                      <span>Habilidades</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className={styles.action}
+                      onClick={() => openEditModal(agent)}
+                    >
+                      <SlidersHorizontal size={13} aria-hidden="true" />
+                      <span>Editar</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      className={styles.action}
+                      onClick={() => setSelectedPlaygroundAgent(agent)}
+                    >
+                      <Play size={13} aria-hidden="true" />
+                      <span>Testar</span>
+                    </Button>
+                    {canUninstallAgent(agent) && (
+                      <IconButton
+                        variant="ghost"
+                        size="xs"
+                        className={styles.dangerAction}
+                        title={`Desinstalar ${properName}`}
+                        aria-label={`Desinstalar ${properName}`}
+                        onClick={() => setPendingUninstall(agent)}
+                        icon={<Trash2 size={14} aria-hidden="true" />}
+                      />
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </Grid>
+        </Section>
       )}
 
       <ConfirmDialog
@@ -671,7 +533,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
         description={
           <>
             O especialista{' '}
-            <strong style={{ color: 'var(--text-primary)' }}>
+            <strong>
               {pendingUninstall?.proper_name || pendingUninstall?.name}
             </strong>{' '}
             será removido da sua equipe ativa. Se quiser usar novamente depois, basta reinstalá-lo em
@@ -767,6 +629,6 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
           }}
         />
       )}
-    </div>
+    </Page>
   );
 };

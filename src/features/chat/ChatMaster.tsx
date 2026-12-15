@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { subscribeAppEvent } from '../../shared/state/appBus';
-import { Code2, ShieldCheck, Users, Compass, ArrowUpRight, AlertTriangle } from 'lucide-react';
+import { Code2, ShieldCheck, Users, Compass, ArrowUpRight } from 'lucide-react';
 import {
   fetchWorkspaceProjects,
   fetchModels,
@@ -50,6 +50,8 @@ import {
   type StreamRunEventPayload,
 } from '../../services/api/chat';
 import { notify } from '../../shared/common/Toast';
+import { Page, Toolbar } from '../../components/ui/layout';
+import styles from './ChatMaster.module.css';
 
 function levenshtein(a: string, b: string): number {
   if (a === b) return 0;
@@ -66,7 +68,7 @@ function levenshtein(a: string, b: string): number {
   }
   return prev[b.length];
 }
-import { Button } from '../../components/ui';
+import { Alert, Button } from '../../components/ui';
 
 /**
  * Callback de identidade estável com semântica de "última versão": a função
@@ -141,9 +143,6 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
   const [isRailOpen, setIsRailOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 960 : true
   );
-  const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 960 : false
-  );
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
 
   // Studio Productivity & Organization State
@@ -173,9 +172,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
 
   useEffect(() => {
     const onResize = () => {
-      const narrow = window.innerWidth < 960;
-      setIsNarrowViewport(narrow);
-      if (narrow) {
+      if (window.innerWidth < 960) {
         setIsRailOpen(false);
       }
     };
@@ -912,29 +909,25 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     100,
     Math.round((estimatedContextTokens / contextWindowTokens) * 100)
   );
-  const contextUsageColor =
+  const contextLevel =
     contextUsagePercent >= 95
-      ? 'var(--danger-color)'
+      ? 'danger'
       : contextUsagePercent >= 80
-        ? 'var(--warning-color)'
+        ? 'warning'
         : contextUsagePercent >= 50
-          ? 'var(--accent-color)'
-          : 'var(--text-muted)';
+          ? 'accent'
+          : 'muted';
   const formattedContextTokens =
     estimatedContextTokens >= 1000
       ? `${(estimatedContextTokens / 1000).toFixed(1).replace('.', ',')}k`
       : String(estimatedContextTokens);
+  const contextPanelOpen = Boolean(
+    activeArtifact || workspaceOpen || sessionSettingsOpen || inspectedCitation
+  );
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        height: '100%',
-        width: '100%',
-        overflow: 'hidden',
-        backgroundColor: 'var(--bg-primary)',
-      }}
-    >
+    <Page width="fluid" className={styles.page}>
+      <div className={styles.layout}>
       {/* Sub-rail Esquerdo de Conversas, Pastas e Projetos */}
       <OpenBotConversationRail
         activeSessionId={sessionId}
@@ -951,21 +944,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
       />
 
       {/* Coluna Principal do Chat */}
-      <div
-        style={{
-          flex: activeArtifact || workspaceOpen || sessionSettingsOpen || inspectedCitation ? '1 1 55%' : '1 1 auto',
-          minWidth: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          height: '100%',
-          overflow: 'hidden',
-          transition: 'flex 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
-          borderRight:
-            activeArtifact || workspaceOpen || sessionSettingsOpen || inspectedCitation
-              ? '1px solid var(--border-color)'
-              : 'none',
-        }}
-      >
+      <div className={styles.chatColumn} data-context-open={contextPanelOpen || undefined}>
         {/* Header enxuto do Chat */}
         <OpenBotChatHeader
           tabs={tabs}
@@ -1037,54 +1016,43 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           workspaceStepCount={activeRunDetail?.steps?.length || 0}
           workspaceRunning={activeRunDetail?.run?.status === 'running' || loading}
           recoverableRunsCount={recoverableRunsCount}
-          compactHeader={Boolean(activeArtifact || workspaceOpen || isNarrowViewport)}
         />
 
         {/* Banner Pre-flight discreto exibido APENAS se nenhum provedor de IA estiver pronto */}
         {preflight && !preflight.ready && (
-          <div
-            role="status"
+          <Alert
+            tone="warning"
+            className={styles.preflight}
             data-testid="chat-preflight-banner"
-            style={{
-              margin: '10px 16px 0',
-              padding: '9px 14px',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--warning-soft)',
-              border: '1px solid rgba(245, 158, 11, 0.35)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '10px',
-              flexWrap: 'wrap',
-              fontSize: '0.8rem',
-              color: 'var(--text-primary)',
-            }}
+            title="Provedores de IA não configurados"
+            actions={
+              onNavigateTab ? (
+                <Toolbar
+                  label="Ações de diagnóstico de provedores"
+                  className={styles.preflightActions}
+                >
+                  <Button
+                    type="button"
+                    onClick={() => onNavigateTab('models')}
+                    variant="secondary"
+                    size="xs"
+                  >
+                    Diagnóstico de Provedores
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => onNavigateTab('settings')}
+                    variant="secondary"
+                    size="xs"
+                  >
+                    Configurações › Provedores
+                  </Button>
+                </Toolbar>
+              ) : undefined
+            }
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <AlertTriangle size={15} color="#f59e0b" />
-              <span>{preflight.guidance}</span>
-            </div>
-            {onNavigateTab && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <Button
-                  type="button"
-                  onClick={() => onNavigateTab('models')}
-                  variant="secondary"
-                  size="xs"
-                >
-                  Diagnóstico de Provedores
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => onNavigateTab('settings')}
-                  variant="secondary"
-                  size="xs"
-                >
-                  Configurações › Provedores
-                </Button>
-              </div>
-            )}
-          </div>
+            {preflight.guidance}
+          </Alert>
         )}
 
         {/* Modo Comparação Lado a Lado ou Chat Principal */}
@@ -1098,27 +1066,8 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             onClose={() => setCompareMode(false)}
           />
         ) : !hasUserMessages ? (
-          <div
-            style={{
-              flex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              padding: '24px 20px calc(28px + var(--calmon-dock-clearance, 0px))',
-              overflowY: 'auto',
-              animation: 'fadeIn 0.25s ease-out',
-            }}
-          >
-            <div
-              style={{
-                margin: 'auto 0',
-                width: '100%',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '22px',
-              }}
-            >
+          <div className={styles.hero}>
+            <div className={styles.heroInner}>
             <div
               role="button"
               tabIndex={activeAgent ? -1 : 0}
@@ -1129,38 +1078,22 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                   setGreetingIndex((prev) => (prev + 1) % GREETINGS.length);
                 }
               }}
-              style={{
-                cursor: activeAgent ? 'default' : 'pointer',
-                userSelect: 'none',
-                textAlign: 'center',
-                maxWidth: '640px',
-              }}
+              className={styles.greeting}
+              data-interactive={!activeAgent || undefined}
               title={activeAgent ? undefined : 'Clique para alternar saudação'}
             >
               {activeAgent && (
                 <div
-                  style={{
-                    fontSize: '0.76rem',
-                    fontWeight: 600,
-                    color: activeAgent.color || 'var(--accent-light)',
-                    marginBottom: '6px',
-                  }}
+                  className={styles.agentBadge}
+                  style={{ '--agent-color': activeAgent.color || 'var(--accent-light)' } as React.CSSProperties}
                 >
                   Especialista ativo · {activeAgent.categoryLabel}
                 </div>
               )}
-              <h1
-                style={{
-                  fontSize: 'clamp(1.65rem, 2.8vw, 2.15rem)',
-                  margin: 0,
-                  fontWeight: 700,
-                  letterSpacing: '-0.03em',
-                  color: 'var(--text-primary)',
-                }}
-              >
+              <h1 className={styles.heroTitle}>
                 {activeAgent ? `Conversando com ${activeAgent.name}` : GREETINGS[greetingIndex]}
               </h1>
-              <p style={{ margin: '8px 0 0', fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              <p className={styles.heroSubtitle}>
                 {activeAgent
                   ? activeAgent.mission
                   : 'Converse naturalmente, digite @ para chamar um especialista ou / para comandos rápidos.'}
@@ -1210,50 +1143,24 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             />
 
             {/* Sugestões clicáveis para descoberta imediata */}
-            <div className="calmon-starter-grid" aria-label="Sugestões para começar">
+            <div className={styles.starterGrid} aria-label="Sugestões para começar">
               {STARTER_CARDS.map((card) => {
                 const Icon = card.icon;
                 return (
                   <button
                     key={card.title}
                     type="button"
-                    className="calmon-choice-card"
+                    className={styles.starterCard}
                     onClick={() => handleFormSubmit(card.prompt, selectedModel)}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        width: '100%',
-                      }}
-                    >
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          fontWeight: 600,
-                          fontSize: '0.84rem',
-                          color: 'var(--text-primary)',
-                        }}
-                      >
-                        <Icon size={15} color="var(--accent-light)" />
+                    <div className={styles.starterTop}>
+                      <span className={styles.starterTitle}>
+                        <Icon size={15} color="var(--accent-light)" aria-hidden="true" />
                         {card.title}
                       </span>
-                      <ArrowUpRight size={14} color="var(--text-muted)" />
+                      <ArrowUpRight size={14} color="var(--text-muted)" aria-hidden="true" />
                     </div>
-                    <p
-                      style={{
-                        margin: '6px 0 0',
-                        fontSize: '0.78rem',
-                        color: 'var(--text-secondary)',
-                        lineHeight: 1.45,
-                      }}
-                    >
-                      {card.desc}
-                    </p>
+                    <p className={styles.starterDesc}>{card.desc}</p>
                   </button>
                 );
               })}
@@ -1267,17 +1174,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
               role="status"
               aria-live="polite"
               aria-atomic="true"
-              style={{
-                position: 'absolute',
-                width: '1px',
-                height: '1px',
-                padding: 0,
-                margin: '-1px',
-                overflow: 'hidden',
-                clip: 'rect(0, 0, 0, 0)',
-                whiteSpace: 'nowrap',
-                border: 0,
-              }}
+              className={styles.srOnly}
             >
               {loading
                 ? 'Processando resposta do assistente...'
@@ -1295,23 +1192,9 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
               onScroll={handleMessagesScroll}
               onWheel={pauseAutoScroll}
               onTouchMove={pauseAutoScroll}
-              style={{
-                flex: 1,
-                overflowY: 'auto',
-                overscrollBehavior: 'contain',
-                padding: '28px 24px',
-              }}
+              className={styles.messages}
             >
-              <div
-                style={{
-                  maxWidth: '760px',
-                  width: '100%',
-                  margin: '0 auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '22px',
-                }}
-              >
+              <div className={styles.messagesInner}>
                 {messages.map((m, idx) => (
                   <MessageBubble
                     key={`${m.id || m.timestamp}-${idx}`}
@@ -1327,9 +1210,9 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                   />
                 ))}
                 {chatGenUiDashboard && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div className={styles.genUiBlock}>
                     <ExcelGenUiCard dashboard={chatGenUiDashboard} />
-                    <div>
+                    <div className={styles.genUiActions}>
                       <Button
                         type="button"
                         variant="ghost"
@@ -1346,12 +1229,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             </div>
 
             {/* Cápsula de Entrada Fixada na Base */}
-            <div
-              style={{
-                padding: '8px 24px calc(16px + var(--calmon-dock-clearance, 0px))',
-                backgroundColor: 'var(--bg-primary)',
-              }}
-            >
+            <div className={styles.composerDock}>
               <ChatInput
                 input={input}
                 onInputChange={(val) => setInput(val)}
@@ -1394,31 +1272,30 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                 onExportChat={handleExportChat}
               />
               <div
-                className="calmon-context-usage"
+                className={styles.contextUsage}
                 role="status"
                 aria-live="off"
                 title={`~${estimatedContextTokens.toLocaleString('pt-BR')} de 128.000 tokens estimados na janela de contexto`}
               >
                 <span>Contexto</span>
-                <span className="calmon-tabular tabular-nums" style={{ opacity: 0.85 }}>
+                <span className={`${styles.contextValue} tabular-nums`}>
                   {formattedContextTokens} / 128k
                 </span>
-                <div className="calmon-context-usage__track" aria-hidden="true">
+                <div className={styles.contextTrack} aria-hidden="true">
                   <div
-                    className="calmon-context-usage__fill"
-                    style={{
-                      width: estimatedContextTokens > 0 ? `${Math.max(1.5, contextUsagePercent)}%` : '0%',
-                      backgroundColor: contextUsageColor,
-                    }}
+                    className={styles.contextFill}
+                    data-level={contextLevel}
+                    style={
+                      {
+                        '--context-usage':
+                          estimatedContextTokens > 0
+                            ? `${Math.max(1.5, contextUsagePercent)}%`
+                            : '0%',
+                      } as React.CSSProperties
+                    }
                   />
                 </div>
-                <span
-                  className="calmon-tabular tabular-nums"
-                  style={{
-                    color: contextUsagePercent >= 50 ? contextUsageColor : 'var(--text-muted)',
-                    fontWeight: contextUsagePercent >= 80 ? 600 : 500,
-                  }}
-                >
+                <span className={`${styles.contextPercent} tabular-nums`} data-level={contextLevel}>
                   {contextUsagePercent}%
                 </span>
               </div>
@@ -1467,6 +1344,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           onClose={() => setWorkspaceOpen(false)}
         />
       ) : null}
+      </div>
 
       {/* Modal para Anexar / Selecionar Projeto do Workspace no Chat */}
       <ChatProjectModal
@@ -1506,6 +1384,6 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           setInput((prev) => (prev.trim() ? `${prev}\n${rendered}` : rendered));
         }}
       />
-    </div>
+    </Page>
   );
 };
