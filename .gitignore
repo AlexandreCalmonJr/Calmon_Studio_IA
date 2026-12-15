@@ -7,18 +7,8 @@ dev-dist
 __pycache__/
 *.pyc
 .venv/
-.calmon-brain/*.db
-.calmon-brain/*.db-wal
-.calmon-brain/*.db-shm
-.calmon-brain/python-worker/
-.calmon-brain/backups
-.calmon-brain/Modelfile.calmon-ia
-.calmon-brain/workspaces/*/*.db
-.calmon-brain/workspaces/*/*.db-wal
-.calmon-brain/workspaces/*/*.db-shm
-# Segredos locais de segurança (nunca versionar)
-.calmon-brain/vault-pin.secret
-.calmon-brain/*.secret
+# Runtime local do cérebro (SQLite, workspaces e segredos) - nunca versionar
+.calmon-brain/
 # Diretório literal "~" criado por expansão incorreta de SQLITE_DATA_DIR
 /~
 test-results/
