@@ -16,6 +16,7 @@ import type { AgentRunStepModel, McpServerModel, RunArtifactModel } from '../bra
 import type { DurableRunEngine } from './durableRunEngine.ts';
 import type { PluggableSandboxRunner } from '../infra/sandboxRunner.ts';
 import type { McpRuntimeSupervisor } from '../infra/mcpSupervisor.ts';
+import { evaluateContainment } from './killSwitchGuard.ts';
 
 export type PlannedToolAction =
   | {
@@ -253,6 +254,13 @@ export async function executeAutonomousToolLoop(params: {
   };
 
   for (const action of planned) {
+    // Kill Switch Global / contenção: reavaliado a cada ação para conter também
+    // quando o switch é ativado no meio do loop autônomo.
+    const containment = evaluateContainment({ kind: action.kind });
+    if (!containment.allowed) {
+      summaryLines.push(containment.detail ?? 'Execução contida pelo Kill Switch Global.');
+      break;
+    }
     try {
       const veto = await params.hooks?.preToolUse?.(action);
       if (veto === false) {

@@ -3,7 +3,9 @@ import {
   serverState,
   requireAuth,
   broadcastRealtimeEvent,
+  detectInvokedAgent,
 } from '../state/serverState.ts';
+import { respondIfContained } from '../agents/killSwitchGuard.ts';
 import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { DurableRunEngine } from '../agents/durableRunEngine.ts';
@@ -82,6 +84,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
   // --- COMPARAÇÃO LADO A LADO DE 2 MODELOS ---
   router.post('/chat/compare', requireAuth, async (req: Request, res: Response) => {
     const ownerUserId = getRequestOwner(req);
+    if (respondIfContained(res, { kind: 'chat_inference' })) return;
     const gate = checkChatRateAndQuota(store, ownerUserId, 'Limite de requisições atingido. Aguarde alguns segundos.');
     if (!gate.allowed) {
       res.status(gate.status!).json(gate.body);
@@ -276,6 +279,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
   router.post('/chat', requireAuth, async (req: Request, res: Response) => {
     const user = getRequestUser(req);
     const ownerUserId = getRequestOwner(req);
+    if (respondIfContained(res, { kind: 'chat_inference' })) return;
     const gate = checkChatRateAndQuota(store, ownerUserId);
     if (!gate.allowed) {
       res.status(gate.status!).json(gate.body);
@@ -284,6 +288,20 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
 
     const input = parseBody(ChatCompletionSchema, req, res);
     if (!input) return;
+
+    const invokedAgent = detectInvokedAgent(input.prompt, input.session_id || '');
+    const invokedCore = store
+      .listAgentCores(ownerUserId)
+      .find((core) => core.agent_role === invokedAgent.role);
+    if (
+      respondIfContained(res, {
+        kind: 'chat_inference',
+        agentRole: invokedAgent.role,
+        agentStatus: invokedCore?.status,
+      })
+    ) {
+      return;
+    }
 
     try {
       const payload = await runChatCompletion({
@@ -315,6 +333,8 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
   router.post('/chat/stream', requireAuth, async (req: Request, res: Response) => {
     const user = getRequestUser(req);
     const ownerUserId = getRequestOwner(req);
+    // Contenção antes do SSE: com o kill switch ativo nenhum stream é aberto.
+    if (respondIfContained(res, { kind: 'chat_inference' })) return;
     const gate = checkChatRateAndQuota(store, ownerUserId);
     if (!gate.allowed) {
       res.status(gate.status!).json(gate.body);
@@ -384,6 +404,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
 
   router.post('/chat/runs/:runId/sandbox', requireAuth, async (req: Request, res: Response) => {
     const ownerUserId = getRequestOwner(req);
+    if (respondIfContained(res, { kind: 'sandbox' })) return;
     const input = parseBody(ChatRunSandboxSchema, req, res);
     if (!input) return;
     const result = await executeRunSandboxCommand({
@@ -403,6 +424,7 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
 
   router.post('/chat/runs/:runId/resume', requireAuth, async (req: Request, res: Response) => {
     const ownerUserId = getRequestOwner(req);
+    if (respondIfContained(res, { kind: 'agent_inference' })) return;
     const input = parseBody(ChatRunResumeSchema, req, res);
     if (!input) return;
     const detail = await resumeDurableRun({
@@ -461,6 +483,8 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
     res.json({ deleted: serverState.tasksList.length < before || dbDeleted });
   });
 
+  // Exceção documentada: limpeza de tarefas antigas continua permitida mesmo com
+  // o Kill Switch ativo (não inicia inferência nem executa ferramentas).
   router.post('/tasks/purge', requireAuth, (req: Request, res: Response) => {
     const input = parseBody(TasksPurgeSchema, req, res);
     if (!input) return;

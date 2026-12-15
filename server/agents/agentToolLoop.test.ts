@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { DurableRunEngine } from './durableRunEngine.ts';
 import { createHubInfraRegistry } from '../infra/infraRegistry.ts';
+import { serverState } from '../state/serverState.ts';
 import {
   computeRunObservabilityStats,
   executeAutonomousToolLoop,
@@ -180,5 +181,110 @@ test('executeAutonomousToolLoop executes real Sandbox + approved HTTP MCP JSON-R
   } finally {
     httpServer.close();
     fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('kill switch ativo contém Sandbox e MCP: nada executa, sem passos nem artefato', async () => {
+  const previous = serverState.killSwitchActive;
+  serverState.killSwitchActive = true;
+  try {
+    let sandboxCalls = 0;
+    let mcpCalls = 0;
+    const approvedMcp = {
+      id: 'mcp_weather',
+      name: 'Weather MCP',
+      transport: 'http' as const,
+      endpoint: 'https://mcp.example.com/rpc',
+      description: 'Clima',
+      is_approved: true,
+      tools: [{ name: 'weather.lookup', description: 'Clima' }],
+      created_at: new Date().toISOString(),
+    };
+    const result = await executeAutonomousToolLoop({
+      prompt: '/sandbox node -v\n/mcp weather.lookup {}',
+      runId: 'run_contained',
+      sessionId: 'sess_contained',
+      userId: 'admin',
+      startStepIndex: 0,
+      store: { listMcpServers: () => [approvedMcp] } as any,
+      durableRuns: {} as any,
+      sandboxRunner: {
+        execute: async () => {
+          sandboxCalls += 1;
+          throw new Error('Sandbox não deveria executar sob kill switch.');
+        },
+      } as any,
+      mcpSupervisor: {
+        invokeTool: async () => {
+          mcpCalls += 1;
+          throw new Error('MCP não deveria executar sob kill switch.');
+        },
+      } as any,
+    });
+
+    assert.equal(result.executedCount, 0);
+    assert.deepEqual(result.steps, []);
+    assert.equal(result.artifact, null);
+    assert.equal(result.evidencePromptBlock, '');
+    assert.equal(sandboxCalls, 0);
+    assert.equal(mcpCalls, 0);
+    assert.ok(result.summaryLines.some((line) => /Kill Switch Global ativo/.test(line)));
+  } finally {
+    serverState.killSwitchActive = previous;
+  }
+});
+
+test('kill switch ativado no meio do loop interrompe as ações seguintes', async () => {
+  const previous = serverState.killSwitchActive;
+  serverState.killSwitchActive = false;
+  try {
+    let sandboxCalls = 0;
+    const recordedSteps: string[] = [];
+    const result = await executeAutonomousToolLoop({
+      prompt: '/sandbox node -v\n/sandbox node -p "1"',
+      runId: 'run_mid_loop',
+      sessionId: 'sess_mid_loop',
+      userId: 'admin',
+      startStepIndex: 0,
+      store: { listMcpServers: () => [] } as any,
+      durableRuns: {
+        recordStep: (step: { title: string }) => {
+          recordedSteps.push(step.title);
+          return { ...step, id: `step_${recordedSteps.length}` };
+        },
+      } as any,
+      sandboxRunner: {
+        execute: async () => {
+          sandboxCalls += 1;
+          return {
+            allowed: true,
+            reason: '',
+            session: {
+              id: `sbx_${sandboxCalls}`,
+              driver: 'local',
+              status: 'completed',
+              exit_code: 0,
+              stdout_excerpt: 'v24',
+              stderr_excerpt: '',
+              duration_ms: 3,
+            },
+          };
+        },
+      } as any,
+      mcpSupervisor: {} as any,
+      hooks: {
+        preToolUse: () => {
+          // Ativa o switch enquanto o loop está em andamento.
+          serverState.killSwitchActive = true;
+        },
+      },
+    });
+
+    assert.equal(sandboxCalls, 1);
+    assert.equal(result.executedCount, 1);
+    assert.equal(recordedSteps.length, 1);
+    assert.ok(result.summaryLines.some((line) => /Kill Switch Global ativo/.test(line)));
+  } finally {
+    serverState.killSwitchActive = previous;
   }
 });

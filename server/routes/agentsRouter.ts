@@ -41,6 +41,7 @@ import {
   validateSkillPackage,
 } from '../agents/skillPackage.ts';
 import { capabilityManifest } from '../control-plane/capabilities.ts';
+import { containmentForAgent, respondIfContained } from '../agents/killSwitchGuard.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface AgentsRouterDeps {
@@ -64,6 +65,14 @@ type AgentPackageSection = 'soul' | 'memory' | 'skill' | 'references';
 export function createAgentsRouter(deps: AgentsRouterDeps): Router {
   const router = express.Router();
   const { store } = deps;
+
+  // Guard comum das rotas que executam inferência: Kill Switch Global,
+  // quarentena e pausa do agente. Nunca usado em leitura de status/config.
+  const guardAgentExecution = (req: Request, res: Response, agent: AgentServerRecord): boolean =>
+    respondIfContained(
+      res,
+      containmentForAgent(store, getOwnerUserId(req), agent.role, 'agent_inference')
+    );
 
   // Semeadura de pacotes (SOUL/MEMORY/SKILL/referências) com cache curto por dono.
   const packageSeedCache = new Map<string, number>();
@@ -1301,6 +1310,7 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
 
   router.post('/agents/:role/playground', requireAuth, async (req: Request, res: Response) => {
     const agent = serverState.agentsList.find((a) => a.role === req.params.role) || serverState.agentsList[0];
+    if (guardAgentExecution(req, res, agent)) return;
     const prompt = String(req.body?.prompt || '').trim();
     const projectId = req.body?.project_id ? String(req.body.project_id) : undefined;
     const sessionId = req.body?.session_id ? String(req.body.session_id) : undefined;
@@ -1354,6 +1364,7 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
 
   router.post('/agents/:role/task', requireAuth, async (req: Request, res: Response) => {
     const agent = serverState.agentsList.find((a) => a.role === req.params.role) || serverState.agentsList[0];
+    if (guardAgentExecution(req, res, agent)) return;
     const prompt = String(req.body?.prompt || '').trim();
     const sessionId = String(req.body?.session_id || `sess_${Date.now()}`);
     const projectId = req.body?.project_id ? String(req.body.project_id) : undefined;
@@ -1456,6 +1467,8 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       res.status(400).json({ detail: 'Informe um comando ou pergunta para o especialista.' });
       return;
     }
+    // Guard antes de abrir o SSE: contido = resposta JSON, sem stream e sem histórico.
+    if (guardAgentExecution(req, res, agent)) return;
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');

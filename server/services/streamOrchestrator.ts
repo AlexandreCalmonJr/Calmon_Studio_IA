@@ -46,6 +46,12 @@ import { buildProgressRecitation } from '../agents/contextBudget.ts';
 import { redactSecrets } from '../security/redaction.ts';
 import { executeAutonomousToolLoop } from '../agents/agentToolLoop.ts';
 import {
+  ContainmentError,
+  assertContainment,
+  containmentForAgent,
+  respondIfContained,
+} from '../agents/killSwitchGuard.ts';
+import {
   estimateInferenceTelemetry,
   validateMultimodalAttachments,
   type ProjectCitation,
@@ -103,6 +109,16 @@ export async function runChatStream(params: {
     validatedAttachments,
   } = input;
 
+  const activeAgent = detectInvokedAgent(prompt, sessionId);
+  const sessionAgent = resolveSessionAgent(sessionId, serverState.agentsList);
+  // Contenção antes de qualquer leitura de provedor, stream, run ou histórico:
+  // o Kill Switch Global e a quarentena/pausa do agente contêm a inferência.
+  if (respondIfContained(res, { kind: 'chat_inference' })) return;
+  const preflightRole = (sessionAgent || activeAgent).role;
+  if (respondIfContained(res, containmentForAgent(store, ownerUserId, preflightRole, 'chat_inference'))) {
+    return;
+  }
+
   const profile = user ? userProfiles.get(user.username) : undefined;
   const geminiReady = isGeminiApiConfigured() && serverState.providerConnectivity.gemini_connected !== false;
   const defaultExternalCred = resolveExternalCredentialForRequest(req, store, ownerUserId);
@@ -112,15 +128,8 @@ export async function runChatStream(params: {
       ? defaultExternalCred.model
       : undefined;
   const assistantName = input.assistantName || profile?.assistantName || 'Calmon IA';
-  const activeAgent = detectInvokedAgent(prompt, sessionId);
   const activeHw = getActiveHardwareProfile();
   const taskId = `tsk_${Date.now()}`;
-
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders?.();
 
   const streamAbort = new AbortController();
   res.on('close', () => {
@@ -135,7 +144,6 @@ export async function runChatStream(params: {
 
   // Em sessão dedicada o dono do turno é o especialista da sessão, mesmo que o
   // texto cite outro agente. Sem isso, um nome citado demovia o dono.
-  const sessionAgent = resolveSessionAgent(sessionId, serverState.agentsList);
   const orchestrationPlan = planMultiAgentExecution(prompt, serverState.agentsList, assistantName, {
     activeAgent: sessionAgent,
     maestroOwnedIntent: isMaestroOwnedIntent(prompt),
@@ -258,6 +266,18 @@ export async function runChatStream(params: {
     geminiReady,
   });
 
+  // Defesa em profundidade: o agente primário resolvido pelo plano também pode
+  // estar pausado/em quarentena (ex.: sessão dedicada a outro especialista).
+  if (
+    respondIfContained(res, {
+      kind: 'chat_inference',
+      agentRole: primaryAgent.role,
+      agentStatus: primaryCore.status,
+    })
+  ) {
+    return;
+  }
+
   orchestrationPlan.invoked_agents.forEach((ag) => {
     broadcastRealtimeEvent('office_agent_event', {
       agent_role: ag.role,
@@ -283,6 +303,12 @@ export async function runChatStream(params: {
       updated_at: nowIso(),
     });
   });
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
 
   const runStartedAt = Date.now();
   const durableRun = durableRuns.startRun({
@@ -437,6 +463,9 @@ export async function runChatStream(params: {
           orchestrationPlan.steps.map((s) => `- ${s}`).join('\n'),
       );
 
+      const orchestrationKind = orchestrationPlan.mode === 'roundtable' ? 'roundtable' : 'handoff';
+      assertContainment({ kind: orchestrationKind });
+
       for (const spec of secondarySpecs) {
         if (streamAbort.signal.aborted) break;
         if (!iterationBudget.enterDelegation()) {
@@ -462,6 +491,18 @@ export async function runChatStream(params: {
           mission: specialist.mission,
           preferred_model: specialist.preferred_model,
         });
+        try {
+          // Reavalia a cada participante: kill switch ativado no meio da mesa
+          // interrompe os próximos handoffs, e agente pausado/quarentenado não roda.
+          assertContainment({
+            kind: orchestrationKind,
+            agentRole: specialist.role,
+            agentStatus: specCore.status,
+          });
+        } catch (containmentErr) {
+          iterationBudget.exitDelegation();
+          throw containmentErr;
+        }
         const specCtx = buildAgentRuntimeContext({
           agent: specialist,
           agentCore: specCore,
@@ -596,6 +637,14 @@ export async function runChatStream(params: {
       Math.ceil((prompt.length + finalRuntimeCtx.systemInstruction.length + historyChars) / 4),
     );
     flushBudgetWarningsToClient();
+
+    // Última barreira antes de chamar o provedor: o switch pode ter sido
+    // ativado durante o Sandbox/MCP ou os handoffs acima.
+    assertContainment({
+      kind: 'chat_inference',
+      agentRole: primaryAgent.role,
+      agentStatus: primaryCore.status,
+    });
 
     const streamTargetModel = finalRuntimeCtx.resolvedModel.requestedModel;
     const streamExternalCred = resolveExternalCredentialForRequest(req, store, ownerUserId, streamTargetModel);
@@ -1030,6 +1079,17 @@ export async function runChatStream(params: {
     });
     res.end();
   } catch (err: unknown) {
+    if (err instanceof ContainmentError) {
+      // Contenção no meio do run: encerra sem sintetizar nem gravar novo turno.
+      try {
+        durableRuns.failRun(durableRun.id, err.message);
+      } catch {
+        // run pode já ter sido finalizado
+      }
+      sendEvent({ type: 'error', run_id: durableRun.id, code: err.code, error: err.message });
+      res.end();
+      return;
+    }
     if (streamAbort.signal.aborted) {
       try {
         durableRuns.failRun(durableRun.id, 'Cancelado pelo cliente.');
