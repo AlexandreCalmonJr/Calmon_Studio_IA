@@ -11,12 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createDefaultBrainProfiles } from '../../src/services/brain/brainArchitectureEngine.ts';
-import {
-  BRAIN_SCHEMA_VERSION,
-  SCHEMA_MIGRATIONS,
-  SCHEMA_USER_VERSION,
-  SQLITE_SCHEMA_DDL,
-} from './models.ts';
+import { BRAIN_SCHEMA_VERSION, BRAIN_SQLITE_PRAGMAS } from './models.ts';
+import { runBrainMigrations } from './migrations/index.ts';
 import { nowIso } from './repos/repoUtils.ts';
 import type { CachedStatement } from './repos/statementCache.ts';
 import type { LocalSqliteStoreOptions } from './sqliteBrainStore.ts';
@@ -55,64 +51,6 @@ export function isSqliteCorruptionError(err: unknown): boolean {
   );
 }
 
-export function applyVersionedMigrations(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS schema_migrations (
-      version INTEGER PRIMARY KEY,
-      name TEXT NOT NULL,
-      applied_at TEXT NOT NULL
-    );
-  `);
-
-  const applied = new Set<number>(
-    (db.prepare('SELECT version FROM schema_migrations').all() as Array<{ version: number }>).map(
-      (r) => Number(r.version)
-    )
-  );
-
-  const migrations: Array<{ version: number; name: string; run: () => void }> = [
-    {
-      version: 1,
-      name: '001_composite_indices',
-      run: () => {
-        for (const stmt of [
-          'CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created ON chat_messages(session_id, created_at);',
-          'CREATE INDEX IF NOT EXISTS idx_memories_layer_created ON memories(layer, created_at);',
-          'CREATE INDEX IF NOT EXISTS idx_durable_runs_owner_created ON agent_runs(owner_user_id, created_at);',
-        ]) {
-          try {
-            db.exec(stmt);
-          } catch {
-            // Ignora se tabela opcional ainda não existir
-          }
-        }
-      },
-    },
-    {
-      version: 2,
-      name: '002_retention_cleanup_90d',
-      run: () => {
-        // expires_at é INTEGER (ms) em auth_sessions; usar o mesmo tipo na comparação.
-        const cutoffMs = Date.now() - 90 * 24 * 60 * 60 * 1000;
-        try {
-          db.prepare('DELETE FROM auth_sessions WHERE expires_at IS NOT NULL AND expires_at < ?').run(cutoffMs);
-        } catch {
-          // Ignora se coluna não existir
-        }
-      },
-    },
-  ];
-
-  const insertMig = db.prepare(
-    'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
-  );
-  for (const mig of migrations) {
-    if (applied.has(mig.version)) continue;
-    mig.run();
-    insertMig.run(mig.version, mig.name, nowIso());
-  }
-}
-
 export function quarantineFiles(backupsDir: string, paths: string[], label: string): void {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   for (const filePath of paths) {
@@ -142,8 +80,10 @@ export function openAndInitializeDatabase(deps: OpenDatabaseDeps): DatabaseSync 
           errcode: 11,
         });
       }
-      db.exec(SQLITE_SCHEMA_DDL);
-      applyVersionedMigrations(db);
+      db.exec(BRAIN_SQLITE_PRAGMAS);
+      // Sistema único de migrações: baseline por inspeção para bancos
+      // existentes, cadeia completa para bancos novos, com backup verificado.
+      runBrainMigrations({ db, backupsDir });
       return db;
     } catch (err) {
       try {
@@ -187,172 +127,34 @@ export function openAndInitializeDatabase(deps: OpenDatabaseDeps): DatabaseSync 
 }
 
 /**
- * Sistema de migrations versionadas via PRAGMA user_version.
- * Aplica automaticamente todas as migrations pendentes em ordem sequencial,
- * com backup automático antes da primeira migration em produção.
+ * Compatibilidade: o store ainda chama esta função depois de abrir o banco.
+ * Agora ela delega ao sistema único (`server/brain/migrations/`), que é
+ * idempotente — numa segunda chamada não há nada pendente e nada muda.
+ *
+ * @deprecated Usar `runBrainMigrations` de `server/brain/migrations/`.
  */
 export function runSchemaMigrations(deps: MigrationDeps): void {
-  const { db, backupsDir, stmt } = deps;
-  const currentVersion = (stmt('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (currentVersion >= SCHEMA_USER_VERSION) return;
-
-  // Backup online consistente (VACUUM INTO) antes de qualquer alteração de schema em banco existente
-  if (currentVersion > 0) {
-    try {
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const backupPath = path.join(backupsDir, `pre-migration-v${currentVersion}-to-v${SCHEMA_USER_VERSION}-${stamp}.db`);
-      const escapedBackupPath = backupPath.replace(/'/g, "''");
-      db.exec('PRAGMA wal_checkpoint(PASSIVE);');
-      db.exec(`VACUUM INTO '${escapedBackupPath}'`);
-    } catch {
-      // Não bloqueia a migration se o backup falhar (ex: disco cheio temporário)
-    }
-  }
-
-  for (const migration of SCHEMA_MIGRATIONS) {
-    if (migration.version <= currentVersion) continue;
-    if (!migration.sql.trim()) {
-      // Migration sem SQL (ex: v1 que apenas marca a versão inicial)
-      db.exec(`PRAGMA user_version = ${migration.version}`);
-      continue;
-    }
-    try {
-      db.exec('BEGIN IMMEDIATE');
-      db.exec(migration.sql);
-      db.exec(`PRAGMA user_version = ${migration.version}`);
-      db.exec('COMMIT');
-    } catch (err) {
-      try { db.exec('ROLLBACK'); } catch { /* já revertido */ }
-      throw new Error(`Migration v${migration.version} (${migration.description}) falhou: ${String(err)}`);
-    }
-  }
-
-}
-
-/** Garante colunas aditivas em provider_vault_keys para bancos existentes. */
-export function ensureProviderVaultColumns(deps: ColumnDeps): void {
-  const { db, stmt } = deps;
-  try {
-    const cols = stmt('PRAGMA table_info(provider_vault_keys)').all() as Array<{ name: string }>;
-    const colNames = new Set(cols.map((c) => c.name));
-    if (!colNames.has('detected_models_json')) {
-      db.exec(`ALTER TABLE provider_vault_keys ADD COLUMN detected_models_json TEXT NOT NULL DEFAULT '[]'`);
-    }
-    if (!colNames.has('enabled_models_json')) {
-      db.exec(`ALTER TABLE provider_vault_keys ADD COLUMN enabled_models_json TEXT NOT NULL DEFAULT '[]'`);
-    }
-  } catch {
-    // Não bloqueia se a tabela ainda não existir
-  }
-}
-
-/** Garante colunas aditivas em chat_sessions e chat_messages para bancos existentes (Fases 1–4). */
-export function ensureChatStudioColumns(deps: ColumnDeps): void {
-  const { db, stmt } = deps;
-  try {
-    const sessCols = new Set(
-      (stmt('PRAGMA table_info(chat_sessions)').all() as Array<{ name: string }>).map((c) => c.name)
-    );
-    if (!sessCols.has('pinned')) {
-      db.exec(`ALTER TABLE chat_sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!sessCols.has('folder_id')) {
-      db.exec(`ALTER TABLE chat_sessions ADD COLUMN folder_id TEXT`);
-    }
-    if (!sessCols.has('project_id')) {
-      db.exec(`ALTER TABLE chat_sessions ADD COLUMN project_id TEXT`);
-    }
-    if (!sessCols.has('settings_json')) {
-      db.exec(`ALTER TABLE chat_sessions ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'`);
-    }
-
-    const msgCols = new Set(
-      (stmt('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>).map((c) => c.name)
-    );
-    if (!msgCols.has('parent_message_id')) {
-      db.exec(`ALTER TABLE chat_messages ADD COLUMN parent_message_id TEXT`);
-    }
-    if (!msgCols.has('branch_index')) {
-      db.exec(`ALTER TABLE chat_messages ADD COLUMN branch_index INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!msgCols.has('is_active_branch')) {
-      db.exec(`ALTER TABLE chat_messages ADD COLUMN is_active_branch INTEGER NOT NULL DEFAULT 1`);
-    }
-    if (!msgCols.has('attachments_json')) {
-      db.exec(`ALTER TABLE chat_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'`);
-    }
-    if (!msgCols.has('telemetry_json')) {
-      db.exec(`ALTER TABLE chat_messages ADD COLUMN telemetry_json TEXT`);
-    }
-    if (!msgCols.has('citations_json')) {
-      db.exec(`ALTER TABLE chat_messages ADD COLUMN citations_json TEXT NOT NULL DEFAULT '[]'`);
-    }
-  } catch {
-    // Não bloqueia se a tabela ainda não existir
-  }
+  runBrainMigrations({ db: deps.db, backupsDir: deps.backupsDir });
 }
 
 /**
- * Garante colunas aditivas para pacotes de agente (`SOUL`/`MEMORY`/`SKILL` + referências).
+ * Compatibilidade: as colunas aditivas agora são as migrações v8–v10.
+ * Mantida a assinatura porque o store existente ainda chama estas funções.
  *
- * A tabela `agent_references` é criada pelo `SQLITE_SCHEMA_DDL` (CREATE TABLE IF NOT EXISTS)
- * em toda abertura; aqui só evoluímos colunas de tabelas que já existiam.
+ * @deprecated Usar `runBrainMigrations` de `server/brain/migrations/`.
  */
-export function ensureAgentPackageColumns(deps: ColumnDeps): void {
-  const { db, stmt } = deps;
-  try {
-    const coreCols = new Set(
-      (stmt('PRAGMA table_info(agent_cores)').all() as Array<{ name: string }>).map((c) => c.name)
-    );
-    const coreAdds: Array<[string, string]> = [
-      ['skill_markdown', "TEXT NOT NULL DEFAULT ''"],
-      ['blueprint_id', 'TEXT'],
-      ['blueprint_version', 'INTEGER NOT NULL DEFAULT 0'],
-      ['package_hash', 'TEXT'],
-      ['customized_at', 'TEXT'],
-    ];
-    for (const [name, type] of coreAdds) {
-      if (!coreCols.has(name)) {
-        db.exec(`ALTER TABLE agent_cores ADD COLUMN ${name} ${type}`);
-      }
-    }
-  } catch {
-    // Não bloqueia se a tabela ainda não existir
-  }
+export function ensureProviderVaultColumns(_deps: ColumnDeps): void {
+  // No-op: migração 008_provider_vault_columns.
+}
 
-  try {
-    const referenceCols = new Set(
-      (stmt('PRAGMA table_info(agent_references)').all() as Array<{ name: string }>).map((c) => c.name)
-    );
-    if (!referenceCols.has('origin')) {
-      // 'blueprint' = veio do blueprint; 'user' = editado/criado pelo usuário.
-      db.exec(`ALTER TABLE agent_references ADD COLUMN origin TEXT NOT NULL DEFAULT 'blueprint'`);
-    }
-  } catch {
-    // Não bloqueia se a tabela ainda não existir
-  }
+/** @deprecated Usar `runBrainMigrations` de `server/brain/migrations/`. */
+export function ensureChatStudioColumns(_deps: ColumnDeps): void {
+  // No-op: migração 009_chat_studio_columns.
+}
 
-  try {
-    const skillCols = new Set(
-      (stmt('PRAGMA table_info(skills)').all() as Array<{ name: string }>).map((c) => c.name)
-    );
-    const skillAdds: Array<[string, string]> = [
-      ['slug', 'TEXT'],
-      ['version', "TEXT NOT NULL DEFAULT '1.0.0'"],
-      ['when_to_use', "TEXT NOT NULL DEFAULT ''"],
-      ['keywords_json', "TEXT NOT NULL DEFAULT '[]'"],
-      ['body_markdown', "TEXT NOT NULL DEFAULT ''"],
-      ['content_hash', 'TEXT'],
-      ['blueprint_version', 'INTEGER NOT NULL DEFAULT 0'],
-    ];
-    for (const [name, type] of skillAdds) {
-      if (!skillCols.has(name)) {
-        db.exec(`ALTER TABLE skills ADD COLUMN ${name} ${type}`);
-      }
-    }
-  } catch {
-    // Não bloqueia se a tabela ainda não existir
-  }
+/** @deprecated Usar `runBrainMigrations` de `server/brain/migrations/`. */
+export function ensureAgentPackageColumns(_deps: ColumnDeps): void {
+  // No-op: migração 010_agent_package_columns.
 }
 
 export function ensureInitialRecords(deps: InitialRecordsDeps): void {  const { stmt, options } = deps;

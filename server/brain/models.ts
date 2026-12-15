@@ -696,7 +696,12 @@ CREATE INDEX IF NOT EXISTS idx_memory_entries_scope ON memory_entries(workspace_
 CREATE INDEX IF NOT EXISTS idx_memory_chunks_source ON memory_chunks(workspace_slug, source_type, source_ref);
 `;
 
-export const SQLITE_SCHEMA_DDL = `
+/**
+ * PRAGMAs de conexão do banco principal, aplicados a cada abertura.
+ * Separados do DDL para que a migração inicial não tente mudar `journal_mode`
+ * dentro de uma transação (SQLite recusa).
+ */
+export const BRAIN_SQLITE_PRAGMAS = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 PRAGMA synchronous = NORMAL;
@@ -706,12 +711,21 @@ PRAGMA temp_store = MEMORY;
 PRAGMA mmap_size = 268435456;
 PRAGMA journal_size_limit = 67108864;
 PRAGMA wal_autocheckpoint = 1000;
+`;
 
+/**
+ * DDL congelado do schema inicial (migração v1 da cadeia única).
+ *
+ * NÃO EDITAR: a cadeia é imutável e cada migração é verificada por checksum.
+ * Qualquer mudança de schema deve ser uma nova migração em
+ * `server/brain/migrations/registry.ts`.
+ */
+export const SQLITE_SCHEMA_TABLES_DDL = `
 CREATE TABLE IF NOT EXISTS brain_identity (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   mode TEXT NOT NULL DEFAULT 'local_sqlite',
-  schema_version TEXT NOT NULL DEFAULT '${BRAIN_SCHEMA_VERSION}',
+  schema_version TEXT NOT NULL DEFAULT '2.3.0',
   database_engine TEXT NOT NULL DEFAULT 'SQLite WAL + FTS5 + Vetores',
   assistant_name TEXT NOT NULL DEFAULT 'calmon',
   mdns_service TEXT NOT NULL DEFAULT '_calmon-brain._tcp.local',
@@ -1074,6 +1088,13 @@ CREATE INDEX IF NOT EXISTS idx_agent_history_role_session ON agent_conversation_
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated ON chat_sessions(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_knowledge_docs_category ON knowledge_documents(category, indexed_at DESC);
 `;
+
+/**
+ * DDL completo (PRAGMAs + schema) mantido para compatibilidade com scripts de
+ * contrato/benchmark que criam bancos temporários. O runtime usa
+ * `BRAIN_SQLITE_PRAGMAS` + a cadeia versionada de migrações.
+ */
+export const SQLITE_SCHEMA_DDL = `${BRAIN_SQLITE_PRAGMAS}${SQLITE_SCHEMA_TABLES_DDL}`;
 
 export const CORE_SQLITE_TABLES = [
   'brain_identity',

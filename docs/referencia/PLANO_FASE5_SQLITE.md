@@ -641,3 +641,81 @@ escrita no banco.
 - Troca do escritor em runtime não foi feita; o Node continua o único
   escritor e a quarentena em produção segue no Node.
 
+---
+
+## Progresso G8 (consolidação das fontes de schema) (2026-12-15)
+
+**Objetivo da porta:** uma única cadeia de migrações versionada, segura para
+bancos existentes e sem perda de dados. O desenho completo está em
+`server/brain/migrations/` (`types.ts`, `inspect.ts`, `registry.ts`, `runner.ts`).
+
+### Inventário das 4 fontes (antes)
+
+| Fonte | Onde | Estado |
+|---|---|---|
+| DDL idempotente | `SQLITE_SCHEMA_DDL` (`models.ts`) | executado em toda abertura; 26 tabelas + FTS + 3 triggers + 16 índices |
+| `schema_migrations` | `sqliteBrainSchema.ts` | v1 (3 índices compostos) e v2 (retenção 90d) |
+| `PRAGMA user_version` | `SCHEMA_MIGRATIONS` v1–v5 (`models.ts`) | v2 auth, v3 execução durável, v4 estúdio/prompts, v5 vetores/cotas |
+| ALTERs ad-hoc | `sqliteBrainSchema.ts` | até 25 colunas em 4 tabelas, em `try/catch` que engole erro |
+
+### Estado real de um banco existente (cópia de `.jarvis-brain/brain.db` em `%TEMP%`, nunca o original)
+
+- `user_version = 5`; `schema_migrations` = v1, v2; `quick_check = ok`; WAL.
+- 62 tabelas de usuário, 39 índices, 3 triggers, 1 FTS5 (`chat_messages_fts`).
+- Além das tabelas do DDL/migrações, o banco real tem tabelas de outros
+  módulos (`assistant_*`, `offline_*`) que a cadeia não gerencia nem altera.
+- `skills` sem as 7 colunas aditivas, `agent_cores` sem as 5 colunas de pacote,
+  `agent_references` ausente — exatamente o que os ALTERs criavam a cada boot.
+
+### Sistema único (depois)
+
+- Ledger `calmon_schema_migrations` (`version`, `name`, `checksum` SHA-256,
+  `mode` = `applied` | `baseline`, `applied_at`); a cadeia tem 10 migrações
+  imutáveis e congeladas (`001_initial_schema` … `010_agent_package_columns`).
+- Banco novo: aplica 1→10 em transações `BEGIN IMMEDIATE … COMMIT`.
+- Banco existente (adoção, ledger vazio): inspeção do schema real com
+  `sqlite_master`/`PRAGMA table_info`/`index_list`; o que já existe vira
+  `baseline` (sem reexecutar DDL destrutivo) e só o que falta é aplicado.
+- Backup obrigatório antes de qualquer escrita em banco existente:
+  `VACUUM INTO` em `backups/pre-migration-v<de>-to-v<para>-<stamp>.db` +
+  `quick_check` do arquivo gerado; falha de backup aborta a migração.
+- Checksum divergente ou versão desconhecida no ledger → erro tipado e claro
+  (`MigrationChecksumError`/`MigrationLedgerError`), sem panic e sem escrita.
+
+### Validação
+
+- Cópia do banco real: `baseline` [2–9], aplicadas [1, 10], backup verificado,
+  `quick_check = ok`; comparação de contagem em todas as 62 tabelas antigas:
+  **zero diferenças**; segunda execução = no-op. Tabelas novas: apenas
+  `calmon_schema_migrations` e `agent_references`.
+- `npx tsx --test server/brain/*.test.ts`: 55 testes verdes (10 novos em
+  `sqliteBrainMigrations.test.ts`: banco novo, legado parcial, idempotência,
+  checksum divergente, sentinelas preservadas, `user_version`/`schema_migrations`
+  antigos reconhecidos, rollback no meio da migração, falha de backup, versão
+  futura e imutabilidade do registro).
+- `npm.cmd run typecheck`: verde.
+
+### Removido × compatibilizado
+
+- Removido: `applyVersionedMigrations` (execução da tabela legada) e os corpos
+  dos ALTERs ad-hoc.
+- Compatibilizado (não pode ser removido nesta fatia): `runSchemaMigrations` e
+  `ensure*Columns` continuam exportados como shims no-op porque
+  `sqliteBrainStore.ts` ainda os chama; `SQLITE_SCHEMA_DDL`, `SCHEMA_MIGRATIONS`
+  e `SCHEMA_USER_VERSION` continuam em `models.ts` (scripts de contrato/bench
+  importam o DDL). `user_version` e `schema_migrations` legados ficam
+  intocados como registro histórico e são apenas reconhecidos no baseline.
+
+### Riscos e pendências
+
+- `SQLITE_SCHEMA_TABLES_DDL` agora é congelado: qualquer mudança de schema
+  deve ser uma nova migração (editar o DDL muda o checksum e bloqueia abertura).
+- Migração v1 executa o DDL completo em bancos legados na primeira adoção; é
+  idempotente e não destrutiva, mas custa uma varredura de schema.
+- Retenção v7 usa o relógio na primeira execução (igual ao v2 antigo) e não é
+  reexecutada quando o `schema_migrations` legado já tinha v2.
+- Tabelas de outros módulos (`assistant_*`, `offline_*`) seguem fora da cadeia.
+- Porta G8 do piloto `skills` (72 h sem incidente / rollback) continua aberta;
+  esta entrega cobre apenas o pré-requisito de schema consolidado.
+
+
