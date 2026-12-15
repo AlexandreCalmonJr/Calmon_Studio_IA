@@ -17,6 +17,7 @@ writer = []
 rusqlite = { version = "0.32", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 sqlx.workspace = true
 thiserror.workspace = true
 
@@ -60,6 +61,12 @@ required-features = ["test-writable"]
 # CÓPIAS do banco com a feature de escrita de teste, nunca no runtime.
 [[example]]
 name = "packs-equivalence"
+required-features = ["test-writable"]
+
+# Equivalência Node × Rust do domínio maestro (Fase 4/5, Lote I): roda em
+# CÓPIAS do banco com a feature de escrita de teste, nunca no runtime.
+[[example]]
+name = "maestro-equivalence"
 required-features = ["test-writable"]
 
 # Segundo escritor de teste (porta G9): adquire o lease e o mantém por N ms

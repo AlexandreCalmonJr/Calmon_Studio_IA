@@ -1258,5 +1258,98 @@ operação).
   ainda não persistida não é vista.
 - G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
 
+## Progresso G9 do domínio `maestro` (2026-12-15, Lote I)
+
+**Veredito:** PASS. `CALMON_RUST_WRITES=maestro` liga as 3 escritas do Cérebro
+Offline no Axum; as 4 leituras (playbooks, dashboard, cache query e fila) são
+migradas por padrão.
+
+### Fronteira declarada
+
+4 rotas seguem no Express: `POST /maestro/route` (motor de roteamento do
+Maestro + escrita na cache + conectores externos) e os 3 conectores
+`GET /domains/economy/selic`, `/domains/science/search` e
+`/domains/health/product/:barcode` (BCB, OpenAlex e Open Food Facts: rede de
+terceiros, sem contrato reproduzível offline; o Node já é dono dos conectores).
+Isso não é estado em memória: é a camada de integração/IA do Maestro.
+
+### Operações migradas (`calmon-storage/src/maestro.rs`)
+
+| Rota | Operação Rust |
+|---|---|
+| `GET /maestro/playbooks` | `maestro_playbooks()` (JSON gerado do TS) |
+| `POST /maestro/excel-dashboard` | `build_excel_gen_ui_dashboard` |
+| `POST /offline-brain/query` | `MaestroRepository::query_semantic_cache` |
+| `GET /offline-brain/queue` | `MaestroRepository::list_pending_sync` |
+| `POST /offline-brain/cache` | `MaestroRepository::store_semantic_cache` |
+| `POST /offline-brain/queue` | `MaestroRepository::enqueue_offline_action` |
+| `POST /offline-brain/sync` | `MaestroRepository::mark_synced` |
+
+O casamento da cache é o porte fiel de `querySemanticCache`: normalização
+lowercase → sem marcas → espaços colapsados, stopwords, trigramas, cosseno,
+sobreposição de tokens, limiar 0.42 e `toFixed(4)`. A soma do cosseno percorre
+os trigramas na ordem de inserção do `Map` do JS para o f64 bater bit a bit.
+`js_to_fixed` reproduz o arredondamento do `Number.prototype.toFixed` (empate
+para o maior inteiro). Ids: `sc_<sha256(user:question)[..16]>` determinístico e
+`oq_<hex>-<hex>` aleatório via `randomblob` do próprio SQLite.
+
+### Equivalência (`scripts/contract/sqlite-maestro-equivalence.mjs`, npm `contract:sqlite:maestro`)
+
+Banco temporário com o schema real + `OfflineBrainEngine` (cria as tabelas),
+cópia para o lado Rust, mesmas operações nas duas implementações e comparação
+de resultados + dump de `offline_semantic_cache` e `offline_sync_queue`
+(+ `quick_check`). Normalização: timestamps ISO e ids `oq_` aleatórios;
+`sc_`/`payload_sha256` exatos. 4 cenários / 27 operações: cache exata,
+aproximada, upsert e miss; fila (enqueue, limites 0/999/negativos, sync);
+limiares; playbooks e dashboards (inclusive valores negativos e
+`toFixed(2)`). PASS.
+
+### Contrato (`scripts/contract/axum-maestro.mjs`, npm `contract:axum:maestro`)
+
+Express sem proxy × com proxy × Axum, 11 rotas: 401 nas 11 (off/on
+idênticos; Axum 401 nas 4 migradas e 404/405 nas adiadas); 403 cookie-only sem
+CSRF nos POST migrados; 400 de cache vazia, prompt vazio, ciência sem `q` e
+código de barras inválido; sucesso das 4 migradas idêntico nos 3 backends com
+cache/fila semeadas pelo Express; as 7 adiadas seguem no Express (incluindo os 3
+conectores externos) com Axum 404/405. Nenhum aviso de fallback. Normalização:
+timestamps, ids da fila e, nos conectores externos, só status/fonte/formas.
+PASS.
+
+### Contrato de escrita (`scripts/contract/rust-writes-maestro.mjs`, npm `contract:rust-writes:maestro`)
+
+Express + Axum reais: cache e fila escritas pelo Axum confirmadas pelas
+leituras do proxy; `POST /maestro/route` continua no Express; segunda
+instância recusada (503 `writer_busy`); Axum morto → 503
+`writer_unavailable` sem fallback e sem gravação; flag desligada → Node
+escreve e o Axum responde 404/405/404 nas escritas (leitura 200);
+`quick_check` final ok. PASS.
+
+### Resultados
+
+- `cargo test --workspace`: verde (259: 136 da API + 21 de contratos + 102 de
+  storage; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:maestro`, `contract:sqlite:maestro` e
+  `contract:rust-writes:maestro`: PASS.
+- Com a flag desligada: `contract:axum:packs` e `contract:axum:skills` PASS.
+
+### Rollback
+
+Remover `maestro` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar
+Express e Axum. O Node volta a atender as 3 escritas e o Axum deixa de
+registrá-las. Nada precisa de reconciliação (mesmo schema, mesmas tabelas,
+lease liberado por operação).
+
+### Riscos e pendências
+
+- Com a flag ligada, `POST /maestro/route` (Express) ainda pode escrever em
+  `offline_semantic_cache` fora do lease; WAL + `busy_timeout` serializam as
+  escritas e não há corrupção, mas a posse exclusiva do domínio só fecha
+  quando a rota 2 migrar.
+- `payload_json` usa a serialização do `serde_json`: números não inteiros
+  podem divergir do `JSON.stringify` do JS (ex.: `1.0` vira `1` no Node);
+  documentado e coberto por payloads com strings/inteiros.
+- G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
+
 
 

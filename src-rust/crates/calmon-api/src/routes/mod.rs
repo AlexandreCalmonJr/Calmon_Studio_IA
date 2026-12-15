@@ -1,5 +1,6 @@
 pub mod intelligence;
 pub mod knowledge;
+pub mod maestro;
 pub mod media;
 pub mod notebooks;
 pub mod packs;

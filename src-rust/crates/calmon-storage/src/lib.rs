@@ -12,6 +12,7 @@
 
 mod error;
 mod knowledge;
+mod maestro;
 mod notebooks;
 mod packs;
 mod path;
@@ -61,6 +62,12 @@ pub use knowledge::{
     MemoryOwner, MemorySearchOptions, BRAIN_MEMORIES_NAMESPACE, EMBEDDING_DIMS,
     KNOWLEDGE_DOCS_NAMESPACE, LOAD_STATE_SQL, MAX_PERSISTED_MEMORIES, SECURITY_FLAGS_NAMESPACE,
     UPSERT_KNOWLEDGE_DOC_SQL,
+};
+pub use maestro::{
+    build_excel_gen_ui_dashboard, content_tokens, cosine, is_js_whitespace, js_number_json,
+    js_to_fixed, maestro_playbooks, match_semantic_cache, normalize_cache_text, semantic_cache_id,
+    CacheHit, CacheRow, MaestroRepository, TrigramVec, MAESTRO_PLAYBOOKS_JSON,
+    SEMANTIC_CACHE_STOPWORDS,
 };
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,

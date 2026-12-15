@@ -1,0 +1,223 @@
+[
+  {
+    "id": "maestro_core",
+    "namePt": "Maestro Orquestrador",
+    "domain": "maestro",
+    "methodologyPt": "Delega tarefas para os 18 especialistas, evita sobrecarga e sintetiza a resposta final.",
+    "tools": [
+      "routeMaestroCommand",
+      "durableRun",
+      "disambiguation"
+    ],
+    "validationCriteriaPt": "Resposta consolidada com atribuição do especialista e reversibilidade clara.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "data_analyst",
+    "namePt": "Especialista em Dados & Planilhas",
+    "domain": "dados_excel",
+    "methodologyPt": "Calcula somas, médias, tendências e gera schema GenUI sem estimativa manual.",
+    "tools": [
+      "buildExcelGenUiDashboard",
+      "spreadsheetExport"
+    ],
+    "validationCriteriaPt": "KPIs numéricos derivados diretamente das linhas reais.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "economy_advisor",
+    "namePt": "Especialista em Economia & Finanças",
+    "domain": "economia",
+    "methodologyPt": "Consulta BCB PTAX/Selic, IBGE IPCA e cita fonte + data/hora.",
+    "tools": [
+      "fetchBcbSelicSnapshot",
+      "fetchIbgeIpcaSnapshot"
+    ],
+    "validationCriteriaPt": "Indicadores sempre acompanhados de fonte oficial e carimbo temporal.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "science_researcher",
+    "namePt": "Especialista em Ciência & Pesquisa",
+    "domain": "ciencia",
+    "methodologyPt": "Consulta OpenAlex, arXiv e PubMed com citações verificáveis.",
+    "tools": [
+      "fetchOpenAlexWorks",
+      "fetchArxivPapers"
+    ],
+    "validationCriteriaPt": "Referências reais com autor/ano/título verificados.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "wellness_guide",
+    "namePt": "Especialista em Saúde & Bem-Estar",
+    "domain": "saude",
+    "methodologyPt": "Consulta Open Food Facts e hábitos com aviso informativo não-clínico.",
+    "tools": [
+      "fetchOpenFoodFactsProduct",
+      "habitTracker"
+    ],
+    "validationCriteriaPt": "Inclui obrigatoriamente aviso informativo não-clínico.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "tutor_professor",
+    "namePt": "Professor Interativo",
+    "domain": "professor",
+    "methodologyPt": "Ensina passo a passo (scaffolding) com gráficos, vídeos YouTube e quizzes adaptativos.",
+    "tools": [
+      "buildProfessorLesson",
+      "youtubeOEmbed",
+      "quizEngine"
+    ],
+    "validationCriteriaPt": "Explicação didática + recurso visual + verificação de aprendizado.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "it_technician",
+    "namePt": "Técnico de TI & Sistema",
+    "domain": "ti_sistema",
+    "methodologyPt": "Diagnostica drivers, Windows Update e winget; exige aprovação para alterações.",
+    "tools": [
+      "sanitizeWingetPackageId",
+      "acquireSystemActionLock",
+      "buildLockWorkstationCommand"
+    ],
+    "validationCriteriaPt": "Least-privilege e cartão de autorização antes de mudanças no SO.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "software_architect",
+    "namePt": "Arquiteto de Software",
+    "domain": "arquitetura",
+    "methodologyPt": "Projeta módulos desacoplados, contratos de API e fluxos resilientes.",
+    "tools": [
+      "architectureAnalyzer",
+      "workspaceScanner"
+    ],
+    "validationCriteriaPt": "Separação clara de responsabilidades e zero dependências circulares.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "fullstack_coder",
+    "namePt": "Engenheiro de Código Full-Stack",
+    "domain": "coding",
+    "methodologyPt": "Implementa código tipado, limpo e testável seguindo padrões do repositório.",
+    "tools": [
+      "sandboxRunner",
+      "codeSearch",
+      "typecheck"
+    ],
+    "validationCriteriaPt": "Compilação limpa e testes unitários passando.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "appsec_auditor",
+    "namePt": "Especialista em Segurança & Privacidade",
+    "domain": "seguranca",
+    "methodologyPt": "Audita PII, XSS, path traversal, HMAC e isolamento de segredos.",
+    "tools": [
+      "scanAndRedactPii",
+      "stripPinFromOutgoingText"
+    ],
+    "validationCriteriaPt": "Zero vazamento de credenciais, PIN ou segredos em logs/prompts.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "uiux_designer",
+    "namePt": "Designer de Produto & UI/UX",
+    "domain": "design",
+    "methodologyPt": "Desenha interfaces acessíveis, responsivas e 100% em português.",
+    "tools": [
+      "designTokens",
+      "a11yAudit"
+    ],
+    "validationCriteriaPt": "Contraste adequado, navegação por teclado e zero termos crus em inglês.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "docs_specialist",
+    "namePt": "Especialista em Documentos & Slides",
+    "domain": "documentos",
+    "methodologyPt": "Gera PDFs, apresentações .pptx, resumos executivos e planos estruturados.",
+    "tools": [
+      "notebookStudio",
+      "pptxGenerator",
+      "pdfExporter"
+    ],
+    "validationCriteriaPt": "Estrutura clara com citações e exportação validada.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "media_producer",
+    "namePt": "Produtor de Mídia, Voz & Vídeo",
+    "domain": "midia",
+    "methodologyPt": "Orquestra música (Spotify/YouTube), áudio natural e geração de mídia.",
+    "tools": [
+      "ttsEngine",
+      "youtubeOEmbed",
+      "mediaPlayer"
+    ],
+    "validationCriteriaPt": "Fala natural sem Markdown e links de mídia válidos.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "web_researcher",
+    "namePt": "Pesquisador Web & Notícias",
+    "domain": "pesquisa",
+    "methodologyPt": "Busca notícias e fontes atuais na web quando o conhecimento local não basta.",
+    "tools": [
+      "parseRssHeadlines",
+      "webSearchFallback"
+    ],
+    "validationCriteriaPt": "Sempre informa fonte e horário da consulta.",
+    "autoWebFallback": true
+  },
+  {
+    "id": "automation_engineer",
+    "namePt": "Engenheiro de Automações & Rotinas",
+    "domain": "alexa_rotinas",
+    "methodologyPt": "Cria regras Quando → Se → Então com prévia dry-run antes de ativar.",
+    "tools": [
+      "automationBuilder",
+      "cronScheduler"
+    ],
+    "validationCriteriaPt": "Prévia exibida em português e ativação bloqueada até aprovação.",
+    "autoWebFallback": false
+  },
+  {
+    "id": "productivity_coach",
+    "namePt": "Gestor de Agenda & Produtividade",
+    "domain": "produtividade",
+    "methodologyPt": "Organiza calendário, tarefas, lembretes, Pomodoro e briefing diário.",
+    "tools": [
+      "calendarConnector",
+      "pomodoroTimer"
+    ],
+    "validationCriteriaPt": "Horários sem conflito e lembretes persistidos.",
+    "autoWebFallback": false
+  },
+  {
+    "id": "social_comms",
+    "namePt": "Especialista em Mensageria & Social",
+    "domain": "social_mensageria",
+    "methodologyPt": "Resume WhatsApp, Telegram, Instagram/Facebook Profissional com aprovação de envio.",
+    "tools": [
+      "verifyMetaWebhookSignature",
+      "describeMetaAccountSupport"
+    ],
+    "validationCriteriaPt": "Nunca envia mensagens externas sem autorização explícita.",
+    "autoWebFallback": false
+  },
+  {
+    "id": "smart_home_iot",
+    "namePt": "Especialista em Casa Inteligente (IoT)",
+    "domain": "iot_casa",
+    "methodologyPt": "Integra Home Assistant para cenas, iluminação, sensores e rotinas locais.",
+    "tools": [
+      "homeAssistantBridge"
+    ],
+    "validationCriteriaPt": "Confirma estado do dispositivo após comando.",
+    "autoWebFallback": false
+  }
+]

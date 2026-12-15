@@ -94,7 +94,7 @@ import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -669,6 +669,16 @@ export async function startServer() {
     app.get('/api/v1/notebooks/folders/:id/sources', proxyNotebooksRoute('GET'));
     app.get('/api/v1/notebooks/folders/:id/deliverables', proxyNotebooksRoute('GET'));
     app.post('/api/v1/notebooks/folders/:id/query', proxyNotebooksRoute('POST'));
+
+    // --- Domínio maestro (Lote I): 4 leituras migradas ---
+    // Playbooks são estáticos no Axum (maestro_playbooks.json) e a fila offline
+    // lê o SQLite direto: nenhum header de estado. As duas POST são somente
+    // leitura no Axum (dashboard puro e cache semântica), mas exigem corpo e
+    // os headers do guard CSRF para cookie-only.
+    app.get('/api/v1/maestro/playbooks', proxyStateRoute('/api/v1/maestro/playbooks', () => ({})));
+    app.post('/api/v1/maestro/excel-dashboard', proxyNotebooksRoute('POST'));
+    app.post('/api/v1/offline-brain/query', proxyNotebooksRoute('POST'));
+    app.get('/api/v1/offline-brain/queue', proxyStateRoute('/api/v1/offline-brain/queue', () => ({})));
 
     // --- Domínio media (Lote C): 2 leituras migradas ---
     // Tetos do estado em memória do Node. Acima do teto o header é OMITIDO
@@ -1617,6 +1627,60 @@ export async function startServer() {
     app.post('/api/v1/admin/packs', proxyPacksWrite);
     app.put('/api/v1/admin/packs/:packId', proxyPacksWrite);
     app.delete('/api/v1/admin/packs/:packId', proxyPacksWrite);
+  }
+
+  // Fase 5 (Lote I): CALMON_RUST_WRITES contendo `maestro` delega as 3 escritas
+  // do Cérebro Offline ao Axum, SEM fallback para o Express. `POST
+  // /maestro/route` segue no Express (motor de roteamento do Maestro +
+  // conectores externos) e não é interceptada. O engine do Express lê a fila e
+  // a cache direto do SQLite a cada requisição, então não há memória a
+  // recarregar depois de um 2xx.
+  if (rustWriteDomains.has('maestro')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    const proxyMaestroWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de maestro indisponível.',
+          error: 'Escritor Rust de maestro indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    // As 3 escritas do Cérebro Offline.
+    app.post('/api/v1/offline-brain/cache', proxyMaestroWrite);
+    app.post('/api/v1/offline-brain/queue', proxyMaestroWrite);
+    app.post('/api/v1/offline-brain/sync', proxyMaestroWrite);
   }
 
   app.use(

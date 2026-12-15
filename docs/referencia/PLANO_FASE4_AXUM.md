@@ -366,3 +366,28 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (244: 129 da API + 21 de contratos + 94 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS e, sem a flag, `contract:axum:skills`, `contract:rust-writes:skills` e `contract:axum:knowledge` PASS.
 - **Rollback:** remover `packs` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 3 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação.
 - **Pendências:** G10 e 72 h de monitoramento; provimento/versionamento/registry exigem contrato próprio quando o provisionamento sair do Node.
+
+### 2026-12-15 — Lote I: domínio `maestro` (11 rotas: 4 leituras, 3 escritas sob flag, 4 adiadas)
+
+- **Rotas** (`server/routes/maestroRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
+  | # | Rota | Estado / banco | Corpo/resposta | Situação |
+  |---|---|---|---|---|
+  | 1 | `GET /maestro/playbooks` | constante `ENRICHED_AGENT_PLAYBOOKS` | `{playbooks}` | **migrada** |
+  | 2 | `POST /maestro/route` | motor `routeMaestroCommand` + cache (grava) + conectores BCB/OpenAlex | `{prompt}` → decisão/card | adiada (IA do Maestro + cache de escrita) |
+  | 3 | `POST /maestro/excel-dashboard` | função pura | `{title,rows,labelKey,valueKey}` → `{dashboard}` | **migrada** |
+  | 4 | `POST /offline-brain/cache` | grava `offline_semantic_cache` | `{question,answer,sourceLabel}`; 201/400 | **migrada sob flag** |
+  | 5 | `POST /offline-brain/query` | lê `offline_semantic_cache` | `{question}` → `{hit}` | **migrada** |
+  | 6 | `GET /offline-brain/queue` | lê `offline_sync_queue` | `{items}` | **migrada** |
+  | 7 | `POST /offline-brain/queue` | grava `offline_sync_queue` | `{entityType,payload}`; 201 | **migrada sob flag** |
+  | 8 | `POST /offline-brain/sync` | atualiza `offline_sync_queue` | `{ids}` → `{syncedCount}` | **migrada sob flag** |
+  | 9 | `GET /domains/economy/selic` | rede externa BCB SGS | card | adiada (integração externa do Maestro) |
+  | 10 | `GET /domains/science/search` | rede externa OpenAlex | `?q` → card | adiada (idem) |
+  | 11 | `GET /domains/health/product/:barcode` | rede externa Open Food Facts | card | adiada (idem) |
+- **Fronteira declarada:** as rotas 9–11 são conectores HTTP de terceiros (BCB/OpenAlex/Open Food Facts), sem contrato reproduzível offline e já implementados no Node (`domainConnectors.ts`); a rota 2 usa esses mesmos conectores, escreve na cache e depende do motor de roteamento do Maestro (a regra de orquestração da IA), que ainda não tem dono em Rust. O restante do domínio fecha em 7 rotas migradas.
+- **src-rust:** `routes/maestro.rs` monta as 4 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha) e as 3 escritas só com `CALMON_RUST_WRITES` contendo `maestro`. `calmon-storage/src/maestro.rs` porta `buildExcelGenUiDashboard`, o casamento da cache semântica (`normalizeCacheText`, stopwords, trigramas em ordem de inserção, cosseno, `toFixed(4)`, limiar 0.42), o `MaestroRepository` (cache/fila com `BEGIN IMMEDIATE`) e `js_to_fixed`. Os playbooks vêm de `maestro_playbooks.json`, gerado de `maestroEngine.ts` por `scripts/contract/maestro-playbooks.ts` e validado pelo contrato.
+- **Envelopes:** o 400 de `POST /offline-brain/cache` sai só `{detail}` (literal do Express); 401 `{detail, code}`; 403 CSRF `{detail, code:"forbidden"}`; lease/SQLite `{detail, error, code}`.
+- **Escritas sob flag:** lease (≤5 s) → epoch → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera; lease ocupado → **503 `writer_busy`**, epoch antigo → **409 `stale_epoch`**, falha do coordenador → **503 `writer_lease_error`**, SQLite → 500. Sem fallback no proxy; o engine do Express lê a fila/cache direto do SQLite a cada requisição, então não há memória a recarregar após 2xx.
+- **Como rodar:** `npm run contract:axum:maestro`, `npm run contract:sqlite:maestro` e `npm run contract:rust-writes:maestro`.
+- **Resultado:** `cargo test --workspace` verde (259: 136 da API + 21 de contratos + 102 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS e, com a flag desligada, `contract:axum:packs` e `contract:axum:skills` PASS.
+- **Rollback:** remover `maestro` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 3 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmo schema, mesmas tabelas, lease liberado por operação).
+- **Pendências:** G10 e 72 h de monitoramento; `POST /maestro/route` e os 3 conectores externos exigem contrato próprio (motor do Maestro + stub de rede) quando migrarem; com a flag ligada, `POST /maestro/route` ainda pode escrever na cache pelo Node, fora do lease (WAL + `busy_timeout` serializam; risco declarado).

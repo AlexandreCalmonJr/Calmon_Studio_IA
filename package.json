@@ -91,7 +91,10 @@
     "contract:rust-writes:knowledge": "node scripts/contract/rust-writes-knowledge.mjs",
     "contract:axum:packs": "node scripts/contract/axum-packs.mjs",
     "contract:sqlite:packs": "tsx scripts/contract/sqlite-packs-equivalence.mjs",
-    "contract:rust-writes:packs": "node scripts/contract/rust-writes-packs.mjs"
+    "contract:rust-writes:packs": "node scripts/contract/rust-writes-packs.mjs",
+    "contract:axum:maestro": "node scripts/contract/axum-maestro.mjs",
+    "contract:sqlite:maestro": "tsx scripts/contract/sqlite-maestro-equivalence.mjs",
+    "contract:rust-writes:maestro": "node scripts/contract/rust-writes-maestro.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
