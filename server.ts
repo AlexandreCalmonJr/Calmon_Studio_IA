@@ -504,6 +504,71 @@ export async function startServer() {
     app.get('/api/v1/skills/ponytail', proxyStateRoute('/api/v1/skills/ponytail', skillsStateHeaders));
     app.get('/api/v1/skills', proxyStateRoute('/api/v1/skills', skillsStateHeaders));
 
+    // --- Domínio notebooks (Lote B): 4 leituras migradas ---
+    // Os GETs não têm corpo; a consulta (POST) é somente leitura no Axum, mas
+    // exige repassar o corpo e os headers do guard CSRF para cookie-only.
+    const readRawBody = async (req: Request): Promise<Buffer | undefined> => {
+      if (req.method === 'GET' || req.method === 'HEAD') return undefined;
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      return chunks.length ? Buffer.concat(chunks) : undefined;
+    };
+
+    const proxyNotebooksRoute =
+      (method: 'GET' | 'POST') => async (req: Request, res: Response, next: NextFunction) => {
+        const body = await readRawBody(req);
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${req.path}`, {
+            method,
+            headers: {
+              ...sessionForwardHeaders(req),
+              ...(req.headers['x-csrf-token']
+                ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+                : {}),
+              ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+              ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+              // O guard do Axum infere a porta local do Host; repassa o host
+              // original para a allowlist same-host/loopback ficar idêntica.
+              ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+              ...(body
+                ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+                : {}),
+            },
+            body,
+            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+          });
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          const text = await upstream.text();
+          res.status(upstream.status);
+          const contentType = upstream.headers.get('content-type');
+          if (contentType) res.setHeader('Content-Type', contentType);
+          res.send(text);
+        } catch (err) {
+          console.warn(
+            `[axum-proxy] ${method} ${req.path} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          // O corpo já foi consumido da stream: devolve-o ao pipeline do
+          // Express, cujo parser verifica req._body antes de reler.
+          if (body) {
+            try {
+              req.body = JSON.parse(body.toString('utf8'));
+            } catch {
+              req.body = {};
+            }
+            (req as Request & { _body?: boolean })._body = true;
+          }
+          next();
+        }
+      };
+
+    app.get('/api/v1/notebooks/folders', proxyNotebooksRoute('GET'));
+    app.get('/api/v1/notebooks/folders/:id/sources', proxyNotebooksRoute('GET'));
+    app.get('/api/v1/notebooks/folders/:id/deliverables', proxyNotebooksRoute('GET'));
+    app.post('/api/v1/notebooks/folders/:id/query', proxyNotebooksRoute('POST'));
+
     app.get('/api/v1/system/update-check', async (_req, res, next) => {
       try {
         const upstream = await fetch(`${axumBaseUrl}/api/v1/system/update-check`, {

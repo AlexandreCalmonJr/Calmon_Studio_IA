@@ -133,6 +133,103 @@ pub struct PonytailState {
     pub description: String,
 }
 
+/// Pasta do domínio `notebooks` (`assistant_folders` no SQLite).
+///
+/// A ordem dos campos é a do `SELECT`/`res.json` do Express, o que mantém o
+/// JSON serializado idêntico byte a byte.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistantFolder {
+    pub id: String,
+    pub user_id: String,
+    pub name: String,
+    pub color_hex: String,
+    pub icon: String,
+    pub description: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Fonte de uma pasta (`assistant_folder_sources`).
+///
+/// O Express converte `selected` (INTEGER 0/1) para booleano no `map`, então o
+/// DTO também expõe `bool` na mesma posição do objeto original.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistantFolderSource {
+    pub id: String,
+    pub folder_id: String,
+    pub user_id: String,
+    pub title: String,
+    pub source_type: String,
+    pub content: String,
+    pub selected: bool,
+    pub created_at: String,
+}
+
+/// Entrega gerada por uma pasta (`assistant_folder_deliverables`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistantFolderDeliverable {
+    pub id: String,
+    pub folder_id: String,
+    pub user_id: String,
+    pub kind: String,
+    pub title: String,
+    pub content: String,
+    pub created_at: String,
+}
+
+/// Envelope mínimo `{detail, code}` usado por handlers que respondem fora do
+/// wrapper padrão da API (ex.: erros das rotas `notebooks` e o 401 de auth).
+///
+/// Campos declarados nesta ordem para reproduzir o objeto literal do Express.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DetailCodeError {
+    pub detail: String,
+    pub code: String,
+}
+
+/// Envelope de `GET /api/v1/notebooks/folders`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotebookFoldersResponse {
+    pub folders: Vec<AssistantFolder>,
+}
+
+/// Envelope de `GET /api/v1/notebooks/folders/:id/sources`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotebookSourcesResponse {
+    pub sources: Vec<AssistantFolderSource>,
+}
+
+/// Envelope de `GET /api/v1/notebooks/folders/:id/deliverables`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotebookDeliverablesResponse {
+    pub deliverables: Vec<AssistantFolderDeliverable>,
+}
+
+/// Citação do ranking híbrido de `POST /api/v1/notebooks/folders/:id/query`.
+///
+/// O `NotebookEngine` monta o objeto em camelCase nesta ordem exata.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FolderCitationHit {
+    #[serde(rename = "citationIndex")]
+    pub citation_index: u32,
+    #[serde(rename = "sourceId")]
+    pub source_id: String,
+    #[serde(rename = "sourceTitle")]
+    pub source_title: String,
+    #[serde(rename = "sourceType")]
+    pub source_type: String,
+    pub excerpt: String,
+    #[serde(rename = "rrfScore")]
+    pub rrf_score: f64,
+}
+
+/// Resposta de `POST /api/v1/notebooks/folders/:id/query`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NotebookQueryResponse {
+    pub answer: String,
+    pub citations: Vec<FolderCitationHit>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -256,5 +353,50 @@ mod tests {
         let raw = r#"{"level":"senior","active":true,"description":"Validação de contexto, integridade de patch e revisão de segurança antes de alterações críticas."}"#;
         let state: PonytailState = serde_json::from_str(raw).unwrap();
         assert_eq!(serde_json::to_string(&state).unwrap(), raw);
+    }
+
+    #[test]
+    fn folder_serializa_byte_a_byte_como_o_express() {
+        let raw = r##"{"id":"fld_abc123","user_id":"admin","name":"Aula de História","color_hex":"#38bdf8","icon":"folder","description":"Resumos","created_at":"2026-01-01T00:00:00.000Z","updated_at":"2026-01-02T00:00:00.000Z"}"##;
+        let folder: super::AssistantFolder = serde_json::from_str(raw).unwrap();
+        assert_eq!(serde_json::to_string(&folder).unwrap(), raw);
+        assert_eq!(
+            serde_json::to_string(&super::NotebookFoldersResponse { folders: vec![folder] }).unwrap(),
+            format!(r#"{{"folders":[{raw}]}}"#)
+        );
+    }
+
+    #[test]
+    fn source_converte_selected_para_booleano_como_o_express() {
+        let raw = r#"{"id":"src_abc123","folder_id":"fld_abc123","user_id":"admin","title":"Capítulo 1","source_type":"texto","content":"Conteúdo","selected":true,"created_at":"2026-01-01T00:00:00.000Z"}"#;
+        let source: super::AssistantFolderSource = serde_json::from_str(raw).unwrap();
+        assert!(source.selected);
+        assert_eq!(serde_json::to_string(&source).unwrap(), raw);
+        assert_eq!(
+            serde_json::to_string(&super::NotebookSourcesResponse { sources: vec![source] }).unwrap(),
+            format!(r#"{{"sources":[{raw}]}}"#)
+        );
+    }
+
+    #[test]
+    fn deliverable_serializa_byte_a_byte_como_o_express() {
+        let raw = r#"{"id":"del_abc123","folder_id":"fld_abc123","user_id":"admin","kind":"plano_aula","title":"Plano","content":"Conteúdo","created_at":"2026-01-01T00:00:00.000Z"}"#;
+        let deliverable: super::AssistantFolderDeliverable = serde_json::from_str(raw).unwrap();
+        assert_eq!(serde_json::to_string(&deliverable).unwrap(), raw);
+        assert_eq!(
+            serde_json::to_string(&super::NotebookDeliverablesResponse {
+                deliverables: vec![deliverable]
+            })
+            .unwrap(),
+            format!(r#"{{"deliverables":[{raw}]}}"#)
+        );
+    }
+
+    #[test]
+    fn query_response_usa_camel_case_na_ordem_do_engine() {
+        let raw = r#"{"answer":"Resposta","citations":[{"citationIndex":1,"sourceId":"src_abc123","sourceTitle":"Capítulo 1","sourceType":"texto","excerpt":"Trecho","rrfScore":0.01639}]}"#;
+        let response: super::NotebookQueryResponse = serde_json::from_str(raw).unwrap();
+        assert_eq!(response.citations[0].citation_index, 1);
+        assert_eq!(serde_json::to_string(&response).unwrap(), raw);
     }
 }

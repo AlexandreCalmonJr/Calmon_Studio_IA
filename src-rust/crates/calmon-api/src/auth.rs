@@ -155,12 +155,14 @@ pub async fn csrf_origin_guard(request: Request, next: Next) -> Response {
         &configured_origins,
         is_production,
     ) {
-        // Mesmo corpo do `requireAuth` do Express: apenas `detail`.
+        // Mesmo corpo observável do Express: o `requireAuth` responde só
+        // `detail` e o wrapper da API acrescenta `code: "forbidden"`.
         return (
             StatusCode::FORBIDDEN,
-            Json(serde_json::json!({
-                "detail": "Requisição bloqueada pela verificação de origem da sessão.",
-            })),
+            Json(calmon_contracts::DetailCodeError {
+                detail: "Requisição bloqueada pela verificação de origem da sessão.".to_owned(),
+                code: "forbidden".to_owned(),
+            }),
         )
             .into_response();
     }
@@ -561,6 +563,7 @@ pub(crate) mod test_support {
 
     use calmon_storage::ReadOnlyDb;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use sqlx::SqlitePool;
 
     use super::now_ms;
 
@@ -569,19 +572,55 @@ pub(crate) mod test_support {
         pub(crate) db: Arc<ReadOnlyDb>,
     }
 
-    pub(crate) async fn fixture() -> Fixture {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("brain.db");
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                SqliteConnectOptions::new()
-                    .filename(&path)
-                    .create_if_missing(true),
-            )
-            .await
-            .unwrap();
+    /// Banco temporário ainda gravável: os testes semeiam tabelas extras
+    /// (ex.: `assistant_folders`) antes de [`FixtureBuilder::finish`] abrir a
+    /// conexão somente leitura usada pela API.
+    pub(crate) struct FixtureBuilder {
+        dir: tempfile::TempDir,
+        pool: SqlitePool,
+    }
 
+    impl FixtureBuilder {
+        pub(crate) async fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("brain.db");
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(&path)
+                        .create_if_missing(true),
+                )
+                .await
+                .unwrap();
+
+            seed_auth(&pool).await;
+            Self { dir, pool }
+        }
+
+        pub(crate) fn pool(&self) -> &SqlitePool {
+            &self.pool
+        }
+
+        pub(crate) async fn finish(self) -> Fixture {
+            let FixtureBuilder { dir, pool } = self;
+            pool.close().await;
+            Fixture {
+                db: Arc::new(
+                    ReadOnlyDb::connect(dir.path().join("brain.db"))
+                        .await
+                        .unwrap(),
+                ),
+                _dir: dir,
+            }
+        }
+    }
+
+    pub(crate) async fn fixture() -> Fixture {
+        FixtureBuilder::new().await.finish().await
+    }
+
+    async fn seed_auth(pool: &SqlitePool) {
         sqlx::query(
             "CREATE TABLE auth_users (
                 username TEXT PRIMARY KEY,
@@ -595,7 +634,7 @@ pub(crate) mod test_support {
                 updated_at TEXT NOT NULL
             )",
         )
-        .execute(&pool)
+        .execute(pool)
         .await
         .unwrap();
 
@@ -609,7 +648,7 @@ pub(crate) mod test_support {
                 expires_at INTEGER NOT NULL
             )",
         )
-        .execute(&pool)
+        .execute(pool)
         .await
         .unwrap();
 
@@ -629,7 +668,7 @@ pub(crate) mod test_support {
             .bind(role)
             .bind(active)
             .bind(must_change)
-            .execute(&pool)
+            .execute(pool)
             .await
             .unwrap();
         }
@@ -651,16 +690,9 @@ pub(crate) mod test_support {
             .bind(role)
             .bind(now - 10)
             .bind(expires_at)
-            .execute(&pool)
+            .execute(pool)
             .await
             .unwrap();
-        }
-
-        pool.close().await;
-
-        Fixture {
-            _dir: dir,
-            db: Arc::new(ReadOnlyDb::connect(&path).await.unwrap()),
         }
     }
 }
@@ -922,7 +954,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::FORBIDDEN);
         // requireAuth do Express responde apenas `detail` no bloqueio CSRF.
-        assert_eq!(json, json!({ "detail": CSRF_BLOCKED_DETAIL }));
+        assert_eq!(json, json!({ "detail": CSRF_BLOCKED_DETAIL, "code": "forbidden" }));
     }
 
     #[tokio::test]
@@ -942,7 +974,7 @@ mod tests {
         .await;
 
         assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(json, json!({ "detail": CSRF_BLOCKED_DETAIL }));
+        assert_eq!(json, json!({ "detail": CSRF_BLOCKED_DETAIL, "code": "forbidden" }));
     }
 
     #[tokio::test]

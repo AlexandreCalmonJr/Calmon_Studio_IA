@@ -176,3 +176,27 @@ Passos por domínio:
 - **Contrato:** `npm run contract:axum:skills` (`scripts/contract/axum-skills.mjs`): 2 Express (proxy off/on, SQLite separados) + Axum lendo o do proxy. Migradas: 200 × 3 backends (normalizando só `created_at`/`updated_at`), 401 × 3 e 400 de header inválido no Axum. Adiadas: 401 e 403 (cookie sem `X-CSRF-Token`) idênticos off/on, Axum 404 (405 em `POST /skills/ponytail`, onde o caminho existe só para GET) e sucesso autenticado off/on para todas (toggle, assign, create, import-ecc, delete 200/404, ponytail) com estado final reconferido via proxy.
 - **Resultado:** `cargo test` verde (78: 57 da API + 9 de contratos + 12 de storage), `npm run typecheck` verde e os 5 contratos `PASS`.
 - **Pendências:** o 403 de senha pendente não é reproduzível por API pública em instalação nova (o flag só é marcado na rotação legada); está coberto pelos testes Rust. As 6 escritas seguem no Express até a Fase 5 (dono único do SQLite).
+
+### 2026-12-15 — Lote B: domínio `notebooks` (4 de 11 rotas migradas)
+
+- **Rotas** (`server/routes/notebooksRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
+  | Rota | Situação | Motivo |
+  |---|---|---|
+  | `GET /notebooks/folders` | **migrada** | `SELECT` read-only em `assistant_folders` |
+  | `GET /notebooks/folders/:id/sources` | **migrada** | `SELECT` read-only em `assistant_folder_sources` |
+  | `POST /notebooks/folders/:id/query` | **migrada** | só lê as fontes; ranking híbrido é puro (sem escrita) |
+  | `GET /notebooks/folders/:id/deliverables` | **migrada** | `SELECT` read-only em `assistant_folder_deliverables` |
+  | `POST /notebooks/folders` | adiada | `INSERT` em `assistant_folders` |
+  | `DELETE /notebooks/folders/:id` | adiada | `DELETE` em `assistant_folders` |
+  | `POST /notebooks/folders/:id/sources` | adiada | `INSERT` da fonte + `UPDATE` da pasta (e fetch HTTP externo para links) |
+  | `POST /notebooks/folders/:id/sources/upload` | adiada | extração de arquivo + `INSERT` da fonte |
+  | `PATCH /notebooks/folders/:id/sources/:sourceId` | adiada | `UPDATE` de `selected` |
+  | `DELETE /notebooks/folders/:id/sources/:sourceId` | adiada | `DELETE` da fonte |
+  | `POST /notebooks/folders/:id/deliverables` | adiada | `INSERT` da entrega |
+- **src-rust:** `routes/notebooks.rs` monta as 4 leituras com a mesma cadeia de middlewares do `requireAuth` (sessão → CSRF → senha) e usa `SessionUser.username` como `user_id` (equivalente a `getOwnerUserId`). As 4 rodam direto no `calmon-storage` read-only, sem headers de estado: o `NotebookEngine` foi portado para Rust (tokenização com folding de acentos, BM25, trigramas, cosseno, RRF k=60 e arredondamento de 5 casas) e coberto pelo contrato byte a byte contra o Express.
+- **calmon-contracts:** `AssistantFolder`, `AssistantFolderSource` (`selected` bool), `AssistantFolderDeliverable`, `FolderCitationHit` (camelCase), `NotebookQueryResponse`, envelopes `{folders|sources|deliverables}` e `DetailCodeError` (`{detail, code}`), com testes de serialização byte a byte.
+- **Envelopes de erro:** as rotas `notebooks` respondem `{detail, code}` sem `error` (400 `NOTEBOOK_EMPTY_QUERY`, 404, etc.), forma reproduzida por `NotebookError`; o envelope padrão `{detail,error,code}` continua nos 5xx internos. O contrato revelou que o 403 do guard CSRF também sai `{detail, code:"forbidden"}` no Express (o wrapper da API acrescenta o code) e o Axum foi alinhado a isso.
+- **server.ts:** o proxy repassa credencial, `Origin`/`Referer`, `X-CSRF-Token` e `X-Forwarded-Host` (allowlist same-host do Axum) e, no POST, o corpo bruto. Em erro/timeout devolve o corpo ao pipeline do Express (`req._body`) e cai no handler original. Só com `CALMON_USE_AXUM=1`.
+- **Contrato:** `npm run contract:axum:notebooks` (`scripts/contract/axum-notebooks.mjs`): 2 Express (proxy off/on, SQLite separados) + Axum lendo o do proxy. Migradas: 200 × 3 backends para as 4 rotas (normalizando só ids/timestamps; `rrfScore` comparado exato), 401 × 3, 400 de pergunta vazia × 3, 403 cookie-only sem CSRF × 3, 200 com cookie + double-submit + Origin same-host × 3 e pasta inexistente → lista vazia. Adiadas: 401 off/on, Axum 404/405, e sucesso autenticado off/on de todas as 7 (create/upload/patch/delete/deliverable/delete folder + 404s).
+- **Resultado:** `cargo test` verde (94: 69 da API + 13 de contratos + 12 de storage), `npm run typecheck` verde e `contract:axum:notebooks` `PASS` (11 rotas: 4 migradas, 7 adiadas documentadas).
+- **Pendências:** as 7 escritas seguem no Express até a Fase 5; o corte de `js_slice` em par substituto é descartado (o JS manteria o high surrogate isolado) e a remoção de acentos cobre letras latinas decomponíveis (documentado no módulo).
