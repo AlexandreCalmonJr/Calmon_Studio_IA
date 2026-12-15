@@ -133,6 +133,12 @@ export function normalizeDesktopPlatform(value: unknown): DesktopPlatform {
 export function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'string' && error) return error;
+  // Erros tipados do Rust chegam como { code, message }.
+  const record = toRecord(error);
+  if (record) {
+    const message = record['message'];
+    if (typeof message === 'string' && message) return message;
+  }
   return 'Falha desconhecida na ponte desktop.';
 }
 

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "spotlight",
-  "description": "Janela Spotlight (chat rápido). Só core:event:default (listen/unlisten/emit/emit-to) para o SPA reagir a eventos do shell. Sem shell, fs, dialog, notification, tray, menu ou manipulação de janelas; o comando próprio sync_spotlight_url é do app, não passa pelo ACL de plugins.",
+  "description": "Janela Spotlight (chat rápido). Só core:event:default (listen/unlisten/emit/emit-to) para o SPA reagir a eventos do shell. Sem shell, fs, dialog, notification, tray, menu ou manipulação de janelas. Os comandos nativos do app (abrir apps/arquivos, PowerShell, winget, clipboard, bloqueio) são recusados no Rust para qualquer janela diferente de 'main'.",
   "windows": [
     "spotlight"
   ],

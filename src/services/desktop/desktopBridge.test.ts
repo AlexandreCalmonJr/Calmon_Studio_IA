@@ -153,18 +153,35 @@ test('electronAdapter normaliza plataforma, métodos ausentes e falhas de IPC', 
   );
 });
 
-test('tauriAdapter usa __TAURI_INTERNALS__.invoke com comandos estáveis', async () => {
+test('tauriAdapter delega todos os comandos nativos endurecidos', async () => {
   const { invoke, calls } = createFakeTauriInvoke({
     open_allowed_app: (args) => ({ ok: true, target: args?.appName }),
     reveal_in_explorer: (args) => ({ ok: true, path: args?.targetPath }),
+    open_validated_file: (args) => ({ ok: true, path: args?.targetPath }),
+    run_uac_update: (args) => ({ ok: true, action: args?.action }),
+    set_system_volume: (args) => ({ ok: true, direction: args?.direction }),
+    set_audio_ducking: (args) => ({ ok: true, active: args?.active }),
+    media_key: (args) => ({ ok: true, key: args?.key }),
+    read_clipboard_text: () => ({ text: 'clip' }),
+    run_winget_install: (args) => ({ ok: true, packageId: args?.packageId }),
+    lock_workstation: () => ({ ok: true }),
     get_backend_endpoint: () => 'http://127.0.0.1:4317',
   });
   const bridge = createTauriAdapter(invoke);
 
-  assert.equal(bridge.runtime, 'tauri');
-  assert.equal(bridge.isDesktop, true);
   assert.equal((await bridge.openAllowedApp('calc.exe')).target, 'calc.exe');
   assert.equal((await bridge.revealInExplorer('C:/tmp')).path, 'C:/tmp');
+  assert.equal((await bridge.openValidatedFile('C:/tmp/a.txt')).path, 'C:/tmp/a.txt');
+  assert.equal((await bridge.runUacUpdate('sfc_scan')).action, 'sfc_scan');
+  assert.equal((await bridge.setSystemVolume('up')).direction, 'up');
+  assert.equal((await bridge.setAudioDucking(true)).active, true);
+  assert.equal((await bridge.sendMediaKey('next')).key, 'next');
+  assert.deepEqual(await bridge.readClipboardText(), { text: 'clip' });
+  assert.equal(
+    (await bridge.runWingetInstall('Microsoft.PowerShell')).packageId,
+    'Microsoft.PowerShell'
+  );
+  assert.deepEqual(await bridge.lockWorkstation(), { ok: true });
   assert.deepEqual(await bridge.getBackendEndpoint(), {
     url: 'http://127.0.0.1:4317',
     status: 'ready',
@@ -173,9 +190,37 @@ test('tauriAdapter usa __TAURI_INTERNALS__.invoke com comandos estáveis', async
   assert.deepEqual(calls, [
     { command: 'open_allowed_app', args: { appName: 'calc.exe' } },
     { command: 'reveal_in_explorer', args: { targetPath: 'C:/tmp' } },
+    { command: 'open_validated_file', args: { targetPath: 'C:/tmp/a.txt' } },
+    { command: 'run_uac_update', args: { action: 'sfc_scan' } },
+    { command: 'set_system_volume', args: { direction: 'up' } },
+    { command: 'set_audio_ducking', args: { active: true } },
+    { command: 'media_key', args: { key: 'next' } },
+    { command: 'read_clipboard_text', args: undefined },
+    { command: 'run_winget_install', args: { packageId: 'Microsoft.PowerShell' } },
+    { command: 'lock_workstation', args: undefined },
     { command: 'get_backend_endpoint', args: undefined },
   ]);
 });
+
+test('tauriAdapter converte rejeição tipada do Rust em invoke_failed legível', async () => {
+  const { invoke } = createFakeTauriInvoke({
+    open_allowed_app: () => {
+      throw {
+        code: 'app_not_allowed',
+        message: 'Aplicativo não autorizado pela política de segurança.',
+      };
+    },
+  });
+
+  await assert.rejects(
+    createTauriAdapter(invoke).openAllowedApp('evil.exe'),
+    (error: unknown) =>
+      error instanceof DesktopBridgeError &&
+      error.code === 'invoke_failed' &&
+      error.message.includes('não autorizado')
+  );
+});
+
 
 test('tauriAdapter normaliza o snapshot { url, status } do backend', async () => {
   const { invoke } = createFakeTauriInvoke({
@@ -207,7 +252,10 @@ test('tauriAdapter devolve not_implemented quando o comando não existe no Rust'
     bridge.lockWorkstation(),
     (error: unknown) => error instanceof DesktopBridgeError && error.code === 'not_implemented'
   );
-  assert.deepEqual(calls, [{ command: 'open_allowed_app', args: { appName: 'calc.exe' } }]);
+  assert.deepEqual(calls, [
+    { command: 'open_allowed_app', args: { appName: 'calc.exe' } },
+    { command: 'lock_workstation', args: undefined },
+  ]);
 });
 
 test('tauriAdapter distingue falha de invocação de comando ausente', async () => {

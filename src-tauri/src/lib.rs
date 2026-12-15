@@ -1,6 +1,7 @@
 mod commands;
 mod platform;
 mod runtime;
+mod security;
 mod state;
 
 use tauri::{Manager, RunEvent};
@@ -46,6 +47,16 @@ pub fn run() {
     })
     .invoke_handler(tauri::generate_handler![
       commands::backend::get_backend_endpoint,
+      commands::files::open_allowed_app,
+      commands::files::reveal_in_explorer,
+      commands::files::open_validated_file,
+      commands::maintenance::lock_workstation,
+      commands::maintenance::read_clipboard_text,
+      commands::maintenance::run_uac_update,
+      commands::maintenance::run_winget_install,
+      commands::media::media_key,
+      commands::media::set_system_volume,
+      commands::media::set_audio_ducking,
       commands::window::sync_spotlight_url,
       commands::window::is_main_window_hidden,
       commands::system::show_notification

@@ -3,11 +3,16 @@ import {
   errorMessage,
   invalidResponse,
   readBooleanField,
+  readClipboardResult,
   readDesktopResult,
   readStringField,
   type BackendEndpointInfo,
   type BackendEndpointStatus,
+  type ClipboardTextResult,
   type DesktopBridge,
+  type MediaKey,
+  type UacUpdateAction,
+  type VolumeDirection,
 } from './types';
 import {
   listenTauriEvent,
@@ -33,12 +38,23 @@ declare global {
   }
 }
 
-/** Nomes estáveis combinados com o shell Rust (src-tauri/src/lib.rs). */
+/**
+ * Nomes estáveis combinados com o shell Rust (src-tauri/src/lib.rs). O
+ * chamador nunca escolhe o comando: só estas chaves fixas são usadas.
+ */
 const COMMANDS = {
   getBackendEndpoint: 'get_backend_endpoint',
+  isMainWindowHidden: 'is_main_window_hidden',
+  lockWorkstation: 'lock_workstation',
   openAllowedApp: 'open_allowed_app',
   revealInExplorer: 'reveal_in_explorer',
-  isMainWindowHidden: 'is_main_window_hidden',
+  openValidatedFile: 'open_validated_file',
+  runUacUpdate: 'run_uac_update',
+  setSystemVolume: 'set_system_volume',
+  setAudioDucking: 'set_audio_ducking',
+  sendMediaKey: 'media_key',
+  readClipboardText: 'read_clipboard_text',
+  runWingetInstall: 'run_winget_install',
 } as const;
 
 /**
@@ -70,7 +86,8 @@ function isUnknownCommand(error: unknown): boolean {
 
 /**
  * Adaptador Tauri 2. Só chama comandos fixos declarados em COMMANDS; nunca
- * aceita um comando arbitrário vindo do chamador.
+ * aceita um comando arbitrário vindo do chamador. Toda validação de entrada
+ * acontece de novo no Rust (allowlist, path guard, enums, regex).
  */
 export function createTauriAdapter(
   invoke?: TauriInvoke,
@@ -109,7 +126,8 @@ export function createTauriAdapter(
     appVersion: null,
 
     async lockWorkstation() {
-      throw notImplemented('lockWorkstation');
+      const raw = await call('lockWorkstation', COMMANDS.lockWorkstation);
+      return readDesktopResult(raw, 'lockWorkstation');
     },
 
     async openAllowedApp(appName) {
@@ -126,32 +144,56 @@ export function createTauriAdapter(
       return path ? { ...result, path } : result;
     },
 
-    async openValidatedFile() {
-      throw notImplemented('openValidatedFile');
+    async openValidatedFile(targetPath) {
+      const raw = await call('openValidatedFile', COMMANDS.openValidatedFile, { targetPath });
+      const result = readDesktopResult(raw, 'openValidatedFile');
+      const path = readStringField(raw, 'path');
+      const error = readStringField(raw, 'error');
+      return {
+        ...result,
+        ...(path === undefined ? {} : { path }),
+        ...(error === undefined ? {} : { error }),
+      };
     },
 
-    async runUacUpdate() {
-      throw notImplemented('runUacUpdate');
+    async runUacUpdate(action: UacUpdateAction) {
+      const raw = await call('runUacUpdate', COMMANDS.runUacUpdate, { action });
+      const result = readDesktopResult(raw, 'runUacUpdate');
+      const reported = readStringField(raw, 'action');
+      return reported === undefined ? result : { ...result, action: reported };
     },
 
-    async setSystemVolume() {
-      throw notImplemented('setSystemVolume');
+    async setSystemVolume(direction: VolumeDirection) {
+      const raw = await call('setSystemVolume', COMMANDS.setSystemVolume, { direction });
+      const result = readDesktopResult(raw, 'setSystemVolume');
+      const reported = readStringField(raw, 'direction');
+      return reported === undefined ? result : { ...result, direction: reported };
     },
 
-    async setAudioDucking() {
-      throw notImplemented('setAudioDucking');
+    async setAudioDucking(active: boolean) {
+      const raw = await call('setAudioDucking', COMMANDS.setAudioDucking, { active });
+      const result = readDesktopResult(raw, 'setAudioDucking');
+      const reported = readBooleanField(raw, 'active');
+      return reported === undefined ? result : { ...result, active: reported };
     },
 
-    async sendMediaKey() {
-      throw notImplemented('sendMediaKey');
+    async sendMediaKey(key: MediaKey) {
+      const raw = await call('sendMediaKey', COMMANDS.sendMediaKey, { key });
+      const result = readDesktopResult(raw, 'sendMediaKey');
+      const reported = readStringField(raw, 'key');
+      return reported === undefined ? result : { ...result, key: reported };
     },
 
-    async readClipboardText() {
-      throw notImplemented('readClipboardText');
+    async readClipboardText(): Promise<ClipboardTextResult> {
+      const raw = await call('readClipboardText', COMMANDS.readClipboardText);
+      return readClipboardResult(raw, 'readClipboardText');
     },
 
-    async runWingetInstall() {
-      throw notImplemented('runWingetInstall');
+    async runWingetInstall(packageId: string) {
+      const raw = await call('runWingetInstall', COMMANDS.runWingetInstall, { packageId });
+      const result = readDesktopResult(raw, 'runWingetInstall');
+      const reported = readStringField(raw, 'packageId');
+      return reported === undefined ? result : { ...result, packageId: reported };
     },
 
     async getBackendEndpoint(): Promise<BackendEndpointInfo | null> {
