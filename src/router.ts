@@ -42,6 +42,10 @@ export const TAB_PATHS: Record<string, string> = {
   pack_studio: '/pack-studio',
   studios_hub: '/studios',
   ops: '/operacoes',
+  monitoring: '/monitoring',
+  services: '/services',
+  storage: '/settings/storage',
+  about: '/settings/about',
 };
 
 const PATH_TABS: Record<string, string> = {
@@ -132,6 +136,16 @@ const PATH_TABS: Record<string, string> = {
   operacoes: 'ops',
   'central-operacoes': 'ops',
   ops: 'ops',
+  monitoring: 'monitoring',
+  monitoramento: 'monitoring',
+  services: 'services',
+  servicos: 'services',
+  storage: 'storage',
+  armazenamento: 'storage',
+  'settings/storage': 'storage',
+  about: 'about',
+  sobre: 'about',
+  'settings/about': 'about',
 };
 
 export const KNOWN_TABS = new Set(Object.keys(TAB_PATHS));

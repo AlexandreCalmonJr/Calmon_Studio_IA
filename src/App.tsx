@@ -213,12 +213,38 @@ const OpsCenterView = lazy(() =>
     default: m.OpsCenterView,
   }))
 );
+const MonitoringView = lazy(() =>
+  import('./features/monitoring/MonitoringView').then((m) => ({
+    default: m.MonitoringView,
+  }))
+);
+const ServicesView = lazy(() =>
+  import('./features/services/ServicesView').then((m) => ({
+    default: m.ServicesView,
+  }))
+);
+const StorageView = lazy(() =>
+  import('./features/storage/StorageView').then((m) => ({
+    default: m.StorageView,
+  }))
+);
+const AboutView = lazy(() =>
+  import('./features/about/AboutView').then((m) => ({
+    default: m.AboutView,
+  }))
+);
 
 /**
  * Telas que ocupam toda a área útil com layout e cabeçalho internos próprios.
  */
 const FULLSCREEN_TABS = new Set(['assistant', 'chat', 'workflows', 'settings', 'learning', 'skills', 'store']);
 const NO_HEADER_TABS = new Set(['assistant', 'chat', 'workflows']);
+/**
+ * Páginas agregadoras novas: continuam acessíveis enquanto a navegação e os
+ * pacotes da Loja ainda não as registram (entram em CORE_ALWAYS_VISIBLE_TABS
+ * quando essa migração for feita).
+ */
+const ALWAYS_AVAILABLE_TABS = new Set(['monitoring', 'services', 'storage', 'about']);
 
 const TAB_LABELS: Record<string, { section: string; title: string }> = {
   assistant: { section: 'Principal', title: 'Modo Assistente' },
@@ -256,6 +282,10 @@ const TAB_LABELS: Record<string, { section: string; title: string }> = {
   brain_server: { section: 'Ecossistema', title: 'Cérebros & Servidor' },
   studios_hub: { section: 'Estúdios & Extensões', title: 'Hub de Estúdios' },
   ops: { section: 'Sistema & Loja', title: 'Central de Operações' },
+  monitoring: { section: 'Sistema', title: 'Monitoramento' },
+  services: { section: 'Sistema', title: 'Serviços' },
+  storage: { section: 'Sistema', title: 'Armazenamento & Backup' },
+  about: { section: 'Sistema', title: 'Sobre o Calmon Studio' },
   not_found: { section: 'calmon', title: 'Página não encontrada' },
 };
 
@@ -379,6 +409,9 @@ const DashboardApp: React.FC = () => {
       usage: 'system:read',
       store: 'skills:read',
       ops: 'system:read',
+      monitoring: 'system:read',
+      services: 'system:read',
+      storage: 'system:read',
     };
     return !required[tab] || hasPermission(required[tab]);
   };
@@ -808,7 +841,9 @@ const DashboardApp: React.FC = () => {
             </section>
           ) : activeTab === 'not_found' ? (
             <NotFoundView onGoHome={() => navigate('overview')} />
-          ) : installedPackIds && !isTabUnlockedByPacks(activeTab, installedPackIds, customPacks) ? (
+          ) : installedPackIds &&
+            !ALWAYS_AVAILABLE_TABS.has(activeTab) &&
+            !isTabUnlockedByPacks(activeTab, installedPackIds, customPacks) ? (
             (() => {
               const requiredPack = findPackProvidingTab(activeTab, customPacks);
               return (
@@ -1136,6 +1171,27 @@ const DashboardApp: React.FC = () => {
                     <StudiosHubView onNavigate={navigate} canAccessTab={canAccessTab} />
                   )}
                   {activeTab === 'ops' && <OpsCenterView />}
+                  {activeTab === 'monitoring' && (
+                    <MonitoringView
+                      health={health}
+                      healthLoading={healthLoading}
+                      healthError={healthError}
+                      systemResources={systemResources}
+                      onNavigate={navigate}
+                    />
+                  )}
+                  {activeTab === 'services' && (
+                    <ServicesView
+                      health={health}
+                      healthLoading={healthLoading}
+                      healthError={healthError}
+                      onNavigate={navigate}
+                    />
+                  )}
+                  {activeTab === 'storage' && (
+                    <StorageView systemResources={systemResources} onNavigate={navigate} />
+                  )}
+                  {activeTab === 'about' && <AboutView onNavigate={navigate} />}
                 </Suspense>
               </ModuleErrorBoundary>
             </div>

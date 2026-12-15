@@ -297,3 +297,59 @@ Ele registra apenas arquivos com ocorrência. Arquivo novo tem limite zero.
 `.chat-message__bubble--assistant + .calmon-tabular`, e a falha já existia antes
 da onda de botões. Falta decidir se a regra base do balão assistente deve
 voltar ou se o teste deve apontar para o seletor real.
+
+## 11. CSS Modules + tokens (decisão de 15/12/2026)
+
+**Decisão:** a partir desta fatia, a UI nova é escrita com **CSS Modules
+colocalizados por componente + tokens CSS**. Não entraram Tailwind,
+styled-components nem emotion. A identidade visual passa a ser **Linear
+monochrome, tema dark, densidade balanceada** (claro depois, sem mudar a
+identidade).
+
+### Estrutura
+
+- `src/styles/tokens.css` é a fonte única: paleta (`--color-*` como aliases
+  canônicos sobre os tokens legados `--bg-*`, `--border-*`, `--text-*`),
+  escala tipográfica, espaçamento em múltiplos de 4px, raio (6/8/12), sombras
+  suaves e movimento. Tokens antigos foram preservados para não quebrar as
+  páginas que ainda os usam.
+- `src/components/ui/layout/` é o **kit de layout v2**, com entrada própria em
+  `layout/index.ts`: `Page`, `PageHeader`, `Section`, `Toolbar`, `EmptyState`,
+  `DataTable` e `FormField`. Cada primitiva tem seu `.module.css`.
+- `src/shared/layout/AppShell.tsx` (+ `AppShell.module.css`) é o shell
+  reutilizável: rail de navegação, topbar, área principal, painel contextual
+  opcional e slot de dock, além de skip link e backdrop móvel.
+- O barril legado `src/components/ui/index.ts` continua válido. Ele não é
+  alterado nesta fase porque os testes SSR rodam no Node, que não importa
+  arquivos CSS; o kit v2 é consumido pela entrada `components/ui/layout` até a
+  migração das demais páginas.
+
+### Migração incremental por módulo
+
+1. Escolha um módulo e abra a página principal.
+2. Troque o contêiner por `Page` e o cabeçalho por `PageHeader` do kit.
+3. Substitua blocos por `Section`/`Toolbar`/`EmptyState`/`DataTable`/`FormField`.
+4. Mova o layout restante para um `<Feature>.module.css` colocalizado, usando
+   somente tokens (`var(--color-*)`, `var(--space-*)`, `var(--font-size-*)`).
+5. Remova `style={{}}`; quando o valor for dinâmico, exponha uma custom
+   property via CSS (exceção documentada no item 2 das regras invioláveis).
+6. Valide `npm run typecheck`, `npm run build` e as specs Playwright de
+   acessibilidade e responsividade da rota.
+
+### Piloto desta fatia
+
+`Overview` e a telemetria de modelos (`ModelUsageCharts`) usam o kit e módulos
+próprios: zero `style={{}}`, `recharts` continua em chunk lazy e as listas
+operacionais usam `EmptyState`/`DataTable`. O `App` adota o `AppShell` sem
+alterar rotas nem a lógica de navegação.
+
+### Pendências desta trilha
+
+- Migrar as demais páginas e só depois remover os CSS globais monolíticos.
+- Adicionar o asset da fonte Inter (hoje o stack cai para `system-ui`).
+- Preparar os grupos de navegação WORKSPACE / ARTIFICIAL INTELLIGENCE /
+  DEVELOPMENT / SYSTEM / SETTINGS sem remover páginas atuais.
+- Painel contextual sob demanda: o `AppShell` já aceita o slot; falta o
+  consumidor real.
+- Corrigir a violação de contraste pré-existente em `/models`
+  (`#4ade80` sobre superfície clara em componentes fora desta fatia).
