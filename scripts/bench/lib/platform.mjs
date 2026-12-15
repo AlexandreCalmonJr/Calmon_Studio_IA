@@ -354,11 +354,13 @@ export function detectPlaywright(repoRoot) {
 export function detectTauriRuntime(repoRoot) {
   const configPath = path.join(repoRoot, 'src-tauri', 'tauri.conf.json');
   const config = readJsonIfExists(configPath);
+  // Padrão: build de dev. `CALMON_BENCH_TAURI_PROFILE=release` mede o binário otimizado.
+  const profile = process.env.CALMON_BENCH_TAURI_PROFILE === 'release' ? 'release' : 'debug';
   const expectedBinary = path.join(
     repoRoot,
     'src-tauri',
     'target',
-    'debug',
+    profile,
     isWindows ? 'calmon-desktop.exe' : 'calmon-desktop',
   );
   const executablePath = fs.existsSync(expectedBinary) ? expectedBinary : null;
@@ -368,7 +370,7 @@ export function detectTauriRuntime(repoRoot) {
     ? null
     : !config
       ? 'src-tauri/tauri.conf.json ausente'
-      : `executável de dev do Tauri ausente (${expectedBinary}); rode \`npm run desktop:tauri:dev\` ou \`cargo build\` em src-tauri`;
+      : `executável ${profile} do Tauri ausente (${expectedBinary}); rode \`npm run desktop:tauri:dev\` ou \`cargo build\` em src-tauri`;
   return {
     version: config?.version || null,
     identifier: config?.identifier || null,
