@@ -17,7 +17,7 @@
 //! ficam no Express e o Axum nem as expõe (o teste de fronteira abaixo garante
 //! 404/405). Com `CALMON_RUST_WRITES=skills` (porta G9), as mesmas 6 rotas
 //! passam a existir aqui e cada escrita do domínio executa sob o lease do
-//! [`crate::skills_writer::SkillsWriter`]; o proxy do Express não cai no
+//! [`crate::writer::DomainWriter`]; o proxy do Express não cai no
 //! handler Express quando a flag está ligada. As 2 rotas de leitura recebem o
 //! estado atual do Node por headers internos injetados pelo proxy
 //! (`server.ts`), com teto de tamanho e validação; nada é truncado.
@@ -37,7 +37,6 @@ use serde_json::{json, Value};
 
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
 use crate::error::ApiError;
-use crate::skills_writer::WriteError;
 use crate::state::AppState;
 
 /// Lista completa de habilidades serializada pelo proxy (JSON em ASCII).
@@ -149,10 +148,18 @@ where
             "Escritor Rust de skills não configurado (CALMON_RUST_WRITES=skills).",
         )
     })?;
-    tokio::task::spawn_blocking(move || writer.with_lease(op))
-        .await
-        .map_err(|err| ApiError::internal(format!("Tarefa de escrita de skills falhou: {err}")))?
-        .map_err(WriteError::into_api_error)
+    let domain = writer.domain();
+    tokio::task::spawn_blocking(move || {
+        writer.with_lease(|db_path| {
+            let repo = SkillsRepository::writable(db_path)?;
+            #[cfg(debug_assertions)]
+            maybe_crash_in_transaction(&repo);
+            op(&repo)
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de skills falhou: {err}")))?
+    .map_err(|err| err.into_api_error(domain))
 }
 
 fn skill_not_found() -> ApiError {
@@ -484,6 +491,31 @@ fn frontmatter_error() -> ApiError {
         "invalid_ecc",
         "Frontmatter YAML obrigatório (delimitado por ---).",
     )
+}
+
+/// Injeção de crash para o teste de migração controlada (porta G9).
+///
+/// Compilada SÓ em builds de debug e ativada por
+/// `CALMON_TEST_CRASH_IN_TX=1`: abre uma transação `BEGIN IMMEDIATE`, grava
+/// skill + snapshot parciais e aborta o processo sem COMMIT. O binário de
+/// release não contém este caminho. A reabertura pelo WAL descarta a
+/// transação inteira (rollback), provando que não sobra estado parcial.
+#[cfg(debug_assertions)]
+fn maybe_crash_in_transaction(repo: &SkillsRepository) {
+    if std::env::var("CALMON_TEST_CRASH_IN_TX").as_deref() != Ok("1") {
+        return;
+    }
+    let _ = repo.connection().execute_batch(
+        "BEGIN IMMEDIATE;
+         INSERT INTO skills (id, name, origin, domain, description, instructions, is_approved, updated_at)
+           VALUES ('skill_crash_partial', 'Parcial', 'user', 'geral', '', '', 1, '2026-01-01T00:00:00.000Z')
+           ON CONFLICT(id) DO NOTHING;
+         INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
+           VALUES ('skills_list', '[{\"id\":\"skill_crash_partial\"}]', '2026-01-01T00:00:00.000Z')
+           ON CONFLICT(namespace) DO UPDATE SET payload_json = excluded.payload_json;",
+    );
+    eprintln!("[G9] CALMON_TEST_CRASH_IN_TX: abortando no meio da transação");
+    std::process::abort();
 }
 
 #[cfg(test)]

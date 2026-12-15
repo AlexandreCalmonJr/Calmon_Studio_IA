@@ -18,6 +18,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::write_support::ImmediateTx;
 use crate::StorageError;
 
 /// `brainTransferRepo.ts:281-284` (`exportcalmonPack`).
@@ -309,18 +310,9 @@ impl SkillsRepository {
     /// `synchronous=NORMAL`, `foreign_keys=ON` e `busy_timeout` de 5 s.
     #[cfg(any(test, feature = "test-writable", feature = "writer"))]
     pub fn writable(path: impl AsRef<Path>) -> Result<Self, StorageError> {
-        let conn = Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        conn.busy_timeout(std::time::Duration::from_millis(5_000))?;
-        // Mesmos PRAGMAs de conexão do escritor Node (`SQLITE_SCHEMA_DDL`).
-        conn.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; \
-             PRAGMA cache_size=-64000; PRAGMA temp_store=MEMORY; PRAGMA mmap_size=268435456; \
-             PRAGMA journal_size_limit=67108864; PRAGMA wal_autocheckpoint=1000;",
-        )?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn: crate::write_support::open_writable(path)?,
+        })
     }
 
     /// Conexão subjacente (o chamador decide se é read-only ou de teste).
@@ -760,40 +752,6 @@ impl SkillsRepository {
                 row.get("suffix")
             })?;
         Ok(format!("skill_{millis}_{suffix}"))
-    }
-}
-
-/// Transação `BEGIN IMMEDIATE` sobre `&Connection` com ROLLBACK no Drop.
-///
-/// `rusqlite::Transaction` exige `&mut Connection`; o repositório mantém a
-/// conexão por `&self` (a API é assíncrona e compartilhada) e a semântica é a
-/// mesma: commit explícito ou rollback automático ao sair do escopo.
-struct ImmediateTx<'a> {
-    conn: &'a Connection,
-    finished: bool,
-}
-
-impl<'a> ImmediateTx<'a> {
-    fn begin(conn: &'a Connection) -> Result<Self, StorageError> {
-        conn.execute_batch("BEGIN IMMEDIATE")?;
-        Ok(Self {
-            conn,
-            finished: false,
-        })
-    }
-
-    fn commit(mut self) -> Result<(), StorageError> {
-        self.conn.execute_batch("COMMIT")?;
-        self.finished = true;
-        Ok(())
-    }
-}
-
-impl Drop for ImmediateTx<'_> {
-    fn drop(&mut self) {
-        if !self.finished {
-            let _ = self.conn.execute_batch("ROLLBACK");
-        }
     }
 }
 

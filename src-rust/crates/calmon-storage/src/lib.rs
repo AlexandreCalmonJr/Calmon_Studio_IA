@@ -11,12 +11,14 @@
 //! `calmon-api` continua read-only.
 
 mod error;
+mod notebooks;
 mod path;
 mod query;
 mod recovery;
 mod skills;
 #[cfg(any(test, feature = "test-writable"))]
 pub mod test_support;
+mod write_support;
 mod writer_lease;
 
 use std::path::{Path, PathBuf};
@@ -36,6 +38,10 @@ pub use recovery::{
 #[cfg(any(test, feature = "test-writable"))]
 pub use recovery::{
     backup_verified, open_with_quarantine, open_writable, QuarantineOutcome,
+};
+pub use notebooks::{
+    AddSourceInput, CreateDeliverableInput, CreateFolderInput, NotebookDeliverable, NotebookFolder,
+    NotebookSource, NotebooksRepository,
 };
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,

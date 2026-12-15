@@ -809,4 +809,93 @@ mesmo snapshot do Node, e o lease é liberado a cada operação.
   dois caminhos coexistem de propósito.
 - Monitoramento de 72 h com a flag ligada (porta G8) continua pendente.
 
+---
+
+## Progresso G9 do domínio `notebooks` (2026-12-15)
+
+**Veredito:** PASS. `CALMON_RUST_WRITES=notebooks` (ou `skills,notebooks`) faz
+as 7 rotas de escrita de `notebooksRouter.ts` serem atendidas pelo Axum sob o
+mesmo lease exclusivo por operação da G9 de skills.
+
+### Flag
+
+- Lista separada por vírgula, validada nos dois lados; desconhecidos ignorados
+  com log e duplicatas removidas. Vazia = Node único escritor.
+- `server.ts` registra o proxy das 7 rotas ANTES do `notebooksRouter` e **sem
+  fallback**: Axum indisponível → 503 `writer_unavailable` (o Express não
+  escreve). Flag desligada → nenhuma rota registrada; Axum responde 405 onde o
+  caminho existe só para leitura e 404 nos demais.
+
+### Operações migradas (`calmon-storage/src/notebooks.rs`)
+
+| Operação Rust | Node (`NotebookEngine`) | Tabelas |
+|---|---|---|
+| `create_folder` | `createFolder` | assistant_folders |
+| `delete_folder` | `deleteFolder` | assistant_folders (+ cascata) |
+| `add_source` | `addSource` | assistant_folder_sources + assistant_folders |
+| `toggle_source_selected` | `toggleSourceSelected` | assistant_folder_sources |
+| `delete_source` | `deleteSource` | assistant_folder_sources |
+| `create_deliverable` | `generateDeliverable` | assistant_folder_deliverables |
+
+Upload reusa `add_source` com `selected=true` após a extração. Cada operação
+roda em `BEGIN IMMEDIATE`; `add_source` e `create_deliverable` são
+transacionais (checagem/leitura + escrita). Defaults, truncamentos e validação
+de cor são os do Node (`slice` em unidades UTF-16, com a divergência declarada
+de par substituto partido).
+
+### Equivalência (`scripts/contract/sqlite-notebooks-equivalence.mjs`, npm `contract:sqlite:notebooks`)
+
+Cria o banco com `ensureNotebookSchema` (schema real do Node), semeia, copia,
+roda a mesma lista de operações no Node (`NotebookEngine`) e no Rust (example
+`notebooks-equivalence`, feature `test-writable`) e compara resultados + dump
+canônico de `assistant_folders`, `assistant_folder_sources`,
+`assistant_folder_deliverables` (+ `quick_check`/`foreign_key_check`).
+
+Normalização declarada: apenas timestamps ISO gerados pelo relógio (`<ts>`).
+Ids são comparados exatos: o lado Node recebe UUIDs determinísticos e o Rust
+recebe o mesmo id explícito em cada create. A ordem de `ORDER BY created_at
+DESC` é determinística porque o Node avança 2 ms entre operações e o Rust
+recebe `now` crescentes. 8 cenários: vazio; defaults/cor inválida/truncamentos;
+cascata no delete; addSource (defaults, 120k, pasta ausente); toggle/delete
+(repetido e de outro usuário); entregas por kind/custom/seleção; FK inválida no
+deliverable; acentos/emoji/conteúdo longo.
+
+### Contrato de escrita (`scripts/contract/rust-writes-notebooks.mjs`, npm `contract:rust-writes:notebooks`)
+
+Express + Axum reais no mesmo banco temporário, flag ligada: cada uma das 7
+escritas via proxy Axum é confirmada por leitura Express; segundo escritor com
+o lease ocupado → 503 `writer_busy` sem alterar estado (epoch avança no retry);
+Axum morto → 503 `writer_unavailable` sem fallback; flag desligada (com
+`notebooks_typo` na lista) → o Node escreve, o Axum responde 405/404 e o
+domínio desconhecido é ignorado com log; `quick_check` final ok.
+
+### Resultados
+
+- `cargo test --workspace`: verde (173: 102 da API + 18 de contratos + 53 de
+  storage; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+- `contract:sqlite:notebooks`: PASS (8 cenários).
+- `contract:rust-writes:notebooks`: PASS.
+- Sem a flag: `contract:axum:notebooks`, `contract:axum:skills`,
+  `contract:sqlite:skills` e `contract:rust-writes:skills` PASS.
+
+### Rollback
+
+Remover `notebooks` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar
+Express e Axum. O Node volta a ser o único escritor do domínio; o Axum deixa de
+registrar as rotas. Nada precisa ser reconciliado: mesmo schema, mesmas
+transações e o lease é liberado por operação.
+
+### Riscos e pendências
+
+- Extração de upload (exceljs, transcrição de áudio) e fetch de link continuam
+  no Node, no proxy; só a escrita SQLite migrou. `.xlsx` direto no Axum
+  responde 400; via proxy funciona.
+- O schema do domínio é criado no boot pelo Node (`ensureNotebookSchema`,
+  idempotente) quando a flag liga; sem isso a primeira escrita proxied falharia
+  em banco novo.
+- G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
+- O teste de crash não foi repetido (já provado na G9 de skills com o mesmo
+  lease/WAL).
+
 

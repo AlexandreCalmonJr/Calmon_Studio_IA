@@ -6,8 +6,8 @@
 pub mod auth;
 pub mod error;
 pub mod routes;
-pub mod skills_writer;
 pub mod state;
+pub mod writer;
 
 use axum::Router;
 

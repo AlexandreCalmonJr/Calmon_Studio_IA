@@ -73,6 +73,12 @@ import {
   createIntelligenceRouter,
 } from './server/routes/index.ts';
 import { createNotebooksRouter } from './server/routes/notebooksRouter.ts';
+import {
+  ensureNotebookSchema,
+  extractReadableTextFromHtml,
+  extractTextFromUploadedFile,
+  isSafePublicWebUrl,
+} from './server/notebooks/notebookEngine.ts';
 import { createMaestroRouter } from './server/routes/maestroRouter.ts';
 import { createAssistantRouter } from './server/routes/assistantRouter.ts';
 import { createControlPlaneRouter } from './server/control-plane/controlPlaneRouter.ts';
@@ -82,6 +88,24 @@ import { startProactivityScheduler } from './server/control-plane/proactivitySch
 import { handleLiveMessage } from './server/control-plane/liveTransport.ts';
 import { startAssistantNotificationScheduler } from './server/routes/assistantIntents/notifier.ts';
 import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts';
+
+// Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
+// (ex.: "skills,notebooks"). Entradas desconhecidas são ignoradas com log e a
+// flag vazia (default) mantém o Node como único escritor.
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks']);
+const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
+  const enabled = new Set<string>();
+  for (const entry of String(raw || '').split(',')) {
+    const domain = entry.trim().toLowerCase();
+    if (!domain) continue;
+    if (!RUST_WRITE_DOMAINS.has(domain)) {
+      console.warn(`[rust-writes] domínio desconhecido ignorado: ${domain}`);
+      continue;
+    }
+    enabled.add(domain);
+  }
+  return enabled;
+};
 
 export function buildApiRouter(options?: {
   store?: LocalSqliteBrainStore;
@@ -175,20 +199,27 @@ export function buildApiRouter(options?: {
   // Hidrata estado persistido do SQLite WAL antes de montar os roteadores
   hydrateServerStateFromSqlite(localBrainStore);
 
+  const rustWriteDomains = parseRustWriteDomains(process.env.CALMON_RUST_WRITES);
+
   // Fase 5 (porta G9): com a escrita de skills no Axum, o snapshot
   // `skills_list` é a fonte do estado que o Rust recarrega sob lease. Se ele
   // ainda não existe (primeiro boot), o Node o cria UMA vez aqui, antes de
   // aceitar qualquer escrita proxied. Sem a flag, nada muda.
-  if (
-    String(process.env.CALMON_RUST_WRITES || '')
-      .split(',')
-      .map((entry) => entry.trim().toLowerCase())
-      .includes('skills')
-  ) {
+  if (rustWriteDomains.has('skills')) {
     try {
       if (localBrainStore.loadStateNamespace('skills_list') == null) {
         localBrainStore.saveStateNamespace('skills_list', serverState.skillsList);
       }
+    } catch {
+      // Best-effort: a primeira escrita Rust responde erro claro se faltar.
+    }
+  }
+  // Mesma ideia para notebooks: o schema do domínio é criado (idempotente) no
+  // boot pelo Node, antes de qualquer escrita proxied; os INSERT/UPDATE/DELETE
+  // são do Axum sob lease.
+  if (rustWriteDomains.has('notebooks')) {
+    try {
+      ensureNotebookSchema(localBrainStore.getDatabaseHandle());
     } catch {
       // Best-effort: a primeira escrita Rust responde erro claro se faltar.
     }
@@ -740,11 +771,8 @@ export async function startServer() {
   // para o Express: duas vias escrevendo o mesmo domínio violariam o ADR-008.
   // Flag desligada (default) = nenhuma rota registrada aqui; o Express atende
   // como hoje, byte a byte.
-  const rustWriteDomains = String(process.env.CALMON_RUST_WRITES || '')
-    .split(',')
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean);
-  if (rustWriteDomains.includes('skills')) {
+  const rustWriteDomains = parseRustWriteDomains(process.env.CALMON_RUST_WRITES);
+  if (rustWriteDomains.has('skills')) {
     const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
     const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
 
@@ -819,6 +847,153 @@ export async function startServer() {
     app.post('/api/v1/skills/create', proxySkillsWrite);
     app.post('/api/v1/skills/import-ecc', proxySkillsWrite);
     app.delete('/api/v1/skills/:id', proxySkillsWrite);
+  }
+
+  // Fase 5: CALMON_RUST_WRITES contendo `notebooks` delega as 7 rotas de
+  // escrita do domínio ao Axum, também SEM fallback para o Express.
+  if (rustWriteDomains.has('notebooks')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    const forwardNotebookWrite = async (
+      req: Request,
+      res: Response,
+      body: Buffer | undefined
+    ): Promise<void> => {
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de notebooks indisponível.',
+          error: 'Escritor Rust de notebooks indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    // Só o que NÃO é escrita SQLite continua no Node, uma vez, no proxy:
+    // - upload: extração do arquivo (exceljs, transcrição de áudio, PDF/DOCX);
+    // - link: fetch externo + limpeza do HTML.
+    // O Axum recebe o conteúdo final e executa o INSERT/UPDATE sob lease.
+    const prepareNotebookWrite = async (
+      req: Request
+    ): Promise<{ body?: Buffer; early?: { status: number; json: unknown } }> => {
+      const rawBody = await readRawBody(req);
+      if (req.method !== 'POST') return { body: rawBody };
+      let body: Record<string, unknown> = {};
+      if (rawBody && rawBody.length) {
+        try {
+          body = JSON.parse(rawBody.toString('utf8')) as Record<string, unknown>;
+        } catch {
+          body = {};
+        }
+      }
+      if (/\/sources\/upload$/.test(req.path)) {
+        const filename = String(body.filename || 'arquivo.txt').trim();
+        const b64 = String(body.base64 || '').trim();
+        if (!b64) {
+          return {
+            early: { status: 400, json: { detail: 'Arquivo vazio.', code: 'NOTEBOOK_EMPTY_UPLOAD' } },
+          };
+        }
+        try {
+          const buffer = Buffer.from(b64, 'base64');
+          const extracted = await extractTextFromUploadedFile(filename, buffer);
+          return {
+            body: Buffer.from(
+              JSON.stringify({
+                title: filename,
+                source_type: extracted.sourceType,
+                content: extracted.content,
+              })
+            ),
+          };
+        } catch (err) {
+          return {
+            early: {
+              status: 400,
+              json: {
+                detail: err instanceof Error ? err.message : 'Falha ao processar arquivo.',
+                code: 'NOTEBOOK_UPLOAD_FAILED',
+              },
+            },
+          };
+        }
+      }
+      if (/\/sources$/.test(req.path)) {
+        let finalContent = String(body.content || '').trim();
+        if (body.source_type === 'link' && /^https?:\/\//i.test(finalContent)) {
+          if (!isSafePublicWebUrl(finalContent)) {
+            return {
+              early: {
+                status: 400,
+                json: {
+                  detail: 'URL bloqueada pela política de segurança.',
+                  code: 'UNSAFE_URL',
+                },
+              },
+            };
+          }
+          try {
+            const pageResp = await fetch(finalContent, { signal: AbortSignal.timeout(7000) });
+            if (pageResp.ok) {
+              const rawHtml = await pageResp.text();
+              const extracted = extractReadableTextFromHtml(rawHtml);
+              if (extracted) {
+                finalContent = `Fonte Web: ${finalContent}\n\n${extracted.slice(0, 80_000)}`;
+              }
+            }
+          } catch {
+            // mantém a URL registrada caso o site bloqueie fetch
+          }
+        }
+        return { body: Buffer.from(JSON.stringify({ ...body, content: finalContent })) };
+      }
+      return { body: rawBody };
+    };
+
+    const proxyNotebookWrite = async (req: Request, res: Response): Promise<void> => {
+      const prepared = await prepareNotebookWrite(req);
+      if (prepared.early) {
+        res.status(prepared.early.status).json(prepared.early.json);
+        return;
+      }
+      await forwardNotebookWrite(req, res, prepared.body);
+    };
+
+    // As 7 rotas de escrita de notebooks (as mesmas do notebooksRouter).
+    app.post('/api/v1/notebooks/folders', proxyNotebookWrite);
+    app.delete('/api/v1/notebooks/folders/:id', proxyNotebookWrite);
+    app.post('/api/v1/notebooks/folders/:id/sources', proxyNotebookWrite);
+    app.post('/api/v1/notebooks/folders/:id/sources/upload', proxyNotebookWrite);
+    app.patch('/api/v1/notebooks/folders/:id/sources/:sourceId', proxyNotebookWrite);
+    app.delete('/api/v1/notebooks/folders/:id/sources/:sourceId', proxyNotebookWrite);
+    app.post('/api/v1/notebooks/folders/:id/deliverables', proxyNotebookWrite);
   }
 
   app.use(

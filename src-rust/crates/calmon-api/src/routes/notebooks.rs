@@ -16,24 +16,32 @@
 //! | `DELETE /notebooks/folders/:id/sources/:sourceId` | adiada | `DELETE` da fonte |
 //! | `POST /notebooks/folders/:id/deliverables` | adiada | `INSERT` da entrega |
 //!
-//! O Node continua sendo o **único escritor** do SQLite nesta fase: as 7 rotas
-//! de escrita permanecem no Express e o Axum nem as expõe (o teste de fronteira
-//! garante 404/405). As 4 leituras usam a conexão READ-ONLY de `calmon-storage`
-//! com o `username` da sessão validada, exatamente como `resolveUserId` no
-//! Express (`calmonUser.username`).
+//! Por padrão o Node é o **único escritor**: as 7 rotas de escrita ficam no
+//! Express e o Axum nem as expõe (o teste de fronteira garante 404/405). Com
+//! `CALMON_RUST_WRITES` contendo `notebooks` (porta G9), as mesmas 7 rotas
+//! existem aqui e cada escrita roda sob o lease do
+//! [`crate::writer::DomainWriter`] com uma conexão gravável de vida curta e
+//! `BEGIN IMMEDIATE`; o proxy do Express não cai no handler Express. As 4
+//! leituras usam a conexão READ-ONLY de `calmon-storage` com o `username` da
+//! sessão validada, exatamente como `resolveUserId` no Express
+//! (`calmonUser.username`).
 
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use calmon_contracts::{
     AssistantFolder, AssistantFolderDeliverable, AssistantFolderSource, DetailCodeError,
     FolderCitationHit, NotebookDeliverablesResponse, NotebookFoldersResponse,
     NotebookQueryResponse, NotebookSourcesResponse,
 };
-use calmon_storage::{Param, ReadOnlyDb};
+use calmon_storage::{
+    AddSourceInput, CreateDeliverableInput, CreateFolderInput, NotebooksRepository, Param,
+    ReadOnlyDb, StorageError,
+};
+use serde_json::{json, Value};
 use sqlx::sqlite::SqliteRow;
 use sqlx::Row;
 
@@ -61,8 +69,12 @@ const QUERY_LIMIT: usize = 4;
 const RRF_K: f64 = 60.0;
 
 pub fn router(state: AppState) -> Router<AppState> {
+    // As 7 rotas de escrita só existem com o escritor habilitado
+    // (`CALMON_RUST_WRITES` contendo `notebooks`). Flag desligada = fronteira
+    // da Fase 4 (404/405 no Axum, Express atende).
+    let writes_enabled = state.notebooks_writer.is_some();
     // Mesma ordem do requireAuth do Express: sessão → CSRF/Origin → senha.
-    let session_routes = Router::new()
+    let mut session_routes = Router::new()
         .route("/api/v1/notebooks/folders", get(list_folders))
         .route(
             "/api/v1/notebooks/folders/{id}/sources",
@@ -72,7 +84,29 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/notebooks/folders/{id}/deliverables",
             get(list_deliverables),
         )
-        .route("/api/v1/notebooks/folders/{id}/query", post(query_folder))
+        .route("/api/v1/notebooks/folders/{id}/query", post(query_folder));
+    if writes_enabled {
+        session_routes = session_routes
+            .route("/api/v1/notebooks/folders", post(create_folder))
+            .route("/api/v1/notebooks/folders/{id}", delete(delete_folder))
+            .route(
+                "/api/v1/notebooks/folders/{id}/sources",
+                post(add_source),
+            )
+            .route(
+                "/api/v1/notebooks/folders/{id}/sources/upload",
+                post(upload_source),
+            )
+            .route(
+                "/api/v1/notebooks/folders/{id}/sources/{source_id}",
+                patch(toggle_source).delete(delete_source),
+            )
+            .route(
+                "/api/v1/notebooks/folders/{id}/deliverables",
+                post(create_deliverable),
+            );
+    }
+    let session_routes = session_routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
@@ -267,6 +301,473 @@ async fn query_folder(
     }
     let sources = load_sources(storage, &session.username, &folder_id).await?;
     Ok(Json(query_folder_response(&sources, &question)))
+}
+
+// ------------------------------------------------------------- escrita (G9)
+
+/// Executa uma operação de escrita do repositório de notebooks sob lease.
+///
+/// `spawn_blocking`: o repositório é `rusqlite` síncrono e a espera pelo lease
+/// não pode bloquear uma worker thread do runtime.
+async fn run_notebook_write<T, F>(state: &AppState, op: F) -> Result<T, NotebookError>
+where
+    T: Send + 'static,
+    F: FnOnce(&NotebooksRepository) -> Result<T, StorageError> + Send + 'static,
+{
+    let writer = state.notebooks_writer.clone().ok_or_else(|| {
+        NotebookError::Api(ApiError::service_unavailable(
+            "Escritor Rust de notebooks não configurado (CALMON_RUST_WRITES=notebooks).",
+        ))
+    })?;
+    let domain = writer.domain();
+    tokio::task::spawn_blocking(move || {
+        writer.with_lease(|db_path| {
+            let repo = NotebooksRepository::writable(db_path)?;
+            op(&repo)
+        })
+    })
+    .await
+    .map_err(|err| {
+        NotebookError::Api(ApiError::internal(format!(
+            "Tarefa de escrita de notebooks falhou: {err}"
+        )))
+    })?
+    .map_err(|err| NotebookError::Api(err.into_api_error(domain)))
+}
+
+fn body_value(body: Option<Json<Value>>) -> Value {
+    body.map(|Json(value)| value).unwrap_or(Value::Null)
+}
+
+/// `String(value || default)` para campos opcionais do corpo.
+fn body_string(body: &Value, key: &str) -> Option<String> {
+    match body.get(key) {
+        Some(value) if js_truthy(value) => Some(js_string(value)),
+        _ => None,
+    }
+}
+
+/// `Boolean(value)` para `selected` (só `false` literal desliga).
+fn body_selected(body: &Value, key: &str) -> Option<bool> {
+    match body.get(key) {
+        Some(Value::Bool(false)) => Some(false),
+        Some(_) => None,
+        None => None,
+    }
+}
+
+/// `POST /notebooks/folders` sob lease (201).
+async fn create_folder(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), NotebookError> {
+    let body = body_value(body);
+    let folder = run_notebook_write(&state, move |repo| {
+        let now = repo.now_iso()?;
+        repo.create_folder(
+            &session.username,
+            &CreateFolderInput {
+                id: None,
+                name: body_string(&body, "name").unwrap_or_default(),
+                color_hex: body_string(&body, "color_hex"),
+                icon: body_string(&body, "icon"),
+                description: body_string(&body, "description"),
+                now,
+            },
+        )
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(json!({ "folder": folder }))))
+}
+
+/// `DELETE /notebooks/folders/:id` sob lease (404 quando não é do usuário).
+async fn delete_folder(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(folder_id): Path<String>,
+) -> Result<Json<Value>, NotebookError> {
+    let deleted = run_notebook_write(&state, move |repo| {
+        repo.delete_folder(&session.username, &folder_id)
+    })
+    .await?;
+    if !deleted {
+        return Err(NotebookError::custom(
+            StatusCode::NOT_FOUND,
+            "Pasta não encontrada.",
+            "NOTEBOOK_FOLDER_NOT_FOUND",
+        ));
+    }
+    Ok(Json(json!({ "deleted": true })))
+}
+
+/// `POST /notebooks/folders/:id/sources` sob lease (201/404).
+async fn add_source(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(folder_id): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), NotebookError> {
+    let body = body_value(body);
+    let source = run_notebook_write(&state, move |repo| {
+        let now = repo.now_iso()?;
+        repo.add_source(
+            &session.username,
+            &folder_id,
+            &AddSourceInput {
+                id: None,
+                title: body_string(&body, "title").unwrap_or_default(),
+                source_type: body_string(&body, "source_type"),
+                content: body_string(&body, "content").unwrap_or_default(),
+                selected: body_selected(&body, "selected"),
+                now,
+            },
+        )
+    })
+    .await?;
+    match source {
+        Some(source) => Ok((StatusCode::CREATED, Json(json!({ "source": source })))),
+        None => Err(NotebookError::custom(
+            StatusCode::NOT_FOUND,
+            "Pasta não encontrada ou sem permissão.",
+            "NOTEBOOK_FOLDER_NOT_FOUND",
+        )),
+    }
+}
+
+/// `POST /notebooks/folders/:id/sources/upload` sob lease.
+///
+/// Aceita o corpo normalizado pelo proxy (`content` já extraído pelo Node) ou
+/// `{filename, base64}` para chamadas diretas, com extração local dos formatos
+/// que não exigem dependências externas. Qualquer falha vira 400
+/// `NOTEBOOK_UPLOAD_FAILED`, como o `try/catch` do Express.
+async fn upload_source(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(folder_id): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), NotebookError> {
+    let body = body_value(body);
+    let (title, source_type, content) = match body.get("content") {
+        // Caminho do proxy: o Node já extraiu o texto (exceljs, áudio, links).
+        Some(Value::String(content)) => (
+            body_string(&body, "title").unwrap_or_else(|| "arquivo.txt".to_owned()),
+            body_string(&body, "source_type"),
+            content.clone(),
+        ),
+        _ => {
+            let filename = body_string(&body, "filename")
+                .unwrap_or_else(|| "arquivo.txt".to_owned())
+                .trim()
+                .to_owned();
+            let raw = body_string(&body, "base64").unwrap_or_default();
+            let raw = raw.trim();
+            if raw.is_empty() {
+                return Err(NotebookError::custom(
+                    StatusCode::BAD_REQUEST,
+                    "Arquivo vazio.",
+                    "NOTEBOOK_EMPTY_UPLOAD",
+                ));
+            }
+            let bytes = decode_base64(raw);
+            let (source_type, content) = extract_text_from_uploaded_file(&filename, &bytes)
+                .map_err(|detail| {
+                    NotebookError::custom(
+                        StatusCode::BAD_REQUEST,
+                        detail,
+                        "NOTEBOOK_UPLOAD_FAILED",
+                    )
+                })?;
+            (filename, Some(source_type), content)
+        }
+    };
+
+    let source = run_notebook_write(&state, move |repo| {
+        let now = repo.now_iso()?;
+        repo.add_source(
+            &session.username,
+            &folder_id,
+            &AddSourceInput {
+                id: None,
+                title,
+                source_type,
+                content,
+                selected: Some(true),
+                now,
+            },
+        )
+    })
+    .await?;
+    match source {
+        Some(source) => Ok((StatusCode::CREATED, Json(json!({ "source": source })))),
+        None => Err(NotebookError::custom(
+            StatusCode::BAD_REQUEST,
+            "Pasta não encontrada ou sem permissão.",
+            "NOTEBOOK_UPLOAD_FAILED",
+        )),
+    }
+}
+
+/// `PATCH /notebooks/folders/:id/sources/:sourceId` sob lease.
+async fn toggle_source(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path((folder_id, source_id)): Path<(String, String)>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, NotebookError> {
+    let selected = body_value(body)
+        .get("selected")
+        .map(js_truthy)
+        .unwrap_or(false);
+    let updated = run_notebook_write(&state, move |repo| {
+        repo.toggle_source_selected(&session.username, &folder_id, &source_id, selected)
+    })
+    .await?;
+    if !updated {
+        return Err(NotebookError::custom(
+            StatusCode::NOT_FOUND,
+            "Fonte não encontrada.",
+            "NOTEBOOK_SOURCE_NOT_FOUND",
+        ));
+    }
+    Ok(Json(json!({ "updated": true, "selected": selected })))
+}
+
+/// `DELETE /notebooks/folders/:id/sources/:sourceId` sob lease.
+async fn delete_source(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path((folder_id, source_id)): Path<(String, String)>,
+) -> Result<Json<Value>, NotebookError> {
+    let deleted = run_notebook_write(&state, move |repo| {
+        repo.delete_source(&session.username, &folder_id, &source_id)
+    })
+    .await?;
+    if !deleted {
+        return Err(NotebookError::custom(
+            StatusCode::NOT_FOUND,
+            "Fonte não encontrada.",
+            "NOTEBOOK_SOURCE_NOT_FOUND",
+        ));
+    }
+    Ok(Json(json!({ "deleted": true })))
+}
+
+/// `POST /notebooks/folders/:id/deliverables` sob lease (201).
+///
+/// Como no Node, a pasta não é checada antes: pasta inexistente viola a FK e
+/// vira 500.
+async fn create_deliverable(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(folder_id): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), NotebookError> {
+    let body = body_value(body);
+    let deliverable = run_notebook_write(&state, move |repo| {
+        let now = repo.now_iso()?;
+        repo.create_deliverable(
+            &session.username,
+            &folder_id,
+            &CreateDeliverableInput {
+                id: None,
+                kind: body_string(&body, "kind").unwrap_or_else(|| "plano_aula".to_owned()),
+                title: body.get("title").and_then(Value::as_str).map(str::to_owned),
+                now,
+            },
+        )
+    })
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "deliverable": deliverable })),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Extração de upload no lado Rust (formatos sem dependências externas).
+//
+// O caminho de produção com a flag ligada continua extraindo no Node
+// (`extractTextFromUploadedFile`): o proxy envia `content` já pronto. Estas
+// funções cobrem chamadas diretas ao Axum para texto/PDF/DOCX e metadados de
+// áudio; .xlsx e transcrição de áudio dependem do caminho Node.
+// ---------------------------------------------------------------------------
+
+fn collapse_ws(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Decodifica base64 no estilo tolerante do `Buffer.from(raw, 'base64')`.
+fn decode_base64(raw: &str) -> Vec<u8> {
+    fn sextet(byte: u8) -> Option<u32> {
+        match byte {
+            b'A'..=b'Z' => Some(u32::from(byte - b'A')),
+            b'a'..=b'z' => Some(u32::from(byte - b'a') + 26),
+            b'0'..=b'9' => Some(u32::from(byte - b'0') + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let mut out = Vec::new();
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
+    for byte in raw.bytes() {
+        if byte == b'=' {
+            break;
+        }
+        let Some(value) = sextet(byte) else {
+            continue;
+        };
+        buffer = (buffer << 6) | value;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buffer >> bits) & 0xff) as u8);
+        }
+    }
+    out
+}
+
+fn utf8_lossy(buffer: &[u8]) -> String {
+    String::from_utf8_lossy(buffer).into_owned()
+}
+
+/// `buffer.toString('latin1')`.
+fn latin1(buffer: &[u8]) -> String {
+    buffer.iter().map(|&byte| byte as char).collect()
+}
+
+/// `/[a-zA-ZÀ-ÿ0-9]{2,}/` presente?
+fn has_two_alnum_run(text: &str) -> bool {
+    let mut run = 0;
+    for character in text.chars() {
+        let eligible = character.is_ascii_alphanumeric()
+            || ('\u{00C0}'..='\u{00FF}').contains(&character);
+        if eligible {
+            run += 1;
+            if run >= 2 {
+                return true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    false
+}
+
+/// `text.replace(/\\[nrt]/g, ' ')`.
+fn replace_pdf_escapes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(character) = chars.next() {
+        if character == '\\' {
+            if matches!(chars.clone().next(), Some('n' | 'r' | 't')) {
+                chars.next();
+                out.push(' ');
+            } else {
+                out.push(character);
+            }
+        } else {
+            out.push(character);
+        }
+    }
+    out
+}
+
+/// Espelho local de `extractTextFromUploadedFile` (subset sem dependências).
+fn extract_text_from_uploaded_file(
+    filename: &str,
+    buffer: &[u8],
+) -> Result<(String, String), String> {
+    let lower = filename.to_lowercase();
+
+    if lower.ends_with(".xlsx") {
+        // ExcelJS não existe no workspace Rust; o proxy do Node extrai antes.
+        return Err("Extração de .xlsx exige o caminho Node (proxy).".to_owned());
+    }
+
+    if lower.ends_with(".docx") {
+        // Mesmo hack do Node: varre `<w:t ...>texto</w:t>` nos bytes utf8.
+        let raw = utf8_lossy(buffer);
+        let mut texts = Vec::new();
+        let mut rest = raw.as_str();
+        while let Some(start) = rest.find("<w:t") {
+            let after = &rest[start..];
+            let Some(open_end) = after.find('>') else {
+                break;
+            };
+            let tail = &after[open_end + 1..];
+            let inner_end = tail.find('<').unwrap_or(tail.len());
+            if inner_end > 0 && tail[inner_end..].starts_with("</w:t>") {
+                texts.push(tail[..inner_end].to_owned());
+            }
+            rest = if inner_end == 0 { &tail[1..] } else { &tail[inner_end..] };
+        }
+        if !texts.is_empty() {
+            return Ok((
+                "texto".to_owned(),
+                js_slice(&collapse_ws(&texts.join(" ")), 120_000),
+            ));
+        }
+    }
+
+    if lower.ends_with(".pdf") {
+        // Mesmo regex `\(([^()]{3,160})\)` sobre a visão latin1.
+        let chars: Vec<char> = latin1(buffer).chars().collect();
+        let mut parts = Vec::new();
+        let mut index = 0;
+        while index < chars.len() {
+            if chars[index] != '(' {
+                index += 1;
+                continue;
+            }
+            let mut end = index + 1;
+            while end < chars.len() && chars[end] != '(' && chars[end] != ')' {
+                end += 1;
+            }
+            let inner_len = end.saturating_sub(index + 1);
+            if end < chars.len() && chars[end] == ')' && (3..=160).contains(&inner_len) {
+                let inner: String = chars[index + 1..end].iter().collect();
+                let replaced = replace_pdf_escapes(&inner);
+                if has_two_alnum_run(&replaced) {
+                    parts.push(replaced);
+                }
+            }
+            index = end.max(index + 1);
+        }
+        let extracted = collapse_ws(&parts.join(" "));
+        let content = if extracted.is_empty() {
+            format!("Documento PDF anexado: {filename} ({} bytes).", buffer.len())
+        } else {
+            extracted
+        };
+        return Ok(("pdf".to_owned(), js_slice(&content, 120_000)));
+    }
+
+    if [".mp3", ".wav", ".ogg", ".m4a"]
+        .iter()
+        .any(|extension| lower.ends_with(extension))
+    {
+        // Sem cliente HTTP no Axum: a transcrição OpenAI só existe no Node.
+        let kb = (buffer.len() as f64 / 1024.0).round() as i64;
+        return Ok((
+            "audio".to_owned(),
+            format!("Áudio anexado: {filename} ({kb} KB). Pronto para transcrição e resumo."),
+        ));
+    }
+
+    let source_type = if lower.ends_with(".csv") {
+        "planilha"
+    } else if lower.ends_with(".ts") || lower.ends_with(".py") || lower.ends_with(".json") {
+        "codigo"
+    } else {
+        "texto"
+    };
+    Ok((
+        source_type.to_owned(),
+        js_slice(&utf8_lossy(buffer), 120_000),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -1072,6 +1573,130 @@ mod tests {
                 assert_eq!(response.json["detail"], response.json["error"], "{method} {uri}");
             }
         }
+    }
+
+    /// Escritor de notebooks apontando para o banco do fixture, com diretório
+    /// de lease próprio (mantido vivo pelo `TempDir` devolvido).
+    fn notebooks_writer(
+        db: &std::path::Path,
+    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+        let lease_dir = tempfile::tempdir().unwrap();
+        let writer = crate::writer::DomainWriter::new(
+            "notebooks",
+            db,
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path())),
+            std::time::Duration::from_millis(500),
+        );
+        (std::sync::Arc::new(writer), lease_dir)
+    }
+
+    #[tokio::test]
+    async fn escritas_de_notebooks_sob_lease_quando_o_escritor_existe() {
+        let (state, fixture) = notebook_app().await;
+        let (writer, _lease_dir) = notebooks_writer(fixture.db.path());
+        let state = state.with_notebooks_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/notebooks/folders",
+            &auth,
+            Some(r##"{"name":"Nova","color_hex":"#123456","icon":"book"}"##),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        assert_eq!(created.json["folder"]["name"], "Nova");
+        assert_eq!(created.json["folder"]["color_hex"], "#123456");
+        let folder_id = created.json["folder"]["id"].as_str().unwrap().to_owned();
+        assert!(folder_id.starts_with("fld_"));
+
+        let added = request(
+            state.clone(),
+            Method::POST,
+            &format!("/api/v1/notebooks/folders/{folder_id}/sources"),
+            &auth,
+            Some(r#"{"title":"Fonte","source_type":"texto","content":"conteúdo"}"#),
+        )
+        .await;
+        assert_eq!(added.status, StatusCode::CREATED);
+        assert_eq!(added.json["source"]["selected"], true);
+        let source_id = added.json["source"]["id"].as_str().unwrap().to_owned();
+
+        let patched = request(
+            state.clone(),
+            Method::PATCH,
+            &format!("/api/v1/notebooks/folders/{folder_id}/sources/{source_id}"),
+            &auth,
+            Some(r#"{"selected":false}"#),
+        )
+        .await;
+        assert_eq!(patched.status, StatusCode::OK);
+        assert_eq!(patched.json, serde_json::json!({"updated": true, "selected": false}));
+
+        let deliverable = request(
+            state.clone(),
+            Method::POST,
+            &format!("/api/v1/notebooks/folders/{folder_id}/deliverables"),
+            &auth,
+            Some(r#"{"kind":"quiz"}"#),
+        )
+        .await;
+        assert_eq!(deliverable.status, StatusCode::CREATED);
+        assert_eq!(deliverable.json["deliverable"]["kind"], "quiz");
+
+        let removed_source = request(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/notebooks/folders/{folder_id}/sources/{source_id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(removed_source.status, StatusCode::OK);
+        assert_eq!(removed_source.json, serde_json::json!({"deleted": true}));
+
+        let removed_folder = request(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/notebooks/folders/{folder_id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(removed_folder.status, StatusCode::OK);
+
+        let folders = request(
+            state,
+            Method::GET,
+            "/api/v1/notebooks/folders",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(folders.status, StatusCode::OK);
+        assert!(!folders.json["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|folder| folder["id"] == folder_id.as_str()));
+    }
+
+    #[tokio::test]
+    async fn escrita_de_notebook_sem_sessao_responde_401() {
+        let (state, fixture) = notebook_app().await;
+        let (writer, _lease_dir) = notebooks_writer(fixture.db.path());
+        let state = state.with_notebooks_writer(writer);
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/notebooks/folders",
+            &[],
+            Some(r#"{"name":"Sem sessão"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(response.json["code"], "unauthorized");
     }
 
     #[test]

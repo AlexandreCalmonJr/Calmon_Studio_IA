@@ -1,4 +1,4 @@
-//! Escritor do domínio `skills` no runtime Axum (Fase 5, porta G9).
+//! Escritor de domínios no runtime Axum (Fase 5, porta G9).
 //!
 //! Regra do ADR-008: um escritor por domínio a cada instante. Cada operação de
 //! escrita faz, nesta ordem, dentro de uma única tarefa bloqueante:
@@ -11,22 +11,22 @@
 //!
 //! A conexão gravável nunca sobrevive ao lease: ela é criada depois da
 //! aquisição e destruída antes do `release`. O Node continua escrevendo os
-//! outros domínios com a própria conexão; o lease protege o domínio `skills`
-//! entre instâncias/sessões, e o WAL + `busy_timeout` serializam escritas entre
+//! outros domínios com a própria conexão; o lease protege o domínio entre
+//! instâncias/sessões, e o WAL + `busy_timeout` serializam escritas entre
 //! processos (o lease não é global do app).
 //!
-//! A flag `CALMON_RUST_WRITES` (default desligada) decide se este escritor
-//! existe: `CALMON_RUST_WRITES=skills` liga o domínio; qualquer outro valor
-//! mantém o comportamento atual (Node é o único escritor).
+//! A flag `CALMON_RUST_WRITES` (default desligada) é uma lista separada por
+//! vírgula (`skills,notebooks`). Domínios desconhecidos são ignorados com log;
+//! sem a flag, o Node é o único escritor e nenhuma rota de escrita existe aqui.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use calmon_storage::{
-    database_path_from_env, LeaseError, SkillsRepository, StorageError, WriterCoordinator,
-    WriterLease, WriterMode,
-};
 use axum::http::StatusCode;
+use calmon_storage::{
+    database_path_from_env, LeaseError, StorageError, WriterCoordinator, WriterLease, WriterMode,
+};
 
 use crate::error::ApiError;
 
@@ -37,15 +37,43 @@ pub const DEFAULT_STALE_AFTER: Duration = Duration::from_secs(10);
 /// Intervalo entre tentativas de aquisição.
 const ACQUIRE_RETRY: Duration = Duration::from_millis(25);
 
+/// Domínios com escrita Rust suportada nesta fase.
+pub const KNOWN_WRITE_DOMAINS: &[&str] = &["skills", "notebooks"];
+
+/// Lista validada de `CALMON_RUST_WRITES`.
+///
+/// Entradas vazias somem, maiúsculas viram minúsculas, repetidas são
+/// deduplicadas e domínios desconhecidos são ignorados com `tracing::warn`.
+pub fn rust_write_domains() -> Vec<String> {
+    parse_write_domains(&std::env::var("CALMON_RUST_WRITES").unwrap_or_default())
+}
+
+/// Núcleo puro do parser (testável sem variável de ambiente global).
+pub fn parse_write_domains(raw: &str) -> Vec<String> {
+    let mut domains: Vec<String> = Vec::new();
+    for entry in raw.split(',') {
+        let domain = entry.trim().to_ascii_lowercase();
+        if domain.is_empty() {
+            continue;
+        }
+        if !KNOWN_WRITE_DOMAINS.contains(&domain.as_str()) {
+            tracing::warn!(
+                domain,
+                known = ?KNOWN_WRITE_DOMAINS,
+                "CALMON_RUST_WRITES: domínio desconhecido ignorado"
+            );
+            continue;
+        }
+        if !domains.contains(&domain) {
+            domains.push(domain);
+        }
+    }
+    domains
+}
+
 /// `CALMON_RUST_WRITES` contém `domain`? Default: desligado.
 pub fn rust_writes_enabled(domain: &str) -> bool {
-    std::env::var("CALMON_RUST_WRITES")
-        .map(|raw| {
-            raw.split(',')
-                .map(str::trim)
-                .any(|entry| entry.eq_ignore_ascii_case(domain))
-        })
-        .unwrap_or(false)
+    rust_write_domains().iter().any(|entry| entry == domain)
 }
 
 fn env_duration(name: &str, fallback: Duration) -> Duration {
@@ -88,12 +116,12 @@ impl WriteError {
     }
 
     /// Envelope de erro do Express (`{detail, error, code}`).
-    pub fn into_api_error(self) -> ApiError {
+    pub fn into_api_error(self, domain: &str) -> ApiError {
         match self {
             Self::Busy { retry_after_ms } => ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "writer_busy",
-                format!("Escritor de skills ocupado; tente novamente em {retry_after_ms} ms."),
+                format!("Escritor de {domain} ocupado; tente novamente em {retry_after_ms} ms."),
             ),
             Self::StaleEpoch {
                 guard_epoch,
@@ -112,76 +140,92 @@ impl WriteError {
                 format!("Banco SQLite não encontrado em {}.", path.display()),
             ),
             Self::Storage(err) => {
-                ApiError::internal(format!("Falha ao escrever no domínio skills: {err}"))
+                ApiError::internal(format!("Falha ao escrever no domínio {domain}: {err}"))
             }
         }
     }
 }
 
-/// Escritor do domínio `skills`: lease + conexão gravável de vida curta.
+/// Escritor de um domínio: lease + conexão gravável de vida curta.
+///
+/// Uma instância por domínio ligado; todas compartilham o MESMO
+/// [`WriterCoordinator`] do diretório de dados (o epoch é um só).
 #[derive(Debug)]
-pub struct SkillsWriter {
+pub struct DomainWriter {
+    domain: &'static str,
     db_path: PathBuf,
-    coordinator: WriterCoordinator,
+    coordinator: Arc<WriterCoordinator>,
     timeout: Duration,
 }
 
-impl SkillsWriter {
+impl DomainWriter {
     pub fn new(
+        domain: &'static str,
         db_path: impl Into<PathBuf>,
-        data_dir: impl AsRef<Path>,
+        coordinator: Arc<WriterCoordinator>,
         timeout: Duration,
-        stale_after: Duration,
     ) -> Self {
         Self {
+            domain,
             db_path: db_path.into(),
-            coordinator: WriterCoordinator::new(data_dir).with_stale_after(stale_after),
+            coordinator,
             timeout,
         }
     }
 
-    /// Configura pelo ambiente quando `CALMON_RUST_WRITES=skills`.
-    ///
-    /// `CALMON_WRITER_LEASE_TIMEOUT_MS` (default 5000) e
-    /// `CALMON_WRITER_LEASE_STALE_MS` (default 10000) ajustam o protocolo.
-    pub fn from_env() -> Option<Self> {
-        if !rust_writes_enabled("skills") {
-            return None;
-        }
+    /// Coordenador compartilhado, configurado pelo ambiente:
+    /// `CALMON_WRITER_LEASE_STALE_MS` (default 10000).
+    pub fn coordinator_from_env() -> Arc<WriterCoordinator> {
         let db_path = database_path_from_env();
         let data_dir = db_path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
+        Arc::new(
+            WriterCoordinator::new(data_dir)
+                .with_stale_after(env_duration("CALMON_WRITER_LEASE_STALE_MS", DEFAULT_STALE_AFTER)),
+        )
+    }
+
+    /// Configura pelo ambiente quando `CALMON_RUST_WRITES` contém `domain`.
+    ///
+    /// `CALMON_WRITER_LEASE_TIMEOUT_MS` (default 5000) ajusta o timeout.
+    pub fn from_env(
+        domain: &'static str,
+        coordinator: Arc<WriterCoordinator>,
+    ) -> Option<Self> {
+        if !rust_writes_enabled(domain) {
+            return None;
+        }
         Some(Self::new(
-            db_path,
-            data_dir,
+            domain,
+            database_path_from_env(),
+            coordinator,
             env_duration("CALMON_WRITER_LEASE_TIMEOUT_MS", DEFAULT_LEASE_TIMEOUT),
-            env_duration("CALMON_WRITER_LEASE_STALE_MS", DEFAULT_STALE_AFTER),
         ))
+    }
+
+    pub fn domain(&self) -> &'static str {
+        self.domain
     }
 
     pub fn db_path(&self) -> &Path {
         &self.db_path
     }
 
-    /// Executa `op` com o lease adquirido e uma conexão gravável de vida curta.
+    /// Executa `op` com o lease adquirido; `op` abre a conexão gravável e a
+    /// fecha antes de retornar (escopo), sempre antes do `release`.
     pub fn with_lease<T>(
         &self,
-        op: impl FnOnce(&SkillsRepository) -> Result<T, StorageError>,
+        op: impl FnOnce(&Path) -> Result<T, StorageError>,
     ) -> Result<T, WriteError> {
         let lease = self.acquire()?;
         let guard = lease.write_guard();
         guard.check().map_err(WriteError::from_lease)?;
 
-        let outcome = {
-            let repo = SkillsRepository::writable(&self.db_path).map_err(WriteError::Storage)?;
-            #[cfg(debug_assertions)]
-            maybe_crash_in_transaction(&repo);
-            guard.run(|| op(&repo))
-        };
-        // A conexão gravável já foi destruída acima; só então o lease sai.
+        let outcome = guard.run(|| op(&self.db_path));
+        // A conexão gravável já foi destruída dentro de `op`; só então o lease sai.
         let _ = lease.release();
 
         match outcome {
@@ -201,9 +245,10 @@ impl SkillsWriter {
                 }) => {
                     if Instant::now() >= deadline {
                         tracing::warn!(
+                            domain = self.domain,
                             owner = ?owner,
                             retry_after_ms,
-                            "lease de escrita de skills indisponível dentro do timeout"
+                            "lease de escrita indisponível dentro do timeout"
                         );
                         return Err(WriteError::Busy { retry_after_ms });
                     }
@@ -215,36 +260,12 @@ impl SkillsWriter {
     }
 }
 
-/// Injeção de crash para o teste de migração controlada (porta G9).
-///
-/// Compilada SÓ em builds de debug e ativada por
-/// `CALMON_TEST_CRASH_IN_TX=1`: abre uma transação `BEGIN IMMEDIATE`, grava
-/// skill + snapshot parciais e aborta o processo sem COMMIT. O binário de
-/// release não contém este caminho. A reabertura pelo WAL descarta a
-/// transação inteira (rollback), provando que não sobra estado parcial.
-#[cfg(debug_assertions)]
-fn maybe_crash_in_transaction(repo: &SkillsRepository) {
-    if std::env::var("CALMON_TEST_CRASH_IN_TX").as_deref() != Ok("1") {
-        return;
-    }
-    let _ = repo.connection().execute_batch(
-        "BEGIN IMMEDIATE;
-         INSERT INTO skills (id, name, origin, domain, description, instructions, is_approved, updated_at)
-           VALUES ('skill_crash_partial', 'Parcial', 'user', 'geral', '', '', 1, '2026-01-01T00:00:00.000Z')
-           ON CONFLICT(id) DO NOTHING;
-         INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
-           VALUES ('skills_list', '[{\"id\":\"skill_crash_partial\"}]', '2026-01-01T00:00:00.000Z')
-           ON CONFLICT(namespace) DO UPDATE SET payload_json = excluded.payload_json;",
-    );
-    eprintln!("[G9] CALMON_TEST_CRASH_IN_TX: abortando no meio da transação");
-    std::process::abort();
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{SkillsWriter, WriteError};
+    use super::{DomainWriter, WriteError};
     use calmon_storage::{SkillsRepository, WriterCoordinator, WriterMode};
     use std::path::Path;
+    use std::sync::Arc;
     use std::time::Duration;
 
     fn seeded_db(dir: &Path) -> std::path::PathBuf {
@@ -264,23 +285,39 @@ mod tests {
     }
 
     #[test]
+    fn flag_aceita_lista_deduplica_e_ignora_desconhecidos() {
+        assert_eq!(
+            super::parse_write_domains(" Skills , notebooks ,skills,bogus,,"),
+            vec!["skills", "notebooks"]
+        );
+        assert!(super::parse_write_domains("").is_empty());
+        assert!(super::parse_write_domains("  ,  ").is_empty());
+        assert_eq!(super::parse_write_domains("notebooks"), vec!["notebooks"]);
+    }
+
+    fn writer(db: &Path, dir: &Path, timeout_ms: u64) -> DomainWriter {
+        DomainWriter::new(
+            "skills",
+            db,
+            Arc::new(WriterCoordinator::new(dir)),
+            Duration::from_millis(timeout_ms),
+        )
+    }
+
+    #[test]
     fn escrita_roda_sob_lease_e_libera_depois() {
         let dir = tempfile::tempdir().unwrap();
         let db = seeded_db(dir.path());
-        let writer = SkillsWriter::new(
-            &db,
-            dir.path(),
-            Duration::from_millis(500),
-            Duration::from_secs(1),
-        );
+        let writer = writer(&db, dir.path(), 500);
         let metadata_path = dir.path().join("writer.json");
 
         writer
-            .with_lease(|repo| {
+            .with_lease(|db_path| {
                 let metadata: serde_json::Value =
                     serde_json::from_slice(&std::fs::read(&metadata_path).unwrap()).unwrap();
                 assert_eq!(metadata["released"], false, "lease precisa estar ativo na escrita");
                 assert_eq!(metadata["owner"]["mode"], "rust");
+                let repo = SkillsRepository::writable(db_path)?;
                 repo.save_skills_snapshot_sync(&serde_json::json!([]), "2026-01-01T00:00:00.000Z")
             })
             .unwrap();
@@ -299,12 +336,7 @@ mod tests {
             .acquire(WriterMode::Rust)
             .unwrap();
 
-        let writer = SkillsWriter::new(
-            &db,
-            dir.path(),
-            Duration::from_millis(150),
-            Duration::from_secs(10),
-        );
+        let writer = writer(&db, dir.path(), 150);
         let executed = std::cell::Cell::new(false);
         let err = writer
             .with_lease(|_| {

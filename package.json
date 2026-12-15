@@ -75,6 +75,8 @@
     "contract:axum:skills": "node scripts/contract/axum-skills.mjs",
     "contract:sqlite:skills": "node scripts/contract/sqlite-skills-equivalence.mjs",
     "contract:rust-writes:skills": "node scripts/contract/rust-writes-skills.mjs",
+    "contract:sqlite:notebooks": "tsx scripts/contract/sqlite-notebooks-equivalence.mjs",
+    "contract:rust-writes:notebooks": "node scripts/contract/rust-writes-notebooks.mjs",
     "contract:axum:notebooks": "node scripts/contract/axum-notebooks.mjs",
     "contract:axum:media": "node scripts/contract/axum-media.mjs",
     "contract:axum:workflows": "node scripts/contract/axum-workflows.mjs",
