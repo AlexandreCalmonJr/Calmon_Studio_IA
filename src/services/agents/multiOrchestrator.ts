@@ -25,6 +25,41 @@ export interface MultiAgentPlan {
   summary: string;
 }
 
+export interface PlanMultiAgentOptions {
+  /**
+   * Especialista dono do turno (sessão `agent_<role>` ou agente citado
+   * explicitamente). Quando informado, ele é sempre o primário do plano e o
+   * Maestro não é anexado como secundário sem motivo.
+   */
+  activeAgent?: OrchestratorAgentRef | null;
+  /**
+   * O prompt casou uma intenção que pertence ao Maestro (clima, notícias,
+   * mídia, cálculo, casa...). Só neste caso o Maestro ainda entra no plano de
+   * uma sessão dedicada, como secundário.
+   */
+  maestroOwnedIntent?: boolean;
+}
+
+const MASTER_AGENT_ROLES = new Set(['calmon_master', 'jarvis_master', 'maestro']);
+
+function isMasterAgentRole(role?: string): boolean {
+  return Boolean(role && MASTER_AGENT_ROLES.has(role));
+}
+
+function resolveMasterAgent(
+  catalog: OrchestratorAgentRef[],
+  assistantName: string
+): OrchestratorAgentRef {
+  return (
+    catalog.find((agent) => isMasterAgentRole(agent.role)) || {
+      role: 'calmon_master',
+      name: `${assistantName} Maestro`,
+      proper_name: assistantName,
+      handle: `@${normalizeToken(assistantName) || 'calmon'}`,
+    }
+  );
+}
+
 export interface GeneratedWorkflowNode {
   id: string;
   type: 'trigger' | 'agent' | 'condition' | 'action' | 'note';
@@ -153,12 +188,20 @@ export function detectInvokedAgents(
 export function planMultiAgentExecution(
   prompt: string,
   catalog: OrchestratorAgentRef[],
-  assistantName = 'Calmon IA'
+  assistantName = 'Calmon IA',
+  options: PlanMultiAgentOptions = {}
 ): MultiAgentPlan {
   const norm = normalizeToken(prompt);
   const deliverable = detectDeliverableKind(prompt);
   const isRoundtable = /\b(\/debate|mesa redonda|modo conselho|debatam|conselho de agentes|opinioes)\b/.test(norm);
   const isDeepResearch = /\b(deep research|pesquisa profunda|investigacao completa|pesquisar a fundo)\b/.test(norm);
+  const master = resolveMasterAgent(catalog, assistantName);
+  // O Maestro nunca é "especialista ativo": em sessão genérica o fallback antigo
+  // continua valendo; em sessão dedicada o dono é sempre um especialista.
+  const activeAgent =
+    options.activeAgent && !isMasterAgentRole(options.activeAgent.role)
+      ? options.activeAgent
+      : null;
 
   let invoked = detectInvokedAgents(prompt, catalog);
 
@@ -182,13 +225,23 @@ export function planMultiAgentExecution(
     if (res) invoked = [res];
   }
 
-  if (invoked.length === 0) {
-    const master = catalog.find((a) => a.role === 'calmon_master') || {
-      role: 'calmon_master',
-      name: `${assistantName} Maestro`,
-      proper_name: assistantName,
-      handle: `@${normalizeToken(assistantName) || 'calmon'}`,
-    };
+  if (activeAgent) {
+    const others = invoked.filter((agent) => agent.role !== activeAgent.role);
+    if (isRoundtable) {
+      // Roundtable continua com 3 participantes; o dono da sessão abre a mesa.
+      invoked = [activeAgent, ...others].slice(0, 3);
+    } else if (isDeepResearch && others.length === 0) {
+      invoked = [activeAgent, master];
+    } else if (others.length > 0) {
+      // Pedido multi-agente explícito (ou handoff citado): o dono continua primário.
+      invoked = [activeAgent, ...others];
+    } else if (options.maestroOwnedIntent) {
+      invoked = [activeAgent, master];
+    } else {
+      // Turno simples em sessão dedicada: 1 agente, 1 inferência.
+      invoked = [activeAgent];
+    }
+  } else if (invoked.length === 0) {
     invoked = [master];
   }
 
@@ -251,6 +304,33 @@ export function planMultiAgentExecution(
             ? `Multi-Orquestração ${mode === 'parallel' ? 'Paralela' : 'Sequencial'} (${namesList})`
             : `Execução direta · ${namesList}`,
   };
+}
+
+/**
+ * Especialista dono de uma sessão dedicada (`agent_<role>` / `agent-<role>`).
+ * Sessão genérica devolve `null` e mantém o fallback antigo do Maestro.
+ */
+export function resolveSessionAgent(
+  sessionId: string,
+  catalog: OrchestratorAgentRef[]
+): OrchestratorAgentRef | null {
+  if (!sessionId.startsWith('agent_') && !sessionId.startsWith('agent-')) return null;
+  const role = sessionId.slice(6);
+  return catalog.find((agent) => agent.role === role) || null;
+}
+
+/**
+ * Especialistas que geram inferência extra num turno de chat: todos os do
+ * plano menos o primário (máximo 3). Lista vazia = uma única inferência.
+ */
+export function selectSecondaryAgents(
+  plan: MultiAgentPlan,
+  primaryRole: string,
+  limit = 3
+): OrchestratorAgentRef[] {
+  return plan.invoked_agents
+    .filter((agent) => agent.role !== primaryRole)
+    .slice(0, limit);
 }
 
 export function validateCronSchedule(expr: string): boolean {

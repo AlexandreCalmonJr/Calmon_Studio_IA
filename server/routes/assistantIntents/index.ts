@@ -20,6 +20,7 @@ import { SYSTEM_HANDLERS } from './system.ts';
 import { KNOWLEDGE_HANDLERS } from './knowledge.ts';
 import { CONNECTORS_HANDLERS } from './connectors.ts';
 import { ensureAssistantIntentSchema } from './schema.ts';
+import { MAESTRO_OWNED_INTENTS } from './maestroOwnedIntents.ts';
 import type { IntentContext, IntentHandler, IntentResult } from './types.ts';
 
 /**
@@ -60,25 +61,6 @@ function isSmallGreeting(prompt: string): boolean {
   const rest = normalizeIntentText(prompt).replace(GREETING_LEAD, '').trim();
   return rest.split(/\s+/).filter(Boolean).length <= 4;
 }
-
-/**
- * Intenções cujo Maestro já resolve melhor quando escolheu uma rota de ação
- * específica (clima, notícias, mídia, cálculo, casa, economia...). Nesses casos
- * o bloco do Maestro roda primeiro e este executor não sequestra o turno.
- */
-const MAESTRO_OWNED_INTENTS = new Set([
-  'get_weather',
-  'get_news',
-  'play_media',
-  'control_media',
-  'identify_media',
-  'calculate',
-  'convert_units',
-  'control_device',
-  'check_device_status',
-  'run_routine',
-  'trigger_scene',
-]);
 
 /**
  * Modo 100% local: só executa intenções que não fazem chamadas externas.

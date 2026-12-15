@@ -5,6 +5,8 @@ import {
   detectInvokedAgents,
   planMultiAgentExecution,
   parseWorkflowPromptToGraph,
+  resolveSessionAgent,
+  selectSecondaryAgents,
   validateCronSchedule,
   type OrchestratorAgentRef,
 } from './multiOrchestrator';
@@ -48,6 +50,86 @@ test('planMultiAgentExecution activates roundtable mode with at least 3 speciali
   );
   assert.equal(plan.mode, 'roundtable');
   assert.ok(plan.invoked_agents.length >= 3);
+});
+
+const CLARA = SAMPLE_CATALOG.find((a) => a.role === 'english_tutor')!;
+const rolesOf = (plan: ReturnType<typeof planMultiAgentExecution>) =>
+  plan.invoked_agents.map((a) => a.role);
+
+test('resolveSessionAgent reconhece agent_english_tutor e ignora sessão genérica', () => {
+  assert.equal(resolveSessionAgent('agent_english_tutor', SAMPLE_CATALOG)?.role, 'english_tutor');
+  assert.equal(resolveSessionAgent('agent-english_tutor', SAMPLE_CATALOG)?.role, 'english_tutor');
+  assert.equal(resolveSessionAgent('sess_123', SAMPLE_CATALOG), null);
+  assert.equal(resolveSessionAgent('agent_desconhecido', SAMPLE_CATALOG), null);
+});
+
+test('sessão dedicada à Clara com pergunta simples → 1 agente e nenhuma inferência secundária', () => {
+  const sessionAgent = resolveSessionAgent('agent_english_tutor', SAMPLE_CATALOG);
+  const plan = planMultiAgentExecution('Como se diz bom dia em inglês?', SAMPLE_CATALOG, 'calmon', {
+    activeAgent: sessionAgent,
+  });
+  assert.equal(plan.mode, 'single');
+  assert.deepEqual(rolesOf(plan), ['english_tutor']);
+  assert.equal(selectSecondaryAgents(plan, 'english_tutor').length, 0);
+});
+
+test('sessão dedicada à Clara sem match no prompt não anexa o Maestro', () => {
+  const plan = planMultiAgentExecution('Qual a capital da França?', SAMPLE_CATALOG, 'calmon', {
+    activeAgent: CLARA,
+  });
+  assert.equal(plan.mode, 'single');
+  assert.deepEqual(rolesOf(plan), ['english_tutor']);
+  assert.equal(selectSecondaryAgents(plan, 'english_tutor').length, 0);
+});
+
+test('sessão genérica sem especialista mantém o Maestro como primário', () => {
+  const plan = planMultiAgentExecution('Qual a capital da França?', SAMPLE_CATALOG, 'calmon');
+  assert.equal(plan.mode, 'single');
+  assert.deepEqual(rolesOf(plan), ['calmon_master']);
+});
+
+test('sessão dedicada à Clara mantém Clara primária quando 2+ especialistas são citados', () => {
+  const plan = planMultiAgentExecution(
+    'Kira revisa esse PDF e Dante monta os slides',
+    SAMPLE_CATALOG,
+    'calmon',
+    { activeAgent: CLARA }
+  );
+  assert.equal(plan.mode, 'sequential');
+  assert.equal(plan.invoked_agents[0].role, 'english_tutor');
+  assert.ok(plan.invoked_agents.some((a) => a.role === 'sentinel_security'));
+  assert.ok(plan.invoked_agents.some((a) => a.role === 'presentation_creator'));
+});
+
+test('/debate em sessão da Clara continua roundtable, com Clara abrindo a mesa', () => {
+  const plan = planMultiAgentExecution(
+    '/debate Mesa redonda sobre arquitetura local vs nuvem',
+    SAMPLE_CATALOG,
+    'calmon',
+    { activeAgent: CLARA }
+  );
+  assert.equal(plan.mode, 'roundtable');
+  assert.equal(plan.invoked_agents[0].role, 'english_tutor');
+  assert.equal(plan.invoked_agents.length, 3);
+});
+
+test('intenção do Maestro (ex.: mídia) mantém o Maestro no plano como secundário', () => {
+  const plan = planMultiAgentExecution('toca uma música', SAMPLE_CATALOG, 'calmon', {
+    activeAgent: CLARA,
+    maestroOwnedIntent: true,
+  });
+  assert.equal(plan.invoked_agents[0].role, 'english_tutor');
+  assert.ok(plan.invoked_agents.some((a) => a.role === 'calmon_master'));
+});
+
+test('HUD/genérico: pedido multi-agente sem sessão dedicada permanece inalterado', () => {
+  const plan = planMultiAgentExecution(
+    'Chama o Atlas para pesquisar o mercado e o Dante para montar uma apresentação PowerPoint',
+    SAMPLE_CATALOG,
+    'João'
+  );
+  assert.equal(plan.mode, 'sequential');
+  assert.deepEqual(rolesOf(plan), ['presentation_creator', 'research_analyst']);
 });
 
 test('detectDeliverableKind distinguishes pptx, pdf, and png requests cleanly', () => {

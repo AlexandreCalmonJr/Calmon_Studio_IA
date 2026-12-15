@@ -17,7 +17,12 @@ import {
   type SessionThinkingOverride,
 } from '../providers/hybridAiEngine.ts';
 import { buildAgentRuntimeContext } from '../agents/agentRuntime.ts';
-import { planMultiAgentExecution } from '../../src/services/agents/multiOrchestrator.ts';
+import {
+  planMultiAgentExecution,
+  resolveSessionAgent,
+  selectSecondaryAgents,
+} from '../../src/services/agents/multiOrchestrator.ts';
+import { isMaestroOwnedIntent } from '../routes/assistantIntents/maestroOwnedIntents.ts';
 import {
   searchBrainMemories,
   distillConversationToMemory,
@@ -128,7 +133,13 @@ export async function runChatStream(params: {
     }
   };
 
-  const orchestrationPlan = planMultiAgentExecution(prompt, serverState.agentsList, assistantName);
+  // Em sessão dedicada o dono do turno é o especialista da sessão, mesmo que o
+  // texto cite outro agente. Sem isso, um nome citado demovia o dono.
+  const sessionAgent = resolveSessionAgent(sessionId, serverState.agentsList);
+  const orchestrationPlan = planMultiAgentExecution(prompt, serverState.agentsList, assistantName, {
+    activeAgent: sessionAgent,
+    maestroOwnedIntent: isMaestroOwnedIntent(prompt),
+  });
   const iterationBudget = new IterationBudget({
     maxSteps: Math.max(8, 4 + orchestrationPlan.invoked_agents.length * 2),
     maxDelegationDepth: 2,
@@ -150,11 +161,7 @@ export async function runChatStream(params: {
   };
   iterationBudget.consume(2);
 
-  const isDedicatedAgentSession = sessionId.startsWith('agent_') || sessionId.startsWith('agent-');
-  const primaryRole =
-    isDedicatedAgentSession && orchestrationPlan.mode === 'single'
-      ? activeAgent.role
-      : orchestrationPlan.invoked_agents[0]?.role || activeAgent.role;
+  const primaryRole = orchestrationPlan.invoked_agents[0]?.role || activeAgent.role;
   const primaryAgent = serverState.agentsList.find((a) => a.role === primaryRole) || activeAgent;
   const selectedRoles = Array.from(
     new Set([primaryAgent.role, ...orchestrationPlan.invoked_agents.map((a) => a.role)]),
@@ -359,9 +366,7 @@ export async function runChatStream(params: {
       skills_used: string[];
     }> = [];
 
-    const secondarySpecs = orchestrationPlan.invoked_agents
-      .filter((ag) => ag.role !== primaryAgent.role)
-      .slice(0, 3);
+    const secondarySpecs = selectSecondaryAgents(orchestrationPlan, primaryAgent.role);
 
     const multiAgentNotes: string[] = [];
 
