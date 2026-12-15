@@ -101,7 +101,7 @@ function isSameOriginApiRequest(input: RequestInfo | URL): boolean {
   }
 }
 
-function withSessionHeaders(
+async function withSessionHeaders(
   nativeFetch: typeof window.fetch,
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -137,7 +137,20 @@ function withSessionHeaders(
     headers,
   };
 
-  return nativeFetch(input, nextInit);
+  const response = await nativeFetch(input, nextInit);
+  // O protocolo de assets do shell Tauri devolve index.html (200) para paths
+  // desconhecidos; em rotas de auth isso mascara a falha do backend local.
+  const contentType = response.headers?.get?.('content-type') || '';
+  if (contentType.includes('text/html')) {
+    const raw =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (raw.includes('/api/') && raw.includes('/auth/')) {
+      throw new Error(
+        'Serviço local indisponível ou não iniciado. Aguarde alguns segundos e tente novamente.'
+      );
+    }
+  }
+  return response;
 }
 
 const rawNativeFetch: typeof window.fetch | null =

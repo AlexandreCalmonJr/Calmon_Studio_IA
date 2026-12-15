@@ -232,13 +232,50 @@ pub fn resolve_production_paths_from(
         tried_scripts.push(relative.display().to_string());
         let candidate = resource_dir.join(&relative);
         if candidate.is_file() {
-            return Ok((node, candidate));
+            return Ok((simplify_windows_path(node), simplify_windows_path(candidate)));
         }
     }
     Err(SidecarError::ScriptNotFound {
         resource_dir: resource_dir.to_path_buf(),
         tried: tried_scripts,
     })
+}
+
+/// Remove o prefixo verbatim do Win32 (`\\?\C:\...`) quando o restante é um
+/// caminho de drive comum: o Node compara caminhos e não reconhece o prefixo.
+fn simplify_windows_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            let bytes = rest.as_bytes();
+            if bytes.len() >= 2 && bytes[1] == b':' {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
+}
+
+#[cfg(all(test, windows))]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn strips_verbatim_drive_prefix_only() {
+        assert_eq!(
+            simplify_windows_path(PathBuf::from(r"\\?\C:\a\b")),
+            PathBuf::from(r"C:\a\b")
+        );
+        assert_eq!(
+            simplify_windows_path(PathBuf::from(r"\\?\UNC\srv\share")),
+            PathBuf::from(r"\\?\UNC\srv\share")
+        );
+        assert_eq!(
+            simplify_windows_path(PathBuf::from(r"C:\plain")),
+            PathBuf::from(r"C:\plain")
+        );
+    }
 }
 
 fn candidate_names(base: &str) -> Vec<String> {

@@ -41,8 +41,10 @@ import { jsonBodyLimits, payloadErrorHandler, DEFAULT_JSON_LIMIT } from './serve
 import {
   PORT,
   appendServerLog,
+  broadcastRealtimeEvent,
   serverState,
   sessions,
+  userProfiles,
   users,
   requireAuth,
   realtimeClients,
@@ -92,7 +94,7 @@ import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -883,6 +885,100 @@ export async function startServer() {
     app.post('/api/v1/workspace/projects/:id/open-code', proxyWorkspaceRoute('POST', () => ({})));
     app.get('/api/v1/ide/workspace', proxyWorkspaceRoute('GET', ideWorkspaceHeaders));
 
+    // --- Domínio knowledge (Lote G): 4 leituras migradas ---
+    // knowledge/brain leem o snapshot direto do SQLite no Axum; federation
+    // recebe o estado em memória do Node por headers internos. Acima do teto o
+    // header é OMITIDO (nunca truncado): o Axum responde 503 e cai no Express.
+    const MAX_FEDERATION_PEERS_HEADER_BYTES = 8_192;
+    const MAX_FEDERATION_MESSAGES_HEADER_BYTES = 12_288;
+    const MAX_SHARED_ASSETS_HEADER_BYTES = 12_288;
+    const MAX_USER_PROFILES_HEADER_BYTES = 8_192;
+
+    const federationStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {
+        'X-Calmon-Household-Memories': String(
+          serverState.brainMemories.filter((memory) => memory.layer === 'household').length
+        ),
+      };
+      const peers = boundedHeaderSafeJsonOrNull(
+        serverState.assistantPeers,
+        MAX_FEDERATION_PEERS_HEADER_BYTES
+      );
+      if (peers) headers['X-Calmon-Federation-Peers'] = peers;
+      const messages = boundedHeaderSafeJsonOrNull(
+        serverState.assistantRelayMessages,
+        MAX_FEDERATION_MESSAGES_HEADER_BYTES
+      );
+      if (messages) headers['X-Calmon-Federation-Messages'] = messages;
+      const assets = boundedHeaderSafeJsonOrNull(
+        serverState.sharedAssetTransfers,
+        MAX_SHARED_ASSETS_HEADER_BYTES
+      );
+      if (assets) headers['X-Calmon-Shared-Assets'] = assets;
+      const profiles = boundedHeaderSafeJsonOrNull(
+        Array.from(userProfiles.entries()),
+        MAX_USER_PROFILES_HEADER_BYTES
+      );
+      if (profiles) headers['X-Calmon-User-Profiles'] = profiles;
+      return headers;
+    };
+
+    // GETs sem corpo e o POST de busca (somente leitura): repassa credencial,
+    // guard CSRF, host original e o corpo bruto quando existe.
+    const proxyKnowledgeRoute =
+      (method: 'GET' | 'POST', stateHeaders: () => Record<string, string> = () => ({})) =>
+      async (req: Request, res: Response, next: NextFunction) => {
+        const body = await readRawBody(req);
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${req.originalUrl}`, {
+            method,
+            headers: {
+              ...sessionForwardHeaders(req),
+              ...(req.headers['x-csrf-token']
+                ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+                : {}),
+              ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+              ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+              ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+              ...stateHeaders(),
+              ...(body
+                ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+                : {}),
+            },
+            body,
+            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+          });
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          const text = await upstream.text();
+          res.status(upstream.status);
+          const contentType = upstream.headers.get('content-type');
+          if (contentType) res.setHeader('Content-Type', contentType);
+          res.send(text);
+        } catch (err) {
+          console.warn(
+            `[axum-proxy] ${method} ${req.path} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          if (body) {
+            try {
+              req.body = JSON.parse(body.toString('utf8'));
+            } catch {
+              req.body = {};
+            }
+            (req as Request & { _body?: boolean })._body = true;
+          }
+          next();
+        }
+      };
+
+    app.get('/api/v1/knowledge/documents', proxyKnowledgeRoute('GET'));
+    app.post('/api/v1/knowledge/search', proxyKnowledgeRoute('POST'));
+    app.get('/api/v1/brain/memories', proxyKnowledgeRoute('GET'));
+    app.get(
+      '/api/v1/assistants/federation',
+      proxyKnowledgeRoute('GET', federationStateHeaders)
+    );
+
     app.get('/api/v1/system/update-check', async (_req, res, next) => {
       try {
         const upstream = await fetch(`${axumBaseUrl}/api/v1/system/update-check`, {
@@ -1309,6 +1405,147 @@ export async function startServer() {
     app.post('/api/v1/workspace/projects/:id/dockerize', proxyWorkspaceWrite);
   }
 
+  // Fase 5 (Lote G): CALMON_RUST_WRITES contendo `knowledge` delega as 7
+  // escritas de dados do domínio ao Axum, SEM fallback para o Express. As
+  // rotas adiadas (multipart, disco e estado em memória dos assistentes) não
+  // são interceptadas.
+  if (rustWriteDomains.has('knowledge')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    // O Axum grava no SQLite; a memória do Express é recarregada do snapshot
+    // para as leituras seguintes refletirem a escrita.
+    const refreshKnowledgeMemory = () => {
+      if (!localStore) return;
+      try {
+        const saved = localStore.loadStateNamespace<unknown>('knowledge_docs');
+        if (Array.isArray(saved)) {
+          serverState.knowledgeDocs = saved as typeof serverState.knowledgeDocs;
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    const refreshBrainMemories = () => {
+      if (!localStore) return;
+      try {
+        const saved = localStore.loadStateNamespace<unknown>('brain_memories');
+        if (Array.isArray(saved)) {
+          serverState.brainMemories = saved as typeof serverState.brainMemories;
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    // Flags de segurança que o Node continua dono nesta fase: o Axum só grava
+    // o snapshot com o `brainAutoDistill` novo.
+    const securityFlagsHeaders = (): Record<string, string> => {
+      const raw = JSON.stringify({
+        networkIsolated: serverState.networkIsolated,
+        killSwitchActive: serverState.killSwitchActive,
+        vaultLocked: serverState.vaultLocked,
+        piiShieldEnabled: serverState.piiShieldEnabled,
+        quarantinedAgents: serverState.quarantinedAgents,
+        onboardingCompleted: serverState.onboardingCompleted,
+      }).replace(/[\u007f-\uffff]/g, (ch) =>
+        `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
+      );
+      return Buffer.byteLength(raw, 'utf8') <= 4_096
+        ? { 'X-Calmon-Security-Flags': raw }
+        : {};
+    };
+
+    const proxyKnowledgeWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(/\/brain\/settings$/.test(req.path) ? securityFlagsHeaders() : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) {
+          if (req.path.startsWith('/api/v1/knowledge/')) {
+            refreshKnowledgeMemory();
+          } else if (req.path === '/api/v1/brain/settings') {
+            try {
+              const parsed = JSON.parse(text);
+              serverState.brainAutoDistill = Boolean(parsed?.auto_distill_enabled);
+            } catch {
+              // Resposta não-JSON não altera a memória.
+            }
+          } else {
+            refreshBrainMemories();
+            // O handler Express emitia eventos WS; o Axum não tem clientes,
+            // então o proxy os reemite a partir da resposta já validada.
+            try {
+              const parsed = JSON.parse(text);
+              const id = decodeURIComponent(req.path.split('/').pop() || '');
+              if (req.method === 'POST' && req.path === '/api/v1/brain/memories') {
+                broadcastRealtimeEvent('brain_memory_updated', {
+                  action: 'created',
+                  memory: parsed,
+                });
+              } else if (req.method === 'POST' && req.path === '/api/v1/brain/distill') {
+                broadcastRealtimeEvent('brain_memory_updated', {
+                  action: 'distilled',
+                  memory: parsed,
+                });
+              } else if (req.method === 'PUT') {
+                broadcastRealtimeEvent('brain_memory_updated', {
+                  action: 'updated',
+                  memory: parsed,
+                });
+              } else if (req.method === 'DELETE') {
+                broadcastRealtimeEvent('brain_memory_updated', { action: 'deleted', id });
+              }
+            } catch {
+              // Evento é best-effort: a escrita já foi confirmada.
+            }
+          }
+        }
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de knowledge indisponível.',
+          error: 'Escritor Rust de knowledge indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    // As 7 escritas de dados do domínio knowledge.
+    app.post('/api/v1/knowledge/index-text', proxyKnowledgeWrite);
+    app.delete('/api/v1/knowledge/documents/:name', proxyKnowledgeWrite);
+    app.post('/api/v1/brain/memories', proxyKnowledgeWrite);
+    app.post('/api/v1/brain/distill', proxyKnowledgeWrite);
+    app.put('/api/v1/brain/memories/:id', proxyKnowledgeWrite);
+    app.delete('/api/v1/brain/memories/:id', proxyKnowledgeWrite);
+    app.put('/api/v1/brain/settings', proxyKnowledgeWrite);
+  }
+
   app.use(
     '/api/v1',
     buildApiRouter({
@@ -1648,7 +1885,16 @@ export async function startServer() {
 const isDirectRun = (): boolean => {
   if (process.env.NODE_ENV === 'test') return false;
   try {
-    return Boolean(process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]));
+    // No Windows o sidecar pode chegar com o prefixo verbatim (\\?\C:\...):
+    // normalizamos antes de comparar com o caminho real do módulo.
+    const entry = process.argv[1]
+      ? path.resolve(process.argv[1]).replace(/^\\\\\?\\/, '')
+      : '';
+    const self = path.resolve(fileURLToPath(import.meta.url));
+    if (!entry) return false;
+    return process.platform === 'win32'
+      ? entry.toLowerCase() === self.toLowerCase()
+      : entry === self;
   } catch {
     return false;
   }
