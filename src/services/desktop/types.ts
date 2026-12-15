@@ -45,6 +45,14 @@ export interface DesktopInfo {
   readonly appVersion: string | null;
 }
 
+/** Status do backend local exposto pelo shell Tauri (`get_backend_endpoint`). */
+export type BackendEndpointStatus = 'starting' | 'ready' | 'failed' | 'stopped' | 'unknown';
+
+export interface BackendEndpointInfo {
+  url: string | null;
+  status: BackendEndpointStatus;
+}
+
 export interface DesktopActionResult {
   ok: boolean;
   reason?: string;
@@ -106,7 +114,7 @@ export interface DesktopBridge extends DesktopInfo {
    * Endpoint do backend local. Hoje só o shell Tauri tem comando para isso;
    * Electron e web devolvem `null` (o endpoint é gerenciado internamente).
    */
-  getBackendEndpoint(): Promise<string | null>;
+  getBackendEndpoint(): Promise<BackendEndpointInfo | null>;
   /**
    * Assina a visibilidade da janela principal no shell nativo.
    *

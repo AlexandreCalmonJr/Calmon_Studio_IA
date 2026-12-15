@@ -158,7 +158,7 @@ export function createElectronAdapter(api: CalmonDesktopApi): DesktopBridge {
       return reported === undefined ? result : { ...result, packageId: reported };
     },
 
-    async getBackendEndpoint(): Promise<string | null> {
+    async getBackendEndpoint() {
       // O endpoint do backend é interno ao processo principal do Electron.
       return null;
     },

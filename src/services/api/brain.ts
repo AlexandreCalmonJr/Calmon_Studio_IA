@@ -1,4 +1,4 @@
-import { API_BASE, handleApiResponse } from './client';
+import { API_BASE, getBackendWsUrl, handleApiResponse } from './client';
 import { apiFetch } from '../chat/sessionTransport';
 import type {
   AssistantPeer,
@@ -213,8 +213,7 @@ export function subscribecalmonRealtime(onEvent: (event: calmonRealtimeEvent) =>
     if (closed || authBlocked) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      ws = new WebSocket(getBackendWsUrl('/ws'));
       ws.onopen = () => {
         attempt = 0;
       };

@@ -5,6 +5,8 @@ import {
   readBooleanField,
   readDesktopResult,
   readStringField,
+  type BackendEndpointInfo,
+  type BackendEndpointStatus,
   type DesktopBridge,
 } from './types';
 import {
@@ -152,13 +154,23 @@ export function createTauriAdapter(
       throw notImplemented('runWingetInstall');
     },
 
-    async getBackendEndpoint() {
+    async getBackendEndpoint(): Promise<BackendEndpointInfo | null> {
       const raw = await call('getBackendEndpoint', COMMANDS.getBackendEndpoint);
       if (raw === null || raw === undefined) return null;
-      if (typeof raw === 'string') return raw;
-      const endpoint = readStringField(raw, 'endpoint') ?? readStringField(raw, 'url');
-      if (endpoint) return endpoint;
-      throw invalidResponse('getBackendEndpoint', 'esperado string ou { endpoint }');
+      if (typeof raw === 'string') return { url: raw, status: 'ready' };
+      const url = readStringField(raw, 'url') ?? readStringField(raw, 'endpoint') ?? null;
+      const rawStatus = readStringField(raw, 'status');
+      const status: BackendEndpointStatus =
+        rawStatus === 'ready' ||
+        rawStatus === 'starting' ||
+        rawStatus === 'failed' ||
+        rawStatus === 'stopped'
+          ? rawStatus
+          : 'unknown';
+      if (url === null && status === 'unknown') {
+        throw invalidResponse('getBackendEndpoint', 'esperado { url, status }');
+      }
+      return { url, status };
     },
 
     onMainWindowVisibilityChange(listener) {

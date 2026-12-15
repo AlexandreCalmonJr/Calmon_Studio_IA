@@ -1,3 +1,5 @@
+import { getBackendOrigin } from '../api/client';
+
 const SESSION_STORAGE_KEY = 'calmon_client_session_token';
 
 let memorySessionToken: string | null = null;
@@ -61,6 +63,23 @@ export function clearClientSessionToken(): void {
   setClientSessionToken(null);
 }
 
+/**
+ * No Tauri o backend fica em 127.0.0.1:<porta>, então URLs relativas de API
+ * precisam receber a origem descoberta antes de sair pela rede.
+ */
+function resolveApiInput(input: RequestInfo | URL): RequestInfo | URL {
+  const origin = getBackendOrigin();
+  if (!origin) return input;
+  if (typeof input === 'string') {
+    return input.startsWith('/api/') ? `${origin}${input}` : input;
+  }
+  if (input instanceof URL) {
+    const raw = input.toString();
+    return raw.startsWith('/api/') ? `${origin}${raw}` : input;
+  }
+  return input;
+}
+
 function isSameOriginApiRequest(input: RequestInfo | URL): boolean {
   try {
     const rawUrl =
@@ -71,7 +90,12 @@ function isSameOriginApiRequest(input: RequestInfo | URL): boolean {
           : input.url;
     if (rawUrl.startsWith('/api/')) return true;
     const parsed = new URL(rawUrl, window.location.origin);
-    return parsed.origin === window.location.origin && parsed.pathname.startsWith('/api/');
+    if (!parsed.pathname.startsWith('/api/')) return false;
+    const backendOrigin = getBackendOrigin();
+    return (
+      parsed.origin === window.location.origin ||
+      (backendOrigin !== '' && parsed.origin === backendOrigin)
+    );
   } catch {
     return false;
   }
@@ -154,9 +178,12 @@ export function apiFetch(
     ...init,
     signal: controller.signal,
   };
+  const resolvedInput = resolveApiInput(input);
 
-  if (isAuthMeRequest(input, nextInit)) {
-    const headers = new Headers(nextInit.headers ?? (input instanceof Request ? input.headers : undefined));
+  if (isAuthMeRequest(resolvedInput, nextInit)) {
+    const headers = new Headers(
+      nextInit.headers ?? (resolvedInput instanceof Request ? resolvedInput.headers : undefined)
+    );
     const force = headers.get('x-force-refresh') === '1';
     if (!force && authMeCache && Date.now() - authMeCache.at < AUTH_ME_CACHE_TTL_MS) {
       cleanup();
@@ -167,7 +194,7 @@ export function apiFetch(
       return authMeInFlight.then((res) => res.clone());
     }
     const task = (async () => {
-      const res = await withSessionHeaders(baseFetch, input, nextInit).finally(cleanup);
+      const res = await withSessionHeaders(baseFetch, resolvedInput, nextInit).finally(cleanup);
       if (res.ok) authMeCache = { at: Date.now(), response: res.clone() };
       return res;
     })();
@@ -182,7 +209,7 @@ export function apiFetch(
     );
     return task.then((res) => res.clone());
   }
-  return withSessionHeaders(baseFetch, input, nextInit).finally(cleanup);
+  return withSessionHeaders(baseFetch, resolvedInput, nextInit).finally(cleanup);
 }
 
 /**

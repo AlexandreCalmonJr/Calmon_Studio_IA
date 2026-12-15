@@ -9,6 +9,8 @@
  * mantém o contrato testável sem abrir rede.
  */
 
+import { getBackendWsUrl } from '../../api/client';
+
 export type LiveMode = 'live' | 'discreet' | 'focus';
 
 export type LiveClientStatus = 'idle' | 'connecting' | 'connected' | 'closed' | 'error';
@@ -124,9 +126,7 @@ interface Waiter {
 }
 
 function defaultSocketUrl(): string {
-  if (typeof window === 'undefined') return 'ws://127.0.0.1/ws';
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/ws`;
+  return getBackendWsUrl('/ws');
 }
 
 function errorMessageFrom(payload: Record<string, unknown> | undefined): string {

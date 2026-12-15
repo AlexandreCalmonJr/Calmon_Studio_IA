@@ -165,13 +165,34 @@ test('tauriAdapter usa __TAURI_INTERNALS__.invoke com comandos estáveis', async
   assert.equal(bridge.isDesktop, true);
   assert.equal((await bridge.openAllowedApp('calc.exe')).target, 'calc.exe');
   assert.equal((await bridge.revealInExplorer('C:/tmp')).path, 'C:/tmp');
-  assert.equal(await bridge.getBackendEndpoint(), 'http://127.0.0.1:4317');
+  assert.deepEqual(await bridge.getBackendEndpoint(), {
+    url: 'http://127.0.0.1:4317',
+    status: 'ready',
+  });
 
   assert.deepEqual(calls, [
     { command: 'open_allowed_app', args: { appName: 'calc.exe' } },
     { command: 'reveal_in_explorer', args: { targetPath: 'C:/tmp' } },
     { command: 'get_backend_endpoint', args: undefined },
   ]);
+});
+
+test('tauriAdapter normaliza o snapshot { url, status } do backend', async () => {
+  const { invoke } = createFakeTauriInvoke({
+    get_backend_endpoint: () => ({ url: 'http://127.0.0.1:4317', status: 'starting' }),
+  });
+  assert.deepEqual(await createTauriAdapter(invoke).getBackendEndpoint(), {
+    url: 'http://127.0.0.1:4317',
+    status: 'starting',
+  });
+
+  const { invoke: unknownStatusInvoke } = createFakeTauriInvoke({
+    get_backend_endpoint: () => ({ url: 'http://127.0.0.1:4317', status: 'weird' }),
+  });
+  assert.deepEqual(await createTauriAdapter(unknownStatusInvoke).getBackendEndpoint(), {
+    url: 'http://127.0.0.1:4317',
+    status: 'unknown',
+  });
 });
 
 test('tauriAdapter devolve not_implemented quando o comando não existe no Rust', async () => {
