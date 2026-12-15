@@ -549,6 +549,7 @@ function buildTauriEnv({ devUrl, runDir }) {
   for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true });
   Object.assign(env, {
     CALMON_TAURI_DEV_URL: devUrl,
+    CALMON_BENCH_MODE: '1',
     WEBVIEW2_USER_DATA_FOLDER: dirs.webview2,
     APPDATA: dirs.appData,
     LOCALAPPDATA: dirs.localAppData,

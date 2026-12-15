@@ -33,6 +33,12 @@ const SPOTLIGHT_SYNC_TIMEOUT: Duration = Duration::from_secs(40);
 /// em vez do hide-on-close.
 static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// Modo benchmark (harness da Fase 1): janela oculta e close encerra de verdade,
+/// para paridade com o baseline Electron executado em modo E2E.
+fn bench_mode() -> bool {
+    std::env::var("CALMON_BENCH_MODE").ok().as_deref() == Some("1")
+}
+
 pub fn is_quit_requested() -> bool {
     QUIT_REQUESTED.load(Ordering::SeqCst)
 }
@@ -65,10 +71,14 @@ pub fn setup_window_lifecycle(app: &AppHandle) {
         log::warn!("Janela principal ausente no setup; hide-on-close não aplicado.");
         return;
     };
+    if bench_mode() {
+        // Paridade com o baseline Electron (janela oculta no modo E2E).
+        let _ = main.hide();
+    }
     let window = main.clone();
     main.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
-            if !is_quit_requested() {
+            if !is_quit_requested() && !bench_mode() {
                 api.prevent_close();
                 if let Err(err) = window.hide() {
                     log::error!("Falha ao esconder a janela principal: {err}");
