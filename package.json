@@ -116,7 +116,10 @@
     "contract:sqlite:security": "node scripts/contract/sqlite-security-equivalence.mjs",
     "contract:rust-writes:security": "node scripts/contract/rust-writes-security.mjs",
     "contract:axum:models": "node scripts/contract/axum-models.mjs",
-    "contract:sqlite:models": "node scripts/contract/sqlite-models-equivalence.mjs"
+    "contract:sqlite:models": "node scripts/contract/sqlite-models-equivalence.mjs",
+    "contract:axum:voice": "node scripts/contract/axum-voice.mjs",
+    "contract:sqlite:voice": "tsx scripts/contract/sqlite-voice-equivalence.mjs",
+    "contract:rust-writes:voice": "node scripts/contract/rust-writes-voice.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

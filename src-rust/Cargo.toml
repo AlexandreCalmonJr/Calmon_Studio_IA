@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 # re-serializando `serde_json::Value` na mesma ordem de chaves recebida.
 serde_json = { version = "1", features = ["preserve_order"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+url = "2"
 tempfile = "3"
 thiserror = "2"
 tracing = "0.1"

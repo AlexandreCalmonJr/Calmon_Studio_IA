@@ -53,6 +53,9 @@ import {
   nowIso,
   recordAgentVersion,
   createFreshPairingSession,
+  getPushConfigPayload,
+  getCompanionStatePayload,
+  getSessionFromReq,
   hydrateServerStateFromSqlite,
   SessionRecord,
 } from './server/state/serverState.ts';
@@ -93,11 +96,12 @@ import { startProactivityScheduler } from './server/control-plane/proactivitySch
 import { handleLiveMessage } from './server/control-plane/liveTransport.ts';
 import { startAssistantNotificationScheduler } from './server/routes/assistantIntents/notifier.ts';
 import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts';
+import { generateCompanionBridgeScript } from './src/services/voice/voiceCompanion.ts';
 
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'voice']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -658,9 +662,9 @@ export async function startServer() {
     const proxyStateRoute =
       (
         route: string,
-        stateHeaders: () =>
-          | Record<string, string>
-          | Promise<Record<string, string>> = currentNodeStateHeaders,
+        stateHeaders: (
+          req: Request
+        ) => Record<string, string> | Promise<Record<string, string>> = currentNodeStateHeaders,
         forwardQuery = false
       ) =>
       async (req: Request, res: Response, next: NextFunction) => {
@@ -669,7 +673,7 @@ export async function startServer() {
           forwardQuery && queryIndex >= 0 ? `${route}${req.originalUrl.slice(queryIndex)}` : route;
         try {
           const upstream = await fetch(`${axumBaseUrl}${target}`, {
-            headers: { ...sessionForwardHeaders(req), ...(await stateHeaders()) },
+            headers: { ...sessionForwardHeaders(req), ...(await stateHeaders(req)) },
             signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
           });
           if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
@@ -1032,6 +1036,73 @@ export async function startServer() {
       proxyStateRoute('/api/v1/models/agent-recommendations', modelsRecommendationsStateHeaders)
     );
     app.get('/api/v1/models/vault', proxyStateRoute('/api/v1/models/vault', () => ({})));
+
+    // --- Domínio voice (Lote R): 7 leituras migradas ---
+    // O Node segue fonte da verdade: o estado é serializado em headers internos
+    // (teto 12 KB cada). Acima do teto o header é OMITIDO (nunca truncado): o
+    // Axum responde 503 e o Express atende. `GET /devices` só é proxiado com a
+    // sessão de pareamento válida; expirada, o Express renova a sessão.
+    const MAX_VOICE_STATE_HEADER_BYTES = 12_288;
+    const voiceStateHeader = (name: string, value: unknown): Record<string, string> => {
+      const raw = boundedHeaderSafeJsonOrNull(value, MAX_VOICE_STATE_HEADER_BYTES);
+      return raw ? { [name]: raw } : {};
+    };
+    const briefingStateHeaders = (req: Request): Record<string, string> => {
+      const session = getSessionFromReq(req);
+      const profile = session ? userProfiles.get(session.username) : undefined;
+      const account = session ? users.get(session.username) : undefined;
+      return {
+        'X-Calmon-Assistant-Name': String(profile?.assistantName || 'Calmon IA'),
+        'X-Calmon-User-Name': String(
+          profile?.displayName || account?.display_name || 'Você'
+        ),
+        'X-Calmon-Local-Hour': String(new Date().getHours()),
+        'X-Calmon-Pending-Approvals': String(
+          serverState.approvals.filter((approval) => approval.status === 'pending').length
+        ),
+        'X-Calmon-Open-Incidents': String(
+          serverState.sentinelIncidents.filter((incident) => incident.status === 'open').length
+        ),
+        'X-Calmon-Active-Workflows': String(
+          serverState.savedWorkflows.filter((workflow: any) => workflow.schedule_enabled).length
+        ),
+      };
+    };
+    const pushConfigStateHeaders = (): Record<string, string> =>
+      voiceStateHeader('X-Calmon-Push-Config', getPushConfigPayload());
+    const companionStateHeaders = (req: Request): Record<string, string> =>
+      voiceStateHeader('X-Calmon-Companion-State', getCompanionStatePayload(req));
+    const companionScriptStateHeaders = (req: Request): Record<string, string> => {
+      const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
+      const host = req.get('host') || `localhost:${PORT}`;
+      const deviceName = String(req.query?.device_name || 'Notebook Principal');
+      return voiceStateHeader('X-Calmon-Companion-Script', {
+        filename: 'calmon-companion.mjs',
+        script: generateCompanionBridgeScript({
+          serverUrl: `${proto}://${host}`,
+          pairingCode: serverState.currentPairingCode,
+          deviceName,
+        }),
+        pairing_code: serverState.currentPairingCode,
+      });
+    };
+    const devicesStateHeaders = (): Record<string, string> => {
+      const pairing = serverState.activePairingSession;
+      if (!pairing || Date.now() > Date.parse(pairing.expires_at)) return {};
+      return voiceStateHeader('X-Calmon-Devices-State', {
+        devices: serverState.pairedDevicesList,
+        pairing,
+      });
+    };
+
+    app.get('/api/v1/voice/briefing', proxyStateRoute('/api/v1/voice/briefing', briefingStateHeaders));
+    app.get('/api/v1/voice/local-models', proxyStateRoute('/api/v1/voice/local-models', () => ({})));
+    // POST puro (sem estado): reaproveita o proxy de corpo do notebooks.
+    app.post('/api/v1/voice/tts/sentences', proxyNotebooksRoute('POST'));
+    app.get('/api/v1/push/config', proxyStateRoute('/api/v1/push/config', pushConfigStateHeaders));
+    app.get('/api/v1/companion/state', proxyStateRoute('/api/v1/companion/state', companionStateHeaders));
+    app.get('/api/v1/companion/script', proxyStateRoute('/api/v1/companion/script', companionScriptStateHeaders));
+    app.get('/api/v1/devices', proxyStateRoute('/api/v1/devices', devicesStateHeaders));
 
     // --- Domínio chat (Lote O): 5 leituras migradas ---
     // As sessões, a busca e o export leem o SQLite; `tasks` e as tarefas da
@@ -2693,6 +2764,123 @@ export async function startServer() {
     app.post('/api/v1/security/network-isolation', proxySecurityWrite);
     app.post('/api/v1/security/apply-policy', proxySecurityWrite);
     app.put('/api/v1/security/permissions-matrix/:agentRole', proxySecurityWrite);
+  }
+
+  // Fase 5 (Lote R): CALMON_RUST_WRITES contendo `voice` delega as 2 escritas do
+  // domínio ao Axum, SEM fallback para o Express. As 13 rotas adiadas (IA/TTS/
+  // STT, áudio, WS, estado efêmero do Node e ZIP) não são interceptadas.
+  if (rustWriteDomains.has('voice')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+    const MAX_PUSH_BRIDGE_CONFIG_HEADER_BYTES = 4_096;
+    const MAX_RECENT_PUSH_NOTIFICATIONS_HEADER_BYTES = 8_192;
+    const MAX_PAIRED_DEVICES_HEADER_BYTES = 8_192;
+
+    // JSON em ASCII puro (não-ASCII vira \uXXXX) para ser um header HTTP válido.
+    const voiceAsciiJson = (value: unknown): string =>
+      JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) =>
+        `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
+      );
+    const voiceBoundedJsonOrNull = (value: unknown, limit: number): string | null => {
+      const full = voiceAsciiJson(value);
+      return Buffer.byteLength(full, 'utf8') <= limit ? full : null;
+    };
+
+    const voiceWriteStateHeaders = (req: Request): Record<string, string> => {
+      if (req.path === '/api/v1/push/config') {
+        const config = voiceBoundedJsonOrNull(
+          serverState.pushBridgeConfig,
+          MAX_PUSH_BRIDGE_CONFIG_HEADER_BYTES
+        );
+        const recent = voiceBoundedJsonOrNull(
+          serverState.recentPushNotifications,
+          MAX_RECENT_PUSH_NOTIFICATIONS_HEADER_BYTES
+        );
+        const headers: Record<string, string> = {};
+        if (config) headers['X-Calmon-Push-Bridge-Config'] = config;
+        if (recent) headers['X-Calmon-Recent-Push-Notifications'] = recent;
+        return headers;
+      }
+      if (req.path.startsWith('/api/v1/devices/')) {
+        const devices = voiceBoundedJsonOrNull(
+          serverState.pairedDevicesList,
+          MAX_PAIRED_DEVICES_HEADER_BYTES
+        );
+        return devices ? { 'X-Calmon-Paired-Devices': devices } : {};
+      }
+      return {};
+    };
+
+    // O Axum grava no SQLite; a memória do Express é recarregada depois do 2xx.
+    const refreshVoiceMemory = (req: Request, text: string) => {
+      if (req.path === '/api/v1/push/config') {
+        if (!localStore) return;
+        try {
+          const saved = localStore.loadStateNamespace<typeof serverState.pushBridgeConfig>(
+            'push_bridge_config'
+          );
+          if (saved && typeof saved === 'object') {
+            serverState.pushBridgeConfig = saved;
+          }
+        } catch {
+          // Memória desatualizada não desfaz uma escrita já confirmada.
+        }
+        return;
+      }
+      if (req.path.startsWith('/api/v1/devices/')) {
+        try {
+          const parsed = JSON.parse(text);
+          if (Array.isArray(parsed.devices)) {
+            serverState.pairedDevicesList = parsed.devices;
+          }
+        } catch {
+          // Resposta não-JSON não altera a memória.
+        }
+      }
+    };
+
+    const proxyVoiceWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...voiceWriteStateHeaders(req),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) refreshVoiceMemory(req, text);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de voice indisponível.',
+          error: 'Escritor Rust de voice indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    app.put('/api/v1/push/config', proxyVoiceWrite);
+    app.delete('/api/v1/devices/:id', proxyVoiceWrite);
   }
 
   app.use(

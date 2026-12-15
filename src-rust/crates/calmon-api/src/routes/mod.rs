@@ -14,5 +14,6 @@ pub mod studios;
 pub mod sync;
 pub mod system;
 pub mod studio_extensions;
+pub mod voice;
 pub mod workflows;
 pub mod workspace;

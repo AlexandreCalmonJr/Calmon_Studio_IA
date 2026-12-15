@@ -20,6 +20,7 @@ serde_json.workspace = true
 sha2 = "0.10"
 sqlx.workspace = true
 thiserror.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
@@ -98,6 +99,12 @@ required-features = ["test-writable"]
 # em modo READ-ONLY, então não exige a feature de escrita.
 [[example]]
 name = "models-equivalence"
+
+# Equivalência Node × Rust do domínio voice (Fase 4/5, Lote R): roda em CÓPIAS
+# do banco com a feature de escrita de teste, nunca no runtime.
+[[example]]
+name = "voice-equivalence"
+required-features = ["test-writable"]
 
 # Segundo escritor de teste (porta G9): adquire o lease e o mantém por N ms
 # para provar que outra instância é recusada. Não abre o banco.

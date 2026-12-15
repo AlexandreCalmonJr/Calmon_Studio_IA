@@ -28,6 +28,7 @@ mod studios;
 mod sync;
 #[cfg(any(test, feature = "test-writable"))]
 pub mod test_support;
+mod voice;
 mod workflows;
 mod workspace;
 mod write_support;
@@ -110,6 +111,11 @@ pub use studio_extensions::{
     PGVECTOR_SCHEMA_VERSION,
 };
 pub use sync::{SyncChatSession, SyncRepository};
+pub use voice::{
+    build_push_config_payload, mask_secret, merge_push_config, validate_safe_external_url,
+    VoiceConfigError, VoiceRepository, MAX_RECENT_PUSH_NOTIFICATIONS,
+    PUSH_BRIDGE_CONFIG_NAMESPACE, PUSH_CHANNEL_KEYS,
+};
 pub use workflows::{
     detect_deliverable_kind, js_len, js_slice, js_string, js_truthy, normalize_js_numbers,
     normalize_token, parse_workflow_prompt_to_graph, validate_cron_schedule, WorkflowError,

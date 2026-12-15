@@ -1928,3 +1928,84 @@ handler Express. Sem flag/lease e sem dado a reconciliar.
   (`getCompanionCaller`) só existe no Express e não é proxiado.
 - As 22 rotas adiadas exigem contrato próprio de cofre/PIN, rede, SSE, IA,
   worker Python e estado do Node antes de migrar.
+
+## Lote R da Fase 4: escritas do domínio `voice` sob flag (2026-12-15)
+
+### Escopo
+
+Duas escritas do `voiceCompanionRouter` passaram ao Axum com
+`CALMON_RUST_WRITES=voice`: `PUT /push/config` (merge da configuração de push e
+persistência de `push_bridge_config`) e `DELETE /devices/:id` (revogação em
+`paired_devices` + filtro da lista em memória). As demais 20 rotas do domínio
+foram classificadas no doc de `routes/voice.rs`: 7 leituras migradas e 13
+adiadas por IA/TTS/STT, áudio, probes do worker Python, WebSocket, estado
+efêmero do Node ou ZIP binário.
+
+### Protocolo por operação
+
+`DomainWriter::with_lease` (um `WriterCoordinator` por processo): lease (≤5 s) →
+`WriteGuard::check` (epoch) → `VoiceRepository::writable` → `BEGIN IMMEDIATE` →
+operação → fecha a conexão → libera o lease. Lease ocupado → 503 `writer_busy`;
+epoch antigo → 409 `stale_epoch`; falha do coordenador → 503
+`writer_lease_error`; SQLite → 500. O proxy do Express não tem fallback duplo:
+com o Axum morto a resposta é 503 `writer_unavailable`.
+
+`PUT /push/config` recebe do Node a configuração atual
+(`X-Calmon-Push-Bridge-Config`, teto 4.096 B) e as notificações recentes
+(`X-Calmon-Recent-Push-Notifications`, 8.192 B) para reproduzir a resposta
+`getPushConfigPayload()` sem expor o token (mascarado no Axum). `DELETE
+/devices/:id` recebe `X-Calmon-Paired-Devices` (8.192 B). Depois do 2xx o proxy
+recarrega `serverState.pushBridgeConfig` do snapshot e `pairedDevicesList` da
+resposta.
+
+### Equivalência (`scripts/contract/sqlite-voice-equivalence.mjs`, npm `contract:sqlite:voice`)
+
+Banco temporário com o schema real, cópia para o lado Rust, mesmas operações nas
+duas implementações e comparação de resultados + dump de
+`app_state_snapshots`/`paired_devices` (+ `quick_check`). Normalização
+declarada: só `updated_at` do snapshot e `revoked_at` dos dispositivos
+(relógios diferentes). 2 cenários / 11 operações: merge válido, webhook local
+recusado, limpeza do webhook, cortes de 64/160/240 e tipos errados; revogação
+existente, repetida e desconhecida. PASS.
+
+### Contratos
+
+- `scripts/contract/axum-voice.mjs` (`npm run contract:axum:voice`): 22 rotas.
+  7 leituras migradas comparadas Express off × on × Axum (briefing, manifesto,
+  sentenças de TTS, push config, companion state/script e devices, com o estado
+  do proxy em header), 401 nas 7, 403 de CSRF cookie-only, 400 de JSON inválido;
+  as 2 escritas sem flag e as 13 adiadas com 401 off/on idênticos e Axum
+  404/405. Nenhum aviso `[axum-proxy]`. PASS.
+- `scripts/contract/rust-writes-voice.mjs` (`npm run contract:rust-writes:voice`):
+  pareamento real no Node → `DELETE /devices/:id` pelo Axum confirmado pela
+  leitura Express e por `revoked_at`; `PUT /push/config` confirmado pela leitura
+  Express e pelo snapshot; webhook local → 400 sem gravação; segunda instância
+  recusada (503 `writer_busy`) e retry 200; Axum morto → 503
+  `writer_unavailable` sem fallback e sem gravação; flag desligada → Node 200 e
+  Axum 405/404; `quick_check` final ok. PASS.
+
+### Resultados
+
+- `cargo test --workspace`: verde (399: 231 da API + 26 de contratos + 142 de storage).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:voice`, `contract:sqlite:voice` e `contract:rust-writes:voice`: PASS.
+- Regressão com a flag desligada: `contract:axum:models` e `contract:axum:skills` PASS.
+
+### Rollback
+
+Remover `voice` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express
+e Axum: o Express volta a atender as 2 escritas e o Axum deixa de registrá-las.
+As leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nenhum dado precisa de
+reconciliação (mesmo schema, mesmo snapshot, lease liberado por operação).
+
+### Riscos e pendências
+
+- O 400 de `PUT /push/config` é atômico no Axum: o Express muta parcialmente a
+  memória (campos anteriores ao webhook inválido) antes de responder 400, sem
+  persistir. Divergência declarada; o banco não é afetado em nenhum dos lados.
+- Estado do companion acima do teto do header é omitido (nunca truncado): o
+  Axum responde 503 e o Express atende. `GET /devices` com sessão de pareamento
+  expirada também cai no Express, que renova a sessão.
+- IA/TTS/STT, áudio binário, WebSocket, probes do worker Python e ZIP do app
+  Android exigem contrato próprio. G10 (remoção do caminho Node) e 72 h de
+  monitoramento seguem abertos.

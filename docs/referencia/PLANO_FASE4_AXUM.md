@@ -662,3 +662,40 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (377: 216 da API + 26 de contratos + 135 de storage), `npm.cmd run typecheck` verde, `contract:axum:models` PASS (26 rotas: 4 migradas, 22 adiadas) e `contract:sqlite:models` PASS (3 cenários).
 - **Rollback:** `CALMON_USE_AXUM=0` (ou remover a variável) e reiniciar o Express; as 4 leituras voltam ao handler Express. Não há flag/lease nem dado a reconciliar (nenhuma escrita migrou).
 - **Pendências:** as 22 adiadas exigem o contrato de segurança do cofre (cifra/cookie/PIN), probes de rede, SSE/download, IA, worker Python e dono do estado do Node; quando os metadados do cofre forem além da listagem, a rota volta junto do contrato do cofre. `models` só entra em `CALMON_RUST_WRITES` quando existir escrita migrável.
+
+### 2026-12-15 — Lote R: domínio `voice` (22 rotas: 7 leituras, 2 escritas sob flag, 13 adiadas)
+
+- **Rotas** (`server/routes/voiceCompanionRouter.ts`, montadas em `/api/v1`; 21 com `requireAuth`, `POST /companion/heartbeat` com auth própria por sessão, código de pareamento ou token de dispositivo):
+  | # | Rota | Estado Node / SQLite / IA / WS | Situação |
+  |---|---|---|---|
+  | 1 | `GET /voice/briefing` | perfil, aprovações, incidentes e workflows (headers) + saudação pura | **migrada** |
+  | 2 | `POST /voice/converse` | IA híbrida + memória do Node | adiada (IA) |
+  | 3 | `GET /voice/engines` | probes HTTP de Kokoro e do worker Python | adiada (worker Python/TTS) |
+  | 4 | `GET /voice/local-models` | manifesto constante + `PIPER_BIN_PATH` | **migrada** |
+  | 5 | `POST /voice/tts/sentences` | função pura `splitSpeechSentences` | **migrada** |
+  | 6 | `POST /voice/tts` | síntese neural (provedores/cofre) | adiada (TTS) |
+  | 7 | `POST /voice/transcribe` | STT + áudio base64 + rate limit | adiada (STT/áudio) |
+  | 8 | `GET /push/config` | `pushBridgeConfig` + notificações (header) | **migrada** |
+  | 9 | `PUT /push/config` | grava `push_bridge_config` + memória | **migrada sob flag** |
+  | 10 | `POST /push/test` | memória + WebSocket `push_notification` | adiada (WS + estado) |
+  | 11 | `GET /companion/state` | pareamento/dispositivos/comandos (header) | **migrada** |
+  | 12 | `POST /companion/pair` | código efêmero na memória do Node | adiada (estado do Node) |
+  | 13 | `POST /companion/heartbeat` | memória + WebSocket | adiada (WS + estado) |
+  | 14 | `POST /companion/commands` | memória + auditoria + WebSocket | adiada (WS + estado) |
+  | 15 | `POST /companion/commands/:id/decide` | memória + WebSocket; 404/403 | adiada (WS + estado) |
+  | 16 | `GET /companion/script` | script gerado no Node (host + código) via header | **migrada** |
+  | 17 | `GET /devices` | dispositivos + sessão de pareamento (header) | **migrada** |
+  | 18 | `POST /devices/pair/init` | memória (sessão de pareamento); 400 | adiada (estado do Node) |
+  | 19 | `POST /devices/pair/confirm` | memória + grava `paired_devices`; 201/400 | adiada (estado do Node) |
+  | 20 | `DELETE /devices/:id` | grava `paired_devices` + memória | **migrada sob flag** |
+  | 21 | `POST /android-app/preview` | ZIP em memória + HTML de preview; 400 | adiada (binário/estado) |
+  | 22 | `POST /android-app/package.zip` | download ZIP binário | adiada (binário) |
+- **Fronteira declarada:** as 13 adiadas dependem de IA/TTS/STT (`converse`, `tts`, `transcribe`), áudio binário, probes do worker Python (`engines`), WebSocket (`push/test`, `heartbeat`, `commands`, `decide`), estado efêmero insubstituível do Node (`companion/pair`, `devices/pair/*`) ou ZIP binário (`android-app/*`). Nenhuma síntese/transcrição de áudio foi reimplementada.
+- **src-rust:** `routes/voice.rs` monta as 7 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha) e as 2 escritas só com `CALMON_RUST_WRITES=voice`. `calmon-storage/src/voice.rs` porta `validateSafeExternalUrl`, o merge de `PUT /push/config`, `maskSecret`/`getPushConfigPayload` e o `VoiceRepository` (`push_bridge_config` em `app_state_snapshots`, `revokePairedDevice` em `paired_devices`, ambos em `BEGIN IMMEDIATE`). `formatTextForNaturalSpeech`/`splitSpeechSentences` e `buildContextualGreeting` foram portados de `ttsEngine.ts`/`voiceCompanion.ts`.
+- **Estado via headers internos:** o proxy serializa `X-Calmon-Assistant-Name`, `X-Calmon-User-Name`, `X-Calmon-Local-Hour`, contadores do briefing, `X-Calmon-Push-Config`, `X-Calmon-Companion-State`, `X-Calmon-Companion-Script` e `X-Calmon-Devices-State` (teto 12.288 B cada). Ausente → **503**; inválido/acima do teto → **400**; estado grande é OMITIDO (nunca truncado) e o Express atende. `GET /devices` só é proxiado com a sessão de pareamento válida: expirada, o Express renova e responde.
+- **Escritas sob flag:** lease (≤5 s) → epoch → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera; lease ocupado → **503 `writer_busy`**, epoch antigo → **409 `stale_epoch`**, falha do coordenador → **503 `writer_lease_error`**, SQLite → 500. `PUT /push/config` recebe a configuração atual e as notificações recentes por header; `DELETE /devices/:id` recebe a lista em memória. O proxy **não** tem fallback para o Express e recarrega a memória após 2xx (config do snapshot; dispositivos da própria resposta).
+- **server.ts:** `voice` entra em `RUST_WRITE_DOMAINS`; as 7 leituras são proxiadas só com `CALMON_USE_AXUM=1`; as 2 escritas só com a flag. As 13 adiadas não são interceptadas.
+- **Como rodar:** `npm run contract:axum:voice`, `npm run contract:sqlite:voice` e `npm run contract:rust-writes:voice`.
+- **Resultado:** `cargo test --workspace` verde (399: 231 da API + 26 de contratos + 142 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS (22 rotas: 7 leituras + 2 escritas sob flag, 13 adiadas; equivalência 2 cenários/11 operações; escrita com lease recusado, Axum morto sem fallback e flag desligada) e, com a flag desligada, `contract:axum:models` e `contract:axum:skills` PASS.
+- **Rollback:** remover `voice` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender `PUT /push/config` e `DELETE /devices/:id` e o Axum deixa de registrá-las. As leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada precisa de reconciliação (mesmo schema, mesmo snapshot, lease liberado por operação).
+- **Pendências:** G10 e 72 h de monitoramento; IA/TTS/STT, áudio, probes do sidecar, WebSocket e ZIP binário exigem contrato próprio; o 400 de `PUT /push/config` é atômico no Axum (o Express muta parcialmente a memória antes de validar o webhook), divergência declarada.
