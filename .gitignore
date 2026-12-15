@@ -26,6 +26,10 @@ bench-results/
 models/*.onnx
 models/*.bin
 
+# Sidecar Node do Tauri (gerados por scripts/desktop/prepare-sidecar.mjs)
+src-tauri/binaries/
+src-tauri/resources/
+
 
 # Runtime local do cerebro (SQLite WAL/SHM) - nunca versionar
 .jarvis-brain/

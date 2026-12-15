@@ -167,13 +167,13 @@ impl fmt::Display for SidecarError {
         match self {
             Self::NodeNotFound { resource_dir, tried } => write!(
                 f,
-                "runtime Node não encontrado em {} (procurei: {}). Empacote `calmon-node` ou `node` como recurso do app.",
+                "runtime Node não encontrado (procurei ao lado do executável e em {}: {}). Gere com `npm run desktop:tauri:prepare-sidecar` (`calmon-node` como externalBin).",
                 resource_dir.display(),
                 tried.join(", ")
             ),
             Self::ScriptNotFound { resource_dir, tried } => write!(
                 f,
-                "bundle do servidor Node não encontrado em {} (procurei: {}). Gere com `npm run build:server` e empacote como recurso.",
+                "bundle do servidor Node não encontrado em {} (procurei: {}). Gere com `npm run build:server:standalone` e empacote como recurso.",
                 resource_dir.display(),
                 tried.join(", ")
             ),
@@ -187,17 +187,41 @@ impl fmt::Display for SidecarError {
 
 impl std::error::Error for SidecarError {}
 
-/// Localiza o binário Node e o bundle do servidor em `resource_dir`.
+/// Localiza o binário Node e o bundle do servidor no app empacotado.
+///
+/// `externalBin` (o runtime Node) é instalado ao lado do executável principal;
+/// `resources` (o `server.mjs`) vai para `resource_dir()`. A assinatura é
+/// mantida para `commands::backend`; `resolve_production_paths_from` é a
+/// variante testável.
 pub fn resolve_production_paths(
     resource_dir: &Path,
 ) -> Result<(PathBuf, PathBuf), SidecarError> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    resolve_production_paths_from(resource_dir, exe_dir.as_deref())
+}
+
+/// Procura `calmon-node`/`node` primeiro em `exe_dir` (externalBin) e depois
+/// em `resource_dir`; o `server.mjs` é procurado apenas em `resource_dir`.
+pub fn resolve_production_paths_from(
+    resource_dir: &Path,
+    exe_dir: Option<&Path>,
+) -> Result<(PathBuf, PathBuf), SidecarError> {
     let mut tried_node = Vec::new();
-    let node = first_existing(resource_dir, "calmon-node", &mut tried_node)
-        .or_else(|| first_existing(resource_dir, "node", &mut tried_node))
-        .ok_or_else(|| SidecarError::NodeNotFound {
-            resource_dir: resource_dir.to_path_buf(),
-            tried: tried_node.clone(),
-        })?;
+    let mut node = None;
+    for dir in exe_dir.into_iter().chain(std::iter::once(resource_dir)) {
+        if let Some(found) = first_existing(dir, "calmon-node", &mut tried_node)
+            .or_else(|| first_existing(dir, "node", &mut tried_node))
+        {
+            node = Some(found);
+            break;
+        }
+    }
+    let node = node.ok_or_else(|| SidecarError::NodeNotFound {
+        resource_dir: resource_dir.to_path_buf(),
+        tried: tried_node.clone(),
+    })?;
 
     let script_candidates = [
         PathBuf::from("server.mjs"),
@@ -461,8 +485,28 @@ mod tests {
     }
 
     #[test]
-    fn resolves_node_and_server_script_from_resource_dir() {
-        let dir = temp_dir("paths");
+    fn resolves_node_from_external_bin_and_server_from_resources() {
+        let exe_dir = temp_dir("exe");
+        let resources = temp_dir("resources");
+        let node_name = if cfg!(windows) {
+            "calmon-node.exe"
+        } else {
+            "calmon-node"
+        };
+        fs::write(exe_dir.join(node_name), b"fake").unwrap();
+        fs::write(resources.join("server.mjs"), b"// fake").unwrap();
+
+        let (node, script) = resolve_production_paths_from(&resources, Some(&exe_dir)).unwrap();
+        assert!(node.ends_with(node_name));
+        assert_eq!(script, resources.join("server.mjs"));
+
+        fs::remove_dir_all(exe_dir).unwrap();
+        fs::remove_dir_all(resources).unwrap();
+    }
+
+    #[test]
+    fn falls_back_to_node_and_dist_server_in_resource_dir() {
+        let dir = temp_dir("fallback");
         let node_name = if cfg!(windows) {
             "calmon-node.exe"
         } else {
@@ -472,7 +516,7 @@ mod tests {
         fs::create_dir_all(dir.join("dist-server")).unwrap();
         fs::write(dir.join("dist-server").join("server.mjs"), b"// fake").unwrap();
 
-        let (node, script) = resolve_production_paths(&dir).unwrap();
+        let (node, script) = resolve_production_paths_from(&dir, None).unwrap();
         assert!(node.ends_with(node_name));
         assert!(script.ends_with(Path::new("dist-server").join("server.mjs")));
 
@@ -482,7 +526,7 @@ mod tests {
     #[test]
     fn reports_missing_node_without_panicking() {
         let dir = temp_dir("missing");
-        let error = resolve_production_paths(&dir).unwrap_err();
+        let error = resolve_production_paths_from(&dir, Some(&dir)).unwrap_err();
         assert!(matches!(error, SidecarError::NodeNotFound { .. }));
         assert!(error.to_string().contains("calmon-node"));
         fs::remove_dir_all(dir).unwrap();

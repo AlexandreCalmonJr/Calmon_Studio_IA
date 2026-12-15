@@ -88,6 +88,13 @@ Requisitos (independentes da opção):
    - Windows: `http://tauri.localhost`
    - + a porta local do backend.
 
+### 4.1 Empacotamento do sidecar Node (implementado)
+
+- `npm run build:server:standalone` gera `dist-server/server.standalone.mjs` com bundle completo (esbuild, `--packages=external` **não** é usado). Único external: `vite`, importado dinamicamente apenas no ramo dev (`NODE_ENV !== 'production'`), nunca no sidecar de produção.
+- `npm run desktop:tauri:prepare-sidecar` copia o `node` atual para `src-tauri/binaries/calmon-node-<target-triple>[.exe]` e o standalone para `src-tauri/resources/server.mjs` (idempotente, sem downloads).
+- No pacote: `externalBin` instala `calmon-node` ao lado do executável; `resources` instala `server.mjs` em `resource_dir()`. `sidecar.rs` procura o Node primeiro ao lado do executável e depois em `resource_dir`, e o script apenas em `resource_dir`.
+- `src-tauri/binaries/` e `src-tauri/resources/` são artefatos gerados e ficam no `.gitignore`.
+
 ## 5. Capabilities (mínimo privilégio)
 
 - `core:default` + `core:window:default`.
