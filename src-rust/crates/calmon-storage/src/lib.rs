@@ -13,6 +13,7 @@
 mod error;
 mod path;
 mod query;
+mod recovery;
 mod skills;
 #[cfg(any(test, feature = "test-writable"))]
 pub mod test_support;
@@ -28,6 +29,14 @@ use sqlx::{Sqlite, SqlitePool};
 pub use error::StorageError;
 pub use path::{database_path_from_env, resolve_db_path};
 pub use query::{validate_read_query, Param};
+pub use recovery::{
+    fingerprint, inspect_integrity, verify_backup, BackupReport, DatabaseFingerprint,
+    IntegrityReport, TableFingerprint,
+};
+#[cfg(any(test, feature = "test-writable"))]
+pub use recovery::{
+    backup_verified, open_with_quarantine, open_writable, QuarantineOutcome,
+};
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
     SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,

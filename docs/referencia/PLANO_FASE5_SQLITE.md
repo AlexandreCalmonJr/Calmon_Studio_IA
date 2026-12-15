@@ -562,3 +562,82 @@ Três execuções consecutivas: Rust p95 `0,1720 / 0,1715 / 0,1749`; Node
   frio; o p95 do Node varia entre sessões (0,149–0,191 ms), então a margem do
   critério deve ser lida junto dos relatórios.
 
+---
+
+## Progresso G6/G7 do `calmon-storage` (2026-12-15)
+
+**Regra preservada:** o runtime do `calmon-api` continua READ-ONLY. Em
+`calmon-storage/src/recovery.rs`, inspeção de integridade, fingerprint e
+verificação de backup são leitura pura; abrir para escrita, gerar backup,
+quarentenar e recriar banco só compilam em `cfg(test)` ou com a feature
+`test-writable` (mesma regra do `test_support`). Nenhum caminho da API abre
+escrita no banco.
+
+### API de recuperação/backup
+
+- `inspect_integrity(path)`: abre READ-ONLY, roda `quick_check` +
+  `integrity_check` e lê `user_version`.
+- `fingerprint(path)`: contagem e digest FNV-1a 64 por tabela (comparação de
+  conteúdo entre origem e backup).
+- `verify_backup(path)`: integridade + manifesto (`user_version`, tamanho,
+  checksum FNV-1a 64, timestamp, contagem por tabela).
+- `backup_verified(conn, dest)` (teste): `VACUUM INTO` e verificação do
+  arquivo gerado; recusa destino existente.
+- `open_with_quarantine(db, backups)` (teste): política equivalente à do Node
+  (`sqliteBrainSchema.ts:116-186`) — `quick_check`; se corrompido, quarentena
+  de `-wal`/`-shm` (`corrupted-wal-<stamp>-...`), nova tentativa; se continuar,
+  quarentena de banco + sidecars (`corrupted-db-<stamp>-...`) e recriação.
+  Diferença declarada: o stamp é em milissegundos (o Node usa ISO).
+- Erros tipados novos: `StorageError::Corrupt { path, detail }` (nunca panic)
+  e `StorageError::Backup { path, detail }`.
+
+### Testes (9 novos; 47 no `calmon-storage`)
+
+| Teste | O que prova |
+|---|---|
+| `escritor_morto_deixa_wal_e_recuperacao_le_dados_commitados` | Processo filho (o próprio binário de teste via `current_exe`) grava 25 linhas commitadas e é morto sem close; o WAL fica não vazio; a reabertura recupera, `quick_check`/`integrity_check` = ok, as 25 linhas existem e o checkpoint TRUNCATE zera o WAL. |
+| `arquivo_corrompido_retorna_erro_tipado_sem_panic` | Arquivo que não é SQLite → `StorageError::Corrupt` (sem panic). |
+| `banco_ausente_retorna_erro_claro` | Caminho inexistente → `DatabaseMissing` com mensagem acionável. |
+| `quarentena_move_corrompido_e_recria_banco_limpo` | Banco corrompido é movido para `backups/` como evidência e um banco vazio íntegro é recriado. |
+| `quarentena_de_sidecars_usa_nomeacao_equivalente_ao_node` | `-wal`/`-shm` são movidos com prefixo `corrupted-wal-` (mesma nomenclatura por label do Node). |
+| `abertura_read_only_nao_altera_arquivo` | Bytes do banco idênticos antes/depois de abrir e ler; nenhum frame novo no WAL. |
+| `backup_verificado_contem_mesmos_dados_e_nao_depende_de_wal` | Backup com WAL pendente contém os 10 registros, passa integridade, abre isolado (sem sidecars), fingerprint igual à origem após checkpoint, manifesto consistente e destino existente recusado. |
+| `backup_apos_checkpoint_e_igual_ao_banco` | Com WAL zerado por checkpoint, o backup tem o mesmo fingerprint e `user_version` da origem. |
+| `backup_sob_escrita_concorrente_no_wal_e_consistente` | 200 transações de 2 linhas em paralelo com 3 backups: todos íntegros, sem grupo parcial, e ao menos um backup capturou estado intermediário (< 400 linhas), provando sobreposição real. |
+
+### Resultados
+
+- `cargo test --workspace` em `src-rust`: **exit 0** em 3 execuções
+  consecutivas (`calmon-api` 69, `calmon-contracts` 13, `calmon-storage` 47;
+  0 falhas).
+- `cargo check --workspace`: sem warnings.
+
+### Limitações
+
+- Checksum do backup é FNV-1a 64 (detecta corrupção acidental, não
+  adulteração intencional); SHA-256 fica para o manifesto persistido.
+- O manifesto existe só em memória (`BackupReport`); retenção de N backups,
+  arquivo de manifesto e epoch do escritor (ADR-008, invariante 7) não foram
+  implementados.
+- `VACUUM INTO` exige destino inexistente e espaço livre equivalente ao banco;
+  disco cheio durante escrita/backup não foi simulado.
+- Fingerprint usa `SELECT *` na ordem natural de armazenamento; não normaliza
+  tabelas `WITHOUT ROWID`.
+- Um `-wal` com lixo é ignorado pelo próprio SQLite; o teste de sidecars cobre
+  a movimentação/quarentena, não um desalinhamento real de WAL/SHM na abertura.
+- Abrir em WAL READ-ONLY faz o SQLite criar/anexar `-shm` (e um `-wal` vazio);
+  é estado auxiliar de leitura, e o arquivo do banco permanece byte a byte
+  idêntico (coberto pelo teste).
+
+### Pendências
+
+- Porta G7: restaurar um backup gerado a partir de cópia de produção e
+  comparar contagens/checksums por tabela (hoje só bancos sintéticos em
+  `%TEMP%`).
+- Persistir manifesto + retenção + checksum forte; medir tempo de backup com o
+  banco do benchmark.
+- Cenários de disco cheio, I/O interrompido e lease órfão/epoch regredido
+  durante recuperação continuam abertos (Etapa 6 do plano).
+- Troca do escritor em runtime não foi feita; o Node continua o único
+  escritor e a quarentena em produção segue no Node.
+

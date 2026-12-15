@@ -37,6 +37,14 @@ pub enum StorageError {
     #[error("Falha ao consultar o SQLite: {0}")]
     Rusqlite(#[from] rusqlite::Error),
 
+    /// Banco SQLite corrompido (detectado por abertura/`quick_check`).
+    #[error("Banco SQLite corrompido em {path}: {detail}")]
+    Corrupt { path: PathBuf, detail: String },
+
+    /// Backup inválido: integridade falhou ou destino inadequado.
+    #[error("Backup SQLite inválido em {path}: {detail}")]
+    Backup { path: PathBuf, detail: String },
+
     /// JSON inválido ao ler/gravar `app_state_snapshots` ou serializar estado.
     #[error("JSON inválido no domínio skills: {0}")]
     Json(#[from] serde_json::Error),
