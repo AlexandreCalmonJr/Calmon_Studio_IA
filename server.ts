@@ -94,7 +94,7 @@ import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -738,6 +738,55 @@ export async function startServer() {
     app.post('/api/v1/design-studio/palette', proxyNotebooksRoute('POST'));
     app.post('/api/v1/design-studio/audit-wcag', proxyNotebooksRoute('POST'));
     app.get('/api/v1/design-studio/components/:type', proxyNotebooksRoute('GET'));
+
+    // --- Domínio studio-extensions (Lote M): 9 leituras migradas ---
+    // Todas são GET e leem o SQLite (ou constantes puras). O proxy repassa
+    // credencial, guard CSRF/Origin e o host original. `GET /prompts` responde
+    // 503 no Axum quando o seed dos 3 modelos ainda não rodou (escrita
+    // incidental do Express): o fallback mantém o comportamento original.
+    const proxyStudioExtensionsRead = async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ) => {
+      try {
+        const upstream = await fetch(`${axumBaseUrl}${req.originalUrl}`, {
+          method: 'GET',
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+          },
+          signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+        });
+        if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+        const body = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(body);
+      } catch (err) {
+        console.warn(
+          `[axum-proxy] GET ${req.path} indisponível no Axum; usando Express:`,
+          err instanceof Error ? err.message : err
+        );
+        next();
+      }
+    };
+
+    app.get('/api/v1/chat/folders', proxyStudioExtensionsRead);
+    app.get('/api/v1/studio-projects', proxyStudioExtensionsRead);
+    app.get('/api/v1/studio-projects/:id', proxyStudioExtensionsRead);
+    app.get('/api/v1/prompts', proxyStudioExtensionsRead);
+    app.get('/api/v1/prompts/:id/versions', proxyStudioExtensionsRead);
+    app.get('/api/v1/artifacts/:id/versions', proxyStudioExtensionsRead);
+    app.get('/api/v1/usage/quotas', proxyStudioExtensionsRead);
+    app.get('/api/v1/usage/pgvector-schema', proxyStudioExtensionsRead);
+    app.get('/api/v1/studios/preferences', proxyStudioExtensionsRead);
 
     // --- Domínio media (Lote C): 2 leituras migradas ---
     // Tetos do estado em memória do Node. Acima do teto o header é OMITIDO
@@ -1941,6 +1990,69 @@ export async function startServer() {
     app.post('/api/v1/coding/approvals/:id/decide', proxyStudiosWrite);
     app.post('/api/v1/mock-server/endpoints', proxyStudiosWrite);
     app.delete('/api/v1/mock-server/endpoints/:id', proxyStudiosWrite);
+  }
+
+  // Fase 5 (Lote M): CALMON_RUST_WRITES contendo `studio-extensions` delega ao
+  // Axum as 15 escritas do domínio (pastas, projetos, prompts, versões de
+  // artefato, cotas e preferências), SEM fallback para o Express. Todo o estado
+  // é SQLite: não há memória do Node a recarregar após 2xx.
+  if (rustWriteDomains.has('studio-extensions')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    const proxyStudioExtensionsWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de studio-extensions indisponível.',
+          error: 'Escritor Rust de studio-extensions indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    app.post('/api/v1/chat/folders', proxyStudioExtensionsWrite);
+    app.patch('/api/v1/chat/folders/:id', proxyStudioExtensionsWrite);
+    app.delete('/api/v1/chat/folders/:id', proxyStudioExtensionsWrite);
+    app.post('/api/v1/studio-projects', proxyStudioExtensionsWrite);
+    app.patch('/api/v1/studio-projects/:id', proxyStudioExtensionsWrite);
+    app.delete('/api/v1/studio-projects/:id', proxyStudioExtensionsWrite);
+    app.delete('/api/v1/studio-projects/:id/documents/:docId', proxyStudioExtensionsWrite);
+    app.post('/api/v1/prompts', proxyStudioExtensionsWrite);
+    app.patch('/api/v1/prompts/:id', proxyStudioExtensionsWrite);
+    app.delete('/api/v1/prompts/:id', proxyStudioExtensionsWrite);
+    app.post('/api/v1/prompts/:id/use', proxyStudioExtensionsWrite);
+    app.post('/api/v1/artifacts/:id/versions', proxyStudioExtensionsWrite);
+    app.put('/api/v1/usage/quotas', proxyStudioExtensionsWrite);
+    app.post('/api/v1/studios/preferences/visit', proxyStudioExtensionsWrite);
+    app.post('/api/v1/studios/preferences/favorite', proxyStudioExtensionsWrite);
   }
 
   app.use(

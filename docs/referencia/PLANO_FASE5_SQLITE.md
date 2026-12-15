@@ -1231,6 +1231,89 @@ recusada (503 `writer_busy`); Axum morto → 503 `writer_unavailable` sem fallba
 e sem gravação; flag desligada → Node escreve e o Axum responde 405/404 nas
 escritas (leitura 200); `quick_check` final ok. PASS.
 
+---
+
+## Progresso G9 do domínio `studio-extensions` (2026-12-15, Lote M)
+
+**Veredito:** PASS. `CALMON_RUST_WRITES=studio-extensions` liga as 15 escritas
+do domínio no Axum; as 9 leituras são migradas por padrão.
+
+### Flag
+
+`studio-extensions` entrou em `KNOWN_WRITE_DOMAINS` (`calmon-api/src/writer.rs`)
+e em `RUST_WRITE_DOMAINS` (`server.ts`). Sem a flag, nenhuma rota de escrita é
+registrada no Axum e o Express atende como hoje.
+
+### Operações migradas (`calmon-storage/src/studio_extensions.rs`)
+
+| Grupo | Operações Rust |
+|---|---|
+| Pastas | `list_folders`, `create_folder`, `update_folder`, `delete_folder` |
+| Projetos | `list_projects`, `get_project`, `create_project`, `update_project`, `delete_project`, `delete_project_document` |
+| Prompts | `list_prompts`/`count_prompts`, `create_prompt`, `update_prompt`, `delete_prompt`, `increment_prompt_usage`, `list_prompt_versions` |
+| Artefatos | `list_artifact_versions`, `save_artifact_version` |
+| Cotas | `get_user_quota`, `get_user_quota_usage_snapshot`, `check_user_quota`, `list_all_user_quotas`, `upsert_user_quota`, `evaluate_user_quota_status`, `sanitize_quota_patch` |
+| Preferências | `list_studio_preferences`, `record_studio_module_visit`, `toggle_studio_module_favorite` |
+
+Toda mutação roda em `BEGIN IMMEDIATE` sob o lease do domínio. `nowIso()` vem
+do `strftime` do próprio SQLite e os ids aleatórios de `randomblob`, como nos
+outros domínios.
+
+### Fronteira declarada
+
+`POST /studio-projects/:id/documents` (reindex semântico por IA),
+`.../documents/upload` (base64 + extração + IA), `POST /artifacts/inline-edit`
+(IA) e `POST /system/provider-diagnostics` (probes de rede + cofre) seguem no
+Express. `GET /prompts` é leitura com seed incidental: com zero prompts o Axum
+responde 503 e o proxy cai no Express, que cria os 3 modelos.
+
+### Equivalência (`scripts/contract/sqlite-studio-extensions-equivalence.mjs`, npm `contract:sqlite:studio-extensions`)
+
+Banco temporário com o schema real, cópia para o lado Rust, mesmas operações nas
+duas implementações (métodos reais do `store.studioExtRepo`) e comparação de
+resultados + dump de `chat_folders`, `chat_sessions`, `studio_projects`,
+`studio_project_documents`, `studio_project_chunks`, `prompt_templates`,
+`prompt_versions`, `artifact_versions`, `user_quotas`, `usage_ledger` e
+`studio_module_usage` (+ `quick_check`). Normalização declarada: timestamps ISO
+e ids `fld_/prj_/prm_/prmv_/pchk_/artv_/usg_` + 12 hex. 7 cenários / 69
+operações (pastas, projetos, prompts/versionamento, artefatos, cotas/ledger,
+preferências). PASS.
+
+### Contrato (`scripts/contract/axum-studio-extensions.mjs`, npm `contract:axum:studio-extensions`)
+
+Express sem proxy × Express com proxy × Axum: 401 nos 3 backends para as 9
+leituras; sucesso autenticado idêntico nos 3 (Axum lê o SQLite do proxy) para as
+9 (incluindo 404 de projeto inexistente); as 15 escritas e as 4 adiadas seguem
+no Express (off × on normalizado) com Axum 404/405; `provider-diagnostics`
+compara só status/forma estável. Único fallback declarado e verificado:
+`GET /prompts` antes do seed (503 → Express). Nenhum outro aviso
+`[axum-proxy]`/`[axum-writer]`.
+
+### Contrato de escrita (`scripts/contract/rust-writes-studio-extensions.mjs`, npm `contract:rust-writes:studio-extensions`)
+
+Express + Axum reais: pastas (POST/PATCH/DELETE), projetos (POST/PATCH/DELETE +
+documento), prompts (POST/PATCH/use/DELETE com versões), artefatos (2 versões),
+cotas (PUT) e preferências (visit/favorite) via Axum, confirmados por leitura
+Express e SQLite direto; segunda instância recusada (503 `writer_busy`) e retry
+201; Axum morto → 503 `writer_unavailable` sem fallback e sem gravação; flag
+desligada → Node escreve e o Axum responde 405/404 nas escritas (leitura 200);
+`quick_check` final ok. PASS.
+
+### Rollback
+
+Remover `studio-extensions` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e
+reiniciar Express e Axum. O Node volta a ser o único escritor do domínio; o Axum
+deixa de registrar as 15 rotas. Nada precisa ser reconciliado: mesmo schema,
+mesmas transações e o lease é liberado por operação.
+
+### Riscos e pendências
+
+- O seed dos 3 prompts-modelo continua sendo escrita do Express no primeiro
+  `GET /prompts`; o Axum só lê depois do seed.
+- `documents`, `upload`, `inline-edit` e `provider-diagnostics` exigem contrato
+  próprio de IA/binário/probes antes de migrar.
+- G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
+
 ### Resultados
 
 - `cargo test --workspace`: verde (244: 129 da API + 21 de contratos + 94 de

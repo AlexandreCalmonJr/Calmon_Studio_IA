@@ -469,3 +469,44 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (292: 161 da API + 22 de contratos + 109 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS e, sem a flag, `contract:axum:skills` e `contract:rust-writes:skills` PASS.
 - **Rollback:** remover `studios` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 5 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação.
 - **Pendências:** G10 e 72 h de monitoramento; as 6 adiadas exigem dono de ZIP/binário, memória de apps e SSE/IA no Axum; com a flag ligada o Node ainda grava mensagens em `POST /coding/run/stream` fora do lease (WAL + `busy_timeout` serializam; risco declarado).
+
+### 2026-12-15 — Lote M: domínio `studio-extensions` (28 rotas: 9 leituras, 15 escritas sob flag, 4 adiadas)
+
+- **Rotas** (`server/routes/studioExtensionsRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
+  | # | Rota | Estado Node / SQLite | Corpo/resposta | Situação |
+  |---|---|---|---|---|
+  | 1 | `GET /chat/folders` | lê `chat_folders` | `{folders}` | **migrada** |
+  | 2 | `POST /chat/folders` | grava `chat_folders` | `{folder}`; 201/400 | **migrada sob flag** |
+  | 3 | `PATCH /chat/folders/:id` | grava `chat_folders` | `{folder}`; 200/404 | **migrada sob flag** |
+  | 4 | `DELETE /chat/folders/:id` | grava `chat_folders` + `chat_sessions` | `{deleted:true}`; 200/404 | **migrada sob flag** |
+  | 5 | `GET /studio-projects` | lê `studio_projects` + contagem | `{projects}` | **migrada** |
+  | 6 | `GET /studio-projects/:id` | lê projeto + documentos + chunks | `{project}`; 200/404 | **migrada** |
+  | 7 | `POST /studio-projects` | grava `studio_projects` | `{project}`; 201/400 | **migrada sob flag** |
+  | 8 | `PATCH /studio-projects/:id` | grava `studio_projects` | `{project}`; 200/404 | **migrada sob flag** |
+  | 9 | `DELETE /studio-projects/:id` | grava `studio_projects` + `chat_sessions` | `{deleted:true}`; 200/404 | **migrada sob flag** |
+  | 10 | `POST /studio-projects/:id/documents` | grava documento + chunks + reindex semântico (IA) | `{document,chunks_indexed,embedding_model}`; 201/400/404 | adiada (IA/embeddings) |
+  | 11 | `POST .../documents/upload` | base64 + extração PDF/DOCX + IA + grava | idem + `extractor`; 201/400/404 | adiada (binário + IA) |
+  | 12 | `DELETE /studio-projects/:id/documents/:docId` | grava `studio_project_documents` | `{deleted:true}`; 200/404 | **migrada sob flag** |
+  | 13 | `GET /prompts` | lê `prompt_templates` (+ seed incidental) | `{prompts}` | **migrada (503 se seed pendente)** |
+  | 14 | `POST /prompts` | grava `prompt_templates` + `prompt_versions` | `{prompt}`; 201/400 | **migrada sob flag** |
+  | 15 | `PATCH /prompts/:id` | grava as duas tabelas | `{prompt}`; 200/404 | **migrada sob flag** |
+  | 16 | `DELETE /prompts/:id` | grava `prompt_templates` | `{deleted:true}`; 200/404 | **migrada sob flag** |
+  | 17 | `GET /prompts/:id/versions` | lê `prompt_versions` | `{versions}` | **migrada** |
+  | 18 | `POST /prompts/:id/use` | grava `prompt_templates` | `{updated}` | **migrada sob flag** |
+  | 19 | `GET /artifacts/:id/versions` | lê `artifact_versions` | `{versions}` | **migrada** |
+  | 20 | `POST /artifacts/:id/versions` | grava `artifact_versions` | `{version}`; 201/400 | **migrada sob flag** |
+  | 21 | `POST /artifacts/inline-edit` | IA (`runHybridInference`) + grava versões | `{version,updated_content,model_used,diff}`; 200/400/502 | adiada (IA) |
+  | 22 | `POST /system/provider-diagnostics` | probes Gemini/Ollama + cofre | `{checked_at,active_default_model,providers}` | adiada (rede/IA + cofre) |
+  | 23 | `GET /usage/quotas` | lê `user_quotas` + `usage_ledger` | `{quota,usage,evaluation,postgres,team_quotas?}` | **migrada** |
+  | 24 | `PUT /usage/quotas` | grava `user_quotas` | idem | **migrada sob flag** |
+  | 25 | `GET /usage/pgvector-schema` | nenhum (constantes) | `{version,sql,readiness}` | **migrada** |
+  | 26 | `GET /studios/preferences` | lê `studio_module_usage` | `{preferences}` | **migrada** |
+  | 27 | `POST /studios/preferences/visit` | grava `studio_module_usage` | `{preference}`; 200/400 | **migrada sob flag** |
+  | 28 | `POST /studios/preferences/favorite` | grava `studio_module_usage` | `{preference}`; 200/400 | **migrada sob flag** |
+- **Fronteira declarada:** as 4 adiadas dependem de IA/embeddings (`documents`, `inline-edit`), binário/base64 com extração (`upload`) ou probes de rede + cofre (`provider-diagnostics`). O `GET /prompts` tem uma escrita incidental: com zero prompts do owner o repositório Express semeia 3 modelos. O Axum não escreve em leitura: responde **503 `state_unavailable`**, o proxy cai no Express (que mantém o seed) e as leituras seguintes são do Axum. O contrato prova esse único fallback declarado.
+- **src-rust:** `routes/studio_extensions.rs` monta as 9 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha) e as 15 escritas só com `CALMON_RUST_WRITES=studio-extensions`; `SessionUser.username` é o `ownerUserId` (`getOwner`). `calmon-storage/src/studio_extensions.rs` porta o repositório Node (pastas, projetos/documentos, prompts/versões, versões de artefato, cotas/ledger com `evaluateUserQuotaStatus`/`sanitizeQuotaPatch` e preferências) e as constantes de pgvector.
+- **server.ts:** `studio-extensions` entra em `RUST_WRITE_DOMAINS`; as 9 leituras são proxiadas só com `CALMON_USE_AXUM=1`; as 15 escritas só com a flag, sem fallback. Todo o estado é SQLite, então não há memória do Node a recarregar após 2xx.
+- **Como rodar:** `npm run contract:axum:studio-extensions`, `npm run contract:sqlite:studio-extensions` e `npm run contract:rust-writes:studio-extensions`.
+- **Resultado:** `cargo test --workspace` verde (304: 169 da API + 22 de contratos + 113 de storage), os 3 contratos novos PASS (equivalência 7 cenários/69 operações; contrato 28 rotas; escrita 15 rotas confirmadas, lease recusado, Axum morto sem fallback, flag desligada) e, com a flag desligada, `contract:axum:studios`, `contract:axum:skills` e `contract:rust-writes:skills` PASS. `npm.cmd run typecheck` falha só por um erro pré-existente do worktree do usuário em `src/features/chat/ChatInput.tsx` (fora do escopo), sem erros em `server.ts`.
+- **Rollback:** remover `studio-extensions` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 15 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmo schema, mesmas transações, lease liberado por operação).
+- **Pendências:** G10 e 72 h de monitoramento; `documents`/`upload`/`inline-edit`/`provider-diagnostics` exigem contrato próprio de IA/binário/probes; o seed de prompts segue como escrita do Express no primeiro `GET`.

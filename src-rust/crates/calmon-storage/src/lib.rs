@@ -19,6 +19,7 @@ mod path;
 mod query;
 mod recovery;
 mod skills;
+mod studio_extensions;
 mod studios;
 mod sync;
 #[cfg(any(test, feature = "test-writable"))]
@@ -77,6 +78,11 @@ pub use skills::{
 };
 pub use studios::{
     CodingMessageInput, StudiosRepository, APPROVALS_NAMESPACE, MOCK_ENDPOINTS_NAMESPACE,
+};
+pub use studio_extensions::{
+    evaluate_user_quota_status, extract_prompt_variables, postgres_readiness,
+    sanitize_quota_patch, StudioExtensionsRepository, PGVECTOR_MIGRATION_SQL,
+    PGVECTOR_SCHEMA_VERSION,
 };
 pub use sync::{SyncChatSession, SyncRepository};
 pub use workflows::{
