@@ -109,7 +109,8 @@ export default defineConfig({
     react(),
   ],
   server: {
-    host: '0.0.0.0',
+    // Loopback apenas: o dev server não deve ficar exposto na rede local.
+    host: '127.0.0.1',
     port: 3000,
     allowedHosts: true,
     hmr: false,

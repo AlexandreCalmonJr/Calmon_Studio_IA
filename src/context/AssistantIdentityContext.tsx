@@ -8,11 +8,13 @@ import {
 } from '../services/assistant/core/assistantIdentity';
 import { getAccountStorageKey } from '../services/security/accountScope';
 import { fetchUserProfileApi, saveUserProfileApi } from '../services/api/profile';
+// Importa direto do storage do perfil: importar do UserProfileModal puxaria o
+// modal inteiro (e suas dependências) para o entry, anulando o lazy() em App.tsx.
 import {
   getUserProfile,
   saveUserProfile,
-  UserProfileData,
-} from '../shared/common/UserProfileModal';
+  type UserProfileData,
+} from '../services/security/userProfile';
 
 export interface AssistantIdentityContextValue {
   assistantName: string;
