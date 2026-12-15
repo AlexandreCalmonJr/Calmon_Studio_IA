@@ -725,6 +725,10 @@
   width: fit-content;
   max-width: fit-content;
   animation: fadeIn 0.25s ease-out;
+  /* Bolhas fora da viewport pulam layout/paint; a altura real é memorizada
+     após o primeiro render (auto), evitando saltos de scroll. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
 }
 
 .chat-message--assistant {

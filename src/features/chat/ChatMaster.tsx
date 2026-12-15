@@ -68,6 +68,19 @@ function levenshtein(a: string, b: string): number {
 }
 import { Button } from '../../components/ui';
 
+/**
+ * Callback de identidade estável com semântica de "última versão": a função
+ * devolvida nunca muda entre renders, mas sempre executa a closure mais recente.
+ * Evita re-render de bolhas memoizadas sem congelar estado (closures velhas).
+ */
+function useStableCallback<T extends (...args: any[]) => any>(callback: T): T {
+  const callbackRef = useRef(callback);
+  useEffect(() => {
+    callbackRef.current = callback;
+  }, [callback]);
+  return useCallback(((...args: any[]) => callbackRef.current(...args)) as T, []);
+}
+
 interface ChatMasterProps {
   attachedProjectId?: string | null;
   onDetachProject?: () => void;
@@ -808,6 +821,57 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     [sessionId, loadSessionMessages]
   );
 
+  // Callbacks estáveis entregues à lista de bolhas: identidade fixa durante o
+  // streaming, sempre despachando para a closure mais recente do componente.
+  const bubbleOpenArtifact = useCallback((art: CanvasArtifact) => {
+    setWorkspaceOpen(false);
+    setSessionSettingsOpen(false);
+    setInspectedCitation(null);
+    setActiveArtifact(art);
+  }, []);
+
+  const bubbleInspectCitation = useCallback((citation: MessageCitation) => {
+    setActiveArtifact(null);
+    setWorkspaceOpen(false);
+    setSessionSettingsOpen(false);
+    setInspectedCitation(citation);
+  }, []);
+
+  const bubbleEditMessage = useStableCallback((index: number, newText: string) => {
+    const rawChosenModel = selectedModel;
+    const effectiveModelOverride =
+      rawChosenModel && rawChosenModel !== 'auto' ? rawChosenModel : undefined;
+    void handleEditAndResend(index, newText, effectiveModelOverride, {
+      enableWebSearch: webSearchEnabled,
+      assistantName,
+      onRunEvent: handleRunStreamEvent,
+      studioProjectId: activeStudioProject?.id || null,
+      sessionSettings,
+      onSessionSynced: () => setRailRefreshTick((t) => t + 1),
+    });
+  });
+
+  const bubbleRegenerate = useStableCallback((index: number, modelSwap?: string) => {
+    const chosen = modelSwap || selectedModel;
+    const effectiveModelOverride = chosen && chosen !== 'auto' ? chosen : undefined;
+    void handleRegenerate(index, effectiveModelOverride, {
+      enableWebSearch: webSearchEnabled,
+      assistantName,
+      onRunEvent: handleRunStreamEvent,
+      studioProjectId: activeStudioProject?.id || null,
+      sessionSettings,
+      onSessionSynced: () => setRailRefreshTick((t) => t + 1),
+    });
+  });
+
+  const bubbleForkConversation = useStableCallback((messageId?: string) => {
+    void handleForkFromMessage(messageId);
+  });
+
+  const bubbleSwitchBranch = useStableCallback((targetMessageId: string) => {
+    void handleSwitchMessageBranch(targetMessageId);
+  });
+
   const handleSelectStudioProject = useCallback(
     (proj: StudioProjectItem | null) => {
       setActiveStudioProject(proj);
@@ -1254,45 +1318,12 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                     message={m}
                     messageIndex={idx}
                     availableModels={bubbleModels}
-                    onOpenArtifact={(art) => {
-                      setWorkspaceOpen(false);
-                      setSessionSettingsOpen(false);
-                      setInspectedCitation(null);
-                      setActiveArtifact(art);
-                    }}
-                    onEditMessage={(index, newText) => {
-                      const rawChosenModel = selectedModel;
-                      const effectiveModelOverride =
-                        rawChosenModel && rawChosenModel !== 'auto' ? rawChosenModel : undefined;
-                      void handleEditAndResend(index, newText, effectiveModelOverride, {
-                        enableWebSearch: webSearchEnabled,
-                        assistantName,
-                        onRunEvent: handleRunStreamEvent,
-                        studioProjectId: activeStudioProject?.id || null,
-                        sessionSettings,
-                        onSessionSynced: () => setRailRefreshTick((t) => t + 1),
-                      });
-                    }}
-                    onRegenerate={(index, modelSwap) => {
-                      const chosen = modelSwap || selectedModel;
-                      const effectiveModelOverride = chosen && chosen !== 'auto' ? chosen : undefined;
-                      void handleRegenerate(index, effectiveModelOverride, {
-                        enableWebSearch: webSearchEnabled,
-                        assistantName,
-                        onRunEvent: handleRunStreamEvent,
-                        studioProjectId: activeStudioProject?.id || null,
-                        sessionSettings,
-                        onSessionSynced: () => setRailRefreshTick((t) => t + 1),
-                      });
-                    }}
-                    onForkConversation={(msgId) => void handleForkFromMessage(msgId)}
-                    onSwitchBranch={(targetMsgId) => void handleSwitchMessageBranch(targetMsgId)}
-                    onInspectCitation={(cit) => {
-                      setActiveArtifact(null);
-                      setWorkspaceOpen(false);
-                      setSessionSettingsOpen(false);
-                      setInspectedCitation(cit);
-                    }}
+                    onOpenArtifact={bubbleOpenArtifact}
+                    onEditMessage={bubbleEditMessage}
+                    onRegenerate={bubbleRegenerate}
+                    onForkConversation={bubbleForkConversation}
+                    onSwitchBranch={bubbleSwitchBranch}
+                    onInspectCitation={bubbleInspectCitation}
                   />
                 ))}
                 {chatGenUiDashboard && (
