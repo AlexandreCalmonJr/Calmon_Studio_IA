@@ -1,0 +1,13 @@
+/* Central de Operações: abas que quebram linha e painel da aba ativa. */
+
+.tabs {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+  min-width: 0;
+}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Radar } from 'lucide-react';
-import { PageHeader } from '../../shared/layout/PageHeader';
+import { Segmented } from '../../components/ui';
+import { Page, PageHeader } from '../../components/ui/layout';
 import { OpsOverviewPanel } from './OpsOverviewPanel';
 import { OpsCommandsPanel } from './OpsCommandsPanel';
 import { OpsLiveSessionsPanel } from './OpsLiveSessionsPanel';
@@ -12,6 +13,7 @@ import { OpsOfflineDomainsPanel } from './OpsOfflineDomainsPanel';
 import { OpsConnectorsPanel } from './OpsConnectorsPanel';
 import { OpsSystemToolsPanel } from './OpsSystemToolsPanel';
 import { OpsGovernancePanel } from './OpsGovernancePanel';
+import styles from './OpsCenterView.module.css';
 
 type OpsTab =
   | 'overview'
@@ -44,46 +46,39 @@ export const OpsCenterView: React.FC = () => {
   const [tab, setTab] = useState<OpsTab>('overview');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+    <Page width="wide">
       <PageHeader
-        variant="flat"
-        icon={<Radar size={16} />}
+        icon={<Radar size={18} aria-hidden="true" />}
         title="Central de Operações"
         subtitle="Control Plane, automações, memória, proatividade, domínios e ferramentas operacionais em um só lugar."
         meta={['Control Plane', 'Automações', 'Offline', 'Conectores']}
       />
 
-      <div
-        className="calmon-segmented"
-        role="tablist"
+      <Segmented<OpsTab>
+        options={TABS}
+        value={tab}
+        onChange={setTab}
         aria-label="Seções da Central de Operações"
-        style={{ flexWrap: 'wrap' }}
-      >
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            className={`calmon-segmented-btn ${tab === item.id ? 'is-active' : ''}`}
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+        className={styles.tabs}
+      />
 
-      {tab === 'overview' && <OpsOverviewPanel />}
-      {tab === 'commands' && <OpsCommandsPanel />}
-      {tab === 'sessions' && <OpsLiveSessionsPanel />}
-      {tab === 'proactivity' && <OpsProactivityPanel />}
-      {tab === 'memory' && <OpsMemoryPanel />}
-      {tab === 'automations' && <OpsAutomationsPanel />}
-      {tab === 'playbooks' && <OpsPlaybooksPanel />}
-      {tab === 'domains' && <OpsOfflineDomainsPanel />}
-      {tab === 'connectors' && <OpsConnectorsPanel />}
-      {tab === 'system' && <OpsSystemToolsPanel />}
-      {tab === 'governance' && <OpsGovernancePanel />}
-    </div>
+      <div
+        role="tabpanel"
+        aria-label="Conteúdo da Central de Operações"
+        className={styles.panel}
+      >
+        {tab === 'overview' && <OpsOverviewPanel />}
+        {tab === 'commands' && <OpsCommandsPanel />}
+        {tab === 'sessions' && <OpsLiveSessionsPanel />}
+        {tab === 'proactivity' && <OpsProactivityPanel />}
+        {tab === 'memory' && <OpsMemoryPanel />}
+        {tab === 'automations' && <OpsAutomationsPanel />}
+        {tab === 'playbooks' && <OpsPlaybooksPanel />}
+        {tab === 'domains' && <OpsOfflineDomainsPanel />}
+        {tab === 'connectors' && <OpsConnectorsPanel />}
+        {tab === 'system' && <OpsSystemToolsPanel />}
+        {tab === 'governance' && <OpsGovernancePanel />}
+      </div>
+    </Page>
   );
 };
