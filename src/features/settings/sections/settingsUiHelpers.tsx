@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Badge, Switch } from '../../../components/ui';
 import { getAccountStorageKey } from '../../../services/security/accountScope';
 
 export interface GeneralSettingsState {
@@ -89,28 +90,9 @@ export const renderSettingToggle = (
   onToggle: () => void,
   ariaLabel: string,
 ): React.ReactNode => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    aria-label={ariaLabel}
-    onClick={onToggle}
-    className={`calmon-switch ${checked ? 'is-checked' : ''}`}
-  >
-    <span className="calmon-switch__thumb" />
-  </button>
+  <Switch checked={checked} onChange={() => onToggle()} aria-label={ariaLabel} />
 );
 
 export const renderPolicyStatus = (label: string): React.ReactNode => (
-  <span
-    style={{
-      fontSize: '0.76rem',
-      fontWeight: 600,
-      color: '#4ade80',
-      whiteSpace: 'nowrap',
-    }}
-  >
-    {label}
-  </span>
+  <Badge tone="success">{label}</Badge>
 );
-

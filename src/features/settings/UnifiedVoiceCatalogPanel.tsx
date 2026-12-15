@@ -310,7 +310,7 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
             </span>
           </div>
           {catalog.manifest && catalog.manifest.length > 0 && (
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', opacity: 0.85 }}>
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
               {catalog.manifest.map((m) => (
                 <span key={m.id}>
                   {m.labelPt} ({m.sizeHintMb} MB · SHA-256: {m.expectedSha256.slice(0, 12)}…)

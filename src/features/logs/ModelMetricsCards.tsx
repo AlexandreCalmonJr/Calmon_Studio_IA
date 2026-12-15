@@ -1,5 +1,7 @@
 import React from 'react';
 import { Clock, Zap, Cpu, ShieldCheck } from 'lucide-react';
+import { Grid } from '../../components/ui/layout';
+import styles from './ModelMetricsCards.module.css';
 
 interface ModelMetrics {
   total_inferences: number;
@@ -16,98 +18,66 @@ interface ModelMetricsCardsProps {
   metrics: ModelMetrics | null;
 }
 
+type MetricTone = 'accent' | 'warning' | 'success';
+
 export const ModelMetricsCards: React.FC<ModelMetricsCardsProps> = ({ metrics }) => {
-  const cards = [
+  const cards: Array<{
+    label: string;
+    value: string;
+    hint: string;
+    tone: MetricTone;
+    icon: React.ReactNode;
+    compact?: boolean;
+  }> = [
     {
       label: 'Latência Média Local',
       value: metrics && metrics.average_latency_seconds > 0 ? `${metrics.average_latency_seconds}s` : '—',
       hint: 'Tempo total por resposta',
-      color: 'var(--accent-light)',
-      iconBg: 'var(--accent-soft)',
-      icon: <Clock size={18} />,
+      tone: 'accent',
+      icon: <Clock size={18} aria-hidden />,
     },
     {
       label: 'Velocidade de Geração',
-      value: metrics && metrics.average_tokens_per_second > 0 ? `${metrics.average_tokens_per_second} t/s` : '—',
+      value:
+        metrics && metrics.average_tokens_per_second > 0 ? `${metrics.average_tokens_per_second} t/s` : '—',
       hint: 'Tokens por segundo na CPU',
-      color: '#fbbf24',
-      iconBg: 'rgba(245, 158, 11, 0.12)',
-      icon: <Zap size={18} />,
+      tone: 'warning',
+      icon: <Zap size={18} aria-hidden />,
     },
     {
       label: 'Modelo Mais Veloz',
       value: metrics?.fastest_model || '—',
-      hint: `Taxa de sucesso: ${typeof metrics?.success_rate_percent === 'number' ? `${metrics.success_rate_percent}%` : '—'}`,
-      color: '#4ade80',
-      iconBg: 'rgba(34, 197, 94, 0.12)',
-      icon: <Cpu size={18} />,
+      hint: `Taxa de sucesso: ${
+        typeof metrics?.success_rate_percent === 'number' ? `${metrics.success_rate_percent}%` : '—'
+      }`,
+      tone: 'success',
+      icon: <Cpu size={18} aria-hidden />,
       compact: true,
     },
     {
       label: 'Economia Local-First',
-      value: typeof metrics?.total_savings_usd === 'number' ? `$${metrics.total_savings_usd.toFixed(3)}` : '—',
+      value:
+        typeof metrics?.total_savings_usd === 'number' ? `$${metrics.total_savings_usd.toFixed(3)}` : '—',
       hint: 'Estimativa de custo evitado',
-      color: '#4ade80',
-      iconBg: 'rgba(34, 197, 94, 0.12)',
-      icon: <ShieldCheck size={18} />,
+      tone: 'success',
+      icon: <ShieldCheck size={18} aria-hidden />,
     },
   ];
 
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
-        gap: '12px',
-      }}
-    >
+    <Grid minItemWidth="panel" gap="sm">
       {cards.map((card) => (
-        <div
-          key={card.label}
-          className="calmon-settings-card"
-          style={{
-            padding: '16px',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: '12px',
-          }}
-        >
-          <div
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: card.iconBg,
-              color: card.color,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            {card.icon}
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div className="user-profile-field-label">{card.label}</div>
-            <div
-              className="calmon-tabular"
-              style={{
-                fontSize: card.compact ? '1.05rem' : '1.28rem',
-                fontWeight: 600,
-                color: card.color,
-                marginTop: '3px',
-                fontFamily: 'var(--font-mono)',
-                wordBreak: 'break-word',
-              }}
-            >
+        <div key={card.label} className={styles.metricCard} data-tone={card.tone}>
+          <span className={styles.metricIcon}>{card.icon}</span>
+          <div className={styles.metricBody}>
+            <span className={styles.metricLabel}>{card.label}</span>
+            <span className={styles.metricValue} data-compact={card.compact || undefined}>
               {card.value}
-            </div>
-            <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-              {card.hint}
-            </div>
+            </span>
+            <span className={styles.metricHint}>{card.hint}</span>
           </div>
         </div>
       ))}
-    </div>
+    </Grid>
   );
 };

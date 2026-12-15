@@ -1,13 +1,14 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Mic, Radio, Volume2 } from 'lucide-react';
-import { PageHeader } from '../../../shared/layout/PageHeader';
+import { Alert, Badge, Button, Select, Segmented, Switch, Tabs } from '../../../components/ui';
+import { FormField, PageHeader, Section, Toolbar } from '../../../components/ui/layout';
 import { notify } from '../../../shared/common/Toast';
 import { getAccountStorageKey } from '../../../services/security/accountScope';
 import { useAssistantIdentity } from '../../../context/AssistantIdentityContext';
 import { UnifiedVoiceCatalogPanel } from '../UnifiedVoiceCatalogPanel';
 import { GovernancePrivacyPanel } from '../GovernancePrivacyPanel';
-import { renderSettingToggle, useGeneralSettings } from './settingsUiHelpers';
-import { Button } from '../../../components/ui';
+import { useGeneralSettings } from './settingsUiHelpers';
+import styles from './VoiceSection.module.css';
 
 const CompanionHubView = lazy(() =>
   import('../../companion/CompanionHubView').then((m) => ({ default: m.CompanionHubView })),
@@ -18,6 +19,8 @@ const VOICE_CALIBRATION_PHRASES = [
   'Passo 2/3: Diga "Abrir minhas tarefas de hoje"',
   'Passo 3/3: Diga "Qual o resumo do sistema?"',
 ];
+
+const SPEECH_SPEEDS = [1.0, 1.25, 1.5];
 
 export interface VoiceSectionProps {
   voiceSubMode: 'voice' | 'companion';
@@ -216,43 +219,24 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
   return (
     <>
       <PageHeader
-        icon={<Mic size={18} />}
+        icon={<Mic size={18} aria-hidden />}
         title="Voz & Áudio"
         subtitle="Ajuste os modelos de fala (STT/TTS), sensibilidade VAD e controles do Companion de voz."
       />
 
-      <div className="calmon-settings-tabs" role="tablist" aria-label="Modo de voz e áudio">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={voiceSubMode === 'voice'}
-          onClick={() => setVoiceSubMode('voice')}
-          className={`calmon-settings-tab-btn ${voiceSubMode === 'voice' ? 'is-active' : ''}`}
-        >
-          <Mic size={14} />
-          <span>Voz, STT &amp; TTS</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={voiceSubMode === 'companion'}
-          onClick={() => setVoiceSubMode('companion')}
-          className={`calmon-settings-tab-btn ${voiceSubMode === 'companion' ? 'is-active' : ''}`}
-        >
-          <Radio size={14} />
-          <span>Companion &amp; Áudio Avançado</span>
-        </button>
-      </div>
+      <Tabs
+        aria-label="Modo de voz e áudio"
+        value={voiceSubMode}
+        onChange={setVoiceSubMode}
+        items={[
+          { id: 'voice', label: 'Voz, STT & TTS', icon: <Mic size={14} aria-hidden /> },
+          { id: 'companion', label: 'Companion & Áudio Avançado', icon: <Radio size={14} aria-hidden /> },
+        ]}
+      />
 
       {voiceSubMode === 'companion' ? (
-        <div className="calmon-settings-embedded">
-          <Suspense
-            fallback={
-              <div className="calmon-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                A carregar Companion &amp; Áudio...
-              </div>
-            }
-          >
+        <div className={styles.embedded}>
+          <Suspense fallback={<Alert tone="info">A carregar Companion &amp; Áudio...</Alert>}>
             <CompanionHubView
               onOpenVoiceHud={onOpenVoiceHud || (() => {})}
               onNavigate={onNavigate || (() => {})}
@@ -264,41 +248,29 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
           <UnifiedVoiceCatalogPanel />
           <GovernancePrivacyPanel />
 
-          <section className="calmon-settings-card" style={{ gap: '18px' }}>
-            <div>
-              <label className="user-profile-field-label" htmlFor="voice-stt-model">
-                Motor de Reconhecimento de Fala (STT)
-              </label>
-              <select
+          <Section panel title="Motores de Voz" subtitle="Reconhecimento, resposta falada e controles do assistente.">
+            <FormField id="voice-stt-model" label="Motor de Reconhecimento de Fala (STT)">
+              <Select
                 id="voice-stt-model"
                 value={settings.sttModel}
                 onChange={(e) => updateGeneralSettings({ sttModel: e.target.value })}
-                className="calmon-select"
               >
                 <option value="webspeech">Reconhecimento do Navegador (Web Speech API · Gratuito)</option>
                 <option value="whisper_groq">Whisper Large v3 Turbo (Backend · requer chave Groq)</option>
                 <option value="whisper_openai">Whisper-1 (Backend · requer chave OpenAI)</option>
-              </select>
-            </div>
+              </Select>
+            </FormField>
 
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                <label
-                  htmlFor="voice-vad-pause"
-                  style={{ fontSize: '0.84rem', color: 'var(--text-primary)', fontWeight: 500 }}
-                >
+            <FormField
+              id="voice-vad-pause"
+              label={
+                <span className={styles.vadLabel}>
                   Pausa antes de enviar
-                </label>
-                <span
-                  className="calmon-tabular"
-                  style={{ fontSize: '0.82rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-light)', fontWeight: 600 }}
-                >
-                  {settings.vadPauseSeconds.toFixed(1)} s
+                  <span className={styles.vadValue}>{settings.vadPauseSeconds.toFixed(1)} s</span>
                 </span>
-              </div>
-              <p className="calmon-setting-row__desc" style={{ margin: '0 0 8px 0' }}>
-                Em uma conversa por voz, o assistente envia suas palavras quando você para de falar por esse tempo.
-              </p>
+              }
+              hint="Em uma conversa por voz, o assistente envia suas palavras quando você para de falar por esse tempo."
+            >
               <input
                 id="voice-vad-pause"
                 type="range"
@@ -307,61 +279,52 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                 step="0.1"
                 value={settings.vadPauseSeconds}
                 onChange={(e) => updateGeneralSettings({ vadPauseSeconds: parseFloat(e.target.value) })}
-                style={{ width: '100%', accentColor: 'var(--accent-color)' }}
+                className={styles.range}
+                aria-describedby="voice-vad-pause-hint"
               />
-            </div>
+            </FormField>
 
-            <div>
-              <label className="user-profile-field-label" htmlFor="voice-tts-model">
-                Motor de Resposta Falada (TTS)
-              </label>
-              <select
+            <FormField id="voice-tts-model" label="Motor de Resposta Falada (TTS)">
+              <Select
                 id="voice-tts-model"
                 value={settings.ttsModel}
                 onChange={(e) => updateGeneralSettings({ ttsModel: e.target.value })}
-                className="calmon-select"
               >
                 <option value="edge_neural">Edge Neural PT-BR (Voz Humana Natural · Gratuito)</option>
                 <option value="openai_tts">OpenAI Neural TTS (tts-1 · requer chave OpenAI)</option>
                 <option value="webspeech">Voz Nativa do Sistema (Web Speech API · Offline)</option>
-              </select>
-            </div>
+              </Select>
+            </FormField>
 
-            <div
-              className="calmon-setting-row"
-              style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '14px' }}
-            >
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Ler respostas em voz alta</div>
-                <div className="calmon-setting-row__desc">
-                  A {identity.assistantName || 'Calmon IA'} reproduzirá a fala automaticamente ao término da resposta gerada.
-                </div>
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.rowTitle}>Ler respostas em voz alta</span>
+                <span className={styles.rowDesc}>
+                  A {identity.assistantName || 'Calmon IA'} reproduzirá a fala automaticamente ao término
+                  da resposta gerada.
+                </span>
               </div>
-              <div className="calmon-setting-row__control">
-                {renderSettingToggle(
-                  settings.ttsEnabled,
-                  () => updateGeneralSettings({ ttsEnabled: !settings.ttsEnabled }),
-                  'Ler respostas em voz alta',
-                )}
+              <div className={styles.rowControl}>
+                <Switch
+                  checked={settings.ttsEnabled}
+                  onChange={(next) => updateGeneralSettings({ ttsEnabled: next })}
+                  aria-label="Ler respostas em voz alta"
+                />
               </div>
             </div>
 
-            <div className="calmon-setting-row" style={{ alignItems: 'flex-end' }}>
-              <div style={{ flex: 1, minWidth: '200px' }}>
-                <label className="user-profile-field-label" htmlFor="voice-selector">
-                  Voz do Assistente
-                </label>
-                <select
+            <div className={styles.row}>
+              <FormField id="voice-selector" label="Voz do Assistente" className={styles.grow}>
+                <Select
                   id="voice-selector"
                   value={settings.selectedVoice}
                   onChange={(e) => updateGeneralSettings({ selectedVoice: e.target.value })}
-                  className="calmon-select"
                 >
                   <option value="female_1">Voz feminina 1 (Suave)</option>
                   <option value="male_1">Voz masculina 1 (Grave)</option>
                   <option value="neutral_1">Voz neutra (Equilibrada)</option>
-                </select>
-              </div>
+                </Select>
+              </FormField>
 
               <Button
                 type="button"
@@ -385,135 +348,97 @@ export const VoiceSection: React.FC<VoiceSectionProps> = ({
                 variant="secondary"
                 size="sm"
               >
-                <Volume2 size={14} />
+                <Volume2 size={14} aria-hidden />
                 <span>{isPlayingVoice ? 'Reproduzindo…' : 'Ouvir Demonstração'}</span>
               </Button>
             </div>
 
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Velocidade da Fala</div>
-                <div className="calmon-setting-row__desc">
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.rowTitle}>Velocidade da Fala</span>
+                <span className={styles.rowDesc}>
                   Ajuste o ritmo de reprodução da síntese vocal nas respostas.
-                </div>
+                </span>
               </div>
-              <div className="calmon-segmented" role="group" aria-label="Velocidade da fala">
-                {[1.0, 1.25, 1.5].map((speed) => (
-                  <button
-                    key={speed}
-                    type="button"
-                    onClick={() => updateGeneralSettings({ speechSpeed: speed })}
-                    className={`calmon-segmented-btn calmon-tabular ${settings.speechSpeed === speed ? 'is-active' : ''}`}
-                    aria-pressed={settings.speechSpeed === speed}
-                  >
-                    {speed}x
-                  </button>
-                ))}
+              <div className={styles.rowControl}>
+                <Segmented
+                  aria-label="Velocidade da fala"
+                  size="sm"
+                  value={String(settings.speechSpeed)}
+                  onChange={(next) => updateGeneralSettings({ speechSpeed: Number(next) })}
+                  options={SPEECH_SPEEDS.map((speed) => ({ id: String(speed), label: `${speed}x` }))}
+                />
               </div>
             </div>
-          </section>
+          </Section>
 
-          <section className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Calibração de Microfone &amp; Diagnóstico</div>
-                <div className="calmon-setting-row__desc">
-                  Teste se o navegador capta o áudio do microfone e verifique o motor de reconhecimento de voz.
-                </div>
-              </div>
-              <div className="calmon-setting-row__control" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                <Button
-                  type="button"
-                  onClick={() => void runThreeStepVoiceCalibration()}
-                  disabled={voiceCalibrationStep !== 0}
-                  variant={voiceCalibrationStep !== 0 ? 'primary' : 'secondary'}
-                  size="sm"
-                >
-                  <Mic size={14} />
-                  <span>
-                    {voiceCalibrationStep !== 0
-                      ? `Gravando ${voiceCalibrationStep}/3...`
-                      : savedVoiceThreshold !== null
-                        ? `Recalibrar Voz (3x · ${savedVoiceThreshold}%)`
-                        : 'Calibrar Voz (3x)'}
-                  </span>
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => void startMicCalibration()}
-                  variant={micCalibrating ? 'primary' : 'ghost'}
-                  size="sm"
-                >
-                  <span>{micCalibrating ? 'Parar Medidor' : 'Testar Nível'}</span>
-                </Button>
-                <Button
-                  type="button"
-                  onClick={runSpeechEngineTest}
-                  variant="secondary"
-                  size="sm"
-                >
-                  <span>Testar Reconhecimento</span>
-                </Button>
-              </div>
-            </div>
+          <Section
+            panel
+            title="Calibração de Microfone & Diagnóstico"
+            subtitle="Teste se o navegador capta o áudio do microfone e verifique o motor de reconhecimento de voz."
+          >
+            <Toolbar label="Ações de calibração de microfone">
+              <Button
+                type="button"
+                onClick={() => void runThreeStepVoiceCalibration()}
+                disabled={voiceCalibrationStep !== 0}
+                variant={voiceCalibrationStep !== 0 ? 'primary' : 'secondary'}
+                size="sm"
+              >
+                <Mic size={14} aria-hidden />
+                <span>
+                  {voiceCalibrationStep !== 0
+                    ? `Gravando ${voiceCalibrationStep}/3...`
+                    : savedVoiceThreshold !== null
+                      ? `Recalibrar Voz (3x · ${savedVoiceThreshold}%)`
+                      : 'Calibrar Voz (3x)'}
+                </span>
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void startMicCalibration()}
+                variant={micCalibrating ? 'primary' : 'ghost'}
+                size="sm"
+              >
+                <span>{micCalibrating ? 'Parar Medidor' : 'Testar Nível'}</span>
+              </Button>
+              <Button type="button" onClick={runSpeechEngineTest} variant="secondary" size="sm">
+                <span>Testar Reconhecimento</span>
+              </Button>
+            </Toolbar>
 
             {voiceCalibrationSamples.length > 0 && (
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+              <div className={styles.samples}>
                 {voiceCalibrationSamples.map((val, idx) => (
-                  <span
-                    key={idx}
-                    className="calmon-tabular"
-                    style={{
-                      padding: '3px 8px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--bg-primary)',
-                      border: '1px solid var(--border-color)',
-                    }}
-                  >
+                  <Badge key={idx} tone="neutral" className={styles.sampleBadge}>
                     Amostra {idx + 1}/3: {val}%
-                  </span>
+                  </Badge>
                 ))}
               </div>
             )}
 
             {(micCalibrating || micDeviceLabel) && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+              <div className={styles.meterBlock}>
+                <div className={styles.meterHeader}>
                   <span>Dispositivo: {micDeviceLabel || '—'}</span>
-                  <span className="calmon-tabular">{micLevel}%</span>
+                  <span className={styles.tabular}>{micLevel}%</span>
                 </div>
-                <div style={{ height: '8px', borderRadius: '999px', backgroundColor: 'var(--bg-tertiary)', overflow: 'hidden' }}>
-                  <div
-                    style={{
-                      width: `${micLevel}%`,
-                      height: '100%',
-                      background: micLevel > 65 ? '#22c55e' : 'var(--accent-color)',
-                      transition: 'width 80ms linear',
-                    }}
-                  />
-                </div>
+                <progress
+                  className={styles.meter}
+                  max={100}
+                  value={micLevel}
+                  data-hot={micLevel > 65 || undefined}
+                  aria-label="Nível do microfone"
+                >
+                  {micLevel}%
+                </progress>
               </div>
             )}
 
-            {speechTestStatus && (
-              <div
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--bg-primary)',
-                  border: '1px solid var(--border-color)',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '0.75rem',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                {speechTestStatus}
-              </div>
-            )}
-          </section>
+            {speechTestStatus && <Alert tone="info">{speechTestStatus}</Alert>}
+          </Section>
         </>
       )}
     </>
   );
 };
-

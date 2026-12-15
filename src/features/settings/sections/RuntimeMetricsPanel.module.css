@@ -1,0 +1,104 @@
+/* RuntimeMetricsPanel — observabilidade do control plane. */
+
+.metricCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.metricLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.metricIcon {
+  display: inline-flex;
+  color: inherit;
+}
+
+.metricValue {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.metricHint {
+  font-size: var(--font-size-2xs);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-muted);
+}
+
+.metricCard[data-tone='accent'] .metricIcon,
+.metricCard[data-tone='accent'] .metricValue {
+  color: var(--accent-light);
+}
+
+.metricCard[data-tone='success'] .metricIcon,
+.metricCard[data-tone='success'] .metricValue {
+  color: var(--success-text);
+}
+
+.metricCard[data-tone='warning'] .metricIcon,
+.metricCard[data-tone='warning'] .metricValue {
+  color: var(--warning-text);
+}
+
+.metricCard[data-tone='danger'] .metricIcon,
+.metricCard[data-tone='danger'] .metricValue {
+  color: var(--danger-text);
+}
+
+.metricCard[data-tone='neutral'] .metricIcon,
+.metricCard[data-tone='neutral'] .metricValue {
+  color: var(--color-text-muted);
+}
+
+.tableHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tableTitle {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.tableDesc {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.tone[data-tone='danger'] {
+  color: var(--danger-text);
+}
+
+.tone[data-tone='neutral'],
+.mono[data-tone='neutral'] {
+  color: var(--color-text-secondary);
+}
+
+.mono[data-tone='warning'] {
+  color: var(--warning-text);
+}

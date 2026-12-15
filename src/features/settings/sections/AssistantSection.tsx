@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Lock } from 'lucide-react';
-import { PageHeader } from '../../../shared/layout/PageHeader';
+import { Bot, Lock } from 'lucide-react';
+import { Alert, Button, Input, Select, Switch } from '../../../components/ui';
+import { FormField, PageHeader, Section, Toolbar } from '../../../components/ui/layout';
 import { getAccountStorageKey } from '../../../services/security/accountScope';
 import { useAssistantIdentity } from '../../../context/AssistantIdentityContext';
-import { Button } from '../../../components/ui';
-import { renderSettingToggle } from './settingsUiHelpers';
 import {
   getStoredLedRingStyle,
   LED_RING_STYLE_OPTIONS,
@@ -21,6 +20,7 @@ import {
   setVoiceAutoSpeakPref,
   setWakeWordEnabledPref,
 } from '../../../hooks/useWakeWordListener';
+import styles from './AssistantSection.module.css';
 
 function readBoolPref(key: string, fallback = false): boolean {
   try {
@@ -123,105 +123,143 @@ export const AssistantSection: React.FC = () => {
   };
 
   return (
-    <div className="calmon-settings-section">
-      <PageHeader title="Assistente" subtitle="Preferências do assistente pessoal" />
-      <div className="calmon-settings-card">
-        <label>
-          <span>Nome do assistente</span>
-          <input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} />
-        </label>
-        <Button onClick={() => void saveName()}>Salvar nome</Button>
+    <>
+      <PageHeader
+        icon={<Bot size={18} aria-hidden />}
+        title="Assistente"
+        subtitle="Preferências do assistente pessoal"
+      />
 
-        <label>
-          <span>Cidade padrão (Clima)</span>
-          <input
+      <Section panel title="Identidade & HUD" subtitle="Nome, clima, densidade e anéis de LED do assistente.">
+        <FormField id="assistant-name" label="Nome do assistente">
+          <Input
+            id="assistant-name"
+            value={nameDraft}
+            onChange={(e) => setNameDraft(e.target.value)}
+            placeholder="Calmon"
+          />
+        </FormField>
+        <Toolbar label="Ações do nome do assistente">
+          <Button onClick={() => void saveName()}>Salvar nome</Button>
+        </Toolbar>
+
+        <FormField
+          id="assistant-city"
+          label="Cidade padrão (Clima)"
+          hint="Deixe vazio para usar o GPS do dispositivo."
+        >
+          <Input
+            id="assistant-city"
             value={cityDraft}
             onChange={(e) => setCityDraft(e.target.value)}
             placeholder="Ex.: Serpins, Coimbra, São Paulo (vazio = GPS)"
+            aria-describedby="assistant-city-hint"
           />
-        </label>
-        <Button onClick={saveCity}>
-          {citySavedFeedback ? 'Cidade salva' : 'Salvar cidade'}
-        </Button>
+        </FormField>
+        <Toolbar label="Ações da cidade padrão">
+          <Button onClick={saveCity}>{citySavedFeedback ? 'Cidade salva' : 'Salvar cidade'}</Button>
+        </Toolbar>
 
-        <label>
-          <span>Densidade do HUD</span>
-          <select value={density} onChange={(e) => saveDensity(e.target.value as 'focus' | 'full')}>
-            <option value="focus">Foco</option>
-            <option value="full">Completo</option>
-          </select>
-        </label>
+        <div className={styles.fieldRow}>
+          <FormField id="assistant-density" label="Densidade do HUD">
+            <Select
+              id="assistant-density"
+              value={density}
+              onChange={(e) => saveDensity(e.target.value as 'focus' | 'full')}
+            >
+              <option value="focus">Foco</option>
+              <option value="full">Completo</option>
+            </Select>
+          </FormField>
 
-        <label>
-          <span>Estilo dos anéis de LED</span>
-          <select value={ledStyle} onChange={(e) => saveLedStyle(e.target.value as LedRingStyle)}>
-            {LED_RING_STYLE_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
+          <FormField id="assistant-led-style" label="Estilo dos anéis de LED">
+            <Select
+              id="assistant-led-style"
+              value={ledStyle}
+              onChange={(e) => saveLedStyle(e.target.value as LedRingStyle)}
+            >
+              {LED_RING_STYLE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        </div>
 
-        <p>Perfil atual: {profile.experienceMode}</p>
-      </div>
+        <p className={styles.profileNote}>Perfil atual: {profile.experienceMode}</p>
+      </Section>
 
-      <div className="calmon-settings-card" >
-        <h3 className="calmon-settings-section__title">Voz do assistente</h3>
-        <div className="calmon-setting-row">
-          <div className="calmon-setting-row__info">
-            <div className="calmon-setting-row__title">Silenciar respostas em voz</div>
-            <div className="calmon-setting-row__desc">Desativa o áudio de resposta do assistente no HUD.</div>
+      <Section panel title="Voz do assistente" subtitle="Respostas faladas e escuta por nome.">
+        <div className={styles.row}>
+          <div className={styles.rowInfo}>
+            <span className={styles.rowTitle}>Silenciar respostas em voz</span>
+            <span className={styles.rowDesc}>Desativa o áudio de resposta do assistente no HUD.</span>
           </div>
-          <div className="calmon-setting-row__control">
-            {renderSettingToggle(muted, () => saveMuted(!muted), 'Silenciar respostas em voz')}
+          <div className={styles.rowControl}>
+            <Switch
+              checked={muted}
+              onChange={(next) => saveMuted(next)}
+              aria-label="Silenciar respostas em voz"
+            />
           </div>
         </div>
-        <div className="calmon-setting-row">
-          <div className="calmon-setting-row__info">
-            <div className="calmon-setting-row__title">Escuta contínua por nome</div>
-            <div className="calmon-setting-row__desc">Permite chamar o assistente por voz sem clicar no microfone.</div>
+        <div className={styles.row}>
+          <div className={styles.rowInfo}>
+            <span className={styles.rowTitle}>Escuta contínua por nome</span>
+            <span className={styles.rowDesc}>
+              Permite chamar o assistente por voz sem clicar no microfone.
+            </span>
           </div>
-          <div className="calmon-setting-row__control">
-            {renderSettingToggle(wakeWordEnabled, () => {
-              const next = !wakeWordEnabled;
-              setWakeWordEnabled(next);
-              setWakeWordEnabledPref(next);
-            }, 'Escuta contínua por nome')}
-          </div>
-        </div>
-        <div className="calmon-setting-row">
-          <div className="calmon-setting-row__info">
-            <div className="calmon-setting-row__title">Responder falando em voz alta</div>
-            <div className="calmon-setting-row__desc">Reproduz respostas em áudio automaticamente.</div>
-          </div>
-          <div className="calmon-setting-row__control">
-            {renderSettingToggle(autoSpeakEnabled, () => {
-              const next = !autoSpeakEnabled;
-              setAutoSpeakEnabled(next);
-              setVoiceAutoSpeakPref(next);
-            }, 'Responder falando em voz alta')}
+          <div className={styles.rowControl}>
+            <Switch
+              checked={wakeWordEnabled}
+              onChange={(next) => {
+                setWakeWordEnabled(next);
+                setWakeWordEnabledPref(next);
+              }}
+              aria-label="Escuta contínua por nome"
+            />
           </div>
         </div>
-      </div>
+        <div className={styles.row}>
+          <div className={styles.rowInfo}>
+            <span className={styles.rowTitle}>Responder falando em voz alta</span>
+            <span className={styles.rowDesc}>Reproduz respostas em áudio automaticamente.</span>
+          </div>
+          <div className={styles.rowControl}>
+            <Switch
+              checked={autoSpeakEnabled}
+              onChange={(next) => {
+                setAutoSpeakEnabled(next);
+                setVoiceAutoSpeakPref(next);
+              }}
+              aria-label="Responder falando em voz alta"
+            />
+          </div>
+        </div>
+      </Section>
 
-      <div className="calmon-settings-card" >
-        <h3 className="calmon-settings-section__title">Privacidade do microfone</h3>
-        <div className="calmon-setting-row">
-          <div className="calmon-setting-row__info">
-            <div className="calmon-setting-row__title">Travar microfone</div>
-            <div className="calmon-setting-row__desc">Bloqueia o uso do microfone no HUD até ser destravado.</div>
+      <Section panel title="Privacidade do microfone" subtitle="Controle do microfone no HUD.">
+        <div className={styles.row}>
+          <div className={styles.rowInfo}>
+            <span className={styles.rowTitle}>Travar microfone</span>
+            <span className={styles.rowDesc}>Bloqueia o uso do microfone no HUD até ser destravado.</span>
           </div>
-          <div className="calmon-setting-row__control">
-            {renderSettingToggle(micPrivacyLocked, () => saveMicPrivacy(!micPrivacyLocked), 'Travar microfone')}
+          <div className={styles.rowControl}>
+            <Switch
+              checked={micPrivacyLocked}
+              onChange={(next) => saveMicPrivacy(next)}
+              aria-label="Travar microfone"
+            />
           </div>
         </div>
         {micPrivacyLocked && (
-          <p>
-            <Lock size={12} /> Microfone bloqueado. Destrave aqui ou no HUD.
-          </p>
+          <Alert tone="warning" icon={<Lock size={14} aria-hidden />}>
+            Microfone bloqueado. Destrave aqui ou no HUD.
+          </Alert>
         )}
-      </div>
-    </div>
+      </Section>
+    </>
   );
 };

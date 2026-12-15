@@ -1,0 +1,174 @@
+/* TeamQuotasSection — cotas por usuário e prontidão PostgreSQL/pgvector. */
+
+.loading {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.progressList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.progressItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.progressHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  flex-wrap: wrap;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.strong {
+  color: var(--color-text);
+}
+
+.progress {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  accent-color: var(--info-color);
+}
+
+.progress::-webkit-progress-bar {
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-sm);
+}
+
+.progress::-webkit-progress-value {
+  border-radius: var(--radius-sm);
+  background: var(--info-color);
+  transition: width 0.2s ease;
+}
+
+.progress::-moz-progress-bar {
+  border-radius: var(--radius-sm);
+  background: var(--info-color);
+}
+
+.progress[data-tone='success'] {
+  accent-color: var(--success-color);
+}
+
+.progress[data-tone='success']::-webkit-progress-value {
+  background: var(--success-color);
+}
+
+.progress[data-tone='success']::-moz-progress-bar {
+  background: var(--success-color);
+}
+
+.progress[data-tone='warning'] {
+  accent-color: var(--warning-color);
+}
+
+.progress[data-tone='warning']::-webkit-progress-value {
+  background: var(--warning-color);
+}
+
+.progress[data-tone='warning']::-moz-progress-bar {
+  background: var(--warning-color);
+}
+
+.progress[data-tone='danger'] {
+  accent-color: var(--danger-color);
+}
+
+.progress[data-tone='danger']::-webkit-progress-value {
+  background: var(--danger-color);
+}
+
+.progress[data-tone='danger']::-moz-progress-bar {
+  background: var(--danger-color);
+}
+
+.quotaForm {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.submitCell {
+  display: flex;
+  align-items: flex-end;
+}
+
+.engineStatus {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--accent-light);
+}
+
+.engineStatus[data-tone='success'] {
+  color: var(--success-text);
+}
+
+.description {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-secondary);
+}
+
+.infoCard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.infoLabel {
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
+}
+
+.infoValue {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.cellStrong {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.cellMono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cellMuted {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 640px) {
+  .quotaForm {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

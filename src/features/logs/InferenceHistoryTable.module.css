@@ -1,0 +1,45 @@
+/* InferenceHistoryTable — histórico de inferências em DataTable. */
+
+.time {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.model {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--accent-light);
+}
+
+.latency {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--accent-light);
+  font-variant-numeric: tabular-nums;
+}
+
+.latency[data-slow] {
+  color: var(--warning-text);
+}
+
+.speed {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--success-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tokens {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}

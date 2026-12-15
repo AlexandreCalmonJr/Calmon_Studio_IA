@@ -1,10 +1,11 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, QrCode, Smartphone, Wifi } from 'lucide-react';
-import { PageHeader } from '../../../shared/layout/PageHeader';
+import { Alert, Button, Input, Tabs } from '../../../components/ui';
+import { FormField, Grid, PageHeader, Section, Toolbar } from '../../../components/ui/layout';
 import { notify } from '../../../shared/common/Toast';
 import { emitAppEvent } from '../../../shared/state/appBus';
-import { Button } from '../../../components/ui';
+import styles from './MobileSection.module.css';
 
 const AndroidMobileHubView = lazy(() =>
   import('../../mobile/AndroidMobileHubView').then((m) => ({ default: m.AndroidMobileHubView })),
@@ -70,7 +71,7 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
         const qrUrl = await QRCode.toDataURL(qrPayload, {
           width: 240,
           margin: 2,
-          color: { dark: '#000000', light: '#ffffff' },
+          color: { dark: '#000000', light: '#ffffff' }, // ds-allow-literal: contraste próprio do QR Code
         });
         setMobilePairQr(qrUrl);
         notify('QR Code de pareamento gerado.', 'success');
@@ -85,99 +86,53 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
   return (
     <>
       <PageHeader
-        icon={<Smartphone size={18} />}
+        icon={<Smartphone size={18} aria-hidden />}
         title="Celular & Mobile"
         subtitle="Conecte seu smartphone via QR Code / rede local (LAN) ou gerencie o aplicativo Android."
       />
 
-      <div className="calmon-settings-tabs" role="tablist" aria-label="Modo de celular e mobile">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileSubMode === 'pairing'}
-          onClick={() => setMobileSubMode('pairing')}
-          className={`calmon-settings-tab-btn ${mobileSubMode === 'pairing' ? 'is-active' : ''}`}
-        >
-          <QrCode size={14} />
-          <span>Pareamento QR &amp; LAN</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mobileSubMode === 'android_app'}
-          onClick={() => setMobileSubMode('android_app')}
-          className={`calmon-settings-tab-btn ${mobileSubMode === 'android_app' ? 'is-active' : ''}`}
-        >
-          <Smartphone size={14} />
-          <span>App Mobile (Android)</span>
-        </button>
-      </div>
+      <Tabs
+        aria-label="Modo de celular e mobile"
+        value={mobileSubMode}
+        onChange={setMobileSubMode}
+        items={[
+          { id: 'pairing', label: 'Pareamento QR & LAN', icon: <QrCode size={14} aria-hidden /> },
+          { id: 'android_app', label: 'App Mobile (Android)', icon: <Smartphone size={14} aria-hidden /> },
+        ]}
+      />
 
       {mobileSubMode === 'android_app' ? (
-        <div className="calmon-settings-embedded">
-          <Suspense
-            fallback={
-              <div className="calmon-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                A carregar App Mobile (Android)...
-              </div>
-            }
-          >
+        <div className={styles.embedded}>
+          <Suspense fallback={<Alert tone="info">A carregar App Mobile (Android)...</Alert>}>
             <AndroidMobileHubView />
           </Suspense>
         </div>
       ) : (
         <>
-          <section className="calmon-settings-card">
-            <div className="calmon-setting-row">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '220px' }}>
-                <div
-                  style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: 'var(--radius-md)',
-                    background: mobileDiscovery?.server_url ? 'var(--success-soft)' : 'var(--bg-tertiary)',
-                    border: `1px solid ${
-                      mobileDiscovery?.server_url ? 'rgba(34, 197, 94, 0.25)' : 'var(--border-color)'
-                    }`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Wifi size={18} color={mobileDiscovery?.server_url ? '#4ade80' : 'var(--text-muted)'} />
-                </div>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+          <Section panel title="Servidor na rede local" subtitle="Descoberta automática por beacon UDP.">
+            <div className={styles.row}>
+              <div className={styles.statusGroup}>
+                <span className={styles.statusIcon} data-online={Boolean(mobileDiscovery?.server_url)}>
+                  <Wifi size={18} aria-hidden />
+                </span>
+                <div className={styles.statusInfo}>
+                  <span className={styles.statusTitleLine}>
+                    <strong className={styles.statusTitle}>
                       Servidor Calmon Studio na Rede Local
                     </strong>
                     <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        fontSize: '0.74rem',
-                        fontWeight: 600,
-                        color: mobileDiscovery?.server_url ? '#4ade80' : '#f87171',
-                      }}
+                      className={styles.statusText}
+                      data-online={Boolean(mobileDiscovery?.server_url)}
                     >
-                      <span
-                        style={{
-                          width: '6px',
-                          height: '6px',
-                          borderRadius: '50%',
-                          background: mobileDiscovery?.server_url ? '#22c55e' : '#ef4444',
-                        }}
-                      />
+                      <span className={styles.statusDot} aria-hidden />
                       {mobileDiscovery?.server_url ? 'Online' : 'Indisponível'}
                     </span>
-                  </div>
-                  <div className="calmon-setting-row__desc">
+                  </span>
+                  <span className={styles.rowDesc}>
                     {mobileDiscovery?.server_url
                       ? `Beacon UDP ativo na porta ${mobileDiscovery.udp_beacon_port} · Descoberta por broadcast na LAN`
                       : 'Descoberta automática indisponível. Utilize o pareamento por QR Code abaixo.'}
-                  </div>
+                  </span>
                 </div>
               </div>
 
@@ -191,99 +146,55 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                   variant="secondary"
                   size="sm"
                 >
-                  <Copy size={14} />
+                  <Copy size={14} aria-hidden />
                   <span>Copiar URL</span>
                 </Button>
               )}
             </div>
 
-            <div
-              className="calmon-tabular"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-                gap: '10px',
-              }}
-            >
-              <div className="calmon-settings-subcard">
-                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  IP na Rede Local (LAN)
-                </span>
-                <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontSize: '0.84rem', marginTop: '3px', display: 'block' }}>
-                  {mobileDiscovery?.local_ip || '—'}
-                </span>
+            <Grid minItemWidth="panel" gap="sm">
+              <div className={styles.infoCard}>
+                <span className={styles.infoLabel}>IP na Rede Local (LAN)</span>
+                <span className={styles.infoValue}>{mobileDiscovery?.local_ip || '—'}</span>
               </div>
-              <div className="calmon-settings-subcard">
-                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Porta API REST & WS
-                </span>
-                <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontSize: '0.84rem', marginTop: '3px', display: 'block' }}>
-                  {mobileDiscovery?.api_port ?? '—'}
-                </span>
+              <div className={styles.infoCard}>
+                <span className={styles.infoLabel}>Porta API REST &amp; WS</span>
+                <span className={styles.infoValue}>{mobileDiscovery?.api_port ?? '—'}</span>
               </div>
-              <div className="calmon-settings-subcard">
-                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Descoberta UDP
-                </span>
+              <div className={styles.infoCard}>
+                <span className={styles.infoLabel}>Descoberta UDP</span>
                 <span
-                  style={{
-                    fontWeight: 600,
-                    color: mobileDiscovery ? '#4ade80' : '#f87171',
-                    fontSize: '0.84rem',
-                    marginTop: '3px',
-                    display: 'block',
-                  }}
+                  className={styles.infoValue}
+                  data-tone={mobileDiscovery ? 'success' : 'danger'}
                 >
                   {mobileDiscovery ? `Porta ${mobileDiscovery.udp_beacon_port} (Ativo)` : 'Indisponível'}
                 </span>
               </div>
-            </div>
-          </section>
+            </Grid>
+          </Section>
 
-          <section className="calmon-settings-card" style={{ gap: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--accent-soft)',
-                  border: '1px solid var(--border-accent)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <QrCode size={18} color="var(--accent-light)" />
-              </div>
-              <div>
-                <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)', display: 'block' }}>
-                  Pareamento por QR Code Instantâneo
-                </strong>
-                <span className="calmon-setting-row__desc">
-                  Conecte o aplicativo do celular sem precisar digitar IP nem tokens longos manualmente.
-                </span>
-              </div>
-            </div>
-
+          <Section
+            panel
+            title="Pareamento por QR Code Instantâneo"
+            subtitle="Conecte o aplicativo do celular sem precisar digitar IP nem tokens longos manualmente."
+          >
             {!mobilePairQr ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div style={{ maxWidth: '400px' }}>
-                  <label className="user-profile-field-label" htmlFor="mobile-device-name">
-                    Identificação do Smartphone
-                  </label>
-                  <input
+              <>
+                <FormField
+                  id="mobile-device-name"
+                  label="Identificação do Smartphone"
+                  className={styles.deviceField}
+                >
+                  <Input
                     id="mobile-device-name"
                     type="text"
                     value={mobilePairDeviceName}
                     onChange={(e) => setMobilePairDeviceName(e.target.value)}
                     placeholder="Ex: Samsung Galaxy S24, Pixel 8..."
-                    className="calmon-input"
                   />
-                </div>
+                </FormField>
 
-                <div>
+                <Toolbar label="Ações de pareamento do celular">
                   <Button
                     type="button"
                     disabled={mobilePairLoading}
@@ -291,54 +202,31 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                     variant="primary"
                     size="sm"
                   >
-                    <QrCode size={15} />
+                    <QrCode size={15} aria-hidden />
                     <span>{mobilePairLoading ? 'Gerando Pareamento…' : 'Gerar QR Code de Pareamento'}</span>
                   </Button>
-                </div>
-              </div>
+                </Toolbar>
+              </>
             ) : (
-              <div
-                className="calmon-settings-subcard"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '16px',
-                  padding: '20px',
-                  textAlign: 'center',
-                }}
-              >
-                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', maxWidth: '480px', margin: 0 }}>
+              <div className={styles.qrPanel}>
+                <p className={styles.qrText}>
                   Aponte o app calmon Mobile para a tela ou use{' '}
-                  <strong style={{ color: 'var(--text-primary)' }}>"Parear via QR Code"</strong> no celular.
+                  <strong>&quot;Parear via QR Code&quot;</strong> no celular.
                 </p>
 
-                <div
-                  style={{
-                    background: '#ffffff',
-                    padding: '12px',
-                    borderRadius: '12px',
-                    display: 'inline-block',
-                  }}
-                >
-                  <img
-                    src={mobilePairQr}
-                    alt="QR Code de Pareamento calmon"
-                    style={{ width: '210px', height: '210px', display: 'block' }}
-                  />
-                </div>
+                <img src={mobilePairQr} alt="QR Code de Pareamento calmon" className={styles.qrImage} />
 
-                <div style={{ width: '100%', maxWidth: '500px', textAlign: 'left' }}>
-                  <label className="user-profile-field-label" htmlFor="mobile-pair-token">
-                    Token de Pareamento Gerado (Cópia Manual)
-                  </label>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <input
+                <FormField
+                  id="mobile-pair-token"
+                  label="Token de Pareamento Gerado (Cópia Manual)"
+                  className={styles.tokenField}
+                >
+                  <div className={styles.tokenRow}>
+                    <Input
                       id="mobile-pair-token"
                       readOnly
                       value={mobilePairToken}
-                      className="calmon-input"
-                      style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--accent-light)' }}
+                      className={styles.tokenInput}
                       onFocus={(e) => e.currentTarget.select()}
                     />
                     <Button
@@ -351,13 +239,13 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                       }}
                       variant={mobilePairCopied ? 'success' : 'secondary'}
                       size="sm"
-                      style={{ flexShrink: 0 }}
+                      className={styles.tokenCopy}
                     >
-                      {mobilePairCopied ? <Check size={14} /> : <Copy size={14} />}
+                      {mobilePairCopied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
                       <span>{mobilePairCopied ? 'Copiado' : 'Copiar'}</span>
                     </Button>
                   </div>
-                </div>
+                </FormField>
 
                 <Button
                   type="button"
@@ -373,13 +261,10 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
               </div>
             )}
 
-            <div
-              className="calmon-setting-row"
-              style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '14px' }}
-            >
-              <div className="calmon-setting-row__desc" style={{ marginTop: 0 }}>
+            <div className={styles.row}>
+              <span className={styles.rowDesc}>
                 Precisa gerenciar dispositivos conectados à sua conta ou revogar tokens?
-              </div>
+              </span>
               <Button
                 type="button"
                 onClick={() => emitAppEvent('calmon:open-android-pairing')}
@@ -389,10 +274,9 @@ export const MobileSection: React.FC<MobileSectionProps> = ({
                 Abrir Modal de Dispositivos
               </Button>
             </div>
-          </section>
+          </Section>
         </>
       )}
     </>
   );
 };
-

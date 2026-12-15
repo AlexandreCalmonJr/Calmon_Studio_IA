@@ -1,0 +1,93 @@
+/* TerminalLogConsole — console rolável com filtros de nível e texto. */
+
+.console {
+  height: 520px;
+  overflow: hidden;
+}
+
+.consoleBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 0;
+}
+
+.search {
+  width: min(210px, 100%);
+}
+
+.searchInput {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.logRegion {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4);
+  background: var(--code-bg, var(--color-bg));
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.7;
+  overscroll-behavior: contain;
+}
+
+.logRegion:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: -2px;
+}
+
+.logLine {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-bottom: 3px;
+  word-break: break-word;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 22px;
+}
+
+.logTime {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.logLevel {
+  flex-shrink: 0;
+  width: 74px;
+  font-weight: 700;
+  color: var(--warning-color);
+}
+
+.logLevel[data-level='ERROR'],
+.logLevel[data-level='CRITICAL'] {
+  color: var(--danger-text);
+}
+
+.logLevel[data-level='WARNING'],
+.logLevel[data-level='WARN'] {
+  color: var(--warning-text);
+}
+
+.logLevel[data-level='INFO'] {
+  color: var(--accent-light);
+}
+
+.logLevel[data-level='DEBUG'] {
+  color: var(--color-text-muted);
+}
+
+.logLogger {
+  flex-shrink: 0;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+}
+
+.logMessage {
+  flex: 1;
+  color: var(--color-text);
+}

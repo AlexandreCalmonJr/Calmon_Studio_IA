@@ -3,7 +3,11 @@ import { ShieldCheck, Database, Copy, Download, Check, Loader2, AlertTriangle } 
 import { fetchUserQuotas, updateUserQuotas, fetchPgvectorSchema } from '../../api';
 import type { UserQuotaSnapshotPayload } from '../../types';
 import { notify } from '../../shared/common/Toast';
-import { Button } from '../../components/ui';
+import { Alert, Badge, Button, Input, Select } from '../../components/ui';
+import { DataTable, FormField, Grid, Section, Toolbar, type DataTableColumn } from '../../components/ui/layout';
+import styles from './TeamQuotasSection.module.css';
+
+type TeamQuotaRow = NonNullable<UserQuotaSnapshotPayload['team_quotas']>[number];
 
 export const TeamQuotasSection: React.FC = () => {
   const [snapshot, setSnapshot] = useState<UserQuotaSnapshotPayload | null>(null);
@@ -102,215 +106,168 @@ export const TeamQuotasSection: React.FC = () => {
 
   const reqPct = Math.min(100, snapshot?.evaluation.requests_percent ?? 0);
   const costPct = Math.min(100, snapshot?.evaluation.cost_percent ?? 0);
+  const teamQuotas = snapshot?.team_quotas ?? [];
+
+  const teamColumns: Array<DataTableColumn<TeamQuotaRow>> = [
+    {
+      key: 'user',
+      header: 'Usuário',
+      render: (row) => <span className={styles.cellStrong}>{row.owner_user_id}</span>,
+    },
+    {
+      key: 'requests',
+      header: 'Req. hoje',
+      align: 'end',
+      render: (row) => (
+        <span className={styles.cellMono}>
+          {row.usage.requests_today} / {row.daily_request_limit}
+        </span>
+      ),
+    },
+    {
+      key: 'cost',
+      header: 'Gasto mês',
+      align: 'end',
+      render: (row) => (
+        <span className={styles.cellMono}>
+          US$ {row.usage.cost_month_usd.toFixed(2)} / US$ {row.monthly_cost_limit_usd.toFixed(2)}
+        </span>
+      ),
+    },
+    {
+      key: 'policy',
+      header: 'Política',
+      render: (row) => (
+        <span className={styles.cellMuted}>
+          {row.enforcement_mode === 'warn_only' ? 'Apenas avisar' : 'Bloquear (429)'}
+        </span>
+      ),
+    },
+  ];
 
   return (
-    <section
-      className="calmon-settings-section"
-      aria-label="Cotas por Usuário e Escala PostgreSQL pgvector"
+    <Section
+      title="Cotas por Usuário & Escala (PostgreSQL / pgvector)"
+      subtitle="Limites de uso por conta, orçamento mensal e prontidão do banco vetorial."
       data-testid="team-quotas-section"
     >
-      <h2 className="calmon-settings-section__title">
-        Cotas por Usuário &amp; Escala (PostgreSQL / pgvector)
-      </h2>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-          gap: '14px',
-        }}
-      >
+      <Grid minItemWidth="wide" gap="md">
         {/* Cartão de Cotas da Conta */}
-        <div className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <ShieldCheck size={16} color="var(--accent-light)" />
-              <h3 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                Cota Diária &amp; Orçamento Mensal
-              </h3>
-            </div>
-            {snapshot && (
-              <span
-                className="calmon-tabular"
-                style={{
-                  fontSize: '0.73rem',
-                  fontWeight: 600,
-                  color: !snapshot.evaluation.allowed
-                    ? '#f87171'
+        <Section
+          panel
+          headingLevel={3}
+          icon={<ShieldCheck size={16} aria-hidden />}
+          title="Cota Diária & Orçamento Mensal"
+          actions={
+            snapshot ? (
+              <Badge
+                tone={
+                  !snapshot.evaluation.allowed
+                    ? 'danger'
                     : snapshot.evaluation.warning
-                      ? '#f59e0b'
-                      : '#4ade80',
-                }}
+                      ? 'warning'
+                      : 'success'
+                }
               >
                 {!snapshot.evaluation.allowed
                   ? 'Limite atingido (HTTP 429)'
                   : snapshot.evaluation.warning
                     ? 'Próximo do limite'
                     : 'Dentro da cota'}
-              </span>
-            )}
-          </div>
-
+              </Badge>
+            ) : undefined
+          }
+        >
           {loading ? (
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Carregando cotas da conta…</div>
+            <p className={styles.loading}>Carregando cotas da conta…</p>
           ) : (
             <>
-              {/* Barras de consumo */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div>
-                  <div
-                    className="calmon-tabular"
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      fontSize: '0.76rem',
-                      color: 'var(--text-secondary)',
-                      marginBottom: '4px',
-                    }}
-                  >
+              <div className={styles.progressList}>
+                <div className={styles.progressItem}>
+                  <div className={styles.progressHeader}>
                     <span>Requisições hoje</span>
-                    <span>
-                      <strong style={{ color: 'var(--text-primary)' }}>{snapshot?.usage.requests_today ?? 0}</strong> /{' '}
+                    <span className={styles.tabular}>
+                      <strong className={styles.strong}>{snapshot?.usage.requests_today ?? 0}</strong> /{' '}
                       {snapshot?.quota.daily_request_limit ?? 250} ({reqPct.toFixed(0)}%)
                     </span>
                   </div>
-                  <div
-                    style={{
-                      height: '6px',
-                      borderRadius: '4px',
-                      backgroundColor: 'rgba(148, 163, 184, 0.24)',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: `${reqPct}%`,
-                        height: '100%',
-                        backgroundColor: reqPct >= 100 ? '#ef4444' : reqPct >= 80 ? '#f59e0b' : '#3b82f6',
-                        transition: 'width 0.2s ease',
-                      }}
-                    />
-                  </div>
+                  <progress
+                    className={styles.progress}
+                    max={100}
+                    value={reqPct}
+                    data-tone={reqPct >= 100 ? 'danger' : reqPct >= 80 ? 'warning' : 'info'}
+                    aria-label="Consumo da cota diária de requisições"
+                  />
                 </div>
 
-                <div>
-                  <div
-                    className="calmon-tabular"
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      fontSize: '0.76rem',
-                      color: 'var(--text-secondary)',
-                      marginBottom: '4px',
-                    }}
-                  >
+                <div className={styles.progressItem}>
+                  <div className={styles.progressHeader}>
                     <span>Orçamento mensal de IA</span>
-                    <span>
-                      <strong style={{ color: 'var(--text-primary)' }}>
+                    <span className={styles.tabular}>
+                      <strong className={styles.strong}>
                         US$ {(snapshot?.usage.cost_month_usd ?? 0).toFixed(2)}
                       </strong>{' '}
                       / US$ {(snapshot?.quota.monthly_cost_limit_usd ?? 25).toFixed(2)} ({costPct.toFixed(0)}%)
                     </span>
                   </div>
-                  <div
-                    style={{
-                      height: '6px',
-                      borderRadius: '4px',
-                      backgroundColor: 'rgba(148, 163, 184, 0.24)',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: `${costPct}%`,
-                        height: '100%',
-                        backgroundColor: costPct >= 100 ? '#ef4444' : costPct >= 80 ? '#f59e0b' : '#10b981',
-                        transition: 'width 0.2s ease',
-                      }}
-                    />
-                  </div>
+                  <progress
+                    className={styles.progress}
+                    max={100}
+                    value={costPct}
+                    data-tone={costPct >= 100 ? 'danger' : costPct >= 80 ? 'warning' : 'success'}
+                    aria-label="Consumo do orçamento mensal de IA"
+                  />
                 </div>
               </div>
 
               {snapshot?.evaluation.reason && (
-                <div
-                  role="status"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '7px',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-md)',
-                    backgroundColor: 'var(--warning-soft)',
-                    fontSize: '0.76rem',
-                    color: 'var(--text-primary)',
-                  }}
-                >
-                  <AlertTriangle size={14} color="#f59e0b" style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <span>{snapshot.evaluation.reason}</span>
-                </div>
+                <Alert tone="warning" icon={<AlertTriangle size={14} aria-hidden />}>
+                  {snapshot.evaluation.reason}
+                </Alert>
               )}
 
-              {/* Formulário de edição */}
-              <form
-                onSubmit={(e) => void handleSaveQuota(e)}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                  gap: '10px',
-                  paddingTop: '10px',
-                  borderTop: '1px solid var(--border-subtle)',
-                }}
-              >
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                  Limite diário de requisições
-                  <input
+              <form onSubmit={(e) => void handleSaveQuota(e)} className={styles.quotaForm}>
+                <FormField id="quota-daily-limit" label="Limite diário de requisições">
+                  <Input
+                    id="quota-daily-limit"
                     type="number"
                     min={1}
                     max={100000}
                     step={1}
                     value={dailyLimit}
                     onChange={(e) => setDailyLimit(e.target.value)}
-                    className="calmon-input calmon-tabular"
-                    style={{ padding: '7px 9px', fontSize: '0.82rem' }}
+                    className={styles.tabular}
                   />
-                </label>
+                </FormField>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                  Orçamento mensal (US$)
-                  <input
+                <FormField id="quota-monthly-budget" label="Orçamento mensal (US$)">
+                  <Input
+                    id="quota-monthly-budget"
                     type="number"
                     min={0.1}
                     max={100000}
                     step="0.01"
                     value={monthlyBudget}
                     onChange={(e) => setMonthlyBudget(e.target.value)}
-                    className="calmon-input calmon-tabular"
-                    style={{ padding: '7px 9px', fontSize: '0.82rem' }}
+                    className={styles.tabular}
                   />
-                </label>
+                </FormField>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                  Modo de aplicação
-                  <select
+                <FormField id="quota-enforcement-mode" label="Modo de aplicação">
+                  <Select
+                    id="quota-enforcement-mode"
                     value={enforcementMode}
-                    onChange={(e) => setEnforcementMode(e.target.value === 'warn_only' ? 'warn_only' : 'enforce')}
-                    className="calmon-input"
-                    style={{ padding: '7px 9px', fontSize: '0.8rem' }}
+                    onChange={(e) =>
+                      setEnforcementMode(e.target.value === 'warn_only' ? 'warn_only' : 'enforce')
+                    }
                   >
                     <option value="enforce">Bloquear ao exceder (429)</option>
                     <option value="warn_only">Apenas avisar</option>
-                  </select>
-                </label>
+                  </Select>
+                </FormField>
 
-                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-                  <Button
-                    type="submit"
-                    disabled={saving}
-                    variant="primary"
-                    size="sm"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                  >
+                <div className={styles.submitCell}>
+                  <Button type="submit" disabled={saving} variant="primary" size="sm" block>
                     {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
                     <span>{saving ? 'Salvando…' : 'Salvar cota'}</span>
                   </Button>
@@ -318,59 +275,46 @@ export const TeamQuotasSection: React.FC = () => {
               </form>
             </>
           )}
-        </div>
+        </Section>
 
         {/* Cartão de Prontidão PostgreSQL + pgvector */}
-        <div className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '12px', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Database size={16} color="var(--accent-light)" />
-                <h3 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Escala de Banco (PostgreSQL + pgvector)
-                </h3>
-              </div>
-              <span
-                style={{
-                  fontSize: '0.72rem',
-                  fontFamily: 'var(--font-mono)',
-                  color: snapshot?.postgres.active_engine === 'postgresql_pgvector' ? '#4ade80' : 'var(--accent-light)',
-                  fontWeight: 600,
-                }}
-              >
-                {snapshot?.postgres.active_engine === 'postgresql_pgvector' ? 'PostgreSQL Ativo' : 'SQLite WAL Ativo'}
+        <Section
+          panel
+          headingLevel={3}
+          icon={<Database size={16} aria-hidden />}
+          title="Escala de Banco (PostgreSQL + pgvector)"
+          actions={
+            <span
+              className={styles.engineStatus}
+              data-tone={snapshot?.postgres.active_engine === 'postgresql_pgvector' ? 'success' : 'accent'}
+            >
+              {snapshot?.postgres.active_engine === 'postgresql_pgvector'
+                ? 'PostgreSQL Ativo'
+                : 'SQLite WAL Ativo'}
+            </span>
+          }
+        >
+          <p className={styles.description}>
+            {snapshot?.postgres.recommendation ||
+              'Operando em SQLite WAL local-first. Exporte o script idempotente PostgreSQL + pgvector (índice vetorial HNSW) ao escalar para equipes maiores.'}
+          </p>
+
+          <Grid minItemWidth="panel" gap="sm">
+            <div className={styles.infoCard}>
+              <span className={styles.infoLabel}>Versão do schema</span>
+              <span className={styles.infoValue}>
+                {snapshot?.postgres.schema_version || '2.3.0-pgvector'}
               </span>
             </div>
-
-            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              {snapshot?.postgres.recommendation ||
-                'Operando em SQLite WAL local-first. Exporte o script idempotente PostgreSQL + pgvector (índice vetorial HNSW) ao escalar para equipes maiores.'}
-            </p>
-
-            <div
-              className="calmon-tabular"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                gap: '8px',
-              }}
-            >
-              <div className="calmon-settings-subcard">
-                <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Versão do schema</div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 600, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', marginTop: '2px' }}>
-                  {snapshot?.postgres.schema_version || '2.3.0-pgvector'}
-                </div>
-              </div>
-              <div className="calmon-settings-subcard">
-                <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Estrutura vetorial</div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '2px' }}>
-                  {snapshot?.postgres.tables_defined ?? 9} tabelas · HNSW
-                </div>
-              </div>
+            <div className={styles.infoCard}>
+              <span className={styles.infoLabel}>Estrutura vetorial</span>
+              <span className={styles.infoValue}>
+                {snapshot?.postgres.tables_defined ?? 9} tabelas · HNSW
+              </span>
             </div>
-          </div>
+          </Grid>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+          <Toolbar label="Ações do banco pgvector">
             <Button
               type="button"
               onClick={() => void handleCopyPgvectorSql()}
@@ -378,7 +322,7 @@ export const TeamQuotasSection: React.FC = () => {
               variant="secondary"
               size="xs"
             >
-              {copiedSql ? <Check size={13} /> : <Copy size={13} />}
+              {copiedSql ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
               <span>{copiedSql ? 'SQL copiado' : 'Copiar SQL pgvector'}</span>
             </Button>
             <Button
@@ -387,51 +331,29 @@ export const TeamQuotasSection: React.FC = () => {
               variant="secondary"
               size="xs"
             >
-              <Download size={13} />
+              <Download size={13} aria-hidden />
               <span>Baixar schema .sql</span>
             </Button>
-          </div>
-        </div>
-      </div>
+          </Toolbar>
+        </Section>
+      </Grid>
 
       {/* Visão de Equipe (Admin) */}
-      {snapshot?.team_quotas && snapshot.team_quotas.length > 0 && (
-        <div className="calmon-settings-card" style={{ marginTop: '4px' }}>
-          <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
-            Cotas registradas da equipe ({snapshot.team_quotas.length})
-          </div>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)', textAlign: 'left', fontSize: '0.71rem' }}>
-                  <th style={{ padding: '6px 8px 6px 0' }}>Usuário</th>
-                  <th style={{ padding: '6px 8px' }}>Req. hoje</th>
-                  <th style={{ padding: '6px 8px' }}>Gasto mês</th>
-                  <th style={{ padding: '6px 0 6px 8px' }}>Política</th>
-                </tr>
-              </thead>
-              <tbody>
-                {snapshot.team_quotas.map((row) => (
-                  <tr key={row.owner_user_id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                    <td style={{ padding: '7px 8px 7px 0', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {row.owner_user_id}
-                    </td>
-                    <td className="calmon-tabular" style={{ padding: '7px 8px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-                      {row.usage.requests_today} / {row.daily_request_limit}
-                    </td>
-                    <td className="calmon-tabular" style={{ padding: '7px 8px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
-                      US$ {row.usage.cost_month_usd.toFixed(2)} / US$ {row.monthly_cost_limit_usd.toFixed(2)}
-                    </td>
-                    <td style={{ padding: '7px 0 7px 8px', color: 'var(--text-secondary)' }}>
-                      {row.enforcement_mode === 'warn_only' ? 'Apenas avisar' : 'Bloquear (429)'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      {teamQuotas.length > 0 && (
+        <Section
+          panel
+          headingLevel={3}
+          title={`Cotas registradas da equipe (${teamQuotas.length})`}
+        >
+          <DataTable
+            label="Cotas registradas da equipe"
+            columns={teamColumns}
+            rows={teamQuotas}
+            getRowKey={(row) => row.owner_user_id}
+            dense
+          />
+        </Section>
       )}
-    </section>
+    </Section>
   );
 };

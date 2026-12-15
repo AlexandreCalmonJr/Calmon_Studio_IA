@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { PageHeader } from '../../../shared/layout/PageHeader';
+import { Plug } from 'lucide-react';
+import { Alert, Badge, Button, Input } from '../../../components/ui';
+import { FormField, getFormFieldAria, Grid, PageHeader, Section, Toolbar } from '../../../components/ui/layout';
 import { getAccountStorageKey } from '../../../services/security/accountScope';
-import { Button } from '../../../components/ui';
 
 export interface IntegrationsSectionProps {
   onNavigate?: (tab: string) => void;
@@ -53,63 +54,103 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({ onNavi
     }
   };
 
+  const telegramAria = getFormFieldAria('integrations-telegram-token', { hint: true });
+  const whatsappAria = getFormFieldAria('integrations-whatsapp-token', { hint: true });
+
   return (
-    <div className="calmon-settings-section">
-      <PageHeader title="Integrações" subtitle="Conecte contas e plataformas ao assistente" />
-      <div className="calmon-settings-card">
-        <p>Use esta área para conectar serviços externos. Tokens ficam no armazenamento local da conta.</p>
+    <>
+      <PageHeader
+        icon={<Plug size={18} aria-hidden />}
+        title="Integrações"
+        subtitle="Conecte contas e plataformas ao assistente"
+      />
 
-        <div className="calmon-settings-subcard">
-          <h3>GitHub</h3>
-          <p>Conecte sua conta GitHub via OAuth.</p>
-          <Button onClick={() => { window.location.href = '/api/v1/integrations/oauth/github/start'; }}>Conectar GitHub</Button>
-          <Button variant="secondary" onClick={() => onNavigate?.('github-import')}>Importador</Button>
-        </div>
+      <Alert tone="info" title="Tokens locais">
+        Use esta área para conectar serviços externos. Tokens ficam no armazenamento local da conta.
+      </Alert>
 
-        <div className="calmon-settings-subcard">
-          <h3>Google</h3>
-          <p>Conecte sua conta Google via OAuth.</p>
-          <Button onClick={() => { window.location.href = '/api/v1/integrations/oauth/google/start'; }}>Conectar Google</Button>
-        </div>
+      <Grid minItemWidth="wide" gap="md">
+        <Section panel title="GitHub" subtitle="Conecte sua conta GitHub via OAuth.">
+          <Toolbar label="Ações da integração GitHub">
+            <Button
+              onClick={() => {
+                window.location.href = '/api/v1/integrations/oauth/github/start';
+              }}
+            >
+              Conectar GitHub
+            </Button>
+            <Button variant="secondary" onClick={() => onNavigate?.('github-import')}>
+              Importador
+            </Button>
+          </Toolbar>
+        </Section>
 
-        <div className="calmon-settings-subcard">
-          <h3>Telegram</h3>
-          <p>Informe o token do bot do Telegram.</p>
-          <input
-            type="password"
-            placeholder="Token do bot"
-            value={drafts.telegram}
-            onChange={(e) => setDrafts((prev) => ({ ...prev, telegram: e.target.value }))}
-          />
-          <div className="calmon-settings-actions">
+        <Section panel title="Google" subtitle="Conecte sua conta Google via OAuth.">
+          <Toolbar label="Ações da integração Google">
+            <Button
+              onClick={() => {
+                window.location.href = '/api/v1/integrations/oauth/google/start';
+              }}
+            >
+              Conectar Google
+            </Button>
+          </Toolbar>
+        </Section>
+
+        <Section panel title="Telegram" subtitle="Informe o token do bot do Telegram.">
+          <FormField id="integrations-telegram-token" label="Token do bot" hint="O token fica salvo apenas nesta conta local.">
+            <Input
+              id="integrations-telegram-token"
+              type="password"
+              placeholder="Token do bot"
+              value={drafts.telegram}
+              aria-describedby={telegramAria.describedBy}
+              onChange={(e) => setDrafts((prev) => ({ ...prev, telegram: e.target.value }))}
+            />
+          </FormField>
+          <Toolbar label="Ações da integração Telegram">
             <Button onClick={() => saveToken('telegram')}>Salvar</Button>
-            {tokens.telegram && <Button variant="secondary" onClick={() => clearToken('telegram')}>Desconectar</Button>}
-          </div>
-          {tokens.telegram && <p>Conectado</p>}
-        </div>
+            {tokens.telegram && (
+              <Button variant="secondary" onClick={() => clearToken('telegram')}>
+                Desconectar
+              </Button>
+            )}
+            {tokens.telegram && <Badge tone="success">Conectado</Badge>}
+          </Toolbar>
+        </Section>
 
-        <div className="calmon-settings-subcard">
-          <h3>WhatsApp</h3>
-          <p>Informe o token de acesso do WhatsApp Business.</p>
-          <input
-            type="password"
-            placeholder="Token de acesso"
-            value={drafts.whatsapp}
-            onChange={(e) => setDrafts((prev) => ({ ...prev, whatsapp: e.target.value }))}
-          />
-          <div className="calmon-settings-actions">
+        <Section panel title="WhatsApp" subtitle="Informe o token de acesso do WhatsApp Business.">
+          <FormField
+            id="integrations-whatsapp-token"
+            label="Token de acesso"
+            hint="O token fica salvo apenas nesta conta local."
+          >
+            <Input
+              id="integrations-whatsapp-token"
+              type="password"
+              placeholder="Token de acesso"
+              value={drafts.whatsapp}
+              aria-describedby={whatsappAria.describedBy}
+              onChange={(e) => setDrafts((prev) => ({ ...prev, whatsapp: e.target.value }))}
+            />
+          </FormField>
+          <Toolbar label="Ações da integração WhatsApp">
             <Button onClick={() => saveToken('whatsapp')}>Salvar</Button>
-            {tokens.whatsapp && <Button variant="secondary" onClick={() => clearToken('whatsapp')}>Desconectar</Button>}
-          </div>
-          {tokens.whatsapp && <p>Conectado</p>}
-        </div>
+            {tokens.whatsapp && (
+              <Button variant="secondary" onClick={() => clearToken('whatsapp')}>
+                Desconectar
+              </Button>
+            )}
+            {tokens.whatsapp && <Badge tone="success">Conectado</Badge>}
+          </Toolbar>
+        </Section>
 
-        <div className="calmon-settings-subcard">
-          <h3>Música</h3>
-          <p>Toque música usando a conexão da sua conta.</p>
-          <Button onClick={() => onNavigate?.('assistant')}>Abrir assistente</Button>
-        </div>
-      </div>
-    </div>
+        <Section panel title="Música" subtitle="Toque música usando a conexão da sua conta.">
+          <Toolbar label="Ações da integração de música">
+            <Button onClick={() => onNavigate?.('assistant')}>Abrir assistente</Button>
+          </Toolbar>
+        </Section>
+      </Grid>
+    </>
   );
 };

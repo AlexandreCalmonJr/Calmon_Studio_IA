@@ -1,7 +1,9 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Activity, AlertTriangle, Clock, Database, ListOrdered, RefreshCw, ServerCog } from 'lucide-react';
-import { Button } from '../../../components/ui';
+import { Alert, Badge, Button } from '../../../components/ui';
+import { DataTable, Grid, Section, type DataTableColumn } from '../../../components/ui/layout';
 import { usePollingWhileVisible } from '../../../hooks/usePollingWhileVisible';
+import styles from './RuntimeMetricsPanel.module.css';
 
 interface RouteMetric {
   route: string;
@@ -81,6 +83,8 @@ function formatLatency(value: number): string {
 
 const REFRESH_INTERVAL_MS = 15_000;
 
+type MetricTone = 'accent' | 'success' | 'warning' | 'danger' | 'neutral';
+
 export const RuntimeMetricsPanel: React.FC = () => {
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
   const [loading, setLoading] = useState(false);
@@ -128,41 +132,41 @@ export const RuntimeMetricsPanel: React.FC = () => {
   const sqliteP95 = metrics?.sqlite_read_latency?.overallP95Ms ?? null;
   const queue = metrics?.python_worker_queue;
 
-  const cards = [
+  const cards: Array<{ label: string; value: string; hint: string; tone: MetricTone; icon: React.ReactNode }> = [
     {
       label: 'Uptime do Servidor',
       value: metrics ? formatUptime(metrics.uptime_seconds) : '—',
       hint: 'Tempo desde o último boot do Node',
-      color: 'var(--accent-light)',
-      icon: <Clock size={17} />,
+      tone: 'accent',
+      icon: <Clock size={17} aria-hidden />,
     },
     {
       label: 'Latência Média HTTP',
       value: totalRequests > 0 ? formatLatency(weightedLatency) : '—',
       hint: `${totalRequests.toLocaleString('pt-BR')} requisição(ões) medidas`,
-      color: weightedLatency > 500 ? '#fbbf24' : '#4ade80',
-      icon: <Activity size={17} />,
+      tone: weightedLatency > 500 ? 'warning' : 'success',
+      icon: <Activity size={17} aria-hidden />,
     },
     {
       label: 'Erros HTTP (4xx/5xx)',
       value: `${totalErrors}`,
       hint: totalRequests > 0 ? `${errorRate.toFixed(1)}% das requisições` : 'Sem requisições medidas',
-      color: totalErrors > 0 ? '#f87171' : '#4ade80',
-      icon: <AlertTriangle size={17} />,
+      tone: totalErrors > 0 ? 'danger' : 'success',
+      icon: <AlertTriangle size={17} aria-hidden />,
     },
     {
       label: 'Leitura SQLite (p95)',
       value: sqliteP95 !== null ? formatLatency(sqliteP95) : '—',
       hint: `Orçamento: ${SQLITE_P95_BUDGET_MS} ms por leitura`,
-      color:
+      tone:
         sqliteP95 === null
-          ? 'var(--text-muted)'
+          ? 'neutral'
           : sqliteP95 > SQLITE_P95_BUDGET_MS
-            ? '#f87171'
+            ? 'danger'
             : sqliteP95 > SQLITE_P95_BUDGET_MS / 2
-              ? '#fbbf24'
-              : '#4ade80',
-      icon: <Database size={17} />,
+              ? 'warning'
+              : 'success',
+      icon: <Database size={17} aria-hidden />,
     },
     {
       label: 'Python Sidecar',
@@ -170,8 +174,8 @@ export const RuntimeMetricsPanel: React.FC = () => {
       hint: worker
         ? `${workerCalls} chamada(s) · ${workerFailures} falha(s)`
         : 'Sem contadores do worker',
-      color: sidecarHealthy ? '#4ade80' : sidecar ? '#fbbf24' : 'var(--text-muted)',
-      icon: <ServerCog size={17} />,
+      tone: sidecarHealthy ? 'success' : sidecar ? 'warning' : 'neutral',
+      icon: <ServerCog size={17} aria-hidden />,
     },
     {
       label: 'Fila do Worker',
@@ -179,142 +183,133 @@ export const RuntimeMetricsPanel: React.FC = () => {
       hint: queue
         ? `${queue.running}/${queue.max_workers} em execução · ${queue.completed} concluído(s)`
         : 'Worker offline ou sem amostra',
-      color: queue
+      tone: queue
         ? queue.queued > queue.max_workers * 2
-          ? '#f87171'
+          ? 'danger'
           : queue.queued > 0
-            ? '#fbbf24'
-            : '#4ade80'
-        : 'var(--text-muted)',
-      icon: <ListOrdered size={17} />,
+            ? 'warning'
+            : 'success'
+        : 'neutral',
+      icon: <ListOrdered size={17} aria-hidden />,
+    },
+  ];
+
+  const routeColumns: Array<DataTableColumn<RouteMetric>> = [
+    {
+      key: 'route',
+      header: 'Rota',
+      render: (route) => <span className={styles.mono}>{route.route}</span>,
+    },
+    {
+      key: 'count',
+      header: 'Requisições',
+      align: 'end',
+      render: (route) => <span className={styles.tabular}>{route.count.toLocaleString('pt-BR')}</span>,
+    },
+    {
+      key: 'errors',
+      header: 'Erros',
+      align: 'end',
+      render: (route) => (
+        <span className={styles.tone} data-tone={route.errors > 0 ? 'danger' : 'neutral'}>
+          {route.errors}
+        </span>
+      ),
+    },
+    {
+      key: 'avg',
+      header: 'Latência média',
+      align: 'end',
+      render: (route) => (
+        <span className={styles.mono} data-tone={route.avgLatencyMs > 500 ? 'warning' : 'neutral'}>
+          {formatLatency(route.avgLatencyMs)}
+        </span>
+      ),
+    },
+    {
+      key: 'max',
+      header: 'Pico',
+      align: 'end',
+      render: (route) => <span className={styles.mono}>{formatLatency(route.maxLatencyMs)}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Último status',
+      align: 'end',
+      render: (route) => (
+        <Badge tone={route.lastStatus >= 400 ? 'danger' : 'success'}>{route.lastStatus}</Badge>
+      ),
     },
   ];
 
   return (
-    <section className="calmon-settings-section" aria-labelledby="runtime-metrics-title">
-      <h3 className="calmon-settings-section__title" id="runtime-metrics-title">
-        <Activity size={14} color="var(--accent-light)" />
-        <span>Métricas de Runtime (Latência, Erros &amp; Fila)</span>
-      </h3>
+    <Section
+      panel
+      icon={<Activity size={14} aria-hidden />}
+      title="Métricas de Runtime (Latência, Erros & Fila)"
+      subtitle={`Agregados por rota desde o último boot. Atualiza automaticamente a cada ${REFRESH_INTERVAL_MS / 1000}s; nenhum dado sai desta instância.`}
+      actions={
+        <Button
+          type="button"
+          onClick={() => void loadMetrics()}
+          disabled={loading}
+          variant="secondary"
+          size="sm"
+          aria-label="Atualizar métricas de runtime"
+        >
+          <RefreshCw size={13} className={loading ? 'spin' : ''} aria-hidden />
+          <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
+        </Button>
+      }
+    >
+      {error && (
+        <Alert tone="warning" title="Falha ao ler métricas">
+          Não foi possível ler as métricas: {error}
+        </Alert>
+      )}
 
-      <div className="calmon-settings-card">
-        <div className="calmon-settings-card-header">
-          <div>
-            <div className="calmon-setting-row__title">Observabilidade do Control Plane</div>
-            <div className="calmon-setting-row__desc">
-              Agregados por rota desde o último boot. Atualiza automaticamente a cada{' '}
-              {REFRESH_INTERVAL_MS / 1000}s; nenhum dado sai desta instância.
-            </div>
+      <Grid minItemWidth="panel" gap="sm">
+        {cards.map((card) => (
+          <div key={card.label} className={styles.metricCard} data-tone={card.tone}>
+            <span className={styles.metricLabel}>
+              <span className={styles.metricIcon}>{card.icon}</span>
+              {card.label}
+            </span>
+            <span className={styles.metricValue}>{card.value}</span>
+            <span className={styles.metricHint}>{card.hint}</span>
           </div>
-          <Button
-            type="button"
-            onClick={() => void loadMetrics()}
-            disabled={loading}
-            variant="secondary"
-            size="sm"
-            aria-label="Atualizar métricas de runtime"
-          >
-            <RefreshCw size={13} className={loading ? 'spin' : ''} />
-            <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-          </Button>
-        </div>
+        ))}
+      </Grid>
 
-        {error && (
-          <div className="calmon-callout calmon-callout--warning" role="alert">
-            Não foi possível ler as métricas: {error}
-          </div>
-        )}
-
-        <div className="calmon-kpi-strip">
-          {cards.map((card) => (
-            <div key={card.label} className="calmon-kpi-card">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)' }}>
-                <span style={{ color: card.color, display: 'inline-flex' }}>{card.icon}</span>
-                <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>{card.label}</span>
-              </div>
-              <div className="calmon-kpi-card__value" style={{ color: card.color }}>
-                {card.value}
-              </div>
-              <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{card.hint}</div>
-            </div>
-          ))}
-        </div>
-
-        <div style={{ display: 'grid', gap: '6px' }}>
-          <div className="calmon-setting-row__title" style={{ fontSize: '0.86rem' }}>
-            Rotas mais chamadas
-          </div>
-          <div className="calmon-setting-row__desc">
-            Latência média por rota nas últimas requisições observadas.
-          </div>
-        </div>
-
-        {routes.length === 0 ? (
-          <div className="calmon-setting-row__desc" style={{ padding: '12px 0' }}>
-            Nenhuma requisição medida desde o boot deste servidor.
-          </div>
-        ) : (
-          <div className="calmon-table-wrap" style={{ overflowX: 'auto' }}>
-            <table className="calmon-table calmon-tabular">
-              <caption className="sr-only">Métricas de latência e erro por rota HTTP</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Rota</th>
-                  <th scope="col">Requisições</th>
-                  <th scope="col">Erros</th>
-                  <th scope="col">Latência média</th>
-                  <th scope="col">Pico</th>
-                  <th scope="col">Último status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {routes.map((route) => (
-                  <tr key={route.route}>
-                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem' }}>
-                      {route.route}
-                    </td>
-                    <td>{route.count.toLocaleString('pt-BR')}</td>
-                    <td style={{ color: route.errors > 0 ? '#f87171' : 'var(--text-secondary)' }}>
-                      {route.errors}
-                    </td>
-                    <td
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '0.78rem',
-                        color: route.avgLatencyMs > 500 ? '#fbbf24' : 'var(--text-primary)',
-                      }}
-                    >
-                      {formatLatency(route.avgLatencyMs)}
-                    </td>
-                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}>
-                      {formatLatency(route.maxLatencyMs)}
-                    </td>
-                    <td style={{ color: route.lastStatus >= 400 ? '#f87171' : '#4ade80' }}>
-                      {route.lastStatus}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {worker && (workerFailures > 0 || worker.lastError) && (
-          <div className="calmon-setting-row__desc" role="status">
-            Worker Python: {workerFailures} falha(s) de {workerCalls} chamada(s) (
-            {workerFailureRate.toFixed(1)}%)
-            {worker.lastError ? ` · último erro: ${worker.lastError}` : ''}
-          </div>
-        )}
-
-        {sidecar && !sidecarHealthy && (
-          <div className="calmon-setting-row__desc" role="status">
-            Sidecar em estado “{sidecarLabel}”
-            {sidecar.restarts > 0 ? ` · ${sidecar.restarts} reinício(s)` : ''}
-            {sidecar.lastError ? ` · ${sidecar.lastError}` : ''}
-          </div>
-        )}
+      <div className={styles.tableHeader}>
+        <span className={styles.tableTitle}>Rotas mais chamadas</span>
+        <span className={styles.tableDesc}>
+          Latência média por rota nas últimas requisições observadas.
+        </span>
       </div>
-    </section>
+
+      <DataTable
+        label="Métricas de latência e erro por rota HTTP"
+        columns={routeColumns}
+        rows={routes}
+        getRowKey={(route) => route.route}
+        emptyMessage="Nenhuma requisição medida desde o boot deste servidor."
+        dense
+      />
+
+      {worker && (workerFailures > 0 || worker.lastError) && (
+        <Alert tone="warning" title="Worker Python">
+          {workerFailures} falha(s) de {workerCalls} chamada(s) ({workerFailureRate.toFixed(1)}%)
+          {worker.lastError ? ` · último erro: ${worker.lastError}` : ''}
+        </Alert>
+      )}
+
+      {sidecar && !sidecarHealthy && (
+        <Alert tone="warning" title={`Sidecar em estado “${sidecarLabel}”`}>
+          {sidecar.restarts > 0 ? `${sidecar.restarts} reinício(s)` : 'Sem reinícios registrados'}
+          {sidecar.lastError ? ` · ${sidecar.lastError}` : ''}
+        </Alert>
+      )}
+    </Section>
   );
 };
