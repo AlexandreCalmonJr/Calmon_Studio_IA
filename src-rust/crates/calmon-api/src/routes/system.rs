@@ -1,9 +1,13 @@
 use axum::extract::State;
 use axum::http::HeaderMap;
+use axum::middleware;
 use axum::routing::get;
 use axum::{Json, Router};
-use calmon_contracts::{HealthResponse, UpdateCheckResponse};
+use calmon_contracts::{
+    HealthResponse, OnboardingResponse, SidecarStatusResponse, UpdateCheckResponse,
+};
 
+use crate::auth::require_session;
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -11,11 +15,25 @@ use crate::state::AppState;
 /// `serverState.killSwitchActive`. Nesta fase o Node continua sendo a fonte
 /// da verdade do kill-switch; o Axum apenas reflete o valor recebido.
 const KILL_SWITCH_HEADER: &str = "x-calmon-kill-switch";
+/// Estado do supervisor Python serializado pelo proxy (JSON em ASCII).
+const SIDECAR_STATUS_HEADER: &str = "x-calmon-sidecar-status";
+/// `1`/`0` para `serverState.onboardingCompleted`.
+const ONBOARDING_HEADER: &str = "x-calmon-onboarding";
+/// Mesmo limite adotado pelo proxy do Express ao serializar o estado.
+const MAX_STATE_HEADER_BYTES: usize = 2048;
 
-pub fn router() -> Router<AppState> {
+pub fn router(state: AppState) -> Router<AppState> {
+    // Rotas com sessão: o middleware valida auth_sessions/auth_users no SQLite
+    // read-only antes de qualquer handler.
+    let session_routes = Router::new()
+        .route("/api/v1/system/sidecar", get(sidecar))
+        .route("/api/v1/system/onboarding", get(onboarding))
+        .route_layer(middleware::from_fn_with_state(state, require_session));
+
     Router::new()
         .route("/api/v1/system/update-check", get(update_check))
         .route("/api/v1/system/health", get(health))
+        .merge(session_routes)
 }
 
 /// Espelha `GET /system/update-check` do server/routes/systemRouter.ts.
@@ -44,6 +62,65 @@ async fn health(headers: HeaderMap) -> Result<Json<HealthResponse>, ApiError> {
     Ok(Json(HealthResponse::from_kill_switch(global_killed)))
 }
 
+/// Espelha `GET /system/sidecar`: devolve exatamente o estado que o proxy do
+/// Express injetou, sem falar com o supervisor Python.
+async fn sidecar(headers: HeaderMap) -> Result<Json<SidecarStatusResponse>, ApiError> {
+    let raw = required_state_header(
+        &headers,
+        SIDECAR_STATUS_HEADER,
+        "invalid_sidecar_status_header",
+    )?;
+    if raw.len() > MAX_STATE_HEADER_BYTES {
+        return Err(ApiError::bad_request(
+            "invalid_sidecar_status_header",
+            format!("Header {SIDECAR_STATUS_HEADER} excede {MAX_STATE_HEADER_BYTES} bytes."),
+        ));
+    }
+    let status = serde_json::from_str(raw).map_err(|_| {
+        ApiError::bad_request(
+            "invalid_sidecar_status_header",
+            format!("Header {SIDECAR_STATUS_HEADER} deve ser o JSON do estado do sidecar."),
+        )
+    })?;
+    Ok(Json(status))
+}
+
+/// Espelha `GET /system/onboarding`.
+async fn onboarding(headers: HeaderMap) -> Result<Json<OnboardingResponse>, ApiError> {
+    let raw = required_state_header(&headers, ONBOARDING_HEADER, "invalid_onboarding_header")?;
+    let completed = match raw.trim() {
+        "1" => true,
+        "0" => false,
+        _ => {
+            return Err(ApiError::bad_request(
+                "invalid_onboarding_header",
+                format!("Header {ONBOARDING_HEADER} deve ser \"1\" ou \"0\"."),
+            ))
+        }
+    };
+    Ok(Json(OnboardingResponse { completed }))
+}
+
+/// Header interno obrigatório: ausente → 503 (o Node é a fonte da verdade e
+/// não há fallback local no Axum); não ASCII → 400.
+fn required_state_header<'a>(
+    headers: &'a HeaderMap,
+    name: &str,
+    invalid_code: &'static str,
+) -> Result<&'a str, ApiError> {
+    let value = headers.get(name).ok_or_else(|| {
+        ApiError::service_unavailable(format!(
+            "Estado indisponível: header interno {name} ausente. O Node é a fonte da verdade nesta fase."
+        ))
+    })?;
+    value.to_str().map_err(|_| {
+        ApiError::bad_request(
+            invalid_code,
+            format!("Header {name} inválido (não ASCII)."),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -51,9 +128,15 @@ mod tests {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
+    use crate::auth::test_support::{fixture, Fixture};
     use crate::{build_app, state::AppState};
 
-    async fn get_with_headers(
+    const SESSION: &str = "sess-ana";
+    const SIDECAR_JSON: &str =
+        r#"{"state":"running","url":"http://127.0.0.1:8001","pid":4321,"restarts":2,"lastError":null}"#;
+
+    async fn get_with_state(
+        state: AppState,
         uri: &str,
         headers: &[(&str, &str)],
     ) -> (StatusCode, Option<String>, serde_json::Value) {
@@ -61,7 +144,7 @@ mod tests {
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        let response = build_app(AppState::new("4.2.1"))
+        let response = build_app(state)
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -75,8 +158,23 @@ mod tests {
         (status, content_type, json)
     }
 
+    async fn get_with_headers(
+        uri: &str,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, Option<String>, serde_json::Value) {
+        get_with_state(AppState::new("4.2.1"), uri, headers).await
+    }
+
     async fn get(uri: &str) -> (StatusCode, Option<String>, serde_json::Value) {
         get_with_headers(uri, &[]).await
+    }
+
+    /// Estado com sessão válida. O `Fixture` precisa sobreviver ao teste para
+    /// manter o banco temporário em disco.
+    async fn authenticated_app() -> (AppState, Fixture) {
+        let fixture = fixture().await;
+        let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
+        (state, fixture)
     }
 
     #[tokio::test]
@@ -171,5 +269,178 @@ mod tests {
         assert_eq!(json["code"], "invalid_kill_switch_header");
         assert!(json["detail"].is_string());
         assert_eq!(json["detail"], json["error"]);
+    }
+
+    #[tokio::test]
+    async fn sidecar_sem_sessao_responde_401_mesmo_com_header_de_estado() {
+        let (status, _content_type, json) = get_with_headers(
+            "/api/v1/system/sidecar",
+            &[("X-Calmon-Sidecar-Status", SIDECAR_JSON)],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(json["code"], "unauthorized");
+        assert!(json.get("error").is_none());
+    }
+
+    #[tokio::test]
+    async fn sidecar_com_sessao_invalida_responde_401() {
+        let (state, _fixture) = authenticated_app().await;
+        let (status, _, json) = get_with_state(
+            state,
+            "/api/v1/system/sidecar",
+            &[
+                ("x-calmon-session", "sess-inexistente"),
+                ("X-Calmon-Sidecar-Status", SIDECAR_JSON),
+            ],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(json["code"], "unauthorized");
+    }
+
+    #[tokio::test]
+    async fn sidecar_com_sessao_valida_devolve_o_estado_do_node() {
+        let (state, _fixture) = authenticated_app().await;
+        let (status, content_type, json) = get_with_state(
+            state,
+            "/api/v1/system/sidecar",
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Sidecar-Status", SIDECAR_JSON),
+            ],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type.as_deref(), Some("application/json"));
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "state": "running",
+                "url": "http://127.0.0.1:8001",
+                "pid": 4321,
+                "restarts": 2,
+                "lastError": null,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn sidecar_sem_header_de_estado_responde_503() {
+        let (state, _fixture) = authenticated_app().await;
+        let (status, _, json) =
+            get_with_state(state, "/api/v1/system/sidecar", &[("x-calmon-session", SESSION)]).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(json["code"], "service_unavailable");
+        assert!(json["detail"].as_str().unwrap().contains("x-calmon-sidecar-status"));
+    }
+
+    #[tokio::test]
+    async fn sidecar_com_header_json_invalido_responde_400() {
+        let (state, _fixture) = authenticated_app().await;
+        let (status, _, json) = get_with_state(
+            state,
+            "/api/v1/system/sidecar",
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Sidecar-Status", "{nao-e-json"),
+            ],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["code"], "invalid_sidecar_status_header");
+        assert_eq!(json["detail"], json["error"]);
+    }
+
+    #[tokio::test]
+    async fn sidecar_com_header_grande_demais_responde_400() {
+        let (state, _fixture) = authenticated_app().await;
+        let oversized = format!(
+            r#"{{"state":"unavailable","url":"http://127.0.0.1:8001","pid":null,"restarts":0,"lastError":"{}"}}"#,
+            "x".repeat(3000)
+        );
+        let (status, _, json) = get_with_state(
+            state,
+            "/api/v1/system/sidecar",
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Sidecar-Status", &oversized),
+            ],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["code"], "invalid_sidecar_status_header");
+    }
+
+    #[tokio::test]
+    async fn onboarding_sem_sessao_responde_401() {
+        let (status, _, json) =
+            get_with_headers("/api/v1/system/onboarding", &[("X-Calmon-Onboarding", "1")]).await;
+
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(json["code"], "unauthorized");
+    }
+
+    #[tokio::test]
+    async fn onboarding_com_sessao_valida_reflete_o_header() {
+        let (state, _fixture) = authenticated_app().await;
+        let (status, content_type, json) = get_with_state(
+            state,
+            "/api/v1/system/onboarding",
+            &[("x-calmon-session", SESSION), ("X-Calmon-Onboarding", "1")],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type.as_deref(), Some("application/json"));
+        assert_eq!(json, serde_json::json!({ "completed": true }));
+
+        let (state, _fixture) = authenticated_app().await;
+        let (status, _, json) = get_with_state(
+            state,
+            "/api/v1/system/onboarding",
+            &[("x-calmon-session", SESSION), ("X-Calmon-Onboarding", "0")],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json, serde_json::json!({ "completed": false }));
+    }
+
+    #[tokio::test]
+    async fn onboarding_sem_header_de_estado_responde_503() {
+        let (state, _fixture) = authenticated_app().await;
+        let (status, _, json) = get_with_state(
+            state,
+            "/api/v1/system/onboarding",
+            &[("x-calmon-session", SESSION)],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(json["code"], "service_unavailable");
+    }
+
+    #[tokio::test]
+    async fn onboarding_com_header_invalido_responde_400() {
+        let (state, _fixture) = authenticated_app().await;
+        let (status, _, json) = get_with_state(
+            state,
+            "/api/v1/system/onboarding",
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Onboarding", "talvez"),
+            ],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(json["code"], "invalid_onboarding_header");
     }
 }

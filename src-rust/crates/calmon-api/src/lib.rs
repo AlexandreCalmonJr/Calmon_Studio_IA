@@ -15,7 +15,7 @@ use crate::state::AppState;
 /// Monta o roteador completo com o estado compartilhado.
 pub fn build_app(state: AppState) -> Router {
     Router::new()
-        .merge(routes::system::router())
+        .merge(routes::system::router(state.clone()))
         .fallback(error::not_found)
         .with_state(state)
 }

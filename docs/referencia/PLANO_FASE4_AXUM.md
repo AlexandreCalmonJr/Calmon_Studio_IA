@@ -130,3 +130,18 @@ Passos por domínio:
 - **Sem migração de rota:** nenhum domínio passou a usar auth nesta fatia; `intelligence` continua adiado.
 - **Testes:** `cargo test` verde (29: 14 da API + 3 de contratos + 12 de storage), incluindo banco temporário com schema mínimo de `auth_users`/`auth_sessions`, sessão válida/expirada/usuário inativo, header/Bearer/cookie, precedência da credencial explícita, 401/403 e rejeição de escrita. `npm run typecheck` verde.
 - **Pendências:** repassar credenciais pelo proxy e definir a fonte de estado para migrar `intelligence`; CSRF/origin guard e `must_change_password` ainda não portados.
+
+### 2026-12-15 — quarta fatia: `GET /api/v1/system/sidecar` + `GET /api/v1/system/onboarding` (com sessão)
+
+- **Rotas migradas** (`server/routes/systemRouter.ts:104-115` e `186-188`), ambas com `requireAuth`:
+  - `calmon-api`: `routes/system.rs` monta as duas rotas com `route_layer(middleware::from_fn_with_state(..., require_session))`; o middleware lê `auth_sessions`/`auth_users` no SQLite read-only (mesmo contrato do slice anterior).
+  - `calmon-contracts`: `SidecarStatusResponse` (`state,url,pid,restarts,lastError`) e `OnboardingResponse` (`completed`) na mesma ordem do `res.json` do Express.
+- **Credencial:** o proxy repassa ao Axum a credencial original (`X-calmon-Session`, `Authorization` ou cookie) sem reescrever a precedência.
+- **Estado (Node é a fonte da verdade):** o proxy injeta `X-Calmon-Sidecar-Status` (JSON ASCII, não-ASCII escapado como `\uXXXX`, teto de 2048 bytes com truncamento só de `lastError`) e `X-Calmon-Onboarding` (`0|1`). No Axum: header ausente → **503** `service_unavailable`; JSON inválido/excedente ou valor diferente de `0|1` → **400** (`invalid_sidecar_status_header`/`invalid_onboarding_header`).
+- **401:** o Axum passou a responder 401 exatamente como o `requireAuth` do Express (`{detail, code}`, sem `error`); os demais status seguem o envelope `{detail,error,code}`.
+- **Proxy:** `server.ts` só com `CALMON_USE_AXUM=1`, timeout de 2 s; 4xx do Axum (ex.: 401) são repassados, 5xx/erro/timeout caem no handler Express com log `[axum-proxy]`.
+- **Como rodar:**
+  - `npm run contract:axum:system:session` (`scripts/contract/axum-system-sidecar-onboarding.mjs`): sobe 2 Express (proxy off/on, diretórios SQLite separados) + Axum lendo o SQLite do proxy; obtém sessão real via `POST /api/v1/auth/local` (loopback), conclui a troca de senha obrigatória e compara 200 autenticado (normalizando só `url`/`pid` do sidecar) e 401 sem credencial nos três backends; valida header inválido → 400 e encerra tudo no `finally`.
+  - `npm run axum:test` (`cargo test`).
+- **Resultado:** `cargo test` verde (42: 24 da API + 6 de contratos + 12 de storage), `npm run typecheck` verde e os 4 contratos `PASS` (`contract:axum:system`, `:health`, `:session`, `:intelligence`).
+- **Pendências:** CSRF/origin guard e `must_change_password` continuam só no Express (o Axum aceita a sessão mesmo com troca de senha pendente); validar o proxy com o frontend antes da próxima rota.

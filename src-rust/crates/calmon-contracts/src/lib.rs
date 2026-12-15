@@ -75,9 +75,32 @@ impl HealthResponse {
     }
 }
 
+/// Resposta de `GET /api/v1/system/sidecar` (server/routes/systemRouter.ts).
+///
+/// O Axum não fala com o supervisor Python nesta fase: o proxy do Express
+/// injeta o estado atual no header interno `X-Calmon-Sidecar-Status` e o Node
+/// continua sendo a fonte da verdade.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidecarStatusResponse {
+    pub state: String,
+    pub url: String,
+    pub pid: Option<i64>,
+    pub restarts: u64,
+    #[serde(rename = "lastError")]
+    pub last_error: Option<String>,
+}
+
+/// Resposta de `GET /api/v1/system/onboarding`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingResponse {
+    pub completed: bool,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{HealthResponse, UpdateCheckResponse};
+    use super::{
+        HealthResponse, OnboardingResponse, SidecarStatusResponse, UpdateCheckResponse,
+    };
 
     #[test]
     fn serializa_no_formato_do_express() {
@@ -109,6 +132,47 @@ mod tests {
                     "kill_switch": { "global_killed": false },
                 },
             })
+        );
+    }
+
+    #[test]
+    fn sidecar_serializa_na_mesma_ordem_do_express() {
+        let status = SidecarStatusResponse {
+            state: "unavailable".to_owned(),
+            url: "http://127.0.0.1:8001".to_owned(),
+            pid: None,
+            restarts: 0,
+            last_error: Some("supervisor não iniciado".to_owned()),
+        };
+
+        assert_eq!(
+            serde_json::to_string(&status).unwrap(),
+            r#"{"state":"unavailable","url":"http://127.0.0.1:8001","pid":null,"restarts":0,"lastError":"supervisor não iniciado"}"#
+        );
+    }
+
+    #[test]
+    fn sidecar_serializa_supervisor_ativo() {
+        let status: SidecarStatusResponse = serde_json::from_str(
+            r#"{"state":"running","url":"http://127.0.0.1:8001","pid":4321,"restarts":2,"lastError":null}"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            serde_json::to_string(&status).unwrap(),
+            r#"{"state":"running","url":"http://127.0.0.1:8001","pid":4321,"restarts":2,"lastError":null}"#
+        );
+    }
+
+    #[test]
+    fn onboarding_serializa_como_o_express() {
+        assert_eq!(
+            serde_json::to_string(&OnboardingResponse { completed: true }).unwrap(),
+            r#"{"completed":true}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&OnboardingResponse { completed: false }).unwrap(),
+            r#"{"completed":false}"#
         );
     }
 

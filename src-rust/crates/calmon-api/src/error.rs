@@ -63,11 +63,21 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let detail = self.detail;
-        let body = serde_json::json!({
-            "detail": &detail,
-            "error": &detail,
-            "code": self.code,
-        });
+        // O `requireAuth` do Express responde 401 como `{detail, code}` (o
+        // wrapper da API só acrescenta o code). Repetir `error` aqui divergiria
+        // do contrato observável, então o 401 mantém exatamente essa forma.
+        let body = if self.status == StatusCode::UNAUTHORIZED {
+            serde_json::json!({
+                "detail": &detail,
+                "code": self.code,
+            })
+        } else {
+            serde_json::json!({
+                "detail": &detail,
+                "error": &detail,
+                "code": self.code,
+            })
+        };
         (self.status, Json(body)).into_response()
     }
 }

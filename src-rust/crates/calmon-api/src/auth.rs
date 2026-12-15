@@ -208,31 +208,23 @@ fn parse_cookie(header: &str, name: &str) -> Option<String> {
     })
 }
 
+/// Banco temporário com o schema mínimo de auth compartilhado entre os testes
+/// de `auth` e das rotas protegidas (ex.: `system`).
 #[cfg(test)]
-mod tests {
+pub(crate) mod test_support {
     use std::sync::Arc;
 
-    use axum::body::Body;
-    use axum::extract::Extension;
-    use axum::http::{Request, StatusCode};
-    use axum::middleware;
-    use axum::routing::get;
-    use axum::{Json, Router};
     use calmon_storage::ReadOnlyDb;
-    use http_body_util::BodyExt;
-    use serde_json::json;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-    use tower::ServiceExt;
 
-    use super::{now_ms, require_session, role_guard, Role, SessionUser};
-    use crate::state::AppState;
+    use super::now_ms;
 
-    struct Fixture {
-        _dir: tempfile::TempDir,
-        db: Arc<ReadOnlyDb>,
+    pub(crate) struct Fixture {
+        pub(crate) _dir: tempfile::TempDir,
+        pub(crate) db: Arc<ReadOnlyDb>,
     }
 
-    async fn fixture() -> Fixture {
+    pub(crate) async fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("brain.db");
         let pool = SqlitePoolOptions::new()
@@ -323,6 +315,26 @@ mod tests {
             db: Arc::new(ReadOnlyDb::connect(&path).await.unwrap()),
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::body::Body;
+    use axum::extract::Extension;
+    use axum::http::{Request, StatusCode};
+    use axum::middleware;
+    use axum::routing::get;
+    use axum::{Json, Router};
+    use calmon_storage::ReadOnlyDb;
+    use http_body_util::BodyExt;
+    use serde_json::json;
+    use tower::ServiceExt;
+
+    use super::test_support::fixture;
+    use super::{require_session, role_guard, Role, SessionUser};
+    use crate::state::AppState;
 
     async fn session_handler(
         Extension(session): Extension<SessionUser>,
@@ -424,7 +436,8 @@ mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(json["code"], "unauthorized");
         assert!(json["detail"].is_string());
-        assert_eq!(json["detail"], json["error"]);
+        // Mesma forma do requireAuth do Express: {detail, code}, sem `error`.
+        assert!(json.get("error").is_none());
     }
 
     #[tokio::test]

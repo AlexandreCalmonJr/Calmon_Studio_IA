@@ -19,7 +19,11 @@ import {
 } from './server/brain/sqliteBrainStore.ts';
 import { createBrainRouter } from './server/brain/brainRouter.ts';
 import { startRemoteDiscoveryBeacon } from './server/mobile/remoteDiscovery.ts';
-import { startPythonSidecarSupervisor } from './server/python_sidecar/pythonSidecarSupervisor.ts';
+import {
+  getRegisteredSidecarStatus,
+  startPythonSidecarSupervisor,
+} from './server/python_sidecar/pythonSidecarSupervisor.ts';
+import { resolvePythonWorkerUrl } from './server/python_sidecar/workerEndpoint.ts';
 import {
   createRemoteControlRouter,
   disposePersistentPsWorker,
@@ -392,6 +396,84 @@ export async function startServer() {
   // qualquer erro/indisponibilidade mantém o contrato atual do cliente.
   if (process.env.CALMON_USE_AXUM === '1') {
     const axumBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_PROXY_TIMEOUT_MS = 2000;
+    // Limite do JSON de estado em header (o Axum valida o mesmo teto).
+    const MAX_STATE_HEADER_BYTES = 2048;
+
+    // JSON em ASCII puro (não-ASCII vira \uXXXX) para ser um header HTTP válido.
+    const headerSafeJson = (value: unknown): string =>
+      JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) =>
+        `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
+      );
+
+    // Respeita o limite do header truncando apenas o campo livre `lastError`.
+    const boundedHeaderSafeJson = (value: unknown, limit: number): string => {
+      const full = headerSafeJson(value);
+      if (Buffer.byteLength(full, 'utf8') <= limit) return full;
+      const record = (value ?? {}) as Record<string, unknown>;
+      const lastError = typeof record.lastError === 'string' ? record.lastError : '';
+      for (let keep = lastError.length; keep >= 0; keep -= 16) {
+        const suffix = keep < lastError.length ? '...[truncado]' : '';
+        const candidate = headerSafeJson({
+          ...record,
+          lastError: `${lastError.slice(0, keep)}${suffix}`,
+        });
+        if (Buffer.byteLength(candidate, 'utf8') <= limit) return candidate;
+      }
+      return headerSafeJson({ ...record, lastError: 'truncado' });
+    };
+
+    // Credencial original da sessão (mesma precedência do Express/Axum).
+    const sessionForwardHeaders = (req: Request): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      for (const name of ['x-calmon-session', 'authorization', 'cookie']) {
+        const value = req.headers[name];
+        if (typeof value === 'string' && value) headers[name] = value;
+      }
+      return headers;
+    };
+
+    // O Node segue como fonte da verdade do estado nesta fase.
+    const currentNodeStateHeaders = (): Record<string, string> => {
+      const sidecar = getRegisteredSidecarStatus() || {
+        state: 'unavailable',
+        url: resolvePythonWorkerUrl(),
+        pid: null,
+        restarts: 0,
+        lastError: 'supervisor não iniciado',
+      };
+      return {
+        'X-Calmon-Sidecar-Status': boundedHeaderSafeJson(sidecar, MAX_STATE_HEADER_BYTES),
+        'X-Calmon-Onboarding': serverState.onboardingCompleted ? '1' : '0',
+      };
+    };
+
+    // Repassa a credencial e o estado atual; 4xx do Axum (ex.: 401) fazem parte
+    // do contrato, então só 5xx/erro/timeout caem no handler Express.
+    const proxyStateRoute = (route: string) => async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const upstream = await fetch(`${axumBaseUrl}${route}`, {
+          headers: { ...sessionForwardHeaders(req), ...currentNodeStateHeaders() },
+          signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+        });
+        if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+        const body = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(body);
+      } catch (err) {
+        console.warn(
+          `[axum-proxy] GET ${route} indisponível no Axum; usando Express:`,
+          err instanceof Error ? err.message : err
+        );
+        next();
+      }
+    };
+
+    app.get('/api/v1/system/sidecar', proxyStateRoute('/api/v1/system/sidecar'));
+    app.get('/api/v1/system/onboarding', proxyStateRoute('/api/v1/system/onboarding'));
+
     app.get('/api/v1/system/update-check', async (_req, res, next) => {
       try {
         const upstream = await fetch(`${axumBaseUrl}/api/v1/system/update-check`, {
