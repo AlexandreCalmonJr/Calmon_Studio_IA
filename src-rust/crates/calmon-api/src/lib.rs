@@ -16,6 +16,7 @@ use crate::state::AppState;
 pub fn build_app(state: AppState) -> Router {
     Router::new()
         .merge(routes::system::router(state.clone()))
+        .merge(routes::skills::router(state.clone()))
         .fallback(error::not_found)
         .with_state(state)
 }

@@ -96,10 +96,48 @@ pub struct OnboardingResponse {
     pub completed: bool,
 }
 
+/// Item da resposta de `GET /api/v1/skills` (server/routes/skillsRouter.ts).
+///
+/// A ordem dos campos espelha a construção do objeto no Express (seed, create,
+/// import-ecc e packs usam a mesma ordem), o que mantém o JSON serializado
+/// idêntico byte a byte. `extra` preserva chaves adicionais que o Node venha a
+/// incluir (a lista é `Array<any>` no Express) sem descartar dados no caminho
+/// Node → header → Axum.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillRecord {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub origin: String,
+    pub license: String,
+    pub description: String,
+    pub domain: String,
+    pub allowed_tools: Vec<String>,
+    pub required_permissions: Vec<String>,
+    pub assigned_agents: Vec<String>,
+    pub content_hash: String,
+    pub is_approved: bool,
+    pub is_revoked: bool,
+    pub instructions: String,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Resposta de `GET /api/v1/skills/ponytail` (server/routes/skillsRouter.ts).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PonytailState {
+    pub level: String,
+    pub active: bool,
+    pub description: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        HealthResponse, OnboardingResponse, SidecarStatusResponse, UpdateCheckResponse,
+        HealthResponse, OnboardingResponse, PonytailState, SidecarStatusResponse, SkillRecord,
+        UpdateCheckResponse,
     };
 
     #[test]
@@ -192,5 +230,31 @@ mod tests {
                 },
             })
         );
+    }
+
+    const SKILL_RAW: &str = r#"{"id":"skill_antiphishing","name":"Detector de Links & Golpes","version":"1.3.0","origin":"builtin","license":"MIT","description":"Analisa links suspeitos.","domain":"security","allowed_tools":["threat_scanner","pdf_inspector"],"required_permissions":["security:read"],"assigned_agents":["sentinel_security"],"content_hash":"sha256:7d31a0c9f1","is_approved":true,"is_revoked":false,"instructions":"Classifique links.","created_at":"2026-01-01T00:00:00.000Z","updated_at":"2026-01-01T00:00:00.000Z"}"#;
+
+    #[test]
+    fn skill_record_serializa_byte_a_byte_como_o_express() {
+        let record: SkillRecord = serde_json::from_str(SKILL_RAW).unwrap();
+        assert_eq!(serde_json::to_string(&record).unwrap(), SKILL_RAW);
+    }
+
+    #[test]
+    fn skill_record_preserva_campos_extras_no_fim() {
+        let raw = SKILL_RAW.replace(
+            r#""updated_at":"2026-01-01T00:00:00.000Z""#,
+            r#""updated_at":"2026-01-01T00:00:00.000Z","future_field":42"#,
+        );
+        let record: SkillRecord = serde_json::from_str(&raw).unwrap();
+        assert_eq!(record.extra.get("future_field"), Some(&serde_json::json!(42)));
+        assert_eq!(serde_json::to_string(&record).unwrap(), raw);
+    }
+
+    #[test]
+    fn ponytail_state_serializa_byte_a_byte_como_o_express() {
+        let raw = r#"{"level":"senior","active":true,"description":"Validação de contexto, integridade de patch e revisão de segurança antes de alterações críticas."}"#;
+        let state: PonytailState = serde_json::from_str(raw).unwrap();
+        assert_eq!(serde_json::to_string(&state).unwrap(), raw);
     }
 }

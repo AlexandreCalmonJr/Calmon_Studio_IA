@@ -157,3 +157,22 @@ Passos por domínio:
 - **Divergência encontrada no Express:** `passesCsrfOriginGuard` termina com `return Boolean(normalizedOrigin)`, então **qualquer** origem parseável passa quando o token é válido (a allowlist é calculada mas não decide nada) — confirmado executando o guard com `http://atacante.invalid`. O Axum aplica a allowlist de fato (comportamento descrito no modelo do guard e em `corsAllowlist.ts`), logo é mais estrito que o Express nesse caso.
 - **Testes:** `cargo test` verde (62: 44 da API + 6 de contratos + 12 de storage), com banco temporário: CSRF ausente/divergente/válido, cookie × header, Origin Tauri/same-host/negada/inválida/ausente, isenção por header/Bearer, normalização e allowlist, `must_change_password` 0/1, rotas liberadas e sessão expirada (401 antes do 403). `npm run typecheck` verde.
 - **Pendências:** nenhuma rota `auth` foi migrada (não há handler de troca de senha no Axum); validar o guard com o frontend real via proxy.
+
+### 2026-12-15 — Lote A: domínio `skills` (2 de 8 rotas migradas)
+
+- **Rotas** (`server/routes/skillsRouter.ts`, montadas em `/api/v1`):
+  | Rota | Auth | Situação | Motivo |
+  |---|---|---|---|
+  | `GET /skills` | `requireAuth` | **migrada** | só lê `serverState.skillsList` |
+  | `GET /skills/ponytail` | `requireAuth` | **migrada** | só lê `serverState.ponytailState` |
+  | `POST /skills/:id/toggle` | `requireAuth` | adiada | muta `skillsList` e persiste via store (SQLite) |
+  | `POST /skills/:id/assign-agents` | `requireAuth` | adiada | muta `skillsList`+`agentsList` e persiste |
+  | `POST /skills/ponytail` | `requireAuth` | adiada | muta `ponytailState` no Node; sem escrita de volta o GET seguinte divergiria |
+  | `POST /skills/create` | `requireAuth` | adiada | cria em `skillsList` e persiste |
+  | `POST /skills/import-ecc` | `requireAuth` | adiada | cria em `skillsList` e persiste |
+  | `DELETE /skills/:id` | `requireAuth` | adiada | remove de `skillsList` e persiste |
+- **src-rust:** `routes/skills.rs` monta as 2 rotas de leitura com a mesma cadeia de middlewares do `requireAuth` (sessão → CSRF → senha). O estado vem do Node pelos headers internos `X-Calmon-Skills-List` (teto 12.288 bytes) e `X-Calmon-Ponytail-State` (teto 2.048 bytes); ausente → 503, inválido/acima do teto → 400. `calmon-contracts` ganhou `SkillRecord` (16 campos na ordem do Express + `flatten` para chaves futuras) e `PonytailState`, com testes byte a byte.
+- **server.ts:** o proxy repassa credencial + estado e só com `CALMON_USE_AXUM=1`; se o estado não couber no teto o header é **omitido** (nunca truncado), o Axum responde 503 e o proxy cai no handler Express. As 6 rotas de escrita não são interceptadas.
+- **Contrato:** `npm run contract:axum:skills` (`scripts/contract/axum-skills.mjs`): 2 Express (proxy off/on, SQLite separados) + Axum lendo o do proxy. Migradas: 200 × 3 backends (normalizando só `created_at`/`updated_at`), 401 × 3 e 400 de header inválido no Axum. Adiadas: 401 e 403 (cookie sem `X-CSRF-Token`) idênticos off/on, Axum 404 (405 em `POST /skills/ponytail`, onde o caminho existe só para GET) e sucesso autenticado off/on para todas (toggle, assign, create, import-ecc, delete 200/404, ponytail) com estado final reconferido via proxy.
+- **Resultado:** `cargo test` verde (78: 57 da API + 9 de contratos + 12 de storage), `npm run typecheck` verde e os 5 contratos `PASS`.
+- **Pendências:** o 403 de senha pendente não é reproduzível por API pública em instalação nova (o flag só é marcado na rotação legada); está coberto pelos testes Rust. As 6 escritas seguem no Express até a Fase 5 (dono único do SQLite).

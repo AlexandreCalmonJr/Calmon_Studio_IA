@@ -448,31 +448,61 @@ export async function startServer() {
       };
     };
 
+    // Tetos do estado do domínio skills (abaixo do limite de header HTTP). O
+    // estado grande é OMITIDO, nunca truncado: o Axum responde 503 e o proxy
+    // cai no handler Express, preservando o contrato externo.
+    const MAX_SKILLS_LIST_HEADER_BYTES = 12_288;
+    const MAX_PONYTAIL_STATE_HEADER_BYTES = 2_048;
+
+    const boundedHeaderSafeJsonOrNull = (value: unknown, limit: number): string | null => {
+      const full = headerSafeJson(value);
+      return Buffer.byteLength(full, 'utf8') <= limit ? full : null;
+    };
+
+    const skillsStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const skills = boundedHeaderSafeJsonOrNull(
+        serverState.skillsList,
+        MAX_SKILLS_LIST_HEADER_BYTES
+      );
+      if (skills) headers['X-Calmon-Skills-List'] = skills;
+      const ponytail = boundedHeaderSafeJsonOrNull(
+        serverState.ponytailState,
+        MAX_PONYTAIL_STATE_HEADER_BYTES
+      );
+      if (ponytail) headers['X-Calmon-Ponytail-State'] = ponytail;
+      return headers;
+    };
+
     // Repassa a credencial e o estado atual; 4xx do Axum (ex.: 401) fazem parte
     // do contrato, então só 5xx/erro/timeout caem no handler Express.
-    const proxyStateRoute = (route: string) => async (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const upstream = await fetch(`${axumBaseUrl}${route}`, {
-          headers: { ...sessionForwardHeaders(req), ...currentNodeStateHeaders() },
-          signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
-        });
-        if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
-        const body = await upstream.text();
-        res.status(upstream.status);
-        const contentType = upstream.headers.get('content-type');
-        if (contentType) res.setHeader('Content-Type', contentType);
-        res.send(body);
-      } catch (err) {
-        console.warn(
-          `[axum-proxy] GET ${route} indisponível no Axum; usando Express:`,
-          err instanceof Error ? err.message : err
-        );
-        next();
-      }
-    };
+    const proxyStateRoute =
+      (route: string, stateHeaders: () => Record<string, string> = currentNodeStateHeaders) =>
+      async (req: Request, res: Response, next: NextFunction) => {
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${route}`, {
+            headers: { ...sessionForwardHeaders(req), ...stateHeaders() },
+            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+          });
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          const body = await upstream.text();
+          res.status(upstream.status);
+          const contentType = upstream.headers.get('content-type');
+          if (contentType) res.setHeader('Content-Type', contentType);
+          res.send(body);
+        } catch (err) {
+          console.warn(
+            `[axum-proxy] GET ${route} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          next();
+        }
+      };
 
     app.get('/api/v1/system/sidecar', proxyStateRoute('/api/v1/system/sidecar'));
     app.get('/api/v1/system/onboarding', proxyStateRoute('/api/v1/system/onboarding'));
+    app.get('/api/v1/skills/ponytail', proxyStateRoute('/api/v1/skills/ponytail', skillsStateHeaders));
+    app.get('/api/v1/skills', proxyStateRoute('/api/v1/skills', skillsStateHeaders));
 
     app.get('/api/v1/system/update-check', async (_req, res, next) => {
       try {
