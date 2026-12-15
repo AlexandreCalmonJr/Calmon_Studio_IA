@@ -58,6 +58,16 @@ explícito (`--target=tauri`) e `--dry-run` mostra o plano sem abrir janela.
    (`tauri-shell`, `webview2`, `node`, ...).
 7. O relatório grava ambiente, configuração, amostras brutas e resumo em JSON,
    além de um Markdown legível.
+8. No alvo Tauri (Windows), o encerramento do cenário H posta `WM_CLOSE`
+   (0x0010) diretamente no HWND das janelas top-level do processo raiz do shell,
+   incluindo janelas ocultas (`EnumWindows` + `GetWindowThreadProcessId` +
+   `PostMessage`, via PowerShell/Add-Type, sem dependência npm). `shutdownMs` é
+   o tempo do post até a saída do processo raiz, medido por `Stopwatch` no
+   próprio PowerShell (sem o custo de subir o PowerShell). Se o HWND não for
+   encontrado ou a raiz não sair no timeout, o harness cai no `taskkill /T`,
+   força a árvore como fallback e registra o aviso no relatório. O backend Node e
+   a limpeza do diretório ficam fora dessa métrica (o total do stop aparece em
+   `shutdown.ms`).
 
 ## Cenários e decisão
 

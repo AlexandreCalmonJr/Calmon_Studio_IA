@@ -128,9 +128,10 @@ janela real do WebView2 é aberta, sem automação de UI.
    + `msedgewebview2.exe` existirem na árvore. Não mede paint do DOM.
 5. A árvore de processos agrega duas raízes (shell Tauri e backend Node),
    separando `tauri-shell`, `webview2`, `node` e demais componentes.
-6. No encerramento, `taskkill /T` (WM_CLOSE) é tentado; como a janela usa
-   hide-on-close, o harness força a árvore após alguns segundos e verifica que
-   nenhum PID observado sobreviveu.
+6. No encerramento, `WM_CLOSE` é postado direto no HWND das janelas do shell
+   (`Tauri Window` primeiro, inclusive oculta: `EnumWindows` + `PostMessage`);
+   se não houver HWND ou a raiz não sair no timeout, o harness força a árvore e
+   verifica que nenhum PID observado sobreviveu.
 
 O backend do alvo Tauri roda com `NODE_ENV=production` (mesmo bundle do alvo
 server/Electron), não com o middleware Vite do `npm run dev`. Isso mantém a
@@ -185,9 +186,10 @@ valores no relatório).
   comparáveis entre alvos (a variância vem do provedor, não do shell).
 - RSS agregado soma páginas compartilhadas; use para comparação relativa.
 - No Windows, o alvo server é encerrado via `TerminateProcess`; `shutdownMs`
-  nesse alvo mede término forçado. Shutdown gracioso só é medido no Electron
-  (via `app.close()` do Playwright); no Tauri a janela usa hide-on-close, então
-  na prática o encerramento é forçado após a tentativa de WM_CLOSE.
+  nesse alvo mede término forçado. Shutdown gracioso é medido no Electron
+  (via `app.close()` do Playwright) e no Tauri (WM_CLOSE no HWND da janela,
+  mesmo oculta); no Tauri `shutdownMs` mede só WM_CLOSE→saída do shell, e o
+  término forçado é apenas fallback.
 - "Cold start" não limpa cache do SO: a primeira execução após um build/scan
   de antivírus pode ser muito mais lenta que as seguintes.
 - O benchmark SQLite direto (`npm run bench:sqlite`, em

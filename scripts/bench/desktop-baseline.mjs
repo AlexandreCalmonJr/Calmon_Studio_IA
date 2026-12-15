@@ -109,7 +109,7 @@ const LIMITATIONS = [
   'No alvo tauri, C (navegação) fica requires-follow-up (sem driver de UI WebView2); D/E medem o backend Node compartilhado via SSE quando há provedor, sem paint da UI.',
   'Porta 3000 ocupada aborta o alvo tauri: o devUrl do shell é fixo em http://localhost:3000 (src-tauri/tauri.conf.json), então o backend precisa dela e o harness nunca reaproveita um servidor/app já em execução.',
   'No alvo tauri, APPDATA/LOCALAPPDATA/WEBVIEW2_USER_DATA_FOLDER apontam para o diretório temporário da execução; logs do plugin Tauri podem escapar do isolamento.',
-  'Encerramento do alvo tauri: a janela principal usa hide-on-close (bandeja), então WM_CLOSE via taskkill /T normalmente não encerra; o harness espera alguns segundos e força a árvore inteira, verificando que não sobrou órfão.',
+  'Encerramento do alvo tauri: WM_CLOSE é postado direto no HWND das janelas top-level do processo raiz (EnumWindows, inclusive ocultas); sem HWND ou sem saída da raiz no timeout, a árvore é forçada com taskkill e os órfãos são verificados. shutdownMs mede WM_CLOSE→saída da raiz, sem o custo de subir o PowerShell.',
 ];
 
 function log(message) {
@@ -652,19 +652,153 @@ async function pidsAlive(pids) {
 }
 
 /**
+ * Envia WM_CLOSE (0x0010) para o HWND das janelas top-level do processo raiz,
+ * INCLUSIVE as ocultas (EnumWindows enumera todas), ignorando janelas de
+ * console. `taskkill /T` não entrega WM_CLOSE à janela Tauri oculta; o post
+ * direto no HWND entrega.
+ *
+ * As janelas são tentadas em ordem de prioridade ("Tauri Window" primeiro,
+ * depois as com título, depois helpers de tray/hotkey/IME) e o post para assim
+ * que o processo raiz sai: postar WM_CLOSE em janelas helper antes da principal
+ * pode travar o event loop e impedir o encerramento.
+ *
+ * O Add-Type/PostMessage/WaitForExit roda no mesmo PowerShell e o tempo
+ * (Stopwatch) começa imediatamente antes do primeiro post: `ms` é o intervalo
+ * real WM_CLOSE → saída do processo raiz, sem o custo de subir o PowerShell.
+ */
+async function postWmCloseToRootWindows(rootPid, { timeoutMs = 5_000 } = {}) {
+  if (!isWindows) return { posted: false, windows: [], exited: false, ms: null, error: 'WM_CLOSE só existe no Windows' };
+  const script = `Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class BenchWmClose {
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder text, int maxCount);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int maxCount);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+
+  public static string[] Candidates(uint targetPid) {
+    List<string> main = new List<string>();
+    List<string> titled = new List<string>();
+    List<string> rest = new List<string>();
+    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+      uint pid;
+      GetWindowThreadProcessId(hWnd, out pid);
+      if (pid != targetPid) return true;
+      StringBuilder classBuffer = new StringBuilder(256);
+      GetClassName(hWnd, classBuffer, 256);
+      string className = classBuffer.ToString();
+      if (className == "ConsoleWindowClass" || className == "PseudoConsoleWindow") return true;
+      StringBuilder titleBuffer = new StringBuilder(512);
+      GetWindowText(hWnd, titleBuffer, 512);
+      string entry = String.Format("{0}|{1}|{2}|{3}", hWnd.ToInt64(), IsWindowVisible(hWnd) ? "visible" : "hidden", className, titleBuffer.ToString());
+      if (className == "Tauri Window") main.Add(entry);
+      else if (titleBuffer.Length > 0) titled.Add(entry);
+      else rest.Add(entry);
+      return true;
+    }, IntPtr.Zero);
+    List<string> all = new List<string>();
+    all.AddRange(main);
+    all.AddRange(titled);
+    all.AddRange(rest);
+    return all.ToArray();
+  }
+
+  public static bool PostClose(long hwnd) {
+    return PostMessage(new IntPtr(hwnd), 0x0010, IntPtr.Zero, IntPtr.Zero);
+  }
+}
+'@
+$proc = Get-Process -Id ${Number(rootPid)} -ErrorAction SilentlyContinue
+$budget = ${Number(timeoutMs)}
+$watch = [Diagnostics.Stopwatch]::StartNew()
+$candidates = @([BenchWmClose]::Candidates(${Number(rootPid)}))
+$posted = 0
+$exited = $false
+foreach ($candidate in $candidates) {
+  if ($exited) { break }
+  $left = $budget - $watch.ElapsedMilliseconds
+  if ($left -le 0) { break }
+  $hwnd = [int64]($candidate.Split('|')[0])
+  $ok = [BenchWmClose]::PostClose($hwnd)
+  if ($ok) { $posted++ }
+  "WMCLOSE|$candidate|$(if ($ok) { 'posted' } else { 'failed' })"
+  if ($proc -ne $null) { $exited = $proc.WaitForExit([int][Math]::Min(1000, $left)) }
+}
+if ($posted -gt 0 -and -not $exited -and $proc -ne $null) {
+  $left = $budget - $watch.ElapsedMilliseconds
+  if ($left -gt 0) { $exited = $proc.WaitForExit([int]$left) }
+}
+$watch.Stop()
+"WMCLOSE_SUMMARY|posted=$posted|exited=$($exited.ToString().ToLower())|elapsedMs=$($watch.ElapsedMilliseconds)"
+`;
+  try {
+    const { stdout } = await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true,
+      timeout: timeoutMs + 30_000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    const windows = [];
+    for (const rawLine of stdout.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line.startsWith('WMCLOSE|')) continue;
+      const parts = line.slice('WMCLOSE|'.length).split('|');
+      if (parts.length < 5) continue;
+      const result = parts[parts.length - 1];
+      windows.push({
+        hwnd: Number(parts[0]) || null,
+        visibility: parts[1],
+        className: parts[2],
+        title: parts.slice(3, -1).join('|'),
+        posted: result === 'posted',
+      });
+    }
+    const summary = stdout.match(/WMCLOSE_SUMMARY\|posted=(\d+)\|exited=(true|false)\|elapsedMs=(\d+)/);
+    const posted = windows.some((win) => win.posted);
+    return {
+      posted,
+      windows,
+      exited: summary ? summary[2] === 'true' : false,
+      ms: summary ? Number(summary[3]) : null,
+      error: posted ? null : 'nenhuma janela top-level do processo raiz recebeu WM_CLOSE',
+    };
+  } catch (error) {
+    return { posted: false, windows: [], exited: false, ms: null, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
  * Encerra SOMENTE a árvore descendente de rootPid (processo iniciado pelo harness).
  *
- * Windows: `taskkill /T` (WM_CLOSE) e, se necessário, `/T /F`. Unix: sinal ao
- * process group (o filho é iniciado com detached: true). Ao final confirma que
- * nenhum PID observado sobreviveu; remanescentes são forçados um a um.
+ * Windows: posta WM_CLOSE no HWND das janelas top-level da raiz (inclusive
+ * ocultas) e espera a raiz sair; sem HWND ou sem saída no timeout, cai no
+ * `taskkill /T` e depois `/T /F`. Unix: sinal ao process group (o filho é
+ * iniciado com detached: true). Ao final confirma que nenhum PID observado
+ * sobreviveu; remanescentes são forçados um a um.
  */
 async function terminateTree(rootPid, { timeoutMs = 10_000 } = {}) {
-  if (!rootPid) return { graceful: false, forced: false, remaining: [], observed: [] };
+  if (!rootPid) {
+    return { graceful: false, forced: false, remaining: [], observed: [], shutdownMs: null, wmClose: null };
+  }
   const observed = await snapshotTreePids(rootPid);
   const pids = [...new Set([rootPid, ...observed])];
 
-  if (isWindows) await execTaskkill(['/PID', String(rootPid), '/T']);
-  else {
+  let wmClose = null;
+  let fallbackStarted = null;
+  if (isWindows) {
+    wmClose = await postWmCloseToRootWindows(rootPid, { timeoutMs });
+    if (!wmClose.posted) {
+      // Sem HWND: comportamento anterior (taskkill /T tenta WM_CLOSE na árvore).
+      fallbackStarted = performance.now();
+      await execTaskkill(['/PID', String(rootPid), '/T']);
+    }
+  } else {
     try {
       process.kill(-rootPid, 'SIGTERM');
     } catch {
@@ -672,13 +806,16 @@ async function terminateTree(rootPid, { timeoutMs = 10_000 } = {}) {
     }
   }
 
-  const deadline = Date.now() + timeoutMs;
+  // Se o WM_CLOSE foi postado e a raiz não saiu dentro do timeout do
+  // PowerShell, não há por que esperar de novo: força direto.
+  const waitMs = wmClose?.posted && !wmClose.exited ? 0 : timeoutMs;
+  const deadline = Date.now() + waitMs;
   let remaining = await pidsAlive(pids);
   // Critério de saída graciosa = processo raiz (shell) encerrado. Processos
   // compartilhados do WebView2 podem sobreviver por instantes e não devem
   // inflar o shutdownMs medido.
   while (remaining && remaining.includes(rootPid) && Date.now() < deadline) {
-    await sleep(250);
+    await sleep(150);
     remaining = await pidsAlive(pids);
   }
   // Amostragem indisponível: não é possível provar que saiu; força por segurança.
@@ -686,7 +823,7 @@ async function terminateTree(rootPid, { timeoutMs = 10_000 } = {}) {
   const graceful = verified && !remaining.includes(rootPid);
 
   let forced = false;
-  if (!graceful || (remaining && remaining.length)) {
+  if (!graceful) {
     forced = true;
     if (isWindows) {
       await execTaskkill(['/PID', String(rootPid), '/T', '/F']);
@@ -712,10 +849,40 @@ async function terminateTree(rootPid, { timeoutMs = 10_000 } = {}) {
       after = await pidsAlive(pids);
     }
     remaining = after;
+  } else if (remaining.length) {
+    // Raiz saiu: dá aos descendentes (WebView2) um curto prazo para drenar
+    // sozinhos antes de forçá-los, para `forced` refletir a realidade.
+    const drainDeadline = Date.now() + 3_000;
+    while (remaining.length && Date.now() < drainDeadline) {
+      await sleep(250);
+      remaining = await pidsAlive(remaining);
+    }
+    if (remaining && remaining.length) {
+      forced = true;
+      for (const pid of remaining) {
+        if (isWindows) await execTaskkill(['/PID', String(pid), '/F']);
+        else {
+          try {
+            process.kill(pid, 'SIGKILL');
+          } catch {
+            // já saiu
+          }
+        }
+      }
+      const after = await pidsAlive(remaining);
+      remaining = after || [];
+    }
   }
 
+  const shutdownMs =
+    wmClose?.posted && wmClose.exited
+      ? wmClose.ms
+      : graceful && fallbackStarted !== null
+        ? Math.round(performance.now() - fallbackStarted)
+        : null;
+
   if (remaining && remaining.length) log(`aviso: processos remanescentes após encerramento: ${remaining.join(', ')}`);
-  return { graceful, forced, remaining: remaining || [], observed: pids };
+  return { graceful, forced, remaining: remaining || [], observed: pids, shutdownMs, wmClose };
 }
 
 async function startTauriTarget(ctx, opts = {}) {
@@ -787,9 +954,14 @@ async function startTauriTarget(ctx, opts = {}) {
         if (stopped) return { ms: 0, graceful: false, forced: false, cleanup: null };
         stopped = true;
         const startedStop = performance.now();
-        let tree = { graceful: false, forced: false, remaining: [] };
+        let tree = { graceful: false, forced: false, remaining: [], shutdownMs: null, wmClose: null };
         if (child && child.exitCode === null && child.signalCode === null) {
           tree = await terminateTree(child.pid, { timeoutMs: 5_000 });
+          if (isWindows && tree.wmClose && !tree.wmClose.posted) {
+            ctx.warnings.push(
+              `Alvo tauri: WM_CLOSE não pôde ser entregue (${tree.wmClose.error || 'HWND não encontrado'}); encerramento caiu no taskkill /T.`,
+            );
+          }
         } else if (knownTreePids.length) {
           // Shell já saiu (crash): garante que nenhum descendente observado no
           // startup sobreviveu. Só toca em PIDs que eram comprovadamente nossos.
@@ -806,7 +978,7 @@ async function startTauriTarget(ctx, opts = {}) {
               }
             }
             const after = await pidsAlive(alive);
-            tree = { graceful: false, forced: true, remaining: after || [] };
+            tree = { graceful: false, forced: true, remaining: after || [], shutdownMs: null, wmClose: null };
           }
         }
         const backendStop = backend ? await backend.stop({ keepData: true }) : null;
@@ -815,8 +987,10 @@ async function startTauriTarget(ctx, opts = {}) {
         ACTIVE_TARGETS.delete(target);
         return {
           ms,
+          shutdownMs: tree.shutdownMs ?? null,
           graceful: tree.graceful,
           forced: tree.forced,
+          wmClose: tree.wmClose ?? null,
           orphans: tree.remaining,
           backend: backendStop,
           windowsTerminate: isWindows,
@@ -1444,10 +1618,11 @@ async function scenarioH(ctx) {
         status: 'measured',
         metrics: {
           initialReadyMs: round(first.readyMs, 1),
-          shutdownMs: round(firstStop.ms, 1),
+          shutdownMs: round(firstStop.shutdownMs ?? firstStop.ms, 1),
           restartReadyMs: round(second.readyMs, 1),
-          secondShutdownMs: round(secondStop.ms, 1),
+          secondShutdownMs: round(secondStop.shutdownMs ?? secondStop.ms, 1),
           shutdownGraceful: firstStop.graceful ? 1 : 0,
+          shutdownForced: firstStop.forced ? 1 : 0,
         },
         shutdown: firstStop,
         restart: { readyMs: second.readyMs, stop: secondStop },
@@ -1475,7 +1650,9 @@ async function scenarioH(ctx) {
     notes.push('No Windows, o alvo server é encerrado via TerminateProcess: shutdownMs mede término forçado, não drenagem graciosa.');
   }
   if (ctx.target === 'tauri') {
-    notes.push('No alvo tauri, shutdownMs cobre shell Tauri + WebView2 + backend Node; taskkill /T (WM_CLOSE) é tentado antes do término forçado da árvore.');
+    notes.push(
+      'No alvo tauri, shutdownMs mede do WM_CLOSE (postado no HWND da janela Tauri, mesmo oculta) até a saída do processo raiz do shell; backend Node e limpeza ficam fora da métrica (total do stop em shutdown.ms) e o término forçado da árvore é apenas fallback.',
+    );
   }
   return finalizeScenario({ id: 'H', name: SCENARIO_META.H.name, metricLabel: SCENARIO_META.H.metricLabel, runs, notes });
 }
@@ -1627,7 +1804,7 @@ async function main() {
   if (target === 'tauri') {
     warnings.push('Alvo tauri: C fica requires-follow-up (sem driver de UI WebView2); D/E medem o backend Node compartilhado via SSE, sem paint da UI.');
     warnings.push('Alvo tauri: startup vai até shell Tauri + WebView2 prontos e /readyz responder; não mede paint do DOM.');
-    if (isWindows) warnings.push('Alvo tauri no Windows: encerramento tenta WM_CLOSE (taskkill /T) e força a árvore se necessário; verifique órfãos no relatório.');
+    if (isWindows) warnings.push('Alvo tauri no Windows: encerramento posta WM_CLOSE no HWND das janelas do shell (inclusive ocultas) e força a árvore só como fallback; verifique órfãos no relatório.');
   }
   const aiScenariosSelected = scenariosSelected.some((id) => id === 'D' || id === 'E');
   if (aiScenariosSelected && !aiProviders.length) {
