@@ -1426,11 +1426,6 @@ textarea.ds-control {
   min-width: 0;
 }
 
-.ds-grow {
-  flex: 1;
-  min-width: 0;
-}
-
 .ds-muted {
   color: var(--text-muted);
 }

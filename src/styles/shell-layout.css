@@ -831,39 +831,6 @@
   color: var(--text-primary);
 }
 
-.claude-capsule {
-  background-color: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 16px;
-  box-shadow: var(--shadow-sm);
-  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
-}
-
-.claude-capsule:focus-within {
-  border-color: var(--border-accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.claude-pill-badge {
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 4px 10px;
-  font-size: 0.78rem;
-  color: var(--text-secondary);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  text-decoration: none;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-}
-
-.claude-pill-badge:hover {
-  background: var(--bg-surface);
-  border-color: var(--border-hover);
-  color: var(--text-primary);
-}
-
 /* Conversation Rail — Flush Docked Workspace Pane */
 .openbot-conv-rail {
   width: 244px;
@@ -929,190 +896,10 @@
 }
 
 /* Unified User Message Bubble — Calm Workspace Surface */
-.openbot-msg-bubble.openbot-coral-bubble,
-.openbot-coral-bubble {
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border-color);
-  box-shadow: none;
-  padding: 11px var(--space-4);
-  font-weight: 400;
-  font-size: 0.92rem;
-  line-height: 1.55;
-}
-
-.openbot-step-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: var(--radius-md);
-  background-color: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  font-size: 0.78rem;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-  user-select: none;
-}
-
-.openbot-step-pill:hover {
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  border-color: var(--border-hover);
-}
-
-.openbot-step-pill:focus-visible,
-.openbot-tab-pill:focus-visible,
-.openbot-model-pill:focus-visible {
-  outline: none;
-  color: var(--text-primary);
-  border-color: var(--accent-light);
-  box-shadow: var(--focus-ring-subtle);
-}
-
-.openbot-tab-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border-radius: var(--radius-md);
-  background-color: transparent;
-  border: 1px solid transparent;
-  font-size: 0.82rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.openbot-tab-pill:hover {
-  background-color: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.openbot-tab-pill.is-active {
-  background-color: var(--bg-surface);
-  border-color: var(--border-color);
-  color: var(--text-primary);
-}
-
-.openbot-model-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 32px;
-  padding: 0 11px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  font-size: 0.77rem;
-  font-family: var(--font-sans);
-  color: var(--text-secondary);
-  cursor: pointer;
-  max-width: 100%;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.openbot-model-pill:hover {
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  border-color: var(--border-hover);
-}
 
 /* Tasks & Delegation */
-.openbot-tasks-gradient {
-  color: var(--text-primary);
-}
-
-.openbot-delegation-capsule {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: var(--radius-xl);
-  background-color: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-md);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.openbot-delegation-capsule:focus-within {
-  border-color: var(--border-accent);
-  box-shadow: var(--shadow-md), 0 0 0 3px var(--accent-soft);
-}
-
-.openbot-task-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 11px 14px;
-  border-radius: var(--radius-md);
-  background-color: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  transition: background-color 0.14s ease, border-color 0.14s ease;
-}
-
-.openbot-task-row:hover {
-  background-color: var(--bg-tertiary);
-  border-color: var(--border-hover);
-}
 
 /* Linear Task Classes — Harmonized to Obsidian Studio */
-.linear-task-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 11px 16px;
-  border-radius: var(--radius-md);
-  background-color: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
-  position: relative;
-}
-
-.linear-task-item:hover {
-  background-color: var(--bg-tertiary);
-  border-color: var(--border-hover);
-}
-
-.linear-task-item.is-selected {
-  background-color: var(--bg-surface);
-  border-color: var(--border-accent);
-  box-shadow: 0 0 0 1px var(--accent-soft);
-}
-
-.linear-inspector {
-  background-color: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  animation: inspectorSlideIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.linear-kanban-board {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 16px;
-  align-items: start;
-}
-
-.linear-kanban-column {
-  background-color: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 280px;
-}
 
 .linear-kanban-card {
   background-color: var(--bg-tertiary);
@@ -1129,29 +916,6 @@
 .linear-kanban-card:hover {
   background-color: var(--bg-surface);
   border-color: var(--border-hover);
-}
-
-.linear-pill-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.74rem;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-weight: 500;
-  line-height: 1.4;
-}
-
-.linear-metric-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  background-color: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  font-size: 0.78rem;
-  color: var(--text-secondary);
 }
 
 /* ==========================================================================
@@ -1382,17 +1146,6 @@
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes inspectorSlideIn {
-  from {
-    opacity: 0;
-    transform: translateX(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
 }
 
 /* Diff Viewer */

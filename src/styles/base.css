@@ -105,29 +105,6 @@
   box-shadow: var(--focus-ring-accent);
 }
 
-.btn-secondary {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border-color: var(--border-color);
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background: var(--bg-surface);
-  border-color: var(--border-hover);
-}
-
-.btn-secondary:focus-visible {
-  background: var(--bg-surface);
-  border-color: var(--accent-light);
-  box-shadow: var(--focus-ring-accent);
-}
-
-.btn-secondary.is-active {
-  background: var(--accent-soft);
-  color: var(--accent-light);
-  border-color: var(--border-accent);
-}
-
 .btn-ghost {
   background: transparent;
   color: var(--text-secondary);
@@ -152,25 +129,6 @@
   border-color: var(--border-color);
 }
 
-.btn-danger {
-  background: var(--danger-soft);
-  color: var(--danger-text);
-  border-color: rgba(239, 68, 68, 0.32);
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: var(--danger-color);
-  border-color: var(--danger-color);
-  color: #ffffff;
-}
-
-.btn-danger:focus-visible {
-  background: var(--danger-color);
-  border-color: var(--danger-color);
-  color: #ffffff;
-  box-shadow: var(--focus-ring-danger);
-}
-
 .btn-danger-ghost {
   background: transparent;
   color: var(--danger-text);
@@ -190,31 +148,7 @@
   box-shadow: var(--focus-ring-danger);
 }
 
-.btn-success {
-  background: var(--success-soft);
-  color: var(--success-text);
-  border-color: rgba(34, 197, 94, 0.28);
-}
-
-.btn-success:hover:not(:disabled) {
-  background: rgba(34, 197, 94, 0.22);
-  border-color: rgba(34, 197, 94, 0.45);
-  color: var(--success-text);
-}
-
-.btn-success:focus-visible {
-  border-color: #4ade80;
-  box-shadow: var(--focus-ring-accent);
-}
-
 /* Size & Layout Modifiers */
-.btn-xs {
-  min-height: 30px;
-  padding: 4px 10px;
-  font-size: 0.76rem;
-  gap: 5px;
-  border-radius: var(--radius-sm);
-}
 
 .btn-sm {
   min-height: 30px;
@@ -223,51 +157,8 @@
   gap: 5px;
 }
 
-.btn-lg {
-  min-height: 40px;
-  padding: 9px 18px;
-  font-size: 0.9rem;
-  gap: 8px;
-}
-
-.btn-icon {
-  width: 32px;
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0;
-}
-
-.btn-icon-sm {
-  width: 26px;
-  min-width: 26px;
-  min-height: 26px;
-  padding: 0;
-  border-radius: var(--radius-sm);
-}
-
-.btn-icon-lg {
-  width: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-}
-
-.btn-pill {
-  border-radius: 9999px;
-}
-
 .btn-block {
   width: 100%;
-}
-
-.btn-start {
-  justify-content: flex-start;
-  text-align: left;
-}
-
-.btn-between {
-  justify-content: space-between;
-  text-align: left;
 }
 
 .btn:disabled {

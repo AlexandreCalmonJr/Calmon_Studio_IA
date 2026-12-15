@@ -2693,19 +2693,9 @@
   padding: 14px 18px;
 }
 
-.btn-icon,
-.btn-icon-sm {
-  border-radius: var(--radius-pill);
-}
-
 .btn-sm {
   min-height: 36px;
   padding: 7px 14px;
-}
-
-.btn-xs {
-  min-height: 32px;
-  padding: 5px 12px;
 }
 
 /* ==========================================================================
