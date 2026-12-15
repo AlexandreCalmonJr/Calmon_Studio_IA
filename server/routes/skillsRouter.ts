@@ -12,6 +12,14 @@ export interface SkillsRouterDeps {
   store?: LocalSqliteBrainStore;
 }
 
+/**
+ * Id de skill resistente a colisão: milissegundos + sufixo aleatório
+ * criptográfico (mesmo formato do Rust: `skill_<ms>_<8 hex>`).
+ */
+export function newSkillId(): string {
+  return `skill_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
 export function createSkillsRouter(deps?: SkillsRouterDeps): Router {
   const router = express.Router();
   const store = deps?.store;
@@ -77,7 +85,7 @@ export function createSkillsRouter(deps?: SkillsRouterDeps): Router {
 
   router.post('/skills/create', requireAuth, (req: Request, res: Response) => {
     const created = {
-      id: req.body?.id || `skill_${Date.now()}`,
+      id: req.body?.id || newSkillId(),
       name: String(req.body?.name || 'Nova Habilidade'),
       version: '1.0.0',
       origin: 'user',

@@ -605,7 +605,8 @@ impl SkillsRepository {
         Ok(())
     }
 
-    /// Gera id à prova de colisão (o Node ainda usa `skill_${Date.now()}`).
+    /// Gera id à prova de colisão: `skill_<ms>_<8 hex>` (mesmo formato do
+    /// `newSkillId()` do Node, que usa `crypto.randomBytes(4)`).
     pub async fn generate_skill_id(&self) -> Result<String, StorageError> {
         let millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1174,6 +1175,12 @@ CREATE TABLE IF NOT EXISTS app_state_snapshots (
         let second = repo.generate_skill_id().await.unwrap();
         assert!(first.starts_with("skill_"));
         assert_ne!(first, second);
+        for id in [&first, &second] {
+            let (millis, suffix) = id.trim_start_matches("skill_").split_once('_').unwrap();
+            assert!(millis.parse::<u128>().is_ok(), "id sem ms numérico: {id}");
+            assert_eq!(suffix.len(), 8, "sufixo deve ter 8 hex: {id}");
+            assert!(suffix.chars().all(|c| c.is_ascii_hexdigit()), "sufixo não-hex: {id}");
+        }
     }
 
     #[tokio::test]

@@ -14,14 +14,16 @@
  *     e `foreign_key_check`).
  *
  * Normalização: por padrão NADA é normalizado (relógio e ids são injetados nos
- * cenários). Só o cenário de geração real de id normaliza timestamps/ids
- * voláteis (`<ts>`/`<gen-id>`), como manda a Etapa 2 do plano.
+ * cenários). Só os cenários de geração real de id (colisão e id gerado)
+ * normalizam timestamps/ids voláteis (`<ts>`/`<gen-id>`), como manda a Etapa 2
+ * do plano.
  *
  * O pool de runtime do calmon-storage continua READ-ONLY: o binário Rust deste
  * script só abre CÓPIAS temporárias, via feature `test-writable`.
  */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,6 +76,20 @@ const INSERT_LINK_SQL =
 const results = { passed: 0, failed: [] };
 
 const log = (message) => console.log(`[sqlite-skills] ${message}`);
+
+/** Espelho de `newSkillId()` em server/routes/skillsRouter.ts. */
+function newSkillId() {
+  return `skill_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+/** Congela `Date.now` para provar resistência a colisão no mesmo milissegundo. */
+function freezeDateNow(fixedMs = 1_700_000_000_000) {
+  const realNow = Date.now;
+  Date.now = () => fixedMs;
+  return () => {
+    Date.now = realNow;
+  };
+}
 
 function cargoCommand() {
   if (process.env.CARGO) return process.env.CARGO;
@@ -242,7 +258,7 @@ function runNodeOp(session, op) {
     case 'createSkill': {
       const input = op.input;
       const created = {
-        id: input.id || `skill_${Date.now()}`,
+        id: input.id || newSkillId(),
         name: input.name || 'Nova Habilidade',
         version: '1.0.0',
         origin: 'user',
@@ -412,7 +428,7 @@ function dumpTables(file) {
 function normalize(value) {
   if (typeof value === 'string') {
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return '<ts>';
-    if (/^skill_\d+(_[0-9a-f]{8})?$/.test(value)) return '<gen-id>';
+    if (/^skill_\d+_[0-9a-f]{8}$/.test(value)) return '<gen-id>';
     return value;
   }
   if (Array.isArray(value)) return value.map(normalize);
@@ -458,9 +474,11 @@ function runScenario(scenario, binary) {
     const store = openStore(nodeFile);
     const session = { store, db: store.getDatabaseHandle(), state: structuredClone(scenario.state) };
     let nodeResults;
+    const restoreClock = scenario.freezeNodeClock ? freezeDateNow() : null;
     try {
       nodeResults = scenario.ops.map((op) => nodeResult(op.op, () => runNodeOp(session, op)));
     } finally {
+      restoreClock?.();
       store.close();
     }
 
@@ -710,42 +728,55 @@ const scenarios = [
     ],
   },
   {
-    name: 'colisão de id: create repetido sobrescreve (quirk)',
+    name: 'colisão de id: dois creates no mesmo ms geram dois registros',
     state: { skills: [], agents: [] },
+    normalize: true,
+    freezeNodeClock: true,
     ops: [
       {
         op: 'createSkill',
         input: {
-          id: 'skill_dup',
-          name: 'Primeira',
-          description: 'primeira',
+          name: 'Duplicada',
+          description: 'mesmo conteúdo',
           domain: 'qa',
-          instructions: 'i1',
+          instructions: 'i',
           assigned_agents: [],
-          content_hash: 'sha256:dup1',
+          content_hash: 'sha256:dup',
           now: T1,
         },
       },
       {
         op: 'createSkill',
         input: {
-          id: 'skill_dup',
-          name: 'Segunda',
-          description: 'segunda',
+          name: 'Duplicada',
+          description: 'mesmo conteúdo',
           domain: 'qa',
-          instructions: 'i2',
+          instructions: 'i',
           assigned_agents: [],
-          content_hash: 'sha256:dup2',
-          now: T2,
+          content_hash: 'sha256:dup',
+          now: T1,
         },
       },
       { op: 'listSkills' },
-      { op: 'getSkill', id: 'skill_dup' },
       { op: 'loadSkillsSnapshot' },
     ],
+    check({ nodeResults, rustResults, nodeDump, rustDump }) {
+      for (const [side, resultsList, dump] of [
+        ['Node', nodeResults, nodeDump],
+        ['Rust', rustResults, rustDump],
+      ]) {
+        const ids = resultsList
+          .filter((entry) => entry.op === 'createSkill')
+          .map((entry) => entry.result.id);
+        assert.equal(ids.length, 2, `${side}: dois creates`);
+        assert.equal(new Set(ids).size, 2, `${side}: ids distintos no mesmo ms`);
+        for (const id of ids) assert.match(id, /^skill_\d+_[0-9a-f]{8}$/);
+        assert.equal(dump.skills.length, 2, `${side}: dois registros persistidos`);
+      }
+    },
   },
   {
-    name: 'id gerado: Node legado × Rust anticolisão (normalizado)',
+    name: 'id gerado: Node × Rust anticolisão (normalizado)',
     state: { skills: [], agents: [] },
     normalize: true,
     ops: [
@@ -764,6 +795,9 @@ const scenarios = [
       { op: 'listSkills' },
     ],
     rustOnly: [{ op: 'generateSkillId' }, { op: 'generateSkillId' }],
+    check({ nodeResults }) {
+      assert.match(nodeResults[0].result.id, /^skill_\d+_[0-9a-f]{8}$/);
+    },
     assertRustOnly(rustOnly) {
       assert.equal(rustOnly.every((entry) => entry.ok), true);
       assert.match(rustOnly[0].result, /^skill_\d+_[0-9a-f]{8}$/);
@@ -889,15 +923,18 @@ async function runWalScenario(binary) {
 async function main() {
   const binary = ensureRustBinary();
 
-  // Defeito histórico: o gerador legado `skill_${Date.now()}` colide no mesmo ms.
-  const realNow = Date.now;
-  Date.now = () => 1_700_000_000_000;
+  // Gerador atual: mesmo com o relógio congelado, o sufixo aleatório evita colisão.
+  const restoreClock = freezeDateNow();
   try {
-    assert.equal(`skill_${Date.now()}`, `skill_${Date.now()}`);
+    const first = newSkillId();
+    const second = newSkillId();
+    assert.notEqual(first, second);
+    assert.match(first, /^skill_\d+_[0-9a-f]{8}$/);
+    assert.match(second, /^skill_\d+_[0-9a-f]{8}$/);
   } finally {
-    Date.now = realNow;
+    restoreClock();
   }
-  log('id legado do Node colide com relógio congelado (Rust: skill_<ms>_<8 hex>)');
+  log('id gerado do Node resiste a colisão no mesmo ms (skill_<ms>_<8 hex>)');
 
   for (const scenario of scenarios) {
     runScenario(scenario, binary);
