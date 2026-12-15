@@ -3,8 +3,6 @@
    Typography: Plus Jakarta Sans + JetBrains Mono (loaded via index.html)
    ========================================================================== */
 
-@custom-variant dark (&:where(.dark, .dark *, [data-theme='obsidian'], [data-theme='obsidian'] *));
-
 :root {
   /* Core Surfaces — Linear/Vercel Minimalist Obsidian */
   --bg-primary: #09090b;
