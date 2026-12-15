@@ -998,6 +998,309 @@ function toolRounds(tools?: ExternalToolRunner): number {
   return Math.max(1, Math.min(MAX_TOOL_ROUNDS, Math.trunc(requested)));
 }
 
+interface OpenAiStreamToolCallDelta {
+  index?: number;
+  id?: string;
+  type?: string;
+  function?: { name?: string; arguments?: string };
+}
+
+interface OpenAiStreamDelta {
+  content?: unknown;
+  reasoning_content?: unknown;
+  /** OpenRouter e alguns gateways usam `reasoning` em vez de `reasoning_content`. */
+  reasoning?: unknown;
+  tool_calls?: OpenAiStreamToolCallDelta[];
+}
+
+export interface OpenAiStreamResult {
+  content: string;
+  reasoning: string;
+  toolCalls: Array<{ id?: string; type?: string; function?: { name?: string; arguments?: string } }>;
+  contentEvents: number;
+  reasoningEvents: number;
+  /** `[DONE]` recebido ou `finish_reason` presente. */
+  done: boolean;
+}
+
+function openAiContentToText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    return value
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        const rec = part as { text?: unknown } | null;
+        return typeof rec?.text === 'string' ? rec.text : '';
+      })
+      .join('');
+  }
+  return '';
+}
+
+/**
+ * Consome um stream SSE no formato OpenAI (`data: {...}` / `data: [DONE]`).
+ *
+ * - Linhas são bufferizadas: um chunk de rede pode cortar uma linha JSON ao meio.
+ * - `delta.content` é repassado incrementalmente via `onToken`.
+ * - `delta.reasoning_content` (e `delta.reasoning`) é acumulado em `reasoning`
+ *   e NÃO é emitido como token: o contrato SSE público da UI só possui o evento
+ *   `token` (texto). O raciocínio continua disponível no payload final
+ *   (`done.reasoning`) e o chamador registra atividade em log.
+ * - `delta.tool_calls` é agregado por `index` (id/nome/argumentos fragmentados).
+ * - Erros no meio do stream, abort do cliente e inatividade viram
+ *   `ProviderRequestError`; conteúdo já emitido não é repetido.
+ */
+export async function consumeOpenAiSseStream(
+  response: Response,
+  options: {
+    onToken?: (chunk: string) => void;
+    signal?: AbortSignal | null;
+    /** Tempo máximo sem bytes no stream (após os headers). 0 desativa. */
+    idleTimeoutMs?: number;
+    label?: string;
+  } = {}
+): Promise<OpenAiStreamResult> {
+  const label = options.label || 'Provedor';
+  const signal = options.signal || null;
+  const idleTimeoutMs = Math.max(0, Number(options.idleTimeoutMs) || 0);
+  if (!response.body) {
+    throw new ProviderRequestError(`${label} retornou um stream sem corpo legível.`, {
+      retryable: false,
+      code: 'stream_error',
+    });
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let pendingData: string[] = [];
+  let pendingEvent = '';
+  let content = '';
+  let reasoning = '';
+  let contentEvents = 0;
+  let reasoningEvents = 0;
+  let done = false;
+  let finishReason: string | null = null;
+  const toolCallParts = new Map<number, { id: string; type: string; name: string; args: string }>();
+
+  const abortError = (): ProviderRequestError =>
+    new ProviderRequestError(`Requisição para ${label} cancelada pelo cliente.`, {
+      retryable: false,
+      code: 'client_aborted',
+    });
+
+  const pushReasoning = (piece: string): void => {
+    if (!piece) return;
+    reasoning += piece;
+    reasoningEvents += 1;
+  };
+  const pushContent = (piece: string): void => {
+    if (!piece) return;
+    content += piece;
+    contentEvents += 1;
+    options.onToken?.(piece);
+  };
+  const mergeToolCalls = (calls: OpenAiStreamToolCallDelta[]): void => {
+    for (let pos = 0; pos < calls.length; pos += 1) {
+      const call = calls[pos];
+      if (!call || typeof call !== 'object') continue;
+      const index = Number.isInteger(call.index) ? Number(call.index) : pos;
+      const entry = toolCallParts.get(index) || { id: '', type: 'function', name: '', args: '' };
+      if (call.id) entry.id = String(call.id);
+      if (call.type) entry.type = String(call.type);
+      if (call.function?.name) entry.name += String(call.function.name);
+      if (call.function?.arguments) entry.args += String(call.function.arguments);
+      toolCallParts.set(index, entry);
+    }
+  };
+
+  const handlePayload = (raw: string, eventName = ''): void => {
+    const payload = raw.trim();
+    if (!payload) return;
+    if (payload === '[DONE]') {
+      done = true;
+      return;
+    }
+    let parsed: any;
+    try {
+      parsed = JSON.parse(payload);
+    } catch {
+      // Linha parcial/keep-alive não-JSON: o frame completo é processado depois.
+      return;
+    }
+    if (!parsed || typeof parsed !== 'object') return;
+    if (eventName === 'error' || parsed.error || parsed.type === 'error' || parsed.object === 'error') {
+      const rawDetail =
+        parsed?.error?.message || parsed?.error?.type || parsed?.message || parsed?.error || 'erro no stream';
+      throw new ProviderRequestError(
+        `${label} interrompeu o stream: ${String(rawDetail).slice(0, 180)}`,
+        { retryable: false, code: 'stream_error' }
+      );
+    }
+    const choice = Array.isArray(parsed.choices) ? parsed.choices[0] : undefined;
+    if (!choice) return;
+    if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
+      finishReason = choice.finish_reason;
+    }
+    if (choice.delta && typeof choice.delta === 'object') {
+      const delta = choice.delta as OpenAiStreamDelta;
+      pushReasoning(
+        typeof delta.reasoning_content === 'string'
+          ? delta.reasoning_content
+          : typeof delta.reasoning === 'string'
+            ? delta.reasoning
+            : ''
+      );
+      pushContent(openAiContentToText(delta.content));
+      if (Array.isArray(delta.tool_calls)) mergeToolCalls(delta.tool_calls);
+    }
+    if (choice.message && typeof choice.message === 'object') {
+      // Alguns gateways devolvem a mensagem completa dentro de um frame SSE.
+      const message = choice.message as {
+        content?: unknown;
+        reasoning_content?: unknown;
+        tool_calls?: unknown;
+      };
+      pushReasoning(typeof message.reasoning_content === 'string' ? message.reasoning_content : '');
+      pushContent(openAiContentToText(message.content));
+      if (Array.isArray(message.tool_calls)) {
+        mergeToolCalls(
+          message.tool_calls.map((call: OpenAiStreamToolCallDelta, index: number) => ({
+            ...call,
+            index: Number.isInteger(call?.index) ? call.index : index,
+          }))
+        );
+      }
+    }
+  };
+
+  const dispatchPending = (): void => {
+    if (pendingData.length === 0) return;
+    const payload = pendingData.join('\n');
+    const eventName = pendingEvent;
+    pendingData = [];
+    pendingEvent = '';
+    handlePayload(payload, eventName);
+  };
+
+  const processLine = (rawLine: string): void => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    if (!line) {
+      dispatchPending();
+      return;
+    }
+    if (line.startsWith(':')) return; // comentário/keep-alive
+    if (line.startsWith('event:')) {
+      pendingEvent = line.slice(6).trim();
+      return;
+    }
+    if (!line.startsWith('data:')) return; // id:, retry: não carregam o delta
+    const data = line.slice(5).replace(/^ /, '');
+    pendingData.push(data);
+    if (data.trim() === '[DONE]') {
+      dispatchPending();
+      return;
+    }
+    // OpenAI envia um JSON completo por linha `data:`; despacha já para não
+    // esperar o próximo frame. JSON multi-linha fica pendente até a linha vazia.
+    let completeJson = false;
+    try {
+      JSON.parse(data);
+      completeJson = true;
+    } catch {
+      // aguarda o restante do frame
+    }
+    if (completeJson) dispatchPending();
+  };
+
+  const readWithGuards = async (): Promise<{ done: boolean; value?: Uint8Array }> => {
+    if (signal?.aborted) throw abortError();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let removeAbort: (() => void) | undefined;
+    const guards: Array<Promise<never>> = [];
+    if (idleTimeoutMs > 0) {
+      guards.push(
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              new ProviderRequestError(
+                `Tempo limite de inatividade (${idleTimeoutMs}ms) no stream de ${label}.`,
+                { retryable: false, code: 'stream_timeout' }
+              )
+            );
+          }, idleTimeoutMs);
+          (timer as { unref?: () => void }).unref?.();
+        })
+      );
+    }
+    if (signal) {
+      guards.push(
+        new Promise<never>((_resolve, reject) => {
+          const onAbort = () => reject(abortError());
+          signal.addEventListener('abort', onAbort, { once: true });
+          removeAbort = () => signal.removeEventListener('abort', onAbort);
+        })
+      );
+    }
+    try {
+      return guards.length > 0 ? await Promise.race([reader.read(), ...guards]) : await reader.read();
+    } finally {
+      if (timer) clearTimeout(timer);
+      removeAbort?.();
+    }
+  };
+
+  try {
+    while (!done) {
+      const { done: streamDone, value } = await readWithGuards();
+      if (streamDone) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        processLine(line);
+        if (done) break;
+      }
+    }
+    if (!done) {
+      buffer += decoder.decode();
+      if (buffer) processLine(buffer);
+      dispatchPending();
+    }
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // lock já liberado
+    }
+  }
+
+  if (!done && !finishReason && contentEvents === 0 && reasoningEvents === 0 && toolCallParts.size === 0) {
+    throw new ProviderRequestError(
+      `${label} encerrou o stream antes de enviar qualquer conteúdo.`,
+      { retryable: false, code: 'stream_interrupted' }
+    );
+  }
+
+  return {
+    content,
+    reasoning,
+    toolCalls: Array.from(toolCallParts.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([, entry]) => ({
+        id: entry.id || undefined,
+        type: entry.type || 'function',
+        function: { name: entry.name, arguments: entry.args },
+      })),
+    contentEvents,
+    reasoningEvents,
+    done: done || Boolean(finishReason),
+  };
+}
+
 export async function runExternalProviderChat(input: {
   credential: ResolvedExternalCredential;
   systemInstruction: string;
@@ -1014,6 +1317,12 @@ export async function runExternalProviderChat(input: {
   responseFormat?: Record<string, unknown>;
   /** F6-B: ferramentas nativas (tool_use/tool_calls) quando a flag libera. */
   tools?: ExternalToolRunner;
+  /**
+   * Quando presente, provedores OpenAI-compatible recebem `stream: true` e os
+   * tokens de texto são repassados incrementalmente. Sem callback, o caminho
+   * não-streaming permanece intacto.
+   */
+  onToken?: (chunk: string) => void;
 }): Promise<{
   text: string;
   reasoning: string;
@@ -1021,6 +1330,8 @@ export async function runExternalProviderChat(input: {
   modelUsed: string;
   provider: ExternalProviderId;
   toolCallsExecuted: Array<{ tool: string; summary: string }>;
+  /** Tempo até o primeiro token repassado (quando houve streaming). */
+  ttftMs?: number;
 }> {
   const { credential } = input;
   const meta = EXTERNAL_PROVIDERS[credential.provider];
@@ -1233,9 +1544,17 @@ export async function runExternalProviderChat(input: {
   const rounds = toolRounds(input.tools);
   const toolCallsExecuted: Array<{ tool: string; summary: string }> = [];
   let msg: { content?: string; reasoning_content?: string; tool_calls?: unknown[] } | undefined;
+  const wantsStream = typeof input.onToken === 'function';
+  let ttftMs: number | undefined;
+  let reasoningActivityLogged = false;
 
   for (let round = 0; round < rounds; round += 1) {
     const isLastRound = round === rounds - 1;
+    // Rodadas intermediárias (com tools) podem conter texto "Vou chamar a
+    // ferramenta...". Só transmitimos ao vivo na rodada final (ou sem tools);
+    // nas demais o texto fica em buffer e é descartado se houver tool_calls.
+    const canEmitLive = isLastRound || rounds === 1;
+    let bufferedContent = '';
     const openAiBody: Record<string, unknown> = { model: modelUsed, messages: openAiMessages };
     if (input.reasoningEffort && REASONING_MODEL_PATTERN.test(modelUsed)) {
       openAiBody.reasoning_effort = input.reasoningEffort;
@@ -1251,32 +1570,112 @@ export async function runExternalProviderChat(input: {
       openAiBody.tools = openAiTools;
       openAiBody.tool_choice = 'auto';
     }
+    if (wantsStream) openAiBody.stream = true;
 
-    const response = await resilientProviderRequest({
-      provider: credential.provider,
-      label: meta.shortLabel,
-      url: `${urlCheck.normalizedUrl}/chat/completions`,
-      timeoutMs,
-      signal: input.signal,
-      maxRetries: input.maxRetries,
-      secretToMask: credential.apiKey,
-      keyId: credential.keyId,
-      correlationId: input.correlationId,
-      init: {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(openAiBody),
-      },
-    });
+    const requestCompletion = () =>
+      resilientProviderRequest({
+        provider: credential.provider,
+        label: meta.shortLabel,
+        url: `${urlCheck.normalizedUrl}/chat/completions`,
+        timeoutMs,
+        signal: input.signal,
+        maxRetries: input.maxRetries,
+        secretToMask: credential.apiKey,
+        keyId: credential.keyId,
+        correlationId: input.correlationId,
+        init: {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(openAiBody),
+        },
+      });
 
-    const data = (await response.json()) as {
-      choices?: Array<{
-        message?: { content?: string; reasoning_content?: string; tool_calls?: unknown[] };
-      }>;
+    let response: Response;
+    try {
+      response = await requestCompletion();
+    } catch (err) {
+      // Fallback: gateway que rejeita `stream: true` (400/422 citando stream).
+      if (
+        wantsStream &&
+        err instanceof ProviderRequestError &&
+        (err.status === 400 || err.status === 422) &&
+        /stream/i.test(err.message)
+      ) {
+        delete openAiBody.stream;
+        response = await requestCompletion();
+      } else {
+        throw err;
+      }
+    }
+
+    const emit = (piece: string): void => {
+      if (!piece) return;
+      if (canEmitLive) {
+        if (ttftMs === undefined) ttftMs = Date.now() - start;
+        input.onToken?.(piece);
+      } else {
+        bufferedContent += piece;
+      }
     };
-    msg = data?.choices?.[0]?.message;
+
+    if (wantsStream) {
+      const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        // Provedor ignorou `stream: true` e devolveu a resposta completa.
+        const data = (await response.json()) as {
+          choices?: Array<{
+            message?: { content?: string; reasoning_content?: string; tool_calls?: unknown[] };
+          }>;
+        };
+        msg = data?.choices?.[0]?.message;
+        emit(String(msg?.content || ''));
+      } else {
+        const streamed = await consumeOpenAiSseStream(response, {
+          onToken: emit,
+          signal: input.signal,
+          idleTimeoutMs: timeoutMs,
+          label: meta.shortLabel,
+        });
+        msg = {
+          content: streamed.content,
+          reasoning_content: streamed.reasoning,
+          tool_calls: streamed.toolCalls,
+        };
+        // Sem evento SSE público de raciocínio: o conteúdo fica interno
+        // (`reasoning` no payload final) e registramos apenas atividade.
+        if (streamed.reasoning && !reasoningActivityLogged) {
+          reasoningActivityLogged = true;
+          console.info(
+            JSON.stringify({
+              event: 'gen_ai.provider_reasoning',
+              correlation_id: input.correlationId || null,
+              provider: credential.provider,
+              model: modelUsed,
+              reasoning_events: streamed.reasoningEvents,
+              reasoning_chars: streamed.reasoning.length,
+            })
+          );
+        }
+      }
+    } else {
+      const data = (await response.json()) as {
+        choices?: Array<{
+          message?: { content?: string; reasoning_content?: string; tool_calls?: unknown[] };
+        }>;
+      };
+      msg = data?.choices?.[0]?.message;
+    }
+
     const pendingCalls = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
-    if (pendingCalls.length === 0 || isLastRound || !input.tools) break;
+    const willFinish = pendingCalls.length === 0 || isLastRound || !input.tools;
+    if (willFinish) {
+      // Rodada intermediária sem tool_calls: o buffer é a resposta final.
+      if (bufferedContent && input.onToken) {
+        if (ttftMs === undefined) ttftMs = Date.now() - start;
+        input.onToken(bufferedContent);
+      }
+      break;
+    }
 
     openAiMessages.push({
       role: 'assistant',
@@ -1357,5 +1756,6 @@ export async function runExternalProviderChat(input: {
     modelUsed,
     provider: credential.provider,
     toolCallsExecuted,
+    ttftMs,
   };
 }

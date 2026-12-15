@@ -1147,6 +1147,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         req.externalProvider.model === requested)
     ) {
       try {
+        let streamedExternal = false;
         const extResult = await runExternalProviderChat({
           credential: req.externalProvider,
           systemInstruction: fullSystemPrompt,
@@ -1158,8 +1159,15 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           correlationId: req.correlationId,
           reasoningEffort: reasoningEffortForComplexity(complexity),
           tools: externalToolsForRequest(req),
+          onToken: req.onToken
+            ? (chunk: string) => {
+                streamedExternal = true;
+                req.onToken?.(chunk);
+              }
+            : undefined,
         });
-        if (req.onToken && extResult.text) {
+        // Sem streaming upstream (provedor sem suporte), entrega o texto completo.
+        if (req.onToken && extResult.text && !streamedExternal) {
           req.onToken(extResult.text);
         }
         return {
@@ -1172,7 +1180,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
           modelUsed: extResult.modelUsed,
           fallbackOccurred: false,
           latencyMs: extResult.latencyMs,
-          ttftMs: extResult.latencyMs,
+          ttftMs: extResult.ttftMs ?? extResult.latencyMs,
           toolCallsExecuted: extResult.toolCallsExecuted,
         };
       } catch (extErr: any) {
@@ -1270,6 +1278,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
   // indisponível: evita tentar Ollama local antes de um provedor online saudável.
   if (!shouldUseExternal && policy !== 'local_only' && isAutoRequest && req.externalProvider && !geminiEnabled) {
     try {
+      let streamedAutoExt = false;
       const autoExt = await runExternalProviderChat({
         credential: req.externalProvider,
         systemInstruction: fullSystemPrompt,
@@ -1280,8 +1289,14 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         correlationId: req.correlationId,
         reasoningEffort: reasoningEffortForComplexity(complexity),
         tools: externalToolsForRequest(req),
+        onToken: req.onToken
+          ? (chunk: string) => {
+              streamedAutoExt = true;
+              req.onToken?.(chunk);
+            }
+          : undefined,
       });
-      if (req.onToken && autoExt.text) req.onToken(autoExt.text);
+      if (req.onToken && autoExt.text && !streamedAutoExt) req.onToken(autoExt.text);
       return {
         text: autoExt.text,
         reasoning: autoExt.reasoning,
@@ -1292,6 +1307,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         modelUsed: autoExt.modelUsed,
         fallbackOccurred: false,
         latencyMs: autoExt.latencyMs,
+        ttftMs: autoExt.ttftMs ?? autoExt.latencyMs,
         toolCallsExecuted: autoExt.toolCallsExecuted,
         routingNote: `Roteamento automático (Gemini indisponível) → ${autoExt.modelUsed} (${autoExt.provider}).`,
       };
