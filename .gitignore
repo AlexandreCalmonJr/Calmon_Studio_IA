@@ -22,6 +22,7 @@ __pycache__/
 # Diretório literal "~" criado por expansão incorreta de SQLITE_DATA_DIR
 /~
 test-results/
+bench-results/
 models/*.onnx
 models/*.bin
 

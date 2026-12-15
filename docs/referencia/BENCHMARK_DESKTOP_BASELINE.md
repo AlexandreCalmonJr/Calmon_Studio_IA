@@ -1,0 +1,82 @@
+# Baseline desktop Electron → Tauri (Fase 1)
+
+Documento de método do harness `scripts/bench/desktop-baseline.mjs`. A fonte de
+verdade operacional (flags, cenários, limitações) está em
+[`scripts/bench/README.md`](../../scripts/bench/README.md); este doc registra o
+porquê e como usar a linha de base na decisão de migração.
+
+## Contexto
+
+A migração Electron → Tauri precisa provar que o novo shell não piora
+inicialização, memória em repouso, navegação, latência do servidor embarcado e
+encerramento. A linha de base é medida **do código atual**, não de números em
+documentação antiga: o harness sobe o próprio app e coleta tudo em tempo de
+execução.
+
+O servidor embarcado continua sendo Node/Express nas duas fases. O que muda é o
+shell (Electron vs Tauri) e o runtime do processo principal. Por isso o harness
+separa:
+
+- **alvo Electron** (`--target=electron`): app completo via Playwright Electron,
+  modo E2E (`CALMON_E2E=1`, janela oculta, sem tray/updater), dados em diretório
+  temporário. É a linha de base principal.
+- **alvo server** (`--target=server`): apenas `dist-server/server.mjs` com
+  `SQLITE_DATA_DIR` temporário. Serve como fallback quando o binário do Electron
+  não está disponível e para isolar o custo do servidor do custo do shell.
+
+`--target=auto` (padrão) usa Electron quando o binário existe e cai para server
+caso contrário, registrando o motivo no relatório.
+
+## Método
+
+1. Cada cenário roda em **instâncias novas**, uma por execução, com porta livre e
+   diretório de dados descartável.
+2. O padrão é **3 execuções por cenário**; o relatório agrega mediana, mínimo,
+   máximo, IQR e MAD. Uma execução isolada nunca é tratada como conclusão.
+3. A prontidão é o tempo até `GET /readyz` responder 200 (o servidor só fica
+   pronto depois de abrir SQLite e hidratar o estado).
+4. A latência mede `/livez`, `/readyz` e um endpoint autenticado após sessão
+   local em loopback + troca de senha inicial. Cada endpoint tem warmup e
+   iterações cronometradas; falhas HTTP não entram no percentil.
+5. A árvore de processos é limitada aos descendentes do PID raiz iniciado pelo
+   harness. Nada fora dela é lido para agregação nem encerrado.
+6. O relatório grava ambiente, configuração, amostras brutas e resumo em JSON,
+   além de um Markdown legível.
+
+## Cenários e decisão
+
+| ID | Cenário | Uso na decisão |
+| --- | --- | --- |
+| A | cold-start | Orçamento de tempo até prontidão; comparar mediana Electron vs Tauri |
+| B | idle | Vazamento/consumo em repouso; comparar RSS e CPU a 2 e 10 min |
+| C | navegação de 10 módulos | Percepção de UI; p95 por módulo |
+| D | chat streaming | Requer provedor determinístico (requires-follow-up) |
+| E | execução de agente | Requer provedor determinístico (requires-follow-up) |
+| F | RAG/embeddings | Indexação, busca e escrita com embedding local |
+| G | SQLite via API | Latência de leitura/escrita no store real |
+| H | encerramento/reinício | Tempo de close e de nova prontidão |
+
+Critérios sugeridos para a Fase 1 (a definir com o time antes de comparar):
+
+- A e H: Tauri não pode ficar acima do p95 do Electron.
+- B: RSS em repouso não pode crescer mais que o baseline em 10 min.
+- C: p95 de navegação dentro do orçamento percebido (ex.: 1 s por módulo).
+- F/G: comparar p95 do servidor embarcado entre shells; o servidor deve ser o
+  mesmo, então diferenças grandes indicam regressão de integração.
+
+## Estado atual
+
+No ambiente de desenvolvimento atual (Windows 11, Electron 45, Playwright),
+`node scripts/bench/desktop-baseline.mjs --quick` executa o alvo Electron com
+sucesso e produz o relatório em `bench-results/`. O modo quick usa 1 execução e
+janelas encurtadas: serve para smoke test, **não** é baseline. D e E permanecem
+`requires-follow-up` até existir um provedor de inferência determinístico.
+
+## Follow-ups
+
+- Configurar um provedor/modelo determinístico para D/E (ou um mock oficial).
+- Executar `--runs=3` completo em máquina de referência e versionar a análise
+  (não os artefatos brutos) para a comparação com Tauri.
+- Definir orçamentos numéricos de A/B/C/H antes de iniciar a Fase 2.
+- Repetir o smoke em CI apenas se houver display/Electron disponível; caso
+  contrário, limitar CI ao alvo server e à validação de sintaxe.

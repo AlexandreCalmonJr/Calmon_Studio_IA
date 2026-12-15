@@ -1,0 +1,1169 @@
+#!/usr/bin/env node
+/**
+ * Baseline desktop (Electron → Tauri, Fase 1) — harness reprodutível.
+ *
+ * Mede o app desktop (Electron via Playwright) ou, quando o binário do Electron
+ * não está disponível, o servidor embarcado (dist-server/server.mjs) que o
+ * Electron executa. Cada cenário roda N vezes (padrão 3) em instâncias novas,
+ * com diretório de dados temporário, porta livre e árvore de processos própria.
+ *
+ * Uso:
+ *   node scripts/bench/desktop-baseline.mjs --quick
+ *   node scripts/bench/desktop-baseline.mjs --scenarios=A,B,F,G --runs=3
+ *   node scripts/bench/desktop-baseline.mjs --target=electron --scenarios=A,C,H
+ *
+ * Nada aqui mata processos que o harness não iniciou.
+ */
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  concatSamples,
+  flattenNumbers,
+  percentile,
+  round,
+  summarize,
+  summarizeLatency,
+} from './lib/metrics.mjs';
+import {
+  collectGitInfo,
+  collectProcessTree,
+  collectSystemMetadata,
+  detectElectronRuntime,
+  detectPlaywright,
+  getFreePort,
+  listProcesses,
+  readJsonIfExists,
+  removeDirWithRetry,
+  sleep,
+  withTimeout,
+} from './lib/platform.mjs';
+import { establishBenchSession, measureEndpoint, requestJson, waitForReady } from './lib/http.mjs';
+import { writeReports } from './lib/report.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(HERE, '..', '..');
+const isWindows = process.platform === 'win32';
+
+const ADMIN_PASSWORD = 'BenchAdminPassword123!';
+const NEW_ADMIN_PASSWORD = 'BenchAdminPassword456!';
+const SCENARIO_ORDER = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+const SCENARIO_META = {
+  A: { name: 'cold-start', metricLabel: 'Tempo até /readyz responder' },
+  B: { name: 'idle', metricLabel: 'RSS/CPU em repouso (2 e 10 min)' },
+  C: { name: 'navigation-10-modules', metricLabel: 'Navegação de 10 módulos (UI)' },
+  D: { name: 'chat-streaming', metricLabel: 'Chat em streaming (UI/SSE)' },
+  E: { name: 'agent-execution', metricLabel: 'Execução de agente' },
+  F: { name: 'rag-embeddings', metricLabel: 'RAG/embeddings locais' },
+  G: { name: 'sqlite-operations', metricLabel: 'Operações SQLite via API' },
+  H: { name: 'shutdown-restart', metricLabel: 'Encerramento e reinício' },
+};
+const DEFAULT_MODULE_TABS = ['overview', 'chat', 'agents', 'knowledge', 'models', 'tasks', 'skills', 'workflows', 'settings', 'server_logs'];
+const SQLITE_ENDPOINTS = [
+  { name: 'chat_sessions', method: 'GET', path: '/api/v1/chat/sessions' },
+  { name: 'audit_logs', method: 'GET', path: '/api/v1/audit/logs' },
+  { name: 'chat_runs_stats', method: 'GET', path: '/api/v1/chat/runs/stats' },
+  { name: 'brain_memories', method: 'GET', path: '/api/v1/brain/memories' },
+  {
+    name: 'knowledge_index_write',
+    method: 'POST',
+    path: '/api/v1/knowledge/index-text',
+    bodyFactory: (index) => ({ doc_name: `sqlite-bench-${index}.md`, category: 'bench', content: `sqlite write ${index}` }),
+  },
+];
+
+const LIMITATIONS = [
+  'RSS é a soma de WorkingSetSize por processo; páginas compartilhadas são contadas mais de uma vez. Use para comparar execuções, não como consumo físico absoluto.',
+  'A árvore de processos é amostrada via PowerShell/CIM (~1 s por amostra); processos de vida curta podem escapar entre amostras.',
+  '"Cold start" não descarta cache do SO entre execuções; a primeira execução tende a ser mais lenta que as seguintes.',
+  'No alvo server, o encerramento no Windows é TerminateProcess: o SO não entrega SIGTERM de verdade. Shutdown gracioso só é medido no alvo Electron/Playwright.',
+  'O alvo server mede o servidor embarcado sem shell Electron/renderer; não substitui a linha de base completa do app desktop.',
+  'Quick encurta janelas, iterações e usa 1 execução: é smoke test, não conclusão de baseline.',
+  'p95/p99 com poucas iterações são indicativos; o relatório expõe n, mínimo, máximo, IQR e MAD.',
+  'Nenhum provedor de IA é configurado no harness; chat streaming e execução de agente ficam requires-follow-up para manter a medição determinística.',
+  'No alvo Electron o app sobe em modo E2E (janela oculta, sem tray/updater), conforme tests/e2e-electron; o custo do Playwright no startup está incluído.',
+  'Cenários de UI exigem binário do Electron + Playwright; sem eles, ficam requires-follow-up em vez de números inventados.',
+];
+
+function log(message) {
+  console.log(`[bench] ${message}`);
+}
+
+function parseArgs(argv) {
+  const options = {
+    scenarios: null,
+    runs: null,
+    iterations: null,
+    quick: false,
+    out: null,
+    target: 'auto',
+    keepData: false,
+    verbose: false,
+    help: false,
+  };
+  const explicit = new Set();
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    const hasInlineValue = arg.includes('=');
+    const inlineValue = hasInlineValue ? arg.slice(arg.indexOf('=') + 1) : null;
+    const readValue = () => {
+      if (hasInlineValue) return inlineValue;
+      const next = argv[index + 1];
+      if (next === undefined || next.startsWith('--')) throw new Error(`faltou valor para ${arg}`);
+      index += 1;
+      return next;
+    };
+    if (arg === '--quick') options.quick = true;
+    else if (arg === '--keep-data') options.keepData = true;
+    else if (arg === '--verbose') options.verbose = true;
+    else if (arg === '--help' || arg === '-h') options.help = true;
+    else if (arg === '--scenarios' || arg.startsWith('--scenarios=')) {
+      options.scenarios = readValue();
+      explicit.add('scenarios');
+    } else if (arg === '--runs' || arg.startsWith('--runs=')) {
+      options.runs = Number(readValue());
+      explicit.add('runs');
+    } else if (arg === '--iterations' || arg.startsWith('--iterations=')) {
+      options.iterations = Number(readValue());
+      explicit.add('iterations');
+    } else if (arg === '--out' || arg.startsWith('--out=')) {
+      options.out = readValue();
+      explicit.add('out');
+    } else if (arg === '--target' || arg.startsWith('--target=')) {
+      options.target = readValue();
+      explicit.add('target');
+    } else {
+      throw new Error(`argumento desconhecido: ${arg}`);
+    }
+  }
+  return { options, explicit };
+}
+
+function printHelp() {
+  console.log(`Baseline desktop Electron → Tauri (Fase 1)
+
+Uso: node scripts/bench/desktop-baseline.mjs [flags]
+
+  --scenarios=A,B,F   cenários a executar (padrão: A,B,C,D,E,F,G,H)
+  --runs=3            execuções por cenário (padrão 3; quick usa 1)
+  --iterations=25     iterações de latência por endpoint (quick usa 5)
+  --quick             smoke test curto (1 execução, janelas encurtadas)
+  --out=bench-results diretório de saída (JSON + Markdown)
+  --target=auto       auto | server | electron
+  --keep-data         mantém diretórios temporários de dados
+  --verbose           log detalhado
+  -h, --help          esta ajuda
+
+Cenários: A cold-start, B idle, C navegação, D chat streaming, E agente,
+F RAG/embeddings, G SQLite, H encerramento/reinício.`);
+}
+
+function parseScenarios(raw) {
+  if (!raw) return [...SCENARIO_ORDER];
+  const list = raw
+    .split(',')
+    .map((item) => item.trim().toUpperCase())
+    .filter(Boolean);
+  for (const id of list) {
+    if (!SCENARIO_ORDER.includes(id)) throw new Error(`cenário inválido: ${id} (válidos: ${SCENARIO_ORDER.join(',')})`);
+  }
+  return [...new Set(list)].sort((a, b) => SCENARIO_ORDER.indexOf(a) - SCENARIO_ORDER.indexOf(b));
+}
+
+function positiveInteger(value, flag, fallback) {
+  if (value === null || value === undefined) return fallback;
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${flag} precisa ser um inteiro positivo`);
+  return value;
+}
+
+// ---------------------------------------------------------------------------
+// Alvos: servidor embarcado e Electron via Playwright
+// ---------------------------------------------------------------------------
+
+class TargetStartError extends Error {
+  constructor(message, logTail = '') {
+    super(message);
+    this.name = 'TargetStartError';
+    this.logTail = String(logTail || '').slice(-4000);
+  }
+}
+
+function resolveServerEntry(repoRoot) {
+  const bundle = path.join(repoRoot, 'dist-server', 'server.mjs');
+  if (fs.existsSync(bundle)) {
+    return { mode: 'bundle', command: process.execPath, args: [bundle], description: 'node dist-server/server.mjs', bundlePath: bundle };
+  }
+  const source = path.join(repoRoot, 'server.ts');
+  if (!fs.existsSync(source)) throw new Error('nem dist-server/server.mjs nem server.ts existem');
+  return { mode: 'source', command: process.execPath, args: ['--import', 'tsx', source], description: 'node --import tsx server.ts', bundlePath: null };
+}
+
+function newestMtimeMs(targets) {
+  let newest = 0;
+  const visit = (target) => {
+    let stat;
+    try {
+      stat = fs.statSync(target);
+    } catch {
+      return;
+    }
+    if (stat.isDirectory()) {
+      for (const entry of fs.readdirSync(target)) visit(path.join(target, entry));
+    } else {
+      newest = Math.max(newest, stat.mtimeMs);
+    }
+  };
+  for (const target of targets) visit(target);
+  return newest;
+}
+
+function checkBundleFreshness(repoRoot, bundlePath) {
+  const bundleMtime = fs.statSync(bundlePath).mtimeMs;
+  const sourcesMtime = newestMtimeMs([path.join(repoRoot, 'server.ts'), path.join(repoRoot, 'server'), path.join(repoRoot, 'src')]);
+  if (sourcesMtime > bundleMtime + 1000) {
+    return `dist-server/server.mjs (${new Date(bundleMtime).toISOString()}) está mais antigo que as fontes (${new Date(sourcesMtime).toISOString()}); rode o build do servidor antes de medir.`;
+  }
+  return null;
+}
+
+function sanitizedBaseEnv() {
+  const env = { ...process.env };
+  for (const key of [
+    'DATABASE_URL',
+    'PGHOST',
+    'PGPORT',
+    'PGUSER',
+    'PGPASSWORD',
+    'PGDATABASE',
+    'GEMINI_API_KEY',
+    'GOOGLE_API_KEY',
+    'OPENAI_API_KEY',
+    'ANTHROPIC_API_KEY',
+    'calmon_ALLOW_LAN',
+    'calmon_ADMIN_TOKEN',
+    'calmon_BOOTSTRAP_TOKEN',
+    'CALMON_USER_DATA_DIR',
+    'CALMON_APP_ROOT',
+    'CALMON_APP_VERSION',
+    'PORT',
+    'HOST',
+    'STATIC_DIST_DIR',
+    'SQLITE_DATA_DIR',
+    'JWT_SECRET',
+    'KEYVAULT_MASTER_KEY',
+  ]) {
+    delete env[key];
+  }
+  return env;
+}
+
+function buildServerEnv(ctx, { port, dataDir }) {
+  const env = sanitizedBaseEnv();
+  Object.assign(env, {
+    NODE_ENV: 'production',
+    HOST: '127.0.0.1',
+    PORT: String(port),
+    SQLITE_DATA_DIR: dataDir,
+    STATIC_DIST_DIR: path.join(REPO_ROOT, 'dist'),
+    CALMON_APP_ROOT: REPO_ROOT,
+    CALMON_ENABLE_PYTHON_WORKER: '0',
+    JWT_SECRET: crypto.randomBytes(32).toString('hex'),
+    KEYVAULT_MASTER_KEY: crypto.randomBytes(32).toString('hex'),
+    ADMIN_PASSWORD,
+    CALMON_APP_VERSION: ctx.appVersion || 'bench',
+    CALMON_BENCH: '1',
+  });
+  return env;
+}
+
+function buildElectronEnv(ctx, { userDataDir }) {
+  const env = sanitizedBaseEnv();
+  Object.assign(env, {
+    NODE_ENV: 'production',
+    CALMON_E2E: '1',
+    CALMON_USER_DATA_DIR: userDataDir,
+    CALMON_ENABLE_PYTHON_WORKER: '0',
+    CALMON_DISABLE_GPU: '1',
+    ADMIN_PASSWORD,
+  });
+  return env;
+}
+
+function createLogCollector(child, limit = 20_000) {
+  let stdout = '';
+  let stderr = '';
+  child?.stdout?.on?.('data', (data) => {
+    stdout = (stdout + data.toString('utf8')).slice(-limit);
+  });
+  child?.stderr?.on?.('data', (data) => {
+    stderr = (stderr + data.toString('utf8')).slice(-limit);
+  });
+  return {
+    stdout: () => stdout,
+    stderr: () => stderr,
+    tail: (chars = 4000) => (`${stdout}\n${stderr}`).trim().slice(-chars),
+  };
+}
+
+async function waitForChildExit(child, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) return true;
+    await sleep(50);
+  }
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
+async function startServerTarget(ctx, opts = {}) {
+  const ownDataDir = !opts.dataDir;
+  const entry = resolveServerEntry(REPO_ROOT);
+  const port = await getFreePort();
+  const dataDir = opts.dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-bench-'));
+  const startedAt = performance.now();
+  let child;
+  try {
+    child = spawn(entry.command, entry.args, {
+      cwd: REPO_ROOT,
+      env: buildServerEnv(ctx, { port, dataDir }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+  } catch (error) {
+    if (ownDataDir) await removeDirWithRetry(dataDir);
+    throw new TargetStartError(`falha ao iniciar o servidor: ${error.message}`);
+  }
+
+  const logs = createLogCollector(child);
+  let spawnError = null;
+  child.on('error', (error) => {
+    spawnError = error;
+  });
+
+  try {
+    await waitForReady(`http://127.0.0.1:${port}`, {
+      timeoutMs: ctx.startupTimeoutMs,
+      isAlive: () => !spawnError && child.exitCode === null && child.signalCode === null,
+    });
+  } catch (error) {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // processo pode já ter saído
+    }
+    await waitForChildExit(child, 5_000);
+    if (ownDataDir) await removeDirWithRetry(dataDir);
+    throw new TargetStartError(`${error.message}${spawnError ? ` · spawn: ${spawnError.message}` : ''}`, logs.tail());
+  }
+
+  const readyMs = performance.now() - startedAt;
+  if (ctx.keepData) log(`dados preservados (--keep-data): ${dataDir}`);
+  let stopped = false;
+  const target = {
+    kind: 'server',
+    baseUrl: `http://127.0.0.1:${port}`,
+    rootPid: child.pid,
+    child,
+    page: null,
+    electronApp: null,
+    dataDir,
+    ownDataDir,
+    readyMs,
+    entry,
+    logs,
+    async stop({ keepData = false } = {}) {
+      if (stopped) return { ms: 0, exitCode: child.exitCode, signal: child.signalCode, graceful: false, forced: false, cleanup: null };
+      stopped = true;
+      const startedStop = performance.now();
+      let forced = false;
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGTERM');
+        if (!(await waitForChildExit(child, 15_000))) {
+          forced = true;
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // já saiu
+          }
+          await waitForChildExit(child, 5_000);
+        }
+      }
+      const ms = performance.now() - startedStop;
+      const cleanup = !keepData && ownDataDir ? await removeDirWithRetry(dataDir) : null;
+      ACTIVE_TARGETS.delete(target);
+      return {
+        ms,
+        exitCode: child.exitCode,
+        signal: child.signalCode,
+        graceful: !isWindows,
+        forced,
+        windowsTerminate: isWindows,
+        cleanup,
+      };
+    },
+  };
+  ACTIVE_TARGETS.add(target);
+  return target;
+}
+
+async function startElectronTarget(ctx, opts = {}) {
+  if (!ctx.electron.available) throw new TargetStartError(ctx.electron.reason || 'Electron indisponível');
+  if (!ctx.playwright.available) throw new TargetStartError(ctx.playwright.reason || 'Playwright indisponível');
+
+  let playwright;
+  try {
+    playwright = await import('playwright');
+  } catch (error) {
+    throw new TargetStartError(`playwright não pôde ser importado: ${error.message}`);
+  }
+
+  const ownDataDir = !opts.dataDir;
+  const userDataDir = opts.dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-bench-electron-'));
+  const startedAt = performance.now();
+  let electronApp = null;
+  try {
+    electronApp = await playwright._electron.launch({
+      args: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      env: buildElectronEnv(ctx, { userDataDir }),
+      timeout: ctx.startupTimeoutMs,
+    });
+    const page = await electronApp.firstWindow({ timeout: ctx.startupTimeoutMs });
+    await page.waitForURL(/127\.0\.0\.1:\d+/, { timeout: ctx.startupTimeoutMs });
+    const baseUrl = new URL(page.url()).origin;
+    const rootPid = electronApp.process().pid;
+    const logs = createLogCollector(electronApp.process());
+    await waitForReady(baseUrl, { timeoutMs: ctx.startupTimeoutMs, isAlive: () => !electronApp.process().killed });
+    const readyMs = performance.now() - startedAt;
+    if (ctx.keepData) log(`dados preservados (--keep-data): ${userDataDir}`);
+
+    let stopped = false;
+    const target = {
+      kind: 'electron',
+      baseUrl,
+      rootPid,
+      child: null,
+      page,
+      electronApp,
+      dataDir: userDataDir,
+      ownDataDir,
+      readyMs,
+      entry: { description: 'playwright _electron.launch' },
+      logs,
+      async stop({ keepData = false } = {}) {
+        if (stopped) return { ms: 0, graceful: false, forced: false, cleanup: null };
+        stopped = true;
+        const startedStop = performance.now();
+        let graceful = false;
+        let forced = false;
+        try {
+          await withTimeout(electronApp.close(), 20_000, 'fechamento do Electron');
+          graceful = true;
+        } catch {
+          forced = true;
+          try {
+            electronApp.process().kill();
+          } catch {
+            // processo já saiu
+          }
+          await sleep(1_000);
+        }
+        const ms = performance.now() - startedStop;
+        const cleanup = !keepData && ownDataDir ? await removeDirWithRetry(userDataDir) : null;
+        ACTIVE_TARGETS.delete(target);
+        return { ms, graceful, forced, cleanup };
+      },
+    };
+    ACTIVE_TARGETS.add(target);
+    return target;
+  } catch (error) {
+    try {
+      if (electronApp) await withTimeout(electronApp.close(), 10_000, 'cleanup do Electron');
+    } catch {
+      try {
+        electronApp?.process().kill();
+      } catch {
+        // já saiu
+      }
+    }
+    if (ownDataDir) await removeDirWithRetry(userDataDir);
+    throw new TargetStartError(`Electron não ficou pronto: ${error.message}`);
+  }
+}
+
+function startTarget(ctx, opts = {}) {
+  return ctx.target === 'electron' ? startElectronTarget(ctx, opts) : startServerTarget(ctx, opts);
+}
+
+async function sampleProcessTree(rootPid) {
+  try {
+    const all = await listProcesses();
+    return collectProcessTree(all, rootPid);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function treeDelta(start, end) {
+  if (!start || !end || start.error || end.error) return null;
+  const components = {};
+  for (const key of new Set([...Object.keys(start.byComponent || {}), ...Object.keys(end.byComponent || {})])) {
+    const before = start.byComponent?.[key] || { rssMB: 0, cpuSeconds: 0 };
+    const after = end.byComponent?.[key] || { rssMB: 0, cpuSeconds: 0 };
+    components[key] = {
+      rssDeltaMB: Math.round((after.rssMB - before.rssMB) * 10) / 10,
+      cpuSeconds: Math.round(Math.max(0, after.cpuSeconds - before.cpuSeconds) * 100) / 100,
+    };
+  }
+  return {
+    rssStartMB: start.totalRssMB,
+    rssEndMB: end.totalRssMB,
+    rssDeltaMB: Math.round((end.totalRssMB - start.totalRssMB) * 10) / 10,
+    cpuSeconds: Math.round(Math.max(0, end.totalCpuSeconds - start.totalCpuSeconds) * 100) / 100,
+    components,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Cenários
+// ---------------------------------------------------------------------------
+
+function followUp(id, name, reason) {
+  return { id, name, status: 'requires-follow-up', reason, runs: [], summary: {}, warnings: [] };
+}
+
+function finalizeScenario({ id, name, metricLabel, runs, notes = [], warnings = [] }) {
+  const measured = runs.filter((run) => run.status === 'measured');
+  const summary = {};
+  if (measured.length) {
+    const flattened = measured.map((run) => flattenNumbers(run.metrics || {}));
+    const keys = [...new Set(flattened.flatMap((entry) => Object.keys(entry)))];
+    for (const key of keys) summary[key] = summarize(flattened.map((entry) => entry[key]));
+  }
+  return {
+    id,
+    name,
+    metricLabel,
+    status: measured.length ? 'measured' : 'failed',
+    runs,
+    summary,
+    notes,
+    warnings,
+  };
+}
+
+async function runRepeated(ctx, scenarioId, fn) {
+  const runs = [];
+  for (let index = 1; index <= ctx.runs; index += 1) {
+    log(`${scenarioId} · execução ${index}/${ctx.runs}...`);
+    try {
+      runs.push(await fn(index));
+    } catch (error) {
+      if (ctx.verbose) {
+        console.error(error);
+        if (error?.logTail) console.error(String(error.logTail).slice(-4000));
+      }
+      runs.push({
+        run: index,
+        status: 'failed',
+        error: error instanceof Error ? error.message : String(error),
+        logTail: error?.logTail ? String(error.logTail).slice(-4000) : null,
+      });
+    }
+  }
+  return runs;
+}
+
+function compactLatency(result) {
+  return {
+    p50: round(result.summary?.p50, 2),
+    p95: round(result.summary?.p95, 2),
+    p99: round(result.summary?.p99, 2),
+    ok: result.okCount,
+    n: result.samples.length,
+  };
+}
+
+async function scenarioA(ctx) {
+  const runs = await runRepeated(ctx, 'A', async (runIndex) => {
+    const target = await startTarget(ctx);
+    try {
+      const tree = await sampleProcessTree(target.rootPid);
+      const session = await establishBenchSession(target.baseUrl, ctx);
+      const livez = await measureEndpoint({
+        baseUrl: target.baseUrl,
+        path: '/livez',
+        label: 'livez',
+        iterations: ctx.iterations,
+        warmup: ctx.warmup,
+      });
+      const readyz = await measureEndpoint({
+        baseUrl: target.baseUrl,
+        path: '/readyz',
+        label: 'readyz',
+        iterations: ctx.iterations,
+        warmup: ctx.warmup,
+      });
+      const authenticated = await measureEndpoint({
+        baseUrl: target.baseUrl,
+        path: '/api/v1/system/health/details',
+        label: 'authenticated health/details',
+        headers: session.headers,
+        iterations: ctx.iterations,
+        warmup: ctx.warmup,
+      });
+      if (!livez.okCount || !readyz.okCount || !authenticated.okCount) {
+        throw new Error(
+          `probes inválidos: livez ok=${livez.okCount}, readyz ok=${readyz.okCount}, authenticated ok=${authenticated.okCount}`,
+        );
+      }
+      return {
+        run: runIndex,
+        status: 'measured',
+        metrics: {
+          startupMs: round(target.readyMs, 1),
+          readyRssMB: tree?.totalRssMB ?? null,
+          readyCpuSeconds: tree?.totalCpuSeconds ?? null,
+          livez: compactLatency(livez),
+          readyz: compactLatency(readyz),
+          authenticated: compactLatency(authenticated),
+        },
+        latency: { livez, readyz, authenticated },
+        session: { steps: session.steps, warnings: session.warnings },
+        processTree: tree,
+      };
+    } finally {
+      await target.stop();
+    }
+  });
+  return finalizeScenario({ id: 'A', name: SCENARIO_META.A.name, metricLabel: SCENARIO_META.A.metricLabel, runs });
+}
+
+async function scenarioB(ctx) {
+  const runs = await runRepeated(ctx, 'B', async (runIndex) => {
+    const target = await startTarget(ctx);
+    try {
+      const startTree = await sampleProcessTree(target.rootPid);
+      const started = performance.now();
+      await sleep(ctx.idle2Ms);
+      const after2 = await sampleProcessTree(target.rootPid);
+      const elapsed2 = performance.now() - started;
+      await sleep(Math.max(0, ctx.idle10Ms - ctx.idle2Ms));
+      const after10 = await sampleProcessTree(target.rootPid);
+      const elapsed10 = performance.now() - started;
+      const delta2 = treeDelta(startTree, after2);
+      const delta10 = treeDelta(startTree, after10);
+      return {
+        run: runIndex,
+        status: 'measured',
+        metrics: {
+          idle2DurationMs: round(elapsed2, 1),
+          idle2CpuSeconds: delta2?.cpuSeconds ?? null,
+          idle2CpuPercent: delta2 ? round((delta2.cpuSeconds / (elapsed2 / 1000)) * 100, 2) : null,
+          idle2RssDeltaMB: delta2?.rssDeltaMB ?? null,
+          idle2RssEndMB: after2?.totalRssMB ?? null,
+          idle10DurationMs: round(elapsed10, 1),
+          idle10CpuSeconds: delta10?.cpuSeconds ?? null,
+          idle10CpuPercent: delta10 ? round((delta10.cpuSeconds / (elapsed10 / 1000)) * 100, 2) : null,
+          idle10RssDeltaMB: delta10?.rssDeltaMB ?? null,
+          idle10RssEndMB: after10?.totalRssMB ?? null,
+        },
+        processTree: { start: startTree, after2, after10 },
+      };
+    } finally {
+      await target.stop();
+    }
+  });
+  const notes = ctx.quick
+    ? [`Quick: repouso encurtado para ${ctx.idle2Ms} ms + ${Math.max(0, ctx.idle10Ms - ctx.idle2Ms)} ms (em vez de 2 min + 8 min).`]
+    : [];
+  return finalizeScenario({ id: 'B', name: SCENARIO_META.B.name, metricLabel: SCENARIO_META.B.metricLabel, runs, notes });
+}
+
+function discoverModuleRoutes(repoRoot) {
+  try {
+    const source = fs.readFileSync(path.join(repoRoot, 'src', 'router.ts'), 'utf8');
+    const block = source.match(/TAB_PATHS[^{]*\{([\s\S]*?)\};/)?.[1] || '';
+    const map = {};
+    for (const match of block.matchAll(/(\w+):\s*'([^']+)'/g)) map[match[1]] = match[2];
+    const preferred = DEFAULT_MODULE_TABS.map((tab) => (map[tab] ? { tab, path: map[tab] } : null)).filter(Boolean);
+    if (preferred.length >= 10) return { routes: preferred.slice(0, 10), source: 'src/router.ts · TAB_PATHS' };
+    const all = Object.entries(map).slice(0, 10).map(([tab, routePath]) => ({ tab, path: routePath }));
+    if (all.length >= 10) return { routes: all, source: 'src/router.ts · TAB_PATHS (primeiros 10)' };
+  } catch {
+    // fallback abaixo
+  }
+  return {
+    routes: DEFAULT_MODULE_TABS.map((tab) => ({ tab, path: `/${tab === 'server_logs' ? 'logs' : tab.replace(/_/g, '-')}` })),
+    source: 'fallback embutido (src/router.ts indisponível)',
+  };
+}
+
+async function authenticateElectronTarget(target, ctx) {
+  const context = target.electronApp.context();
+  const request = context.request;
+  const base = target.baseUrl;
+  const warnings = [];
+  let login = await request.post(`${base}/api/v1/auth/local`);
+  if (!login.ok()) {
+    login = await request.post(`${base}/api/v1/auth/password-login`, { data: { username: 'admin', password: ctx.adminPassword } });
+  }
+  if (!login.ok()) {
+    throw new Error(`login no Electron falhou: HTTP ${login.status()} ${(await login.text()).slice(0, 300)}`);
+  }
+  const cookies = await context.cookies(base);
+  const csrf = cookies.find((cookie) => cookie.name === 'calmon_csrf')?.value;
+  if (csrf) {
+    const change = await request.post(`${base}/api/v1/auth/change-password`, {
+      headers: { 'x-csrf-token': csrf, origin: base },
+      data: { current_password: ctx.adminPassword, new_password: ctx.newPassword },
+    });
+    if (!change.ok()) warnings.push(`troca de senha inicial no Electron: HTTP ${change.status()} ${(await change.text()).slice(0, 300)}`);
+  } else {
+    warnings.push('cookie calmon_csrf ausente no contexto Electron; a troca de senha inicial não foi tentada');
+  }
+  return { warnings };
+}
+
+async function navigateModules(target, ctx) {
+  const { routes, source } = discoverModuleRoutes(REPO_ROOT);
+  const page = target.page;
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(String(error.message).slice(0, 300)));
+  const samples = [];
+  for (const route of routes) {
+    const started = performance.now();
+    try {
+      await page.goto(target.baseUrl + route.path, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await page.waitForFunction(
+        () => {
+          const root = document.querySelector('#root');
+          return Boolean(root && root.children.length > 0);
+        },
+        undefined,
+        { timeout: 60_000 },
+      );
+      samples.push({ tab: route.tab, path: route.path, status: 'ok', ms: round(performance.now() - started, 1) });
+    } catch (error) {
+      samples.push({ tab: route.tab, path: route.path, status: 'failed', ms: round(performance.now() - started, 1), error: String(error.message).slice(0, 300) });
+    }
+  }
+  return { routes, source, samples, pageErrors };
+}
+
+async function scenarioC(ctx) {
+  if (ctx.target !== 'electron') {
+    return followUp('C', SCENARIO_META.C.name, `Requer Electron + Playwright; alvo efetivo é '${ctx.target}'. ${ctx.electron.reason || ''}`.trim());
+  }
+  if (!ctx.playwright.available) return followUp('C', SCENARIO_META.C.name, ctx.playwright.reason);
+  const runs = await runRepeated(ctx, 'C', async (runIndex) => {
+    const target = await startElectronTarget(ctx);
+    try {
+      const auth = await authenticateElectronTarget(target, ctx);
+      const navigation = await navigateModules(target, ctx);
+      const ok = navigation.samples.filter((sample) => sample.status === 'ok').map((sample) => sample.ms);
+      if (!ok.length) throw new Error('nenhum módulo navegou com sucesso (ver samples/pageErrors)');
+      return {
+        run: runIndex,
+        status: 'measured',
+        metrics: {
+          navigationP50Ms: round(percentile(ok, 0.5), 1),
+          navigationP95Ms: round(percentile(ok, 0.95), 1),
+          modulesOk: ok.length,
+          modulesFailed: navigation.samples.length - ok.length,
+        },
+        samples: navigation.samples,
+        routeSource: navigation.source,
+        pageErrors: navigation.pageErrors,
+        auth,
+      };
+    } finally {
+      await target.stop();
+    }
+  });
+  return finalizeScenario({ id: 'C', name: SCENARIO_META.C.name, metricLabel: SCENARIO_META.C.metricLabel, runs });
+}
+
+function scenarioD() {
+  return followUp(
+    'D',
+    SCENARIO_META.D.name,
+    'Requer provedor de inferência (Ollama/Gemini) e modelo configurado; o harness não configura provedores para manter a medição determinística.',
+  );
+}
+
+function scenarioE() {
+  return followUp(
+    'E',
+    SCENARIO_META.E.name,
+    'Requer provedor de inferência e um agente determinístico; sem provedor configurado não há número honesto a medir.',
+  );
+}
+
+async function scenarioF(ctx) {
+  const runs = await runRepeated(ctx, 'F', async (runIndex) => {
+    const target = await startTarget(ctx);
+    try {
+      const session = await establishBenchSession(target.baseUrl, ctx);
+      const seedStarted = performance.now();
+      for (let doc = 0; doc < 20; doc += 1) {
+        const seed = await requestJson(target.baseUrl, '/api/v1/knowledge/index-text', {
+          method: 'POST',
+          headers: session.headers,
+          body: {
+            doc_name: `bench-${runIndex}-${doc}.md`,
+            category: 'bench',
+            content: `benchmark rag ${doc} calmon studio embedding local `.repeat(8),
+          },
+        });
+        if (!seed.ok) throw new Error(`seed de knowledge falhou: HTTP ${seed.status} ${seed.text}`);
+      }
+      const seedMs = performance.now() - seedStarted;
+      const retrieval = await measureEndpoint({
+        baseUrl: target.baseUrl,
+        path: '/api/v1/knowledge/search',
+        label: 'knowledge/search',
+        method: 'POST',
+        headers: session.headers,
+        body: { query: 'benchmark', limit: 10 },
+        iterations: ctx.iterations,
+        warmup: ctx.warmup,
+      });
+      const embeddingWrite = await measureEndpoint({
+        baseUrl: target.baseUrl,
+        path: '/api/v1/brain/memories',
+        label: 'brain/memories (embedding + write)',
+        method: 'POST',
+        headers: session.headers,
+        bodyFactory: (index) => ({
+          title: `bench-mem-${runIndex}-${index}`,
+          content: `memória de benchmark ${index} com texto para embedding local determinístico`,
+        }),
+        iterations: ctx.iterations,
+        warmup: ctx.warmup,
+      });
+      if (!retrieval.okCount || !embeddingWrite.okCount) {
+        throw new Error(`medição de RAG inválida: retrieval ok=${retrieval.okCount}, embeddingWrite ok=${embeddingWrite.okCount}`);
+      }
+      return {
+        run: runIndex,
+        status: 'measured',
+        metrics: {
+          seedIndexMs: round(seedMs, 1),
+          retrieval: {
+            p50: round(retrieval.summary?.p50, 2),
+            p95: round(retrieval.summary?.p95, 2),
+            p99: round(retrieval.summary?.p99, 2),
+            ok: retrieval.okCount,
+          },
+          embeddingWrite: {
+            p50: round(embeddingWrite.summary?.p50, 2),
+            p95: round(embeddingWrite.summary?.p95, 2),
+            p99: round(embeddingWrite.summary?.p99, 2),
+            ok: embeddingWrite.okCount,
+          },
+        },
+        latency: { retrieval, embeddingWrite },
+        session: { steps: session.steps, warnings: session.warnings },
+      };
+    } finally {
+      await target.stop();
+    }
+  });
+  return finalizeScenario({ id: 'F', name: SCENARIO_META.F.name, metricLabel: SCENARIO_META.F.metricLabel, runs });
+}
+
+async function scenarioG(ctx) {
+  const runs = await runRepeated(ctx, 'G', async (runIndex) => {
+    const target = await startTarget(ctx);
+    try {
+      const session = await establishBenchSession(target.baseUrl, ctx);
+      const metrics = {};
+      const latency = {};
+      for (const endpoint of SQLITE_ENDPOINTS) {
+        const result = await measureEndpoint({
+          baseUrl: target.baseUrl,
+          path: endpoint.path,
+          label: endpoint.name,
+          method: endpoint.method,
+          headers: session.headers,
+          bodyFactory: endpoint.bodyFactory,
+          iterations: ctx.iterations,
+          warmup: ctx.warmup,
+        });
+        latency[endpoint.name] = result;
+        metrics[endpoint.name] = {
+          p50: round(result.summary?.p50, 2),
+          p95: round(result.summary?.p95, 2),
+          p99: round(result.summary?.p99, 2),
+          ok: result.okCount,
+        };
+      }
+      const failedEndpoints = Object.entries(latency)
+        .filter(([, result]) => !result.okCount)
+        .map(([name]) => name);
+      if (failedEndpoints.length) throw new Error(`endpoints SQLite sem resposta válida: ${failedEndpoints.join(', ')}`);
+      const overall = summarizeLatency(concatSamples(Object.values(latency)));
+      metrics.overall = {
+        p50: round(overall.p50, 2),
+        p95: round(overall.p95, 2),
+        p99: round(overall.p99, 2),
+        samples: overall.count,
+      };
+      return { run: runIndex, status: 'measured', metrics, latency, session: { steps: session.steps, warnings: session.warnings } };
+    } finally {
+      await target.stop();
+    }
+  });
+  return finalizeScenario({ id: 'G', name: SCENARIO_META.G.name, metricLabel: SCENARIO_META.G.metricLabel, runs });
+}
+
+async function scenarioH(ctx) {
+  const runs = await runRepeated(ctx, 'H', async (runIndex) => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-bench-restart-'));
+    let first = null;
+    let second = null;
+    let firstStop = null;
+    let secondStop = null;
+    try {
+      first = await startTarget(ctx, { dataDir });
+      firstStop = await first.stop({ keepData: true });
+      second = await startTarget(ctx, { dataDir });
+      secondStop = await second.stop();
+      return {
+        run: runIndex,
+        status: 'measured',
+        metrics: {
+          initialReadyMs: round(first.readyMs, 1),
+          shutdownMs: round(firstStop.ms, 1),
+          restartReadyMs: round(second.readyMs, 1),
+          secondShutdownMs: round(secondStop.ms, 1),
+          shutdownGraceful: firstStop.graceful ? 1 : 0,
+        },
+        shutdown: firstStop,
+        restart: { readyMs: second.readyMs, stop: secondStop },
+      };
+    } finally {
+      if (first && !firstStop) {
+        try {
+          await first.stop({ keepData: true });
+        } catch {
+          // best-effort
+        }
+      }
+      if (second && !secondStop) {
+        try {
+          await second.stop();
+        } catch {
+          // best-effort
+        }
+      }
+      await removeDirWithRetry(dataDir);
+    }
+  });
+  const notes =
+    isWindows && ctx.target === 'server'
+      ? ['No Windows, o alvo server é encerrado via TerminateProcess: shutdownMs mede término forçado, não drenagem graciosa.']
+      : [];
+  return finalizeScenario({ id: 'H', name: SCENARIO_META.H.name, metricLabel: SCENARIO_META.H.metricLabel, runs, notes });
+}
+
+const SCENARIO_RUNNERS = { A: scenarioA, B: scenarioB, C: scenarioC, D: scenarioD, E: scenarioE, F: scenarioF, G: scenarioG, H: scenarioH };
+
+// Alvos vivos do harness. Em SIGINT/SIGTERM encerramos SOMENTE o que iniciamos.
+const ACTIVE_TARGETS = new Set();
+let shuttingDown = false;
+
+async function stopActiveTargets() {
+  for (const target of [...ACTIVE_TARGETS]) {
+    try {
+      await target.stop();
+    } catch {
+      // best-effort: a limpeza não pode esconder o motivo original
+    }
+    ACTIVE_TARGETS.delete(target);
+  }
+}
+
+function installCleanupHandlers() {
+  const handle = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log(`${signal} recebido; encerrando apenas os processos iniciados pelo harness...`);
+    void stopActiveTargets().finally(() => process.exit(signal === 'SIGINT' ? 130 : 143));
+  };
+  process.once('SIGINT', () => handle('SIGINT'));
+  process.once('SIGTERM', () => handle('SIGTERM'));
+}
+
+// ---------------------------------------------------------------------------
+// Relatório
+// ---------------------------------------------------------------------------
+
+function logScenarioSummary(scenario) {
+  if (scenario.status === 'requires-follow-up') {
+    log(`${scenario.id} ${scenario.name}: requires-follow-up (${scenario.reason})`);
+    return;
+  }
+  if (scenario.status === 'failed') {
+    log(`${scenario.id} ${scenario.name}: FALHOU (${scenario.runs?.[0]?.error || 'sem execuções'})`);
+    return;
+  }
+  const allEntries = Object.entries(scenario.summary || {}).filter(([, value]) => value?.count);
+  const preferred = allEntries
+    .filter(([key]) => /(startupMs|shutdownMs|restartReadyMs|\.p95$|idle(2|10)CpuPercent|idle(2|10)RssDeltaMB)/.test(key))
+    .slice(0, 5);
+  const entries = preferred.length ? preferred : allEntries.slice(0, 4);
+  log(
+    `${scenario.id} ${scenario.name}: ` +
+      entries
+        .map(
+          ([key, value]) =>
+            `${key}=${round(value.median, 2)} (min ${round(value.min, 2)}, max ${round(value.max, 2)}, IQR ${round(value.iqr, 2)})`,
+        )
+        .join(' · '),
+  );
+}
+
+async function main() {
+  const { options } = parseArgs(process.argv.slice(2));
+  if (options.help) {
+    printHelp();
+    return;
+  }
+  installCleanupHandlers();
+
+  const quick = options.quick;
+  const runs = positiveInteger(options.runs, '--runs', quick ? 1 : 3);
+  const iterations = positiveInteger(options.iterations, '--iterations', quick ? 5 : 25);
+  const warmup = quick ? 1 : 3;
+  const idle2Ms = quick ? 2_000 : 2 * 60_000;
+  const idle10Ms = quick ? 5_000 : 10 * 60_000;
+  const scenariosSelected = parseScenarios(options.scenarios);
+  const outDir = path.resolve(options.out || 'bench-results');
+
+  const appPackage = readJsonIfExists(path.join(REPO_ROOT, 'package.json')) || {};
+  const electron = detectElectronRuntime(REPO_ROOT);
+  const playwright = detectPlaywright(REPO_ROOT);
+
+  if (!['auto', 'server', 'electron'].includes(options.target)) {
+    throw new Error(`--target inválido: ${options.target} (use auto, server ou electron)`);
+  }
+  let target = options.target;
+  const warnings = [];
+  if (target === 'auto') target = electron.available ? 'electron' : 'server';
+  if (target === 'electron' && !electron.available) {
+    if (options.target === 'electron') throw new Error(`alvo electron indisponível: ${electron.reason}`);
+    target = 'server';
+  }
+  if (target === 'server' && !electron.available && options.target !== 'server') {
+    warnings.push(`Electron indisponível (${electron.reason}); linha de base medida apenas no servidor embarcado, sem shell/renderer Electron.`);
+  }
+  if (runs < 3) warnings.push(`Apenas ${runs} execução(ões) por cenário: resultado não conclusivo (o harness exige >= 3 para concluir).`);
+  if (quick) warnings.push('Modo quick: janelas/iterações encurtadas e 1 execução por padrão; use apenas como smoke test.');
+  if (isWindows && target === 'server') warnings.push('No Windows o encerramento do alvo server é TerminateProcess; H mede término forçado.');
+  if (target === 'server') warnings.push('Cenários de UI (C/D/E) não são medidos no alvo server.');
+
+  const ctx = {
+    repoRoot: REPO_ROOT,
+    target,
+    electron,
+    playwright,
+    runs,
+    iterations,
+    warmup,
+    idle2Ms,
+    idle10Ms,
+    quick,
+    keepData: options.keepData,
+    verbose: options.verbose,
+    adminPassword: ADMIN_PASSWORD,
+    newPassword: NEW_ADMIN_PASSWORD,
+    appVersion: appPackage.version,
+    startupTimeoutMs: 120_000,
+    warnings,
+  };
+
+  let serverEntryDescription = null;
+  if (target === 'server') {
+    const entry = resolveServerEntry(REPO_ROOT);
+    serverEntryDescription = entry.description;
+    if (entry.mode === 'bundle') {
+      const stale = checkBundleFreshness(REPO_ROOT, entry.bundlePath);
+      if (stale) warnings.push(stale);
+    }
+  }
+
+  const environment = await collectSystemMetadata();
+  environment.app = { name: appPackage.name, version: appPackage.version };
+  environment.electron = electron;
+  environment.playwright = playwright;
+  environment.git = await collectGitInfo(REPO_ROOT);
+  if (environment.warning) warnings.push(environment.warning);
+
+  log(`alvo efetivo: ${target}${target === 'server' ? ' (servidor embarcado)' : ' (Electron via Playwright)'}`);
+  log(`cenários: ${scenariosSelected.join(', ')} · execuções: ${runs} · iterações: ${iterations}${quick ? ' · quick' : ''}`);
+  for (const warning of [...new Set(warnings)]) log(`aviso: ${warning}`);
+
+  const scenarioResults = [];
+  for (const id of scenariosSelected) {
+    log(`cenário ${id} (${SCENARIO_META[id].name})...`);
+    try {
+      const result = await SCENARIO_RUNNERS[id](ctx);
+      scenarioResults.push(result);
+      logScenarioSummary(result);
+    } catch (error) {
+      scenarioResults.push({
+        id,
+        name: SCENARIO_META[id].name,
+        metricLabel: SCENARIO_META[id].metricLabel,
+        status: 'failed',
+        runs: [],
+        summary: {},
+        warnings: [],
+        error: error instanceof Error ? error.message : String(error),
+      });
+      log(`${id} falhou: ${error.message}`);
+    }
+  }
+
+  const report = {
+    schemaVersion: 1,
+    tool: 'calmon-desktop-baseline',
+    generatedAt: new Date().toISOString(),
+    quick,
+    environment,
+    config: {
+      targetRequested: options.target,
+      target,
+      scenarios: scenariosSelected,
+      runs,
+      iterations,
+      warmup,
+      idle2Ms,
+      idle10Ms,
+      outDir,
+      quick,
+      serverEntry: serverEntryDescription,
+      adminPassword: '<redacted>',
+      keepData: options.keepData,
+    },
+    scenarios: scenarioResults,
+    warnings: [...new Set(warnings)],
+    limitations: LIMITATIONS,
+  };
+
+  const { jsonPath, markdownPath } = writeReports(report, outDir);
+  log(`JSON: ${jsonPath}`);
+  log(`Markdown: ${markdownPath}`);
+
+  if (scenarioResults.some((scenario) => scenario.status === 'failed')) process.exitCode = 1;
+}
+
+main().catch((error) => {
+  console.error('[bench] erro fatal:', error);
+  process.exitCode = 1;
+});
