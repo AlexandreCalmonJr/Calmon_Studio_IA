@@ -1,4 +1,5 @@
 mod commands;
+mod platform;
 mod runtime;
 mod state;
 
@@ -9,10 +10,7 @@ pub fn run() {
   tauri::Builder::default()
     // Deve ser o primeiro plugin: garante uma única instância do app.
     .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-      if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-      }
+      commands::window::show_main_window(app);
     }))
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -35,15 +33,27 @@ pub fn run() {
         commands::backend::initialize_backend(handle).await;
       });
 
+      // Tray, ciclo de vida das janelas e atalho global do Spotlight. Falhas
+      // aqui degradam a experiência (ex.: atalho já em uso), mas não impedem
+      // o app de abrir.
+      if let Err(err) = commands::system::setup_tray(app.handle()) {
+        log::error!("Tray indisponível: {err}");
+      }
+      commands::window::setup_window_lifecycle(app.handle());
+      commands::window::register_spotlight_shortcut(app.handle());
+
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![
-      commands::backend::get_backend_endpoint
+      commands::backend::get_backend_endpoint,
+      commands::window::sync_spotlight_url,
+      commands::system::show_notification
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")
     .run(|app, event| {
       if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
+        commands::window::unregister_spotlight_shortcut(app);
         if let Some(state) = app.try_state::<state::AppState>() {
           state.shutdown();
         }

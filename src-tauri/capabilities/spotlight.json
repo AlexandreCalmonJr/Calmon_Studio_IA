@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "spotlight",
+  "description": "Janela Spotlight (chat rápido). Só core:event:default (listen/unlisten/emit/emit-to) para o SPA reagir a eventos do shell. Sem shell, fs, dialog, notification, tray, menu ou manipulação de janelas; o comando próprio sync_spotlight_url é do app, não passa pelo ACL de plugins.",
+  "windows": [
+    "spotlight"
+  ],
+  "permissions": [
+    "core:event:default"
+  ]
+}
