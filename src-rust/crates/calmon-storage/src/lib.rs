@@ -15,6 +15,7 @@ mod chat;
 mod error;
 mod knowledge;
 mod maestro;
+mod models;
 mod notebooks;
 mod packs;
 mod path;
@@ -87,6 +88,10 @@ pub use maestro::{
     js_to_fixed, maestro_playbooks, match_semantic_cache, normalize_cache_text, semantic_cache_id,
     CacheHit, CacheRow, MaestroRepository, TrigramVec, MAESTRO_PLAYBOOKS_JSON,
     SEMANTIC_CACHE_STOPWORDS,
+};
+pub use models::{
+    external_provider_name, ModelsRepository, ProviderVaultKeyRow,
+    LIST_PROVIDER_VAULT_KEYS_SQL,
 };
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,

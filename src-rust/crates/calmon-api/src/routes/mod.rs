@@ -4,6 +4,7 @@ pub mod chat;
 pub mod knowledge;
 pub mod maestro;
 pub mod media;
+pub mod models;
 pub mod notebooks;
 pub mod packs;
 pub mod remote_control;

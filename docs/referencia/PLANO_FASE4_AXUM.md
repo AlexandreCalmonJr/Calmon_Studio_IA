@@ -621,3 +621,44 @@ Passos por domínio:
 - **Pendências:** G10 e 72 h de monitoramento; cofre/PIN + lockout, scan/playbook da Sentinela (WS + estado do Node) e scan-cves (disco do Node) exigem contrato próprio; o corte UTF-16 de Rust descarta par substituto partido (o JS manteria o high surrogate isolado).
 
 
+
+### 2026-12-15 — Lote Q: domínio `models` (26 rotas: 4 leituras migradas, 0 escritas, 22 adiadas)
+
+- **Rotas** (`server/routes/modelsRouter.ts`, montadas em `/api/v1`; TODAS com `requireAuth`, `requireRole('admin')` em 3):
+  | # | Rota | Estado / banco / rede | Situação |
+  |---|---|---|---|
+  | 1 | `GET /models` | payload do cofre + probe Ollama | adiada (cofre + rede) |
+  | 2 | `GET /models/hardware` | estado do Node + worker Python `/hardware/scan` | adiada (worker Python) |
+  | 3 | `POST /models/detect-provider` | função pura do prefixo da chave | **migrada** |
+  | 4 | `PUT /models/hardware` | muta perfis de hardware do Node | adiada (estado do Node) |
+  | 5 | `PUT /models/providers` | muta conectividade/config híbrida do Node | adiada (estado do Node) |
+  | 6 | `POST /models/recommendations/apply` | muta `agentsList`/`agentVersions` + advisor | adiada (estado do Node) |
+  | 7 | `POST /models/arena` | IA + cofre | adiada (IA + cofre) |
+  | 8 | `GET /models/hybrid-config` | cofre (decifra) + cookie + estado | adiada (cofre/criptografia) |
+  | 9 | `POST /models/hybrid-config` | cifra chave, grava cofre, sela cookie | adiada (cofre/criptografia) |
+  | 10 | `POST /models/hybrid-config/test` | probes HTTP de provedores/Ollama | adiada (rede externa) |
+  | 11 | `GET /models/huggingface/curated` | `huggingface_connected` + perfil ativo via headers | **migrada** |
+  | 12 | `GET /models/huggingface/search` | rede Hugging Face | adiada (rede externa) |
+  | 13 | `POST /models/huggingface/install` | SSE + download no Ollama | adiada (download/SSE) |
+  | 14 | `GET /models/agent-recommendations` | advisor (probe Ollama no proxy) via header | **migrada** |
+  | 15 | `GET /settings/provider-keys` | cofre + cookie selado + cota | adiada (cofre/criptografia) |
+  | 16 | `PUT /settings/provider-keys/:provider` | cifra chave, grava cofre, sela cookie, probe | adiada (cofre/criptografia) |
+  | 17 | `POST /settings/provider-keys/:provider/test` | probe HTTP + grava cofre | adiada (rede + cofre) |
+  | 18 | `POST /settings/provider-keys/health` | probes HTTP + grava cofre | adiada (rede + cofre) |
+  | 19 | `POST /settings/provider-keys/:provider/default` | grava cofre + sela cookie | adiada (cofre/criptografia) |
+  | 20 | `DELETE /settings/provider-keys/:provider` | apaga cofre + sela cookie | adiada (cofre/criptografia) |
+  | 21 | `GET /models/vault` | `SELECT` de METADADOS em `provider_vault_keys` | **migrada** |
+  | 22 | `POST /models/vault` | cifra chave, grava cofre, sela cookie | adiada (cofre/criptografia) |
+  | 23 | `DELETE /models/vault/:keyId` | apaga cofre + sela cookie | adiada (cofre/criptografia) |
+  | 24 | `POST /models/vault/:keyId/default` | grava cofre + sela cookie | adiada (cofre/criptografia) |
+  | 25 | `POST /models/vault/:keyId/test` | decifra chave + probe HTTP + grava cofre | adiada (cofre + rede) |
+  | 26 | `POST /models/calmon-ia/provision` | cria modelo no Ollama (rede) | adiada (rede/download) |
+- **Fronteira:** nada da criptografia do cofre (AES-256-GCM, derivação de chave, cookie selado) foi portado; as rotas que cifram/decifram/selam continuam no Express. `GET /models/vault` só lista metadados (a coluna `encrypted_api_key` nem é lida). `models` NÃO entra em `CALMON_RUST_WRITES`: nenhuma das mutações é migrável sem cofre, rede, IA ou estado do Node, então não há lease/epoch deste domínio neste lote.
+- **src-rust:** `routes/models.rs` monta as 4 rotas com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha). `calmon-storage/src/models.rs` (`ModelsRepository`) porta `listProviderVaultKeys` (mesmo `WHERE`/`ORDER BY`, `last_*` vazio → `null`) e o mapa estático de nomes de provedores (busca pela chave exata, fallback para o id). O catálogo curado e `estimateVramGbFromModelName`/`evaluateVramFit` foram portados de `hardwareAdvisor.ts`/`hybridAiEngine.ts` (sem rede).
+- **Estado via headers internos:** `X-Calmon-Hf-Connected` (`0|1`) e `X-Calmon-Hardware-Profile` (JSON do perfil ativo, teto 2 KB); `X-Calmon-Agent-Recommendations` (JSON compacto de `{agent_role, recommended_model, reason, execution_mode}`, teto 12 KB; o advisor roda no proxy porque faz probe do Ollama). Ausente → **503**; inválido/acima do teto → **400**; acima do teto o proxy OMITE (nunca trunca) e o Express atende.
+- **Contratos:**
+  - `npm run contract:axum:models` (`scripts/contract/axum-models.mjs`): 2 Express (proxy off/on, SQLite separados e semeados) + Axum. As 4 migradas: 200 × 3 backends (detect-provider em 9 chaves; curated com perfil determinístico via `PUT /models/hardware`; recommendations com o advisor real; vault com 2 credenciais semeadas), 401 × 3, 403 CSRF cookie-only, 400 de JSON inválido e 400/503 de headers. As 22 adiadas: 401 off/on idênticos e Axum 404/405. Nenhum aviso `[axum-proxy]`.
+  - `npm run contract:sqlite:models` (`scripts/contract/sqlite-models-equivalence.mjs`): 3 cenários (admin/ana/ninguem) em cópias do banco comparando `listProviderVaultKeys` do Node × example Rust `models-equivalence` (READ-ONLY), sem normalização; sha256 prova que a cópia Rust não muda.
+- **Resultado:** `cargo test --workspace` verde (377: 216 da API + 26 de contratos + 135 de storage), `npm.cmd run typecheck` verde, `contract:axum:models` PASS (26 rotas: 4 migradas, 22 adiadas) e `contract:sqlite:models` PASS (3 cenários).
+- **Rollback:** `CALMON_USE_AXUM=0` (ou remover a variável) e reiniciar o Express; as 4 leituras voltam ao handler Express. Não há flag/lease nem dado a reconciliar (nenhuma escrita migrou).
+- **Pendências:** as 22 adiadas exigem o contrato de segurança do cofre (cifra/cookie/PIN), probes de rede, SSE/download, IA, worker Python e dono do estado do Node; quando os metadados do cofre forem além da listagem, a rota volta junto do contrato do cofre. `models` só entra em `CALMON_RUST_WRITES` quando existir escrita migrável.

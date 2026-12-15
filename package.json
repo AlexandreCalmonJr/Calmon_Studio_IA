@@ -114,7 +114,9 @@
     "contract:rust-writes:chat": "node scripts/contract/rust-writes-chat.mjs",
     "contract:axum:security": "node scripts/contract/axum-security.mjs",
     "contract:sqlite:security": "node scripts/contract/sqlite-security-equivalence.mjs",
-    "contract:rust-writes:security": "node scripts/contract/rust-writes-security.mjs"
+    "contract:rust-writes:security": "node scripts/contract/rust-writes-security.mjs",
+    "contract:axum:models": "node scripts/contract/axum-models.mjs",
+    "contract:sqlite:models": "node scripts/contract/sqlite-models-equivalence.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

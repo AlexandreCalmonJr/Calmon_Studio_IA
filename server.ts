@@ -42,6 +42,8 @@ import {
   PORT,
   appendServerLog,
   broadcastRealtimeEvent,
+  buildHardwareAdvisorPayload,
+  getActiveHardwareProfile,
   serverState,
   sessions,
   userProfiles,
@@ -656,7 +658,9 @@ export async function startServer() {
     const proxyStateRoute =
       (
         route: string,
-        stateHeaders: () => Record<string, string> = currentNodeStateHeaders,
+        stateHeaders: () =>
+          | Record<string, string>
+          | Promise<Record<string, string>> = currentNodeStateHeaders,
         forwardQuery = false
       ) =>
       async (req: Request, res: Response, next: NextFunction) => {
@@ -665,7 +669,7 @@ export async function startServer() {
           forwardQuery && queryIndex >= 0 ? `${route}${req.originalUrl.slice(queryIndex)}` : route;
         try {
           const upstream = await fetch(`${axumBaseUrl}${target}`, {
-            headers: { ...sessionForwardHeaders(req), ...stateHeaders() },
+            headers: { ...sessionForwardHeaders(req), ...(await stateHeaders()) },
             signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
           });
           if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
@@ -736,7 +740,15 @@ export async function startServer() {
             try {
               req.body = JSON.parse(body.toString('utf8'));
             } catch {
-              req.body = {};
+              // O parser do Express responderia 400 `invalid_json`; entregar
+              // `{}` ao handler mudaria o contrato no fallback.
+              res.status(400).json({
+                error: 'Bad Request',
+                detail: 'JSON inválido no corpo da requisição.',
+                code: 'invalid_json',
+                status: 400,
+              });
+              return;
             }
             (req as Request & { _body?: boolean })._body = true;
           }
@@ -973,6 +985,53 @@ export async function startServer() {
       '/api/v1/sync/delta',
       proxyStateRoute('/api/v1/sync/delta', syncStateHeaders, true)
     );
+
+    // --- Domínio models (Lote Q): 4 leituras migradas ---
+    // `POST /models/detect-provider` é puro (só o corpo), mas é POST: reusa o
+    // proxy com corpo e headers de CSRF. `curated` e `agent-recommendations`
+    // recebem estado do Node por header interno (o advisor roda aqui porque faz
+    // probe do Ollama; o Axum não fala com a rede). `models/vault` só lê os
+    // METADADOS do cofre no SQLite; nada de criptografia é proxiado.
+    const MAX_HARDWARE_PROFILE_HEADER_BYTES = 2_048;
+    const MAX_AGENT_RECOMMENDATIONS_HEADER_BYTES = 12_288;
+    const modelsHardwareStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {
+        'X-Calmon-Hf-Connected': serverState.providerConnectivity.huggingface_connected
+          ? '1'
+          : '0',
+      };
+      const profile = boundedHeaderSafeJsonOrNull(
+        getActiveHardwareProfile(),
+        MAX_HARDWARE_PROFILE_HEADER_BYTES
+      );
+      if (profile) headers['X-Calmon-Hardware-Profile'] = profile;
+      return headers;
+    };
+    const modelsRecommendationsStateHeaders = async (): Promise<Record<string, string>> => {
+      const advisor = await buildHardwareAdvisorPayload();
+      const compact = advisor.recommendations.map((rec) => ({
+        agent_role: rec.agent_role,
+        recommended_model: rec.recommended_model,
+        reason: rec.reason,
+        execution_mode: rec.execution_mode,
+      }));
+      const raw = boundedHeaderSafeJsonOrNull(
+        compact,
+        MAX_AGENT_RECOMMENDATIONS_HEADER_BYTES
+      );
+      return raw ? { 'X-Calmon-Agent-Recommendations': raw } : {};
+    };
+
+    app.post('/api/v1/models/detect-provider', proxyNotebooksRoute('POST'));
+    app.get(
+      '/api/v1/models/huggingface/curated',
+      proxyStateRoute('/api/v1/models/huggingface/curated', modelsHardwareStateHeaders)
+    );
+    app.get(
+      '/api/v1/models/agent-recommendations',
+      proxyStateRoute('/api/v1/models/agent-recommendations', modelsRecommendationsStateHeaders)
+    );
+    app.get('/api/v1/models/vault', proxyStateRoute('/api/v1/models/vault', () => ({})));
 
     // --- Domínio chat (Lote O): 5 leituras migradas ---
     // As sessões, a busca e o export leem o SQLite; `tasks` e as tarefas da

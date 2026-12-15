@@ -1863,3 +1863,68 @@ transações, lease liberado por operação).
 - G10 (remoção do caminho Node) e 72 h de monitoramento com a flag ligada seguem
   abertos.
 
+
+## Lote Q da Fase 4: leitura do cofre no domínio `models` (2026-12-15)
+
+### Escopo
+
+Uma única leitura SQLite migrou para o Axum: `GET /models/vault`
+(`provider_vault_keys`). Ela lista METADADOS do cofre do dono da sessão
+(`key_id`, rótulo, provedor, chave mascarada, URL, modelo, flags e último teste)
+ordenados por `is_default DESC, updated_at DESC`. A coluna
+`encrypted_api_key` não é selecionada: nenhuma cifra, derivação de chave ou
+cookie selado foi portada. As demais 25 rotas do domínio seguem no Express
+(cofre/criptografia, rede, IA, SSE, worker Python ou estado do Node).
+
+### Implementação Rust
+
+`calmon-storage/src/models.rs`: `ModelsRepository::read_only` (rusqlite
+READ-ONLY + `query_only` + `busy_timeout` 5 s) e
+`list_provider_vault_keys(owner)` com o mesmo SQL de `vaultRepo.ts`; string
+vazia em `last_tested_at/status/message` vira `null` como no Node, e
+`is_active`/`is_default` são `Boolean(INTEGER)`. `external_provider_name` porta
+o mapa `EXTERNAL_PROVIDERS[...]?.name || provider` (chave exata).
+
+### Sem protocolo de escrita neste lote
+
+Nenhuma escrita de `models` pôde migrar: todas as mutações dependem do cofre
+cifrado + cookie selado, de rede/download, de IA ou do estado em memória do
+Node. Portanto `models` não entra em `CALMON_RUST_WRITES`, não há
+lease/epoch deste domínio e as garantias do ADR-008 continuam valendo pelo
+lado do Node (único escritor). O contrato `axum-models.mjs` roda o Express com
+proxy com `CALMON_RUST_WRITES=models` e prova que o comportamento não muda
+(flag desconhecida ignorada; `PUT /models/hardware` continua no Express e o
+Axum não expõe nenhuma escrita).
+
+### Equivalência
+
+`scripts/contract/sqlite-models-equivalence.mjs` (`npm run contract:sqlite:models`):
+3 cenários (`admin`, `ana`, `ninguem`) em cópias do banco. O Node usa
+`store.listProviderVaultKeys`; o Rust usa o example `models-equivalence`
+(READ-ONLY, sem feature de escrita). Nada é normalizado (timestamps semeados) e
+o sha256 da cópia Rust é comparado antes/depois para provar que a leitura não
+modifica o arquivo. Casos de borda: default primeiro, `updated_at` como
+desempate, string vazia → `null`, inativo, provedor desconhecido, Unicode e
+dono diferente.
+
+### Resultados
+
+- `cargo test --workspace`: verde (377: 216 da API + 26 de contratos + 135 de storage).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:models`: PASS (26 rotas; 4 migradas × 3 backends).
+- `contract:sqlite:models`: PASS (3 cenários; cópia Rust intacta).
+
+### Rollback
+
+`CALMON_USE_AXUM=0` e reiniciar o Express: `GET /models/vault` volta ao
+handler Express. Sem flag/lease e sem dado a reconciliar.
+
+### Riscos e pendências
+
+- `GET /models/vault` expõe só metadados, mas continua sendo superfície do
+  cofre: qualquer evolução (detected/enabled models, cookie, default) volta
+  para o contrato do cofre no Express.
+- O dono no Axum é `SessionUser.username`; o caminho de companion
+  (`getCompanionCaller`) só existe no Express e não é proxiado.
+- As 22 rotas adiadas exigem contrato próprio de cofre/PIN, rede, SSE, IA,
+  worker Python e estado do Node antes de migrar.

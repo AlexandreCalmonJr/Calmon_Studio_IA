@@ -386,6 +386,105 @@ pub struct SyncDeltaResponse {
     pub sqlite_ready: bool,
 }
 
+/// `POST /api/v1/models/detect-provider` (server/routes/modelsRouter.ts).
+///
+/// `provider` é `null` quando o prefixo da chave não identifica um provedor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DetectProviderResponse {
+    pub provider: Option<String>,
+    pub detected: bool,
+}
+
+/// Item de `GET /api/v1/models/huggingface/curated`.
+///
+/// Mesma ordem de campos de `CuratedHfModel` (`hybridAiEngine.ts`) e do objeto
+/// montado por `enrichHfModel`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CuratedHfModel {
+    pub id: String,
+    pub model_tag: String,
+    pub display_name: String,
+    pub description: String,
+    pub downloads: i64,
+    pub likes: i64,
+    pub tag: String,
+    pub required_vram_gb: JsNumber,
+    pub fit_tier: String,
+    pub fit_label: String,
+    pub fit_reason: String,
+}
+
+/// Valor do mapa de `GET /api/v1/models/agent-recommendations`.
+///
+/// O Express monta `{ [agent_role]: { model, reason, execution_mode } }`; a
+/// ordem `model, reason, execution_mode` é a do literal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRecommendationSummary {
+    pub model: String,
+    pub reason: String,
+    pub execution_mode: String,
+}
+
+/// Item de `GET /api/v1/models/vault` (metadados do cofre, sem a chave cifrada).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderVaultKeyItem {
+    pub key_id: String,
+    pub label: String,
+    pub provider: String,
+    pub provider_name: String,
+    pub masked_key: String,
+    pub base_url: String,
+    pub default_model: String,
+    pub preferred_model: String,
+    pub is_active: bool,
+    pub is_default: bool,
+    pub owner_user_id: String,
+    pub last_tested_at: Option<String>,
+    pub last_test_status: Option<String>,
+    pub last_test_message: Option<String>,
+}
+
+/// Resposta de `GET /api/v1/models/vault`: `{ keys: [...] }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderVaultKeysResponse {
+    pub keys: Vec<ProviderVaultKeyItem>,
+}
+
+/// Número serializado como o `JSON.stringify` do JS: 20.0 vira `20`, não `20.0`.
+///
+/// O `serde_json` usa a representação do `ryu`, que mantém o `.0`; o contrato
+/// observável do Express não mantém.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JsNumber(pub f64);
+
+impl Serialize for JsNumber {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let value = self.0;
+        let number = if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
+            serde_json::Number::from(value as i64)
+        } else {
+            serde_json::Number::from_f64(value).unwrap_or_else(|| serde_json::Number::from(0))
+        };
+        number.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for JsNumber {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        value
+            .as_f64()
+            .map(JsNumber)
+            .ok_or_else(|| serde::de::Error::custom("JsNumber espera um número"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -710,5 +809,58 @@ mod tests {
                 r#""skills":[],"media":[],"paired_devices":0,"sqlite_ready":true}"#,
             )
         );
+    }
+
+    #[test]
+    fn detect_provider_serializa_null_quando_nada_e_detectado() {
+        assert_eq!(
+            serde_json::to_string(&super::DetectProviderResponse {
+                provider: None,
+                detected: false,
+            })
+            .unwrap(),
+            r#"{"provider":null,"detected":false}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&super::DetectProviderResponse {
+                provider: Some("anthropic".to_owned()),
+                detected: true,
+            })
+            .unwrap(),
+            r#"{"provider":"anthropic","detected":true}"#
+        );
+    }
+
+    #[test]
+    fn curated_hf_serializa_como_o_enrich_do_engine() {
+        let raw = r#"{"id":"Qwen/Qwen2.5-32B-Instruct","model_tag":"qwen2.5:32b","display_name":"Qwen 2.5 32B Instruct","description":"d","downloads":430000,"likes":1940,"tag":"heavy","required_vram_gb":20,"fit_tier":"gpu_smooth","fit_label":"Roda Liso em GPU","fit_reason":"r"}"#;
+        let item: super::CuratedHfModel = serde_json::from_str(raw).unwrap();
+
+        // 20.0 precisa sair `20`, como o JSON.stringify do JS.
+        assert_eq!(serde_json::to_string(&item).unwrap(), raw);
+        assert_eq!(serde_json::to_string(&super::JsNumber(5.4)).unwrap(), "5.4");
+        assert_eq!(serde_json::to_string(&super::JsNumber(20.0)).unwrap(), "20");
+    }
+
+    #[test]
+    fn agent_recommendation_summary_serializa_na_ordem_do_literal() {
+        let summary = super::AgentRecommendationSummary {
+            model: "qwen2.5-coder:7b".to_owned(),
+            reason: "razão".to_owned(),
+            execution_mode: "LOCAL".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_string(&summary).unwrap(),
+            r#"{"model":"qwen2.5-coder:7b","reason":"razão","execution_mode":"LOCAL"}"#
+        );
+    }
+
+    #[test]
+    fn provider_vault_keys_response_serializa_na_ordem_do_express() {
+        let raw = r#"{"keys":[{"key_id":"session_openai","label":"OpenAI","provider":"openai","provider_name":"OpenAI (GPT)","masked_key":"sk-***","base_url":"https://api.openai.com/v1","default_model":"gpt-4o-mini","preferred_model":"gpt-4o-mini","is_active":true,"is_default":true,"owner_user_id":"admin","last_tested_at":null,"last_test_status":null,"last_test_message":null}]}"#;
+        let response: super::ProviderVaultKeysResponse = serde_json::from_str(raw).unwrap();
+
+        assert_eq!(response.keys[0].preferred_model, "gpt-4o-mini");
+        assert_eq!(serde_json::to_string(&response).unwrap(), raw);
     }
 }

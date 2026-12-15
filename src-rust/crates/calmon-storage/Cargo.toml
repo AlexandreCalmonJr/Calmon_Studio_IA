@@ -93,6 +93,12 @@ required-features = ["test-writable"]
 name = "security-equivalence"
 required-features = ["test-writable"]
 
+# Equivalência Node × Rust do domínio models (Fase 4, Lote Q): a única leitura
+# migrada é o SELECT de metadados do cofre; o exemplo só abre a CÓPIA do banco
+# em modo READ-ONLY, então não exige a feature de escrita.
+[[example]]
+name = "models-equivalence"
+
 # Segundo escritor de teste (porta G9): adquire o lease e o mantém por N ms
 # para provar que outra instância é recusada. Não abre o banco.
 [[example]]
