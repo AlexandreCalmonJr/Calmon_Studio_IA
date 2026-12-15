@@ -1,0 +1,53 @@
+name: Rust Quality (Tauri shell & Axum API)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src-tauri/**'
+      - 'src-rust/**'
+      - '.github/workflows/rust-quality.yml'
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'src-rust/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  axum-api:
+    name: Axum API (cargo test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src-rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-rust
+      - name: cargo test
+        run: cargo test --workspace --locked
+
+  tauri-shell:
+    name: Tauri shell (cargo test)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: cargo test
+        run: cargo test --locked
