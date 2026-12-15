@@ -4,6 +4,11 @@
 //! Este crate existe para que o lado Rust não tenha nem a possibilidade de
 //! emitir DDL/DML: a conexão é aberta em modo READ-ONLY e toda query passa por
 //! [`validate_read_query`] antes de chegar ao SQLite.
+//!
+//! A Fase 5 adiciona o coordenador de propriedade de escrita
+//! ([`WriterCoordinator`]): ele só manipula arquivos de controle (lock do SO,
+//! epoch, heartbeat) e nunca abre o banco para escrita. O runtime do
+//! `calmon-api` continua read-only.
 
 mod error;
 mod path;
@@ -11,6 +16,7 @@ mod query;
 mod skills;
 #[cfg(any(test, feature = "test-writable"))]
 pub mod test_support;
+mod writer_lease;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -25,6 +31,10 @@ pub use query::{validate_read_query, Param};
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
     SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
+};
+pub use writer_lease::{
+    HandoffReport, LeaseError, LeaseMetadata, LeaseOwnerInfo, WriteGuard, WriterCoordinator,
+    WriterLease, WriterMode, DEFAULT_STALE_AFTER,
 };
 
 /// Pool SQLite aberto em modo somente leitura com validação de `SELECT`.

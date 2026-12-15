@@ -319,3 +319,88 @@ determinística a leitura durante transação aberta.
   de corrigir exige aprovação e teste nos dois lados.
 - Comparação de performance do domínio piloto (G4) e consolidação das quatro
   fontes de schema antes de G8 continuam abertas.
+
+---
+
+## Progresso G5 do coordenador de escrita (2026-12-15)
+
+**Regra preservada:** o runtime do `calmon-api` continua READ-ONLY e o Node
+segue o único escritor. O coordenador (`calmon-storage/src/writer_lease.rs`)
+só manipula arquivos de controle no diretório de dados; ele nunca abre o
+banco para escrita e não é usado pela API.
+
+### Mecanismo escolhido
+
+- **Exclusão mútua:** lock de arquivo do SO em `<dataDir>/writer.lock` via
+  `std::fs::File::try_lock` (no Windows `LockFileEx`, no Unix `flock`). O SO
+  libera o lock quando o processo morre, então não sobra lease fantasma após
+  crash. Sem dependência nova (`fs2`/`fd-lock` desnecessários no Rust atual).
+- **Estado:** `<dataDir>/writer.json`, escrito de forma atômica (temporário +
+  rename), com `schema`, `epoch` monotônico, `owner` (`mode`, `pid`,
+  `started_at_ms`, `heartbeat_at_ms`), `released`, `next_mode` e
+  `updated_at_ms`.
+- **Auditoria:** `<dataDir>/writer-audit.jsonl`, uma linha JSON por
+  `acquire`/`release`/`handoff` (epoch, pid, modo, timestamp). É evidência,
+  não fonte de verdade: falha de log não derruba o lease.
+- **Justificativa:** o coordenador precisa funcionar antes de qualquer
+  escritor abrir o banco (inclusive em quarentena/corrupção) e não pode
+  depender de uma conexão gravável que o runtime read-only não tem. O
+  metadado fica em arquivo separado do lock porque no Windows locks de
+  arquivo são mandatórios (um leitor não conseguiria ler o JSON enquanto o
+  dono mantém o lock).
+
+### API (`calmon_storage::writer_lease`)
+
+- `WriterCoordinator::new(dataDir)` / `.with_stale_after(...)`.
+- `acquire(mode) -> WriterLease` (`Busy` quando o lock está ocupado ou o
+  heartbeat do dono anterior ainda é fresco).
+- `lease.release()`, `lease.heartbeat()`, `lease.epoch()`, `lease.mode()`.
+- `lease.handoff(next, |quiesce, checkpoint| ...) -> HandoffReport`.
+- `lease.write_guard() -> WriteGuard` com `check()` e `run(op)`: recusa com
+  `Quiesced` quando o lease foi encerrado e com `StaleEpoch { guard_epoch,
+  current_epoch }` quando outro escritor publicou epoch maior.
+- `coordinator.current_epoch()` / `current_metadata()`.
+
+### Protocolo de handoff
+
+1. `quiesce`: o dono para de aceitar escrita; todas as guardas do lease
+   passam a recusar (flag compartilhada).
+2. `checkpoint`: o chamador executa o checkpoint WAL real
+   (`PRAGMA wal_checkpoint(PASSIVE)`) pela conexão do escritor atual.
+3. `epoch++`: o coordenador publica `writer.json` (`released: true`,
+   `next_mode`) e solta o lock.
+4. Novo escritor chama `acquire` e recebe um epoch sempre maior.
+5. Guarda com epoch antigo falha (`StaleEpoch`) em vez de escrever.
+
+Handoff sem quiesce ou sem checkpoint falha com `HandoffIncomplete` e **não**
+incrementa o epoch. Crash sem release: o lock cai com o processo, mas o
+heartbeat fresco adia a reaquisição até `stale_after` (padrão 10 s).
+
+### Testes (11 novos; 37 no `calmon-storage`)
+
+- Dois coordenadores concorrentes (threads + `Barrier`): exatamente um
+  adquire; o outro recebe `Busy`; após release o próximo epoch é maior.
+- Epoch monotônico entre aquisições e handoff; guarda recusa epoch antigo
+  após novo dono e recusa após release mesmo sem novo dono.
+- Handoff completo (epoch, metadados publicados, auditoria) e handoff sem
+  quiesce/checkpoint falhando sem incrementar epoch.
+- Crash do dono: processo filho adquire e é morto sem release; `Busy`
+  enquanto o heartbeat é fresco; reaquisição com epoch maior após o timeout.
+- Estresse: 50 handoffs alternando modos, escrita por epoch, checkpoint WAL
+  real, `quick_check` entre ciclos, 0 escritas duplicadas e handoff < 1 s.
+- Metadado corrompido retorna erro claro (`Metadata`).
+
+### Resultados
+
+- `cargo test --workspace` em `src-rust`: verde, exit 0 (`calmon-api` 69,
+  `calmon-contracts` 13, `calmon-storage` 37; 0 falhas).
+
+### Pendências
+
+- Troca do escritor em runtime (Node → Rust) não feita; o Node continua o
+  único escritor e não usa o coordenador ainda.
+- Heartbeat automático (thread de fundo) para leases longos; hoje é explícito.
+- Checksum do banco no arquivo de controle (ADR-008, invariante 7) fica para
+  a etapa de backup/manifesto (G7).
+- Medição formal de `SQLITE_BUSY` e do tempo de handoff com o banco do
+  benchmark (G5 mediu 1 s no banco mínimo do estresse).
