@@ -21,7 +21,7 @@
 
 ## Para Testers — Como usar o `.exe` no Windows
 
-1. Baixe **`Calmon-Studio-3.1.0-x64-nsis.exe`** (instalador) ou **`Calmon-Studio-3.1.0-x64-portable.exe`** na aba **Releases** do repositório.
+1. Baixe **`Calmon-Studio-3.2.0-x64-Setup.exe`** (instalador) ou **`Calmon-Studio-3.2.0-x64-Portable.exe`** na aba **Releases** do repositório.
 2. Abra o aplicativo (não precisa instalar Node.js, Docker ou Git).
 3. Na tela inicial, clique em **"Criar conta pessoal"** para criar seu usuário local em segundos.
 4. Para conversar com a IA, escolha uma das opções em **Modelos & Provedores**:

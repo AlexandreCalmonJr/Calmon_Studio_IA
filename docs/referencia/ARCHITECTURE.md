@@ -1,6 +1,6 @@
-# calmon AI Hub — Documentação de Arquitetura do Sistema (`v3.0.1`)
+# calmon AI Hub — Documentação de Arquitetura do Sistema (`v3.2.0`)
 
-> Plataforma full-stack pessoal de orquestração multi-agente, engenharia de software, memória híbrida (FTS5 + vetores + Markdown editável), modelos locais e nuvem (BYOK criptografado), voz, PWA e microsserviços poliglotas.
+> Plataforma full-stack pessoal de orquestração multi-agente, engenharia de software, memória híbrida (FTS5 + vetores + Markdown editável), modelos locais e nuvem (BYOK criptografado), voz e microsserviços poliglotas.
 
 ---
 
@@ -10,14 +10,16 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 
 | Camada | Tecnologias | Responsabilidade |
 | :--- | :--- | :--- |
-| **Frontend (SPA + PWA)** | React 19, TypeScript 5.7, Vite 6, `vite-plugin-pwa`, Lucide Icons, Recharts, QRCode | Interface Obsidian Studio com 20+ módulos de domínio, streaming SSE/fetch, voz e instalação PWA. |
+| **Frontend (SPA)** | React 19, TypeScript 5.7, Vite 6, Lucide Icons, Recharts, QRCode | Interface Obsidian Studio com 32 módulos de domínio (`src/features/`), streaming SSE/fetch e voz. |
 | **Design System** | CSS puro com Custom Properties (`src/index.css`) — **Obsidian Studio** | Paleta escura cool-obsidian, acento único laranja calmon (`#f97316`), bordas hairline `1px` e tipografia tabular. |
-| **Backend Principal ("Cérebro")** | Node.js 22+, Express 5, `tsx`, WebSockets (`ws`), `@google/genai`, `node:sqlite` | ~200 rotas `/api/v1/*`, autenticação de sessão, cofre criptografado AES-256-GCM + Cookie `HttpOnly`, roteamento multi-provedor e geração de artefatos (`exceljs`, `jspdf`, `pptxgenjs`, `jszip`). |
-| **Banco Local (Padrão)** | SQLite WAL + **FTS5** + vetores (`.calmon-brain/brain.db`) + Markdown (`MEMORY.md`, `SOUL.md`) | 22 tabelas relacionais/virtuais, busca híbrida lexical + semântica, filas seriais por sessão e backups em disco. |
-| **Nuvem / Identidade** | Firebase SDK 13 (`firebase-blueprint.json`, `firestore.rules`) | Autenticação Google, identidade do assistente, perfis privados isolados e memórias compartilhadas por família (*households*). |
+| **Backend Principal ("Cérebro")** | Node.js 22+, Express 5, `tsx`, WebSockets (`ws`), `@google/genai`, `node:sqlite` | 489 declarações de rota `/api/v1/*` (+1 `router.all`) em ~24 routers, autenticação de sessão, cofre criptografado AES-256-GCM + Cookie `HttpOnly`, roteamento multi-provedor e geração de artefatos (`exceljs`, `jspdf`, `pptxgenjs`, `jszip`). |
+| **Banco Local (Padrão)** | SQLite WAL + **FTS5** + vetores (`.calmon-brain/brain.db`) + Markdown (`MEMORY.md`, `SOUL.md`) | 47 tabelas + 2 FTS5 (49 objetos), 38 índices e 3 triggers; busca híbrida lexical + semântica, filas seriais por sessão e backups em disco. |
+| **Nuvem / Identidade** | Firebase SDK 13 (`firebase/firebase-blueprint.json`, `firebase/firestore.rules`) | Autenticação Google, identidade do assistente, perfis privados isolados e memórias compartilhadas por família (*households*). |
 | **Worker Python (RAG)** | Python 3.11, FastAPI, Uvicorn, SQLAlchemy, LangChain, LangGraph, Sentence-Transformers, ChromaDB | Serviço dedicado (`services/python-worker`, porta `8001`) + ponte local (`server/brain/python_worker.py`) compatível com OpenClaw. |
 | **Gateway & Crawler Go** | Go 1.23 (`services/go-gateway`, porta `8080`, stdlib `net/http`) | Proxy reverso de alta concorrência, rate limiting, health checks agregados e crawler web assíncrono. |
 | **Testes & Verificação** | `node:test` via `npx tsx --test`, TypeScript (`tsc --noEmit`), Playwright | Testes unitários determinísticos de lógica pura e backend + testes de regras Firestore + E2E. |
+
+> **Estado atual (v3.2.0):** o **Electron** (`electron/main.mjs` + `electron/preload.cjs`) é o shell desktop oficial; o shell **Tauri** (`src-tauri/`) é o alvo do 4.0, em migração gradual (ADR-005 / ADR-006). No backend, o **Express** (`server.ts` + `server/`) convive com a API **Axum** (`src-rust/`) em migração gradual por domínio. A PWA foi removida do frontend (sem `vite-plugin-pwa` nem `src/shared/pwa`).
 
 ---
 
@@ -25,32 +27,31 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 
 ```text
 /
-├── server.ts                         # Servidor Express + Vite middleware (dev) / dist (prod) + WS (/ws) + ~200 rotas /api/v1/*
-├── vite.config.ts                    # Vite 6 + React + VitePWA + proteção HMR/WS desabilitado
-├── index.html                        # Entry HTML + Google Fonts (Plus Jakarta Sans, DM Sans, JetBrains Mono) + meta/OG
-├── package.json                      # Scripts dev/start/build/lint/test e dependências
+├── server.ts                         # Servidor Express + Vite middleware (dev) / dist (prod) + WS (/ws) + 489 declarações de rota /api/v1/*
+├── vite.config.ts                    # Vite 6 + React (sem PWA) + proteção HMR/WS desabilitado
+├── index.html                        # Entry HTML + meta/OG (fontes locais: src/styles/fonts.css + public/fonts/*.woff2)
+├── package.json                      # Scripts dev/start/build/lint/test e dependências (v3.2.0)
 ├── Dockerfile                        # Multi-stage Node 22 Alpine (build + runner não-root + healthcheck)
 ├── docker-compose.yml                # Stack completa: Brain API, Postgres pgvector, Redis, Ollama, Python Worker, Go Gateway
-├── firebase-blueprint.json           # Schema das coleções Firestore
-├── firestore.rules                   # Regras de segurança RBAC e isolamento por ownerId
-├── security_spec.md                  # Especificação de segurança do Hub
+├── electron/                         # Shell desktop oficial (main.mjs, preload.cjs)
+├── firebase/                         # firebase-blueprint.json (schema Firestore), firestore.rules (RBAC/ownerId), firebase-applet-config.json
+├── src-tauri/                        # Shell Tauri 2 (alvo do 4.0, em migração)
+├── src-rust/                         # API Axum (Rust) em migração gradual
+├── docs/referencia/                  # Documentação: ARCHITECTURE.md, security_spec.md, ADRs e auditorias
 ├── .env.example                      # Modelo de variáveis de ambiente (sem segredos)
 │
 ├── server/                           # Motores e módulos do Backend Node.js/TypeScript
-│   ├── providerEngine.ts             # Criptografia AES-256-GCM, Cookie HttpOnly, anti-SSRF, ping & chat externo + ping Gemini
-│   ├── providerEngine.test.ts        # Testes unitários do cofre, cookie, anti-SSRF e Web Crypto
-│   ├── hybridAiEngine.ts             # Roteamento híbrido (Gemini, Ollama local, Hugging Face, provedores externos)
-│   ├── brainServer.ts                # Bootstrap do modo do Cérebro (local_sqlite vs docker_postgres)
-│   ├── artifactEngine.ts             # Geração de relatórios estruturados e mesa-redonda multi-agente
-│   ├── mediaEngine.ts                # Geração e gestão de mídia criativa
-│   ├── spreadsheetServer.ts          # Geração e leitura de planilhas Excel (exceljs)
-│   ├── appBuilderServer.ts           # Geração/preview de projetos web/Android
-│   ├── androidAppServer.ts           # Pareamento QR Code e ponte mobile Android
-│   ├── githubImporterServer.ts       # Inspeção de repositórios GitHub e importação de skills
-│   ├── integrationsEngine.ts         # Conectores externos (GitHub, Figma, etc.)
+│   ├── loadEnv.ts                    # Carregamento de variáveis de ambiente
+│   ├── providers/                    # providerEngine.ts (AES-256-GCM, Cookie HttpOnly, anti-SSRF, ping), hybridAiEngine.ts, modelRouting.ts, providerCapabilities.ts
+│   ├── routes/                       # Routers Express por domínio (~24 routers, 489 declarações de rota)
+│   ├── studios/                      # artifactEngine.ts, appBuilderServer.ts, androidAppServer.ts, githubImporterServer.ts, spreadsheetServer.ts
+│   ├── media/                        # mediaEngine.ts, musicResolver.ts, musicPreview.ts
+│   ├── integrations/                 # integrationsEngine.ts, domainConnectors.ts
+│   ├── infra/                        # Adaptadores Postgres, Redis, S3/GCS, sandbox, MCP e canais
+│   ├── security/, state/, system/, voice/, agents/, control-plane/, maestro/, notebooks/, mobile/, python_sidecar/, services/
 │   └── brain/                        # Núcleo do Cérebro SQLite WAL + OpenClaw/Hermes/GrokBot
-│       ├── models.ts                 # DDL completo (22 tabelas + índices) e tipos do Cérebro
-│       ├── sqliteBrainStore.ts       # Fachada concreta do Cérebro (374 linhas): identidade, saúde e delegação
+│       ├── models.ts                 # DDL completo (47 tabelas + 2 FTS5 + 38 índices + 3 triggers) e tipos do Cérebro
+│       ├── sqliteBrainStore.ts       # Fachada concreta do Cérebro (414 linhas): identidade, saúde e delegação
 │       ├── brainStoreFacade.ts       # Delegações públicas por domínio para os repositórios SQLite
 │       ├── sqliteBrainSchema.ts      # DDL, migrations versionadas, recuperação de corrupção e seeds
 │       ├── repos/                    # Repositórios por domínio (auth, chat, vault, packs, agentes, perfis, transferência, MCP, manutenção)
@@ -76,20 +77,20 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
     ├── context/AssistantIdentityContext.tsx
     ├── hooks/{useChatStream,useWakeWordListener}.ts
     ├── data/agentsCatalog.ts
+    ├── styles/                       # Tokens de tema e módulos CSS (fonts.css, tokens.css, design-system.css, ...)
     ├── shared/
-    │   ├── layout/{PageHeader,PageShell,StateFeedback}.tsx
-    │   ├── navigation/{PrimaryRail,DynamicIsland,AgentDock}.tsx
+    │   ├── layout/{AppTopBar,PageHeader,PageShell,StateFeedback}.tsx
+    │   ├── navigation/{PrimaryRail,DynamicIsland,AgentDock,LaunchpadOverlay}.tsx
     │   ├── common/{Modal,ConfirmDialog,CommandPalette,Toast,CodeViewer,DiffViewer,ApprovalPromptHost,UserProfileModal,SetupWizardModal,MascotAvatar}.tsx
-    │   └── pwa/{PWAInstallButton,usePWAInstall}.ts
+    │   └── state/appBus.ts           # Barramento tipado de eventos
     ├── services/
-    │   ├── api/                      # 23 módulos tipados de chamada REST (/api/v1/*)
-    │   ├── providerHealthMetrics.ts  # Classificação pura de latência, barras de sinal 0-4 e resumo agregado
-    │   ├── providerPingValidation.ts # Máquina de estados pré-salvamento com fingerprint FNV-1a
-    │   ├── secureVaultCrypto.ts      # Web Crypto API (AES-GCM 256-bit) + scrubber de chaves legadas em localStorage
-    │   ├── sessionTransport.ts       # Wrapper apiFetch com credentials: 'include'
-    │   ├── accountScope.ts           # Isolamento de chaves de UI por conta
-    │   └── *Engine.ts (+ *.test.ts)  # Motores puros (secondBrain, multiOrchestrator, sentinelSecurity, hardwareAdvisor, etc.)
-    └── features/                     # 20+ módulos de telas
+    │   ├── api/                      # 28 módulos tipados de chamada REST (/api/v1/*)
+    │   ├── providers/                # providerHealthMetrics.ts, providerPingValidation.ts, hardwareAdvisor.ts
+    │   ├── security/                 # secureVaultCrypto.ts, sentinelSecurity.ts, localSecurity.ts, firebase.ts, accountScope.ts
+    │   ├── chat/                     # sessionTransport.ts, sessionHelpers.ts, chatModels.ts, chatHistoryPersistence.ts
+    │   ├── desktop/                  # desktopBridge.ts, electronAdapter.ts, tauriAdapter.ts
+    │   └── assistant/, brain/, agents/, store/, studios/, system/, voice/, mobile/  # Motores puros por domínio (+ *.test.ts)
+    └── features/                     # 32 módulos de telas
         ├── auth/                     # AuthGate (login, cadastro, Google)
         ├── overview/                 # Painel inicial + gráficos Recharts
         ├── chat/                     # ChatMaster, streaming, Markdown, ArtifactCanvas, histórico
@@ -111,8 +112,8 @@ O projeto adota uma **arquitetura dual-mode** (roda localmente **sem Docker** co
 
 ## 3. Arquitetura de Banco de Dados
 
-### A. SQLite Local (`node:sqlite` em modo WAL — `.calmon-brain/brain.db`)
-Definido em `server/brain/models.ts` com **22 tabelas**:
+### A. SQLite Local (`node:sqlite` em modo WAL — `.calmon-brain/brain.db`, default do código; o runtime em disco deste checkout ainda usa o legado `.jarvis-brain/brain.db`)
+Definido em `server/brain/models.ts` com **47 tabelas + 2 FTS5 (49 objetos), 38 índices e 3 triggers** (contagem: `Select-String -Path server/brain/models.ts -Pattern 'CREATE TABLE'` → 47; `'CREATE VIRTUAL TABLE'` → 2; `'CREATE INDEX'` → 38; `'CREATE TRIGGER'` → 3):
 
 1. **Identidade & Perfis**: `brain_identity`, `brain_profiles`, `paired_devices`
 2. **Conversas & Especialistas**: `chat_sessions`, `chat_messages`, `agents`, `skills`, `agent_skills`
@@ -125,7 +126,7 @@ Definido em `server/brain/models.ts` com **22 tabelas**:
    - `audit_logs`
    - `provider_vault_keys` — credenciais criptografadas em **AES-256-GCM** (`encrypted_api_key`), `masked_key`, `base_url`, `default_model`, `is_default`, e telemetria real de saúde (`last_tested_at`, `last_test_status`, `last_test_message`, `last_latency_ms`, `last_status_code`).
 
-### B. Firebase Firestore (`firebase-blueprint.json` + `firestore.rules`)
+### B. Firebase Firestore (`firebase/firebase-blueprint.json` + `firebase/firestore.rules`)
 - `/users/{userId}` (`UserIdentity`): nome do assistente, saudação, modo (`simple`/`engineering`), tema.
 - `/users/{userId}/private/{docId}` (`UserPrivateProfile`): dados privados (PII) e diretrizes de resposta (restrito ao dono/admin).
 - `/households/{householdId}` + `members/{memberId}` + `shared_memories/{memoryId}`: colaboração familiar entre assistentes.
