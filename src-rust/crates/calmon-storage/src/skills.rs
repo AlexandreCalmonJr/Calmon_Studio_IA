@@ -1,0 +1,1137 @@
+//! Repositório do domínio piloto `skills` (Fase 5, portas G1/G2).
+//!
+//! As queries espelham exatamente o caminho Node:
+//! - `server/brain/repos/brainTransferRepo.ts` (`syncWorkspaceSnapshot`,
+//!   `exportcalmonPack`, importação de pacotes);
+//! - `server/routes/skillsRouter.ts` (toggle, assign-agents, create);
+//! - `server/brain/repos/maintenanceRepo.ts` (`app_state_snapshots`).
+//!
+//! O pool vem do chamador. Em runtime ele é sempre o [`crate::ReadOnlyDb`]
+//! (somente leitura); as operações de escrita só fazem sentido com o pool
+//! gravável de `test_support`, compilado apenas em teste/binário de
+//! equivalência.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::{Row, Sqlite, SqlitePool};
+
+use crate::StorageError;
+
+/// `brainTransferRepo.ts:281-284` (`exportcalmonPack`).
+pub const LIST_SKILLS_SQL: &str = "SELECT id, name, description, domain, instructions \
+     FROM skills ORDER BY updated_at DESC LIMIT 500";
+
+/// Colunas persistidas de uma skill (ordem do schema em `models.ts`).
+pub const GET_SKILL_SQL: &str = "SELECT id, name, origin, domain, description, instructions, \
+     is_approved, updated_at, slug, version, when_to_use, keywords_json, body_markdown, \
+     content_hash, blueprint_version FROM skills WHERE id = ?";
+
+/// `brainTransferRepo.ts:124-136`.
+pub const UPSERT_SKILL_SQL: &str = "INSERT INTO skills \
+     (id, name, origin, domain, description, instructions, is_approved, updated_at) \
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
+     ON CONFLICT(id) DO UPDATE SET \
+       name = excluded.name, origin = excluded.origin, domain = excluded.domain, \
+       description = excluded.description, instructions = excluded.instructions, \
+       is_approved = excluded.is_approved, updated_at = excluded.updated_at";
+
+/// `brainTransferRepo.ts:138-140`.
+pub const INSERT_LINK_SQL: &str =
+    "INSERT OR IGNORE INTO agent_skills (agent_role, skill_id, linked_at) VALUES (?, ?, ?)";
+
+/// `brainTransferRepo.ts:284`.
+pub const LIST_LINKS_SQL: &str = "SELECT agent_role, skill_id FROM agent_skills LIMIT ?";
+
+/// `brainTransferRepo.ts:107-122`.
+pub const UPSERT_AGENT_SQL: &str = "INSERT INTO agents \
+     (role, name, handle, description, system_prompt, preferred_model, autonomy_level, \
+      is_custom, installed_skills_json, version, updated_at) \
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+     ON CONFLICT(role) DO UPDATE SET \
+       name = excluded.name, handle = excluded.handle, description = excluded.description, \
+       system_prompt = excluded.system_prompt, preferred_model = excluded.preferred_model, \
+       autonomy_level = excluded.autonomy_level, is_custom = excluded.is_custom, \
+       installed_skills_json = excluded.installed_skills_json, version = excluded.version, \
+       updated_at = excluded.updated_at";
+
+/// `maintenanceRepo.ts:31-38` (namespace fixo do piloto).
+pub const SAVE_SNAPSHOT_SQL: &str = "INSERT INTO app_state_snapshots \
+     (namespace, payload_json, updated_at) VALUES ('skills_list', ?, ?) \
+     ON CONFLICT(namespace) DO UPDATE SET \
+       payload_json = excluded.payload_json, updated_at = excluded.updated_at";
+
+/// `maintenanceRepo.ts:41-48`.
+pub const LOAD_SNAPSHOT_SQL: &str =
+    "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'skills_list'";
+
+/// Item de `listSkills` (mesmos 5 campos e mesma ordem do Node).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillSummary {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub domain: String,
+    pub instructions: String,
+}
+
+/// Linha completa de `skills` como o Node a lê do SQLite.
+///
+/// `is_approved` é exposto como booleano (o domínio Node usa boolean); o
+/// dump canônico da equivalência confere o INTEGER 0/1 armazenado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Skill {
+    pub id: String,
+    pub name: String,
+    pub origin: String,
+    pub domain: String,
+    pub description: String,
+    pub instructions: String,
+    pub is_approved: bool,
+    pub updated_at: String,
+    pub slug: Option<String>,
+    pub version: String,
+    pub when_to_use: String,
+    pub keywords_json: String,
+    pub body_markdown: String,
+    pub content_hash: Option<String>,
+    pub blueprint_version: i64,
+}
+
+/// Par (agent_role, skill_id) de `agent_skills`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillLink {
+    pub agent_role: String,
+    pub skill_id: String,
+}
+
+/// Entrada de `upsertSkill` (os 8 campos que o Node grava).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillUpsert {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_origin")]
+    pub origin: String,
+    #[serde(default = "default_domain")]
+    pub domain: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default = "default_approved")]
+    pub is_approved: bool,
+    pub updated_at: String,
+}
+
+fn default_origin() -> String {
+    "system".to_owned()
+}
+fn default_domain() -> String {
+    "geral".to_owned()
+}
+fn default_approved() -> bool {
+    true
+}
+
+/// Objeto de skill como o Node mantém em `serverState.skillsList`.
+///
+/// Campos opcionais preservam o JSON da rota (snapshot `skills_list`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkillState {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_tools: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_permissions: Option<Vec<String>>,
+    #[serde(default)]
+    pub assigned_agents: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_hash: Option<String>,
+    #[serde(default = "default_approved")]
+    pub is_approved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_revoked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+impl SkillState {
+    /// Mesmas regras de `brainTransferRepo.ts:190-201`.
+    pub fn to_upsert(&self, now: &str) -> SkillUpsert {
+        SkillUpsert {
+            id: self.id.clone(),
+            name: if self.name.is_empty() {
+                self.id.clone()
+            } else {
+                self.name.clone()
+            },
+            origin: self.origin.clone().unwrap_or_else(default_origin),
+            domain: self.domain.clone().unwrap_or_else(default_domain),
+            description: self.description.clone().unwrap_or_default(),
+            instructions: self.instructions.clone().unwrap_or_default(),
+            is_approved: self.is_approved,
+            updated_at: self.updated_at.clone().unwrap_or_else(|| now.to_owned()),
+        }
+    }
+}
+
+/// Objeto de agente como o Node mantém em `serverState.agentsList`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentState {
+    pub role: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub handle: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub system_prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autonomy_level: Option<String>,
+    #[serde(default)]
+    pub is_custom: bool,
+    #[serde(default)]
+    pub installed_skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+/// Estado em memória equivalente a `serverState.skillsList/agentsList`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkillsStateInput {
+    #[serde(default)]
+    pub skills: Vec<SkillState>,
+    #[serde(default)]
+    pub agents: Vec<AgentState>,
+}
+
+/// Entrada de `createSkill` (`skillsRouter.ts:78-99`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateSkillInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(default)]
+    pub assigned_agents: Vec<String>,
+    /// A rota usa `crypto.randomBytes(6)`; o harness injeta um valor estável.
+    #[serde(default)]
+    pub content_hash: String,
+    pub now: String,
+}
+
+/// Snapshot aceito por `syncSkillsTx` (`syncWorkspaceSnapshot`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkillsSyncSnapshot {
+    #[serde(default)]
+    pub agents: Vec<AgentState>,
+    #[serde(default)]
+    pub skills: Vec<SkillState>,
+}
+
+/// Contadores de linhas tocadas por uma sincronização.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncOutcome {
+    pub agents: u64,
+    pub skills: u64,
+    pub links: u64,
+}
+
+/// Repositório do domínio `skills` sobre um pool SQLx.
+#[derive(Debug, Clone)]
+pub struct SkillsRepository {
+    pool: SqlitePool,
+}
+
+impl SkillsRepository {
+    pub fn new(pool: SqlitePool) -> Self {
+        Self { pool }
+    }
+
+    /// Pool subjacente (o chamador decide se é read-only ou de teste).
+    pub fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    // ---------------------------------------------------------------- leitura
+
+    /// `SELECT id, name, description, domain, instructions ... ORDER BY updated_at DESC LIMIT 500`.
+    pub async fn list_skills(&self) -> Result<Vec<SkillSummary>, StorageError> {
+        let rows = sqlx::query(LIST_SKILLS_SQL).fetch_all(&self.pool).await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(SkillSummary {
+                    id: row.try_get("id")?,
+                    name: row.try_get("name")?,
+                    description: row.try_get("description")?,
+                    domain: row.try_get("domain")?,
+                    instructions: row.try_get("instructions")?,
+                })
+            })
+            .collect()
+    }
+
+    /// Linha completa ou `None` (mesmo `get()` do Node, que devolve `undefined`).
+    pub async fn get_skill(&self, id: &str) -> Result<Option<Skill>, StorageError> {
+        let row = sqlx::query(GET_SKILL_SQL)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(map_skill).transpose()
+    }
+
+    /// `SELECT agent_role, skill_id FROM agent_skills LIMIT ?` (sem ORDER BY, como o Node).
+    pub async fn list_skill_links(&self, limit: i64) -> Result<Vec<SkillLink>, StorageError> {
+        let rows = sqlx::query(LIST_LINKS_SQL)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(SkillLink {
+                    agent_role: row.try_get("agent_role")?,
+                    skill_id: row.try_get("skill_id")?,
+                })
+            })
+            .collect()
+    }
+
+    /// `loadStateNamespace('skills_list')`: JSON parseado ou `None`.
+    pub async fn load_skills_snapshot(&self) -> Result<Option<Value>, StorageError> {
+        let row = sqlx::query(LOAD_SNAPSHOT_SQL)
+            .fetch_optional(&self.pool)
+            .await?;
+        match row {
+            None => Ok(None),
+            Some(row) => {
+                let raw: String = row.try_get("payload_json")?;
+                if raw.is_empty() {
+                    return Ok(None);
+                }
+                Ok(Some(serde_json::from_str(&raw)?))
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- escrita
+
+    /// Upsert de skill (`ON CONFLICT(id) DO UPDATE`), sem apagar nada.
+    pub async fn upsert_skill(&self, skill: &SkillUpsert) -> Result<(), StorageError> {
+        exec_upsert_skill(&self.pool, skill).await
+    }
+
+    /// `INSERT OR IGNORE`: devolve `true` se inseriu, `false` se já existia.
+    pub async fn link_skill_to_agent(
+        &self,
+        agent_role: &str,
+        skill_id: &str,
+        linked_at: &str,
+    ) -> Result<bool, StorageError> {
+        exec_insert_link(&self.pool, agent_role, skill_id, linked_at).await
+    }
+
+    /// `saveStateNamespace('skills_list', payload)`.
+    pub async fn save_skills_snapshot(
+        &self,
+        payload: &Value,
+        now: &str,
+    ) -> Result<(), StorageError> {
+        let raw = serde_json::to_string(payload)?;
+        sqlx::query(SAVE_SNAPSHOT_SQL)
+            .bind(raw)
+            .bind(now)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Transação de `syncWorkspaceSnapshot`: upsert de agentes e skills +
+    /// `INSERT OR IGNORE` de vínculos para papéis existentes no snapshot.
+    /// Nunca apaga (quirk atual do Node: upsert-only).
+    pub async fn sync_skills_tx(
+        &self,
+        snapshot: &SkillsSyncSnapshot,
+        now: &str,
+    ) -> Result<SyncOutcome, StorageError> {
+        self.sync_snapshot(snapshot, now, true).await
+    }
+
+    /// Variante sem o filtro de papéis válidos: existe só para provar o
+    /// rollback transacional diante de violação de FK (teste/equivalência).
+    #[cfg(any(test, feature = "test-writable"))]
+    pub async fn sync_skills_tx_unvalidated(
+        &self,
+        snapshot: &SkillsSyncSnapshot,
+        now: &str,
+    ) -> Result<SyncOutcome, StorageError> {
+        self.sync_snapshot(snapshot, now, false).await
+    }
+
+    async fn sync_snapshot(
+        &self,
+        snapshot: &SkillsSyncSnapshot,
+        now: &str,
+        validate_roles: bool,
+    ) -> Result<SyncOutcome, StorageError> {
+        let valid_roles: std::collections::HashSet<&str> = snapshot
+            .agents
+            .iter()
+            .filter(|agent| !agent.role.is_empty())
+            .map(|agent| agent.role.as_str())
+            .collect();
+
+        let mut tx = self.pool.begin().await?;
+        let result: Result<SyncOutcome, StorageError> = async {
+            let mut outcome = SyncOutcome::default();
+            for agent in &snapshot.agents {
+                if agent.role.is_empty() {
+                    continue;
+                }
+                exec_upsert_agent(&mut *tx, agent, now).await?;
+                outcome.agents += 1;
+            }
+            for skill in &snapshot.skills {
+                if skill.id.is_empty() {
+                    continue;
+                }
+                exec_upsert_skill(&mut *tx, &skill.to_upsert(now)).await?;
+                outcome.skills += 1;
+                for role in &skill.assigned_agents {
+                    if !validate_roles || valid_roles.contains(role.as_str()) {
+                        if exec_insert_link(&mut *tx, role, &skill.id, now).await? {
+                            outcome.links += 1;
+                        }
+                    }
+                }
+            }
+            Ok(outcome)
+        }
+        .await;
+
+        match result {
+            Ok(outcome) => {
+                tx.commit().await?;
+                Ok(outcome)
+            }
+            Err(err) => {
+                let _ = tx.rollback().await;
+                Err(err)
+            }
+        }
+    }
+
+    /// `POST /skills/create`: monta o objeto da rota, insere no início da lista,
+    /// salva o snapshot `skills_list` e sincroniza a lista inteira.
+    pub async fn create_skill(
+        &self,
+        state: &mut SkillsStateInput,
+        input: &CreateSkillInput,
+    ) -> Result<SkillState, StorageError> {
+        let id = match &input.id {
+            Some(id) if !id.is_empty() => id.clone(),
+            _ => self.generate_skill_id().await?,
+        };
+        let created = SkillState {
+            id,
+            name: input
+                .name
+                .clone()
+                .unwrap_or_else(|| "Nova Habilidade".to_owned()),
+            version: Some("1.0.0".to_owned()),
+            origin: Some("user".to_owned()),
+            license: Some("Custom".to_owned()),
+            description: Some(input.description.clone().unwrap_or_default()),
+            domain: Some(input.domain.clone().unwrap_or_else(|| "general".to_owned())),
+            allowed_tools: Some(vec!["read_file".to_owned()]),
+            required_permissions: Some(vec!["skills:read".to_owned()]),
+            assigned_agents: input.assigned_agents.clone(),
+            content_hash: Some(input.content_hash.clone()),
+            is_approved: true,
+            is_revoked: Some(false),
+            instructions: Some(input.instructions.clone().unwrap_or_default()),
+            created_at: Some(input.now.clone()),
+            updated_at: Some(input.now.clone()),
+        };
+
+        state.skills.insert(0, created.clone());
+        self.persist_skills_state(state, &input.now).await?;
+        Ok(created)
+    }
+
+    /// `POST /skills/:id/toggle`: alterna `is_approved`, atualiza `updated_at`
+    /// e persiste a lista (upsert-only). `None` = 404, sem escrita.
+    pub async fn toggle_approval(
+        &self,
+        state: &mut SkillsStateInput,
+        id: &str,
+        now: &str,
+    ) -> Result<Option<SkillState>, StorageError> {
+        let Some(target) = state.skills.iter_mut().find(|skill| skill.id == id) else {
+            return Ok(None);
+        };
+        target.is_approved = !target.is_approved;
+        target.updated_at = Some(now.to_owned());
+        let toggled = target.clone();
+        self.persist_skills_state(state, now).await?;
+        Ok(Some(toggled))
+    }
+
+    /// `POST /skills/:id/assign-agents`: deduplica papéis, atualiza a skill,
+    /// recalcula `installed_skills` de todos os agentes e persiste numa
+    /// transação `skills` + `agents` + `agent_skills`.
+    pub async fn assign_agents(
+        &self,
+        state: &mut SkillsStateInput,
+        id: &str,
+        roles: &[String],
+        now: &str,
+    ) -> Result<Option<SkillState>, StorageError> {
+        let Some(target) = state.skills.iter_mut().find(|skill| skill.id == id) else {
+            return Ok(None);
+        };
+        let mut next_roles: Vec<String> = Vec::new();
+        for role in roles {
+            if !next_roles.contains(role) {
+                next_roles.push(role.clone());
+            }
+        }
+        target.assigned_agents = next_roles;
+        target.updated_at = Some(now.to_owned());
+        let assigned = target.clone();
+
+        for agent in &mut state.agents {
+            agent.installed_skills = state
+                .skills
+                .iter()
+                .filter(|skill| {
+                    skill.is_approved
+                        && skill.assigned_agents.iter().any(|role| role == &agent.role)
+                })
+                .map(|skill| skill.name.clone())
+                .collect();
+        }
+
+        self.persist_skills_state(state, now).await?;
+        Ok(Some(assigned))
+    }
+
+    /// `persistSkills()` do Node: salva o snapshot e roda `syncWorkspaceSnapshot`.
+    async fn persist_skills_state(
+        &self,
+        state: &SkillsStateInput,
+        now: &str,
+    ) -> Result<(), StorageError> {
+        let payload = serde_json::to_value(&state.skills)?;
+        self.save_skills_snapshot(&payload, now).await?;
+        let snapshot = SkillsSyncSnapshot {
+            agents: state.agents.clone(),
+            skills: state.skills.clone(),
+        };
+        self.sync_skills_tx(&snapshot, now).await?;
+        Ok(())
+    }
+
+    /// Gera id à prova de colisão (o Node ainda usa `skill_${Date.now()}`).
+    pub async fn generate_skill_id(&self) -> Result<String, StorageError> {
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or(0);
+        let row = sqlx::query("SELECT lower(hex(randomblob(4))) AS suffix")
+            .fetch_one(&self.pool)
+            .await?;
+        let suffix: String = row.try_get("suffix")?;
+        Ok(format!("skill_{millis}_{suffix}"))
+    }
+}
+
+fn map_skill(row: sqlx::sqlite::SqliteRow) -> Result<Skill, StorageError> {
+    Ok(Skill {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        origin: row.try_get("origin")?,
+        domain: row.try_get("domain")?,
+        description: row.try_get("description")?,
+        instructions: row.try_get("instructions")?,
+        is_approved: row.try_get::<i64, _>("is_approved")? != 0,
+        updated_at: row.try_get("updated_at")?,
+        slug: row.try_get("slug")?,
+        version: row.try_get("version")?,
+        when_to_use: row.try_get("when_to_use")?,
+        keywords_json: row.try_get("keywords_json")?,
+        body_markdown: row.try_get("body_markdown")?,
+        content_hash: row.try_get("content_hash")?,
+        blueprint_version: row.try_get("blueprint_version")?,
+    })
+}
+
+async fn exec_upsert_skill<'e, E>(executor: E, skill: &SkillUpsert) -> Result<(), StorageError>
+where
+    E: sqlx::Executor<'e, Database = Sqlite>,
+{
+    sqlx::query(UPSERT_SKILL_SQL)
+        .bind(&skill.id)
+        .bind(&skill.name)
+        .bind(&skill.origin)
+        .bind(&skill.domain)
+        .bind(&skill.description)
+        .bind(&skill.instructions)
+        .bind(if skill.is_approved { 1_i64 } else { 0_i64 })
+        .bind(&skill.updated_at)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+async fn exec_insert_link<'e, E>(
+    executor: E,
+    agent_role: &str,
+    skill_id: &str,
+    linked_at: &str,
+) -> Result<bool, StorageError>
+where
+    E: sqlx::Executor<'e, Database = Sqlite>,
+{
+    let result = sqlx::query(INSERT_LINK_SQL)
+        .bind(agent_role)
+        .bind(skill_id)
+        .bind(linked_at)
+        .execute(executor)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+async fn exec_upsert_agent<'e, E>(
+    executor: E,
+    agent: &AgentState,
+    now: &str,
+) -> Result<(), StorageError>
+where
+    E: sqlx::Executor<'e, Database = Sqlite>,
+{
+    // Defaults idênticos a `brainTransferRepo.ts:175-187` (valores vazios caem
+    // no default, como o `||` do Node).
+    let name = if agent.name.is_empty() {
+        agent.role.clone()
+    } else {
+        agent.name.clone()
+    };
+    let handle = if agent.handle.is_empty() {
+        format!("@{}", agent.role)
+    } else {
+        agent.handle.clone()
+    };
+    let preferred_model = agent
+        .preferred_model
+        .clone()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "gemini-2.5-flash".to_owned());
+    let autonomy_level = agent
+        .autonomy_level
+        .clone()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "confirm".to_owned());
+    let installed = serde_json::to_string(&agent.installed_skills)?;
+    let version = match agent.version {
+        Some(value) if value != 0 => value,
+        _ => 1,
+    };
+    let updated_at = agent
+        .updated_at
+        .clone()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| now.to_owned());
+
+    sqlx::query(UPSERT_AGENT_SQL)
+        .bind(&agent.role)
+        .bind(name)
+        .bind(handle)
+        .bind(&agent.description)
+        .bind(&agent.system_prompt)
+        .bind(preferred_model)
+        .bind(autonomy_level)
+        .bind(if agent.is_custom { 1_i64 } else { 0_i64 })
+        .bind(installed)
+        .bind(version)
+        .bind(updated_at)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::WritableDb;
+    use crate::{ReadOnlyDb, StorageError};
+    use sqlx::Row;
+    use tempfile::TempDir;
+
+    /// Schema real (subset do domínio) copiado de `server/brain/models.ts`.
+    const TEST_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS agents (
+  role TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  system_prompt TEXT NOT NULL DEFAULT '',
+  preferred_model TEXT NOT NULL DEFAULT 'gemini-4-hydrogen',
+  autonomy_level TEXT NOT NULL DEFAULT 'confirm',
+  is_custom INTEGER NOT NULL DEFAULT 0,
+  installed_skills_json TEXT NOT NULL DEFAULT '[]',
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS skills (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'system',
+  domain TEXT NOT NULL DEFAULT 'geral',
+  description TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  is_approved INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  slug TEXT,
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  when_to_use TEXT NOT NULL DEFAULT '',
+  keywords_json TEXT NOT NULL DEFAULT '[]',
+  body_markdown TEXT NOT NULL DEFAULT '',
+  content_hash TEXT,
+  blueprint_version INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS agent_skills (
+  agent_role TEXT NOT NULL REFERENCES agents(role) ON DELETE CASCADE,
+  skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  linked_at TEXT NOT NULL,
+  PRIMARY KEY (agent_role, skill_id)
+);
+CREATE TABLE IF NOT EXISTS app_state_snapshots (
+  namespace TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+"#;
+
+    async fn test_db() -> (TempDir, WritableDb, SkillsRepository) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brain.db");
+        std::fs::write(&path, []).unwrap();
+        let db = WritableDb::connect_for_test(&path).await.unwrap();
+        for statement in TEST_DDL.split(';') {
+            if statement.trim().is_empty() {
+                continue;
+            }
+            sqlx::query(statement).execute(db.pool()).await.unwrap();
+        }
+        let repo = SkillsRepository::new(db.pool().clone());
+        (dir, db, repo)
+    }
+
+    fn skill(id: &str, name: &str, updated_at: &str) -> SkillUpsert {
+        SkillUpsert {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            origin: "system".to_owned(),
+            domain: "geral".to_owned(),
+            description: String::new(),
+            instructions: String::new(),
+            is_approved: true,
+            updated_at: updated_at.to_owned(),
+        }
+    }
+
+    fn agent(role: &str) -> AgentState {
+        AgentState {
+            role: role.to_owned(),
+            name: role.to_owned(),
+            handle: format!("@{role}"),
+            description: String::new(),
+            system_prompt: String::new(),
+            preferred_model: None,
+            autonomy_level: None,
+            is_custom: false,
+            installed_skills: Vec::new(),
+            version: None,
+            updated_at: None,
+        }
+    }
+
+    fn state_skill(id: &str, name: &str, approved: bool, agents: &[&str]) -> SkillState {
+        SkillState {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            version: Some("1.0.0".to_owned()),
+            origin: Some("system".to_owned()),
+            license: Some("MIT".to_owned()),
+            description: Some(String::new()),
+            domain: Some("geral".to_owned()),
+            allowed_tools: Some(vec!["read_file".to_owned()]),
+            required_permissions: Some(vec!["skills:read".to_owned()]),
+            assigned_agents: agents.iter().map(|role| (*role).to_owned()).collect(),
+            content_hash: Some("sha256:00".to_owned()),
+            is_approved: approved,
+            is_revoked: Some(false),
+            instructions: Some(String::new()),
+            created_at: Some("2026-01-01T00:00:00.000Z".to_owned()),
+            updated_at: Some("2026-01-01T00:00:00.000Z".to_owned()),
+        }
+    }
+
+    #[tokio::test]
+    async fn lista_por_updated_at_desc_e_get_completo() {
+        let (_dir, _db, repo) = test_db().await;
+        repo.upsert_skill(&skill("s1", "um", "2026-01-01T00:00:00.000Z"))
+            .await
+            .unwrap();
+        repo.upsert_skill(&skill("s2", "dois", "2026-01-03T00:00:00.000Z"))
+            .await
+            .unwrap();
+        repo.upsert_skill(&skill("s3", "tres", "2026-01-02T00:00:00.000Z"))
+            .await
+            .unwrap();
+
+        let list = repo.list_skills().await.unwrap();
+        assert_eq!(
+            list.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            vec!["s2", "s3", "s1"]
+        );
+        let full = repo.get_skill("s2").await.unwrap().unwrap();
+        assert_eq!(full.name, "dois");
+        assert!(full.is_approved);
+        assert_eq!(full.version, "1.0.0");
+    }
+
+    #[tokio::test]
+    async fn upsert_repetido_segundo_vence_sem_duplicar() {
+        let (_dir, _db, repo) = test_db().await;
+        repo.upsert_skill(&skill("s1", "primeiro", "2026-01-01T00:00:00.000Z"))
+            .await
+            .unwrap();
+        let mut second = skill("s1", "segundo", "2026-01-02T00:00:00.000Z");
+        second.is_approved = false;
+        repo.upsert_skill(&second).await.unwrap();
+
+        let rows = repo.list_skills().await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "segundo");
+        assert!(!repo.get_skill("s1").await.unwrap().unwrap().is_approved);
+    }
+
+    #[tokio::test]
+    async fn link_idempotente() {
+        let (_dir, _db, repo) = test_db().await;
+        repo.upsert_skill(&skill("s1", "um", "2026-01-01T00:00:00.000Z"))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO agents (role, name, handle, updated_at) VALUES ('a1', 'a1', '@a1', 'x')",
+        )
+        .execute(repo.pool())
+        .await
+        .unwrap();
+
+        assert!(repo
+            .link_skill_to_agent("a1", "s1", "2026-01-01T00:00:00.000Z")
+            .await
+            .unwrap());
+        assert!(!repo
+            .link_skill_to_agent("a1", "s1", "2026-01-02T00:00:00.000Z")
+            .await
+            .unwrap());
+        let links = repo.list_skill_links(2000).await.unwrap();
+        assert_eq!(links.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn quirk_upsert_only_nao_apaga_skill_ausente_do_snapshot() {
+        let (_dir, _db, repo) = test_db().await;
+        let snapshot = SkillsSyncSnapshot {
+            agents: vec![agent("a1")],
+            skills: vec![state_skill("s1", "um", true, &["a1"])],
+        };
+        repo.sync_skills_tx(&snapshot, "2026-01-01T00:00:00.000Z")
+            .await
+            .unwrap();
+        // Snapshot seguinte sem s1: o Node não apaga nada.
+        repo.sync_skills_tx(
+            &SkillsSyncSnapshot {
+                agents: vec![agent("a1")],
+                skills: vec![],
+            },
+            "2026-01-02T00:00:00.000Z",
+        )
+        .await
+        .unwrap();
+        assert!(repo.get_skill("s1").await.unwrap().is_some());
+        assert_eq!(repo.list_skill_links(2000).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn cascata_de_fk_apaga_vinculos() {
+        let (_dir, db, repo) = test_db().await;
+        repo.upsert_skill(&skill("s1", "um", "2026-01-01T00:00:00.000Z"))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO agents (role, name, handle, updated_at) VALUES ('a1', 'a1', '@a1', 'x')",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        repo.link_skill_to_agent("a1", "s1", "x").await.unwrap();
+
+        sqlx::query("DELETE FROM skills WHERE id = 's1'")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let row = sqlx::query("SELECT COUNT(*) AS total FROM agent_skills")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(row.get::<i64, _>("total"), 0);
+    }
+
+    #[tokio::test]
+    async fn booleano_0_1_roundtrip() {
+        let (_dir, db, repo) = test_db().await;
+        let mut s = skill("s1", "um", "2026-01-01T00:00:00.000Z");
+        s.is_approved = false;
+        repo.upsert_skill(&s).await.unwrap();
+        let raw = sqlx::query("SELECT is_approved FROM skills WHERE id = 's1'")
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+            .get::<i64, _>("is_approved");
+        assert_eq!(raw, 0);
+        assert!(!repo.get_skill("s1").await.unwrap().unwrap().is_approved);
+
+        let toggled = repo
+            .toggle_approval(
+                &mut SkillsStateInput {
+                    skills: vec![state_skill("s1", "um", false, &[])],
+                    agents: vec![],
+                },
+                "s1",
+                "2026-01-02T00:00:00.000Z",
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(toggled.is_approved);
+        let raw = sqlx::query("SELECT is_approved FROM skills WHERE id = 's1'")
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+            .get::<i64, _>("is_approved");
+        assert_eq!(raw, 1);
+    }
+
+    #[tokio::test]
+    async fn acentos_emoji_e_texto_longo_roundtrip() {
+        let (_dir, _db, repo) = test_db().await;
+        let long = "instrução longa ção 🚀 ".repeat(6_000);
+        let mut s = skill("s1", "Habilidade Acentuação", "2026-01-01T00:00:00.000Z");
+        s.description = "descrição com acentos, emoji 🚀 e \"aspas\"".to_owned();
+        s.instructions = long.clone();
+        repo.upsert_skill(&s).await.unwrap();
+
+        let full = repo.get_skill("s1").await.unwrap().unwrap();
+        assert_eq!(full.name, "Habilidade Acentuação");
+        assert_eq!(
+            full.description,
+            "descrição com acentos, emoji 🚀 e \"aspas\""
+        );
+        assert_eq!(full.instructions, long);
+        assert!(full.instructions.len() > 100_000);
+    }
+
+    #[tokio::test]
+    async fn empate_de_updated_at_mantem_ordem_estavel() {
+        let (_dir, _db, repo) = test_db().await;
+        for id in ["a", "b", "c"] {
+            repo.upsert_skill(&skill(id, id, "2026-01-01T00:00:00.000Z"))
+                .await
+                .unwrap();
+        }
+        let first: Vec<String> = repo
+            .list_skills()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        let second: Vec<String> = repo
+            .list_skills()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(first, second);
+    }
+
+    #[tokio::test]
+    async fn rollback_transacional_deixa_banco_intacto() {
+        let (_dir, _db, repo) = test_db().await;
+        let snapshot = SkillsSyncSnapshot {
+            agents: vec![agent("a1")],
+            skills: vec![state_skill("s1", "um", true, &["fantasma"])],
+        };
+        let err = repo
+            .sync_skills_tx_unvalidated(&snapshot, "2026-01-01T00:00:00.000Z")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StorageError::Sqlx(_)));
+        assert!(repo.get_skill("s1").await.unwrap().is_none());
+        let row = sqlx::query("SELECT COUNT(*) AS total FROM agents")
+            .fetch_one(repo.pool())
+            .await
+            .unwrap();
+        assert_eq!(row.get::<i64, _>("total"), 0);
+    }
+
+    #[tokio::test]
+    async fn snapshot_skills_list_roundtrip() {
+        let (_dir, _db, repo) = test_db().await;
+        assert!(repo.load_skills_snapshot().await.unwrap().is_none());
+        let payload = serde_json::json!([{ "id": "s1", "name": "çã 🚀", "is_approved": true }]);
+        repo.save_skills_snapshot(&payload, "2026-01-01T00:00:00.000Z")
+            .await
+            .unwrap();
+        assert_eq!(repo.load_skills_snapshot().await.unwrap().unwrap(), payload);
+    }
+
+    #[tokio::test]
+    async fn assign_agents_atualiza_installed_skills_e_vinculos() {
+        let (_dir, db, repo) = test_db().await;
+        let snapshot = SkillsSyncSnapshot {
+            agents: vec![agent("a1"), agent("a2")],
+            skills: vec![
+                state_skill("s1", "Aprovada", true, &[]),
+                state_skill("s2", "Pendente", false, &[]),
+            ],
+        };
+        repo.sync_skills_tx(&snapshot, "2026-01-01T00:00:00.000Z")
+            .await
+            .unwrap();
+
+        let mut state = SkillsStateInput {
+            skills: vec![
+                state_skill("s1", "Aprovada", true, &[]),
+                state_skill("s2", "Pendente", false, &[]),
+            ],
+            agents: vec![agent("a1"), agent("a2")],
+        };
+        let assigned = repo
+            .assign_agents(
+                &mut state,
+                "s1",
+                &["a1".to_owned(), "a1".to_owned(), "a2".to_owned()],
+                "2026-01-02T00:00:00.000Z",
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(assigned.assigned_agents, vec!["a1", "a2"]);
+
+        let installed = sqlx::query("SELECT installed_skills_json FROM agents WHERE role = 'a1'")
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+            .get::<String, _>("installed_skills_json");
+        assert_eq!(installed, "[\"Aprovada\"]");
+    }
+
+    #[tokio::test]
+    async fn ids_gerados_nao_colidem() {
+        let (_dir, _db, repo) = test_db().await;
+        let first = repo.generate_skill_id().await.unwrap();
+        let second = repo.generate_skill_id().await.unwrap();
+        assert!(first.starts_with("skill_"));
+        assert_ne!(first, second);
+    }
+
+    #[tokio::test]
+    async fn create_skill_aplica_defaults_da_rota() {
+        let (_dir, _db, repo) = test_db().await;
+        let created = repo
+            .create_skill(
+                &mut SkillsStateInput::default(),
+                &CreateSkillInput {
+                    id: Some("skill_new".to_owned()),
+                    name: None,
+                    description: None,
+                    domain: None,
+                    instructions: None,
+                    assigned_agents: vec![],
+                    content_hash: "sha256:00".to_owned(),
+                    now: "2026-01-01T00:00:00.000Z".to_owned(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(created.id, "skill_new");
+        assert_eq!(created.name, "Nova Habilidade");
+        assert_eq!(created.domain.as_deref(), Some("general"));
+        assert_eq!(created.origin.as_deref(), Some("user"));
+        let row = repo.get_skill("skill_new").await.unwrap().unwrap();
+        assert_eq!(row.origin, "user");
+        assert!(row.is_approved);
+        assert!(repo.load_skills_snapshot().await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn leitura_concorrente_wal_ve_estado_anterior_ate_commit() {
+        let (_dir, db, repo) = test_db().await;
+        repo.upsert_skill(&skill("s1", "um", "2026-01-01T00:00:00.000Z"))
+            .await
+            .unwrap();
+
+        let reader = ReadOnlyDb::connect(db.path()).await.unwrap();
+        async fn count(reader: &ReadOnlyDb) -> i64 {
+            let rows = reader
+                .fetch_all("SELECT COUNT(*) AS total FROM skills", &[])
+                .await
+                .unwrap();
+            rows[0].get::<i64, _>("total")
+        }
+        assert_eq!(count(&reader).await, 1);
+
+        let mut tx = db.pool().begin().await.unwrap();
+        exec_upsert_skill(&mut *tx, &skill("s2", "dois", "2026-01-02T00:00:00.000Z"))
+            .await
+            .unwrap();
+        // Transação aberta: o leitor WAL continua vendo o estado anterior.
+        assert_eq!(count(&reader).await, 1);
+        tx.commit().await.unwrap();
+        assert_eq!(count(&reader).await, 2);
+    }
+}

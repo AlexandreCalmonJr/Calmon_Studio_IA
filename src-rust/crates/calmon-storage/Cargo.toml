@@ -4,10 +4,21 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Pool GRAVÁVEL para testes/binário de equivalência Node × Rust.
+# Nunca é habilitado pelo calmon-api nem pelo runtime.
+test-writable = []
+
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
 tempfile.workspace = true
+
+[[example]]
+name = "skills-equivalence"
+required-features = ["test-writable"]

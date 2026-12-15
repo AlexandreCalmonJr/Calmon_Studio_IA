@@ -72,6 +72,7 @@
     "contract:axum:system:health": "node scripts/contract/axum-system-health.mjs",
     "contract:axum:system:session": "node scripts/contract/axum-system-sidecar-onboarding.mjs",
     "contract:axum:skills": "node scripts/contract/axum-skills.mjs",
+    "contract:sqlite:skills": "node scripts/contract/sqlite-skills-equivalence.mjs",
     "contract:axum:notebooks": "node scripts/contract/axum-notebooks.mjs",
     "contract:axum:intelligence": "node scripts/contract/axum-intelligence-deferred.mjs"
   },

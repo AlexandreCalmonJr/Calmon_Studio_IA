@@ -8,6 +8,9 @@
 mod error;
 mod path;
 mod query;
+mod skills;
+#[cfg(any(test, feature = "test-writable"))]
+pub mod test_support;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -19,6 +22,10 @@ use sqlx::{Sqlite, SqlitePool};
 pub use error::StorageError;
 pub use path::{database_path_from_env, resolve_db_path};
 pub use query::{validate_read_query, Param};
+pub use skills::{
+    AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
+    SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
+};
 
 /// Pool SQLite aberto em modo somente leitura com validação de `SELECT`.
 #[derive(Debug, Clone)]

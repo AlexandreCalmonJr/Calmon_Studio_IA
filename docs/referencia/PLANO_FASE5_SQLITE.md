@@ -245,3 +245,77 @@ Depois de G10, repetir as Etapas 1–10 para o próximo domínio (ordem sugerida
 | Regressão de performance | Benchmark como porteira em G4/G9 |
 | Corrupção já observada no passado | `quick_check` obrigatório em abertura/backup + quarentena com evidência |
 | Escopo crescer além do piloto | Portas G1–G10 por domínio; um domínio por vez |
+
+---
+
+## Progresso G1/G2 do piloto `skills` (2026-12-15)
+
+**Regra preservada:** o pool de runtime do `calmon-storage` continua READ-ONLY
+(`ReadOnlyDb`). O pool gravável existe só em
+`calmon-storage/src/test_support.rs`, compilado com `cfg(test)` ou com a feature
+`test-writable`; o example `skills-equivalence` declara
+`required-features = ["test-writable"]` e o `calmon-api` nunca habilita a feature.
+Nenhum caminho da API abre escrita.
+
+### Implementação Rust (`calmon-storage/src/skills.rs`)
+
+- Leituras: `listSkills` (`ORDER BY updated_at DESC LIMIT 500`, 5 campos),
+  `getSkill`, `listSkillLinks` (`LIMIT ?`, sem ORDER BY) e
+  `loadSkillsSnapshot` (namespace `skills_list`).
+- Escritas: `upsertSkill` (`ON CONFLICT(id) DO UPDATE`), `linkSkillToAgent`
+  (`INSERT OR IGNORE`), `saveSkillsSnapshot` (`ON CONFLICT(namespace)`),
+  `createSkill`, `toggleApproval` e `assignAgents` (transação
+  `skills` + `agents` + `agent_skills`, com `installed_skills_json`
+  recalculado).
+- `syncSkillsTx`: transação de `syncWorkspaceSnapshot` com upsert de agentes e
+  skills + vínculos só para papéis válidos; variante sem filtro (feature de
+  teste) usada para provar rollback por FK.
+- Semântica preservada: defaults da rota (`origin=user`, `domain=general`,
+  `is_approved=true`), booleanos↔INTEGER 0/1, `updated_at` do alvo, upsert-only
+  (nunca apaga), dedupe de papéis, cascata de FK `skills/agents → agent_skills`.
+
+### Equivalência (`scripts/contract/sqlite-skills-equivalence.mjs`, npm `contract:sqlite:skills`)
+
+Cria o banco com o schema real do Node (`SQLITE_SCHEMA_DDL`) e semeia o estado
+com o store Node; copia o banco; roda a mesma lista de operações no Node
+(store/repos + lógica de `skillsRouter`) e no Rust (example); compara os
+resultados das operações e o dump canônico de `skills`, `agents`,
+`agent_skills` e `app_state_snapshots` (+ `quick_check`/`foreign_key_check`).
+
+Normalização declarada: relógio e ids são injetados nos cenários (nada é
+normalizado); só o cenário de geração real de id normaliza timestamps/ids
+(`<ts>`/`<gen-id>`). `agent_skills.linked_at` e `app_state_snapshots.updated_at`
+gerados pelo `persist` do Node usam o relógio do processo Node e são mascarados
+no dump (conteúdo continua comparado). `payload_json` é comparado como JSON
+(semântica, não ordem de chaves).
+
+### Casos cobertos (13 cenários + WAL)
+
+vazio; seed/ordenação; upsert repetido; link idempotente; quirk de não apagar;
+cascata de FK; booleano 0/1 + toggle/404; acentos/emoji/instruções > 100 KB;
+empate de `updated_at`; rollback transacional por FK; colisão de id no create
+(segundo create sobrescreve o primeiro no banco — quirk reproduzido nos dois
+lados); id gerado (Node legado colide com relógio congelado, Rust
+`skill_<ms>_<8 hex>` não); leitura Node em WAL durante escrita Rust (estados
+observados sempre antes ou depois, `quick_check` ok). O teste unitário
+`leitura_concorrente_wal_ve_estado_anterior_ate_commit` prova de forma
+determinística a leitura durante transação aberta.
+
+### Resultados
+
+- `cargo test` em `src-rust`: verde (26 testes no `calmon-storage`, 14 novos do
+  domínio skills; demais crates verdes).
+- `node scripts/contract/sqlite-skills-equivalence.mjs`: 13 cenários PASS +
+  WAL PASS.
+- `npm.cmd run typecheck`: verde.
+
+### Pendências
+
+- Lease/epoch de propriedade do escritor e handoff (Etapa 5 / G5) — etapa
+  posterior; nenhuma troca de propriedade em runtime foi feita.
+- `POST /skills/create` do Node ainda usa `skill_${Date.now()}`; o Rust usa o
+  padrão anticolisão (`skill_<ms>_<8 hex>`). Unificar quando o domínio migrar.
+- `assignAgents` persiste vínculos sem apagá-los (mesmo quirk do Node); decisão
+  de corrigir exige aprovação e teste nos dois lados.
+- Comparação de performance do domínio piloto (G4) e consolidação das quatro
+  fontes de schema antes de G8 continuam abertas.

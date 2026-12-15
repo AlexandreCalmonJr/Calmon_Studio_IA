@@ -32,4 +32,8 @@ pub enum StorageError {
     /// Erro devolvido pelo SQLx/SQLite.
     #[error("Falha ao consultar o SQLite: {0}")]
     Sqlx(#[from] sqlx::Error),
+
+    /// JSON inválido ao ler/gravar `app_state_snapshots` ou serializar estado.
+    #[error("JSON inválido no domínio skills: {0}")]
+    Json(#[from] serde_json::Error),
 }
