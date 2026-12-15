@@ -94,7 +94,7 @@ import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -1762,6 +1762,58 @@ export async function startServer() {
     app.post('/api/v1/offline-brain/cache', proxyMaestroWrite);
     app.post('/api/v1/offline-brain/queue', proxyMaestroWrite);
     app.post('/api/v1/offline-brain/sync', proxyMaestroWrite);
+  }
+
+  // Fase 4 (Lote K): CALMON_RUST_WRITES contendo `remote-control` delega ao
+  // Axum a única rota do domínio sem estado insubstituível do Node:
+  // `POST /remote/wol` (magic packet UDP; nada é gravado no SQLite). SEM
+  // fallback para o Express: duas vias executando o domínio violariam o
+  // ADR-008. As 12 restantes seguem no Express (PowerShell/entrada/captura de
+  // tela, clipboard, upload, WS ou estado privado do router) e não são
+  // interceptadas. Não há memória do Node a recarregar após 2xx.
+  if (rustWriteDomains.has('remote-control')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    const proxyRemoteControlWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de remote-control indisponível.',
+          error: 'Escritor Rust de remote-control indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    app.post('/api/v1/remote/wol', proxyRemoteControlWrite);
   }
 
   app.use(

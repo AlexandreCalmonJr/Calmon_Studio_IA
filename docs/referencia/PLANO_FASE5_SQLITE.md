@@ -1423,5 +1423,84 @@ reconciliar (somente leitura).
   surrogate isolado); `?since` não-escalar é normalizado.
 - G10 e a migração do POST/da memória de `chatSessions` seguem abertos.
 
+## Progresso do domínio `remote-control` (2026-12-15, Lote K)
+
+**Veredito:** uma escrita migrada sob lease, sem estado no SQLite. Das 13 rotas
+de `server/routes/remoteControlRouter.ts` (todas admin), `POST /remote/wol` foi
+para o Axum com `CALMON_RUST_WRITES=remote-control`; as outras 12 continuam no
+Express.
+
+### Fronteira declarada
+
+As 12 restantes dependem de execução no SO (PowerShell, entrada de mouse/teclado,
+captura de tela), WebSocket (`clipboard_sync`, `mobile_notification`,
+`ring_phone`, `mobile_battery_updated`, `approval_requested`), upload/binário
+(arquivo em `~/Downloads/CalmonReceive`, tela em base64) ou estado
+insubstituível do Node (cache de clipboard em variável privada do router,
+`serverState.approvals`). `GET /remote/status` não migra porque o cache de
+clipboard não é exportado pelo router e o proxy não o obtém sem duplicar o
+estado. Nada disso grava estado do domínio no SQLite de forma que o Rust possa
+assumir como dono nesta fase.
+
+### Operações migradas
+
+| Rota | Operação Rust |
+|---|---|
+| `POST /remote/wol` | `routes/remote_control.rs::wake_on_lan` (`magic_packet` + `std::net::UdpSocket`) sob `DomainWriter::with_lease` |
+
+Nenhum repositório novo em `calmon-storage`: a rota não lê nem grava o banco. O
+lease usa só os arquivos de controle do `WriterCoordinator`
+(`writer.lock`/`writer.json`/`writer-audit.jsonl`); a conexão gravável não é
+aberta porque não há transação. O MAC é sanitizado como no Express
+(`[^a-fA-F0-9]` removidos), o pacote é 6×`0xff` + 16×MAC e o envio é broadcast
+UDP para `255.255.255.255:9`.
+
+### Equivalência
+
+Não aplicável ao que migrou: o WOL não lê nem grava o banco, então não há
+resultado de consulta a comparar em cópias do banco. A prova equivalente é feita
+no contrato de escrita: snapshot de `quick_check` + contagem de linhas por
+tabela antes/depois das chamadas ao Axum (idênticos).
+
+### Contrato
+
+- `scripts/contract/axum-remote-control.mjs` (`npm run contract:axum:remote-control`):
+  401 das 13 rotas idêntico off/on, 403 de papel idêntico off/on, 200 de status
+  (normalizando só `uptime_seconds`), 200/400 de WOL, 400/403 das validações
+  seguras e eventos WS sem estado; Axum 404 nas 13 sem a flag; nenhum aviso de
+  proxy. As rotas com efeito real no host não são exercitadas autenticadas.
+- `scripts/contract/rust-writes-remote-control.mjs`
+  (`npm run contract:rust-writes:remote-control`): flag ligada com WOL
+  atendido pelo Axum via proxy (200/400 iguais ao Axum direto), 403 de papel
+  Axum × Express, 403 de CSRF cookie-only, segundo escritor recusado (503
+  `writer_busy`) e retry 200, Axum morto → 503 `writer_unavailable` sem
+  fallback, banco intacto, flag desligada → Node 200 e Axum 404.
+
+### Resultados
+
+- `cargo test --workspace`: verde (281: 154 da API + 22 de contratos + 105 de
+  storage; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:remote-control` e `contract:rust-writes:remote-control`: PASS.
+- Regressão com a flag desligada: `contract:axum:maestro`,
+  `contract:rust-writes:maestro`, `contract:axum:sync` e `contract:axum:skills`
+  PASS.
+
+### Rollback
+
+Remover `remote-control` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e
+reiniciar Express e Axum: o Express volta a atender `POST /remote/wol` e o Axum
+deixa de registrá-la. Nada precisa de reconciliação (nenhum estado persistido;
+o lease é liberado a cada operação).
+
+### Riscos e pendências
+
+- O lease para uma ação sem estado no banco serializa a posse do domínio; sob
+  concorrência a espera é de até 5 s antes do 503.
+- O WOL depende de broadcast permitido pelo SO/rede; a falha do socket vira 500
+  `{detail, code}` como no Express.
+- As 12 adiadas exigem ponte de execução no SO, dono de WebSocket no Axum e a
+  Fase 5 para clipboard/aprovações. G10 segue aberto.
+
 
 

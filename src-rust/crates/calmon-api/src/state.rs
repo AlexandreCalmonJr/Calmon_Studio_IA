@@ -38,6 +38,10 @@ pub struct AppState {
     pub packs_writer: Option<Arc<DomainWriter>>,
     /// Escritor do domínio `maestro`: mesma regra, com `maestro` na flag.
     pub maestro_writer: Option<Arc<DomainWriter>>,
+    /// Escritor do domínio `remote-control`: mesma regra, com
+    /// `remote-control` na flag (a única escrita migrada é `POST /remote/wol`,
+    /// que não grava no SQLite; o lease é a posse do domínio).
+    pub remote_control_writer: Option<Arc<DomainWriter>>,
     /// Estado em memória de `POST/GET /skills/ponytail` (o Node também não
     /// persiste isso no SQLite).
     pub ponytail: Arc<Mutex<PonytailState>>,
@@ -55,6 +59,7 @@ impl AppState {
             knowledge_writer: None,
             packs_writer: None,
             maestro_writer: None,
+            remote_control_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
         }
     }
@@ -107,6 +112,12 @@ impl AppState {
         self
     }
 
+    /// Anexa o escritor do domínio `remote-control` (habilita `POST /remote/wol`).
+    pub fn with_remote_control_writer(mut self, writer: Arc<DomainWriter>) -> Self {
+        self.remote_control_writer = Some(writer);
+        self
+    }
+
     /// Lê `CALMON_APP_VERSION` com o mesmo fallback do Express (`3.9.0`).
     pub fn from_env() -> Self {
         let app_version = std::env::var("CALMON_APP_VERSION")
@@ -135,8 +146,11 @@ impl AppState {
         if let Some(writer) = DomainWriter::from_env("packs", coordinator.clone()) {
             state = state.with_packs_writer(Arc::new(writer));
         }
-        if let Some(writer) = DomainWriter::from_env("maestro", coordinator) {
+        if let Some(writer) = DomainWriter::from_env("maestro", coordinator.clone()) {
             state = state.with_maestro_writer(Arc::new(writer));
+        }
+        if let Some(writer) = DomainWriter::from_env("remote-control", coordinator) {
+            state = state.with_remote_control_writer(Arc::new(writer));
         }
         state
     }

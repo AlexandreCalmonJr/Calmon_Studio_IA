@@ -4,6 +4,7 @@ pub mod maestro;
 pub mod media;
 pub mod notebooks;
 pub mod packs;
+pub mod remote_control;
 pub mod skills;
 pub mod sync;
 pub mod system;

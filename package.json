@@ -96,7 +96,9 @@
     "contract:sqlite:maestro": "tsx scripts/contract/sqlite-maestro-equivalence.mjs",
     "contract:rust-writes:maestro": "node scripts/contract/rust-writes-maestro.mjs",
     "contract:axum:sync": "node scripts/contract/axum-sync.mjs",
-    "contract:sqlite:sync": "tsx scripts/contract/sqlite-sync-equivalence.mjs"
+    "contract:sqlite:sync": "tsx scripts/contract/sqlite-sync-equivalence.mjs",
+    "contract:axum:remote-control": "node scripts/contract/axum-remote-control.mjs",
+    "contract:rust-writes:remote-control": "node scripts/contract/rust-writes-remote-control.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
