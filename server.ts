@@ -95,7 +95,7 @@ import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -302,6 +302,37 @@ export function buildApiRouter(options?: {
           'agent_memories',
           Array.from(serverState.agentMemories.entries())
         );
+      }
+    } catch {
+      // Best-effort: a primeira escrita Rust responde erro claro se faltar.
+    }
+  }
+
+  // Security: as 3 escritas migradas (isolamento de rede, aplicar política e
+  // matriz de permissões) persistem `security_flags`, `permissions_matrix` e
+  // `sentinel_incidents`; o Axum não tem a memória do Node para semear o
+  // primeiro boot. Só grava o que ainda não existe.
+  if (rustWriteDomains.has('security')) {
+    try {
+      if (localBrainStore.loadStateNamespace('permissions_matrix') == null) {
+        localBrainStore.saveStateNamespace('permissions_matrix', serverState.permissionsMatrix);
+      }
+      if (localBrainStore.loadStateNamespace('sentinel_incidents') == null) {
+        localBrainStore.saveStateNamespace(
+          'sentinel_incidents',
+          serverState.sentinelIncidents.slice(0, 100)
+        );
+      }
+      if (localBrainStore.loadStateNamespace('security_flags') == null) {
+        localBrainStore.saveStateNamespace('security_flags', {
+          networkIsolated: serverState.networkIsolated,
+          killSwitchActive: serverState.killSwitchActive,
+          vaultLocked: serverState.vaultLocked,
+          piiShieldEnabled: serverState.piiShieldEnabled,
+          quarantinedAgents: serverState.quarantinedAgents,
+          onboardingCompleted: serverState.onboardingCompleted,
+          brainAutoDistill: serverState.brainAutoDistill,
+        });
       }
     } catch {
       // Best-effort: a primeira escrita Rust responde erro claro se faltar.
@@ -1327,6 +1358,110 @@ export async function startServer() {
       '/api/v1/assistants/federation',
       proxyKnowledgeRoute('GET', federationStateHeaders)
     );
+
+    // --- Domínio security (Lote P): 5 leituras migradas ---
+    // O Node segue a fonte da verdade do estado de segurança; o red-team e o
+    // status recebem os valores por headers internos e o restante é constante.
+    // Matriz/incidentes acima do teto são OMITIDOS (nunca truncados): o Axum
+    // responde 503 e o Express atende.
+    const MAX_PERMISSIONS_MATRIX_HEADER_BYTES = 12_288;
+    const MAX_QUARANTINED_AGENTS_HEADER_BYTES = 4_096;
+    const MAX_SENTINEL_INCIDENTS_HEADER_BYTES = 12_288;
+
+    const cyberShieldHeaders = (): Record<string, string> => ({
+      'X-Calmon-Network-Isolated': serverState.networkIsolated ? '1' : '0',
+      'X-Calmon-Kill-Switch': serverState.killSwitchActive ? '1' : '0',
+      'X-Calmon-Pending-Approvals': String(
+        serverState.approvals.filter((approval) => approval.status === 'pending').length
+      ),
+    });
+
+    const redTeamHeaders = (): Record<string, string> => ({
+      'X-Calmon-Vault-Locked': serverState.vaultLocked ? '1' : '0',
+      'X-Calmon-Pii-Shield': serverState.piiShieldEnabled ? '1' : '0',
+      'X-Calmon-Ide-Files-Count': String(serverState.ideFiles.length),
+    });
+
+    const permissionsMatrixHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {
+        'X-Calmon-Vault-Locked': serverState.vaultLocked ? '1' : '0',
+      };
+      const matrix = boundedHeaderSafeJsonOrNull(
+        serverState.permissionsMatrix,
+        MAX_PERMISSIONS_MATRIX_HEADER_BYTES
+      );
+      if (matrix) headers['X-Calmon-Permissions-Matrix'] = matrix;
+      return headers;
+    };
+
+    const sentinelHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {
+        'X-Calmon-Vault-Locked': serverState.vaultLocked ? '1' : '0',
+        'X-Calmon-Kill-Switch': serverState.killSwitchActive ? '1' : '0',
+        'X-Calmon-Pii-Shield': serverState.piiShieldEnabled ? '1' : '0',
+      };
+      const quarantined = boundedHeaderSafeJsonOrNull(
+        serverState.quarantinedAgents,
+        MAX_QUARANTINED_AGENTS_HEADER_BYTES
+      );
+      if (quarantined) headers['X-Calmon-Quarantined-Agents'] = quarantined;
+      const incidents = boundedHeaderSafeJsonOrNull(
+        serverState.sentinelIncidents,
+        MAX_SENTINEL_INCIDENTS_HEADER_BYTES
+      );
+      if (incidents) headers['X-Calmon-Sentinel-Incidents'] = incidents;
+      return headers;
+    };
+
+    // GETs sem corpo e o POST puro do red-team: repassa credencial, guard
+    // CSRF/Origin, host original e o estado do Node.
+    const proxySecurityRead =
+      (method: 'GET' | 'POST', stateHeaders: () => Record<string, string>) =>
+      async (req: Request, res: Response, next: NextFunction) => {
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${req.path}`, {
+            method,
+            headers: {
+              ...sessionForwardHeaders(req),
+              ...(req.headers['x-csrf-token']
+                ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+                : {}),
+              ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+              ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+              ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+              ...stateHeaders(),
+            },
+            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+          });
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          const body = await upstream.text();
+          res.status(upstream.status);
+          const contentType = upstream.headers.get('content-type');
+          if (contentType) res.setHeader('Content-Type', contentType);
+          res.send(body);
+        } catch (err) {
+          console.warn(
+            `[axum-proxy] ${method} ${req.path} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          next();
+        }
+      };
+
+    app.get(
+      '/api/v1/security/cyber-shield-status',
+      proxySecurityRead('GET', cyberShieldHeaders)
+    );
+    app.get('/api/v1/security/policy-templates', proxySecurityRead('GET', () => ({})));
+    app.post(
+      '/api/v1/security/red-team/:projectId',
+      proxySecurityRead('POST', redTeamHeaders)
+    );
+    app.get(
+      '/api/v1/security/permissions-matrix',
+      proxySecurityRead('GET', permissionsMatrixHeaders)
+    );
+    app.get('/api/v1/security/sentinel', proxySecurityRead('GET', sentinelHeaders));
 
     app.get('/api/v1/system/update-check', async (_req, res, next) => {
       try {
@@ -2367,6 +2502,138 @@ export async function startServer() {
     app.delete('/api/v1/chat/sessions/:id', proxyChatWrite);
     app.post('/api/v1/chat/sessions/:id/fork', proxyChatWrite);
     app.post('/api/v1/chat/sessions/:id/branch', proxyChatWrite);
+  }
+
+  // Fase 5 (Lote P): CALMON_RUST_WRITES contendo `security` delega as 3
+  // escritas de estado/auditoria do domínio ao Axum, SEM fallback para o
+  // Express. As 4 adiadas (scan-cves, sentinel/scan, playbook e vault/PIN)
+  // não são interceptadas.
+  if (rustWriteDomains.has('security')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+    const MAX_SECURITY_FLAGS_HEADER_BYTES = 4_096;
+    const MAX_PERMISSIONS_MATRIX_HEADER_BYTES = 12_288;
+
+    // JSON em ASCII puro (não-ASCII vira \uXXXX) para ser um header HTTP válido.
+    const asciiJson = (value: unknown): string =>
+      JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) =>
+        `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
+      );
+    const boundedAsciiJsonOrNull = (value: unknown, limit: number): string | null => {
+      const full = asciiJson(value);
+      return Buffer.byteLength(full, 'utf8') <= limit ? full : null;
+    };
+
+    // O Axum grava no SQLite; a memória do Express é recarregada dos três
+    // namespaces de `persistSecurity` para as leituras seguintes refletirem.
+    const refreshSecurityMemory = () => {
+      if (!localStore) return;
+      try {
+        const flags = localStore.loadStateNamespace<Record<string, unknown>>('security_flags');
+        if (flags) {
+          for (const key of [
+            'networkIsolated',
+            'killSwitchActive',
+            'vaultLocked',
+            'piiShieldEnabled',
+            'onboardingCompleted',
+            'brainAutoDistill',
+          ] as const) {
+            if (typeof flags[key] === 'boolean') {
+              (serverState as unknown as Record<string, unknown>)[key] = flags[key];
+            }
+          }
+          if (Array.isArray(flags.quarantinedAgents)) {
+            serverState.quarantinedAgents = flags.quarantinedAgents as string[];
+          }
+        }
+        const matrix = localStore.loadStateNamespace<unknown>('permissions_matrix');
+        if (Array.isArray(matrix)) {
+          serverState.permissionsMatrix = matrix as typeof serverState.permissionsMatrix;
+        }
+        const incidents = localStore.loadStateNamespace<unknown>('sentinel_incidents');
+        if (Array.isArray(incidents)) {
+          serverState.sentinelIncidents = incidents as typeof serverState.sentinelIncidents;
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    // Objeto completo de flags (mesma ordem de `persistSecurity`): o Axum grava
+    // o snapshot com uma única alteração, sem perder os outros campos.
+    const securityFlagsHeaders = (): Record<string, string> => {
+      const raw = asciiJson({
+        networkIsolated: serverState.networkIsolated,
+        killSwitchActive: serverState.killSwitchActive,
+        vaultLocked: serverState.vaultLocked,
+        piiShieldEnabled: serverState.piiShieldEnabled,
+        quarantinedAgents: serverState.quarantinedAgents,
+        onboardingCompleted: serverState.onboardingCompleted,
+        brainAutoDistill: serverState.brainAutoDistill,
+      });
+      return Buffer.byteLength(raw, 'utf8') <= MAX_SECURITY_FLAGS_HEADER_BYTES
+        ? { 'X-Calmon-Security-Flags': raw }
+        : {};
+    };
+
+    const permissionsMatrixWriteHeaders = (): Record<string, string> => {
+      const raw = boundedAsciiJsonOrNull(
+        serverState.permissionsMatrix,
+        MAX_PERMISSIONS_MATRIX_HEADER_BYTES
+      );
+      return raw ? { 'X-Calmon-Permissions-Matrix': raw } : {};
+    };
+
+    const proxySecurityWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(req.path === '/api/v1/security/network-isolation' ||
+            req.path === '/api/v1/security/apply-policy'
+              ? securityFlagsHeaders()
+              : {}),
+            ...(/^\/api\/v1\/security\/permissions-matrix\//.test(req.path)
+              ? permissionsMatrixWriteHeaders()
+              : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) refreshSecurityMemory();
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de security indisponível.',
+          error: 'Escritor Rust de security indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    app.post('/api/v1/security/network-isolation', proxySecurityWrite);
+    app.post('/api/v1/security/apply-policy', proxySecurityWrite);
+    app.put('/api/v1/security/permissions-matrix/:agentRole', proxySecurityWrite);
   }
 
   app.use(

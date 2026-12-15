@@ -52,6 +52,7 @@ pub const KNOWN_WRITE_DOMAINS: &[&str] = &[
     "studio-extensions",
     "agents",
     "chat",
+    "security",
 ];
 
 /// Lista validada de `CALMON_RUST_WRITES`.

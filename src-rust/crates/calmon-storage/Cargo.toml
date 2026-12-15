@@ -87,6 +87,12 @@ required-features = ["test-writable"]
 name = "chat-equivalence"
 required-features = ["test-writable"]
 
+# Equivalência Node × Rust do domínio security (Fase 4/5, Lote P): roda em
+# CÓPIAS do banco com a feature de escrita de teste, nunca no runtime.
+[[example]]
+name = "security-equivalence"
+required-features = ["test-writable"]
+
 # Segundo escritor de teste (porta G9): adquire o lease e o mantém por N ms
 # para provar que outra instância é recusada. Não abre o banco.
 [[example]]

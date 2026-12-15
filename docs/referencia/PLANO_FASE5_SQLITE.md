@@ -1791,3 +1791,75 @@ reconciliação (mesmo schema, mesmas transações, lease liberado por operaçã
   inteiro (o JS manteria o high surrogate isolado).
 - G10 (remoção do caminho Node) e 72 h de monitoramento com a flag ligada seguem abertos.
 
+## Progresso G11 (Lote P: escritas do domínio `security`) (2026-12-15)
+
+### Escopo
+
+Três escritas do `securityRouter` passaram ao Axum com `CALMON_RUST_WRITES=security`:
+`POST /security/network-isolation` (admin), `POST /security/apply-policy`
+(admin/developer) e `PUT /security/permissions-matrix/:agentRole` (admin). Todas
+persistem `app_state_snapshots` (`security_flags`/`permissions_matrix`) e, nas duas
+últimas, `audit_logs` com `BEGIN IMMEDIATE`, sob o protocolo do ADR-008.
+Continuam no Node: `POST /security/scan-cves/:projectId` (disco/cwd do Node),
+`POST /security/sentinel/scan` e `POST /security/sentinel/incidents/:id/playbook`
+(mutam estado em memória e emitem WebSocket) e `POST /security/sentinel/vault`
+(cofre/PIN com lockout em tempo constante).
+
+### Protocolo por operação
+
+`DomainWriter::with_lease` (um `WriterCoordinator` por processo): lease (≤5 s) →
+`WriteGuard::check` (epoch) → `SecurityRepository::writable` → `BEGIN IMMEDIATE`
+→ operação → fecha a conexão → libera o lease. Lease ocupado → 503 `writer_busy`;
+epoch antigo → 409 `stale_epoch`; falha do coordenador → 503
+`writer_lease_error`; SQLite → 500. O proxy do Express não tem fallback duplo:
+com o Axum morto a resposta é 503 `writer_unavailable`. As flags/matriz atuais
+vêm do Node por header interno (`X-Calmon-Security-Flags`,
+`X-Calmon-Permissions-Matrix`) para o snapshot ser reescrito completo.
+
+### Equivalência
+
+`scripts/contract/sqlite-security-equivalence.mjs` (`npm run contract:sqlite:security`):
+2 cenários em cópias do banco comparando as 3 escritas do Node (`persistSecurity`
++ `recordAuditEntry`) com o example Rust `security-equivalence` (feature
+`test-writable`). Normalização declarada: timestamps ISO-8601 → `<ts>`; ids de
+auditoria não entram no dump. Divergência declarada: o corte de `folder_scope`
+em 64 unidades UTF-16 descarta par substituto partido no Rust (o JS manteria o
+high surrogate isolado).
+
+### Contratos
+
+- `scripts/contract/axum-security.mjs` (`npm run contract:axum:security`):
+  12 rotas. 401/404 nos 3 backends, 403 de `requireRole` e 403 de CSRF
+  cookie-only idênticos, 5 leituras 200 comparadas Express off × on × Axum,
+  fronteira de headers (503 ausente, 400 inválido), sequência das 3 escritas
+  (200/200/200/404/400/200/200) idêntica off × on × Axum direto e as 4 adiadas
+  mantendo o contrato no Express com Axum 404.
+- `scripts/contract/rust-writes-security.mjs` (`npm run contract:rust-writes:security`):
+  as 3 escritas via Axum confirmadas por leitura Express, segundo escritor
+  recusado pelo lease (503 `writer_busy`) e retry 200, Axum morto → 503
+  `writer_unavailable` sem fallback, flag desligada → Node 200 e Axum 404,
+  `quick_check` final ok.
+
+### Resultados
+
+- `cargo test --workspace`: verde (356: 201 da API + 22 de contratos + 133 de storage).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:security`, `contract:sqlite:security` e `contract:rust-writes:security`: PASS.
+- Regressão com a flag desligada: `contract:axum:skills` PASS.
+
+### Rollback
+
+Remover `security` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar
+Express e Axum: o Express volta a atender as 3 escritas e o Axum deixa de
+registrá-las. Nenhum dado precisa de reconciliação (mesmo schema, mesmas
+transações, lease liberado por operação).
+
+### Riscos e pendências
+
+- Matriz/incidentes acima do teto do header são omitidos (nunca truncados): a
+  escrita responde 503 e o Express não é chamado (sem fallback); documentado.
+- O PIN do cofre, o lockout e as mutações da Sentinela com WebSocket exigem um
+  contrato de segurança próprio antes de migrar.
+- G10 (remoção do caminho Node) e 72 h de monitoramento com a flag ligada seguem
+  abertos.
+

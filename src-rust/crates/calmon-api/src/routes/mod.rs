@@ -7,6 +7,7 @@ pub mod media;
 pub mod notebooks;
 pub mod packs;
 pub mod remote_control;
+pub mod security;
 pub mod skills;
 pub mod studios;
 pub mod sync;

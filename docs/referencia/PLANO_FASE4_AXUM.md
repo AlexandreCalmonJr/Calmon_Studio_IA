@@ -594,3 +594,30 @@ Passos por domínio:
 - **Rollback:** remover `chat` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 4 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmo schema, mesmas transações, lease liberado por operação). As leituras voltam ao Express com `CALMON_USE_AXUM=0`.
 - **Pendências:** G10 e 72 h de monitoramento; IA/SSE/sandbox/binário, motor de runs e mutações de `tasks` exigem contrato próprio; a busca usa `LOWER()` do SQLite (ASCII) no fallback LIKE e `toLowerCase` no trecho, como o Node, com diferença Unicode documentada.
 
+### 2026-12-15 — Lote P: domínio `security` (12 rotas: 5 leituras, 3 escritas sob flag, 4 adiadas)
+
+- **Rotas** (`server/routes/securityRouter.ts`, montadas em `/api/v1`):
+  | # | Rota | Auth | Estado / SQLite / cofre | Corpo/resposta | Situação |
+  |---|---|---|---|---|---|
+  | 1 | `GET /security/cyber-shield-status` | sessão | `networkIsolated`, `killSwitchActive`, `approvals` pendentes | `{status,network_isolated,kill_switch_active,pending_approvals,active_policies}` | **migrada** |
+  | 2 | `POST /security/network-isolation` | sessão + admin | muta `networkIsolated`; grava `security_flags` | `{isolated}` | **migrada sob flag** |
+  | 3 | `GET /security/policy-templates` | sessão | constante | array de 2 templates | **migrada** |
+  | 4 | `POST /security/scan-cves/:projectId` | sessão | lê `package.json` do `process.cwd()` do Node | relatório | adiada (disco/cwd do Node) |
+  | 5 | `POST /security/red-team/:projectId` | sessão | `vaultLocked`, `piiShieldEnabled`, `ideFiles.length` | relatório | **migrada** |
+  | 6 | `POST /security/apply-policy` | sessão + admin/developer | muta `vaultLocked` (secret-guard); grava flags + auditoria | `{status,project_id,template_id,applied_at}` | **migrada sob flag** |
+  | 7 | `GET /security/permissions-matrix` | sessão | `permissionsMatrix`, `vaultLocked` | `{rules,vault_locked}` | **migrada** |
+  | 8 | `PUT /security/permissions-matrix/:agentRole` | sessão + admin | muta a regra; grava matriz + auditoria | regra | **migrada sob flag** |
+  | 9 | `GET /security/sentinel` | sessão | flags + incidentes + constantes | payload da Sentinela | **migrada** |
+  | 10 | `POST /security/sentinel/scan` | sessão | inspeção pura + pode gravar incidente + WS | `{scan,incident,vault_locked}` | adiada (muta estado do Node + WebSocket) |
+  | 11 | `POST /security/sentinel/incidents/:id/playbook` | sessão | muta incidente/estado + auditoria + WS | `{incident,state}` | adiada (WebSocket + estado do Node) |
+  | 12 | `POST /security/sentinel/vault` | sessão + admin + rate limit | PIN do cofre, lockout, muta estado | payload da Sentinela; 429 | adiada (cofre/PIN: contrato próprio) |
+- **Fronteira declarada:** as 4 adiadas dependem de disco/cwd do processo Node (`package.json`), de mutação do estado em memória com WebSocket (scan/playbook) ou do cofre/PIN com lockout (`sentinel/vault`). O PIN é verificado em tempo constante no Express (`node:crypto`); reimplementá-lo exigiria um contrato de segurança próprio, então o domínio do cofre permanece no Node. O modelo de segurança (papéis, Vault Lock, lockout) não foi alterado.
+- **src-rust:** `routes/security.rs` monta as 5 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha) e as 3 escritas só com `CALMON_RUST_WRITES=security`; `requireRole` é reproduzido com o corpo observável do Express (`{detail, code:"forbidden"}`). O estado vem do Node por headers internos: `X-Calmon-Network-Isolated`, `X-Calmon-Kill-Switch`, `X-Calmon-Pending-Approvals`, `X-Calmon-Vault-Locked`, `X-Calmon-Pii-Shield`, `X-Calmon-Ide-Files-Count`, `X-Calmon-Permissions-Matrix` (12.288 B), `X-Calmon-Quarantined-Agents` (4.096 B) e `X-Calmon-Sentinel-Incidents` (12.288 B). Ausente → 503; inválido/acima do teto → 400; o proxy omite (nunca trunca) e o Express atende. `calmon-storage/src/security.rs` (`SecurityRepository`) porta `persistSecurity` (snapshot completo das flags/matriz) e `recordAuditEntry`/`appendAuditLog` (id `aud_<ms base36>_<16 hex>`, ator vazio → `system`), além da validação de `mode`/`folder_scope` (64 unidades UTF-16)/capabilities.
+- **server.ts:** `security` entra em `CALMON_RUST_WRITES`; no boot com a flag o Node semeia uma vez `permissions_matrix`, `sentinel_incidents` e `security_flags` ausentes. As 5 leituras são proxiadas só com `CALMON_USE_AXUM=1`; as 3 escritas só com a flag, sem fallback, recebendo `X-Calmon-Security-Flags`/`X-Calmon-Permissions-Matrix` do estado atual e recarregando flags, matriz e incidentes após 2xx.
+- **Envelopes:** 401 `{detail, code}`; 403 de papel/CSRF/senha `{detail, code}`; 400/404 de handler `{detail, code}` (`api_error`/`not_found`); lease/SQLite `{detail, error, code}`.
+- **Como rodar:** `npm run contract:axum:security`, `npm run contract:sqlite:security` e `npm run contract:rust-writes:security`.
+- **Resultado:** `cargo test --workspace` verde (356: 201 da API + 22 de contratos + 133 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS (12 rotas no contrato; equivalência 2 cenários/13 operações; escrita 3 rotas confirmadas por leitura Express, lease recusado, Axum morto sem fallback, flag desligada) e, com a flag desligada, `contract:axum:skills` PASS.
+- **Rollback:** remover `security` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 3 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmo schema, mesmas transações, lease liberado por operação). As leituras voltam ao Express com `CALMON_USE_AXUM=0`.
+- **Pendências:** G10 e 72 h de monitoramento; cofre/PIN + lockout, scan/playbook da Sentinela (WS + estado do Node) e scan-cves (disco do Node) exigem contrato próprio; o corte UTF-16 de Rust descarta par substituto partido (o JS manteria o high surrogate isolado).
+
+

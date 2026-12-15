@@ -51,6 +51,9 @@ pub struct AppState {
     pub agents_writer: Option<Arc<DomainWriter>>,
     /// Escritor do domínio `chat`: mesma regra, com `chat` na flag.
     pub chat_writer: Option<Arc<DomainWriter>>,
+    /// Escritor do domínio `security`: mesma regra, com `security` na flag
+    /// (as 3 escritas de estado/auditoria do domínio).
+    pub security_writer: Option<Arc<DomainWriter>>,
     /// Estado em memória de `POST/GET /skills/ponytail` (o Node também não
     /// persiste isso no SQLite).
     pub ponytail: Arc<Mutex<PonytailState>>,
@@ -73,6 +76,7 @@ impl AppState {
             studio_extensions_writer: None,
             agents_writer: None,
             chat_writer: None,
+            security_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
         }
     }
@@ -155,6 +159,12 @@ impl AppState {
         self
     }
 
+    /// Anexa o escritor do domínio `security` (habilita as 3 escritas).
+    pub fn with_security_writer(mut self, writer: Arc<DomainWriter>) -> Self {
+        self.security_writer = Some(writer);
+        self
+    }
+
     /// Lê `CALMON_APP_VERSION` com o mesmo fallback do Express (`3.9.0`).
     pub fn from_env() -> Self {
         let app_version = std::env::var("CALMON_APP_VERSION")
@@ -198,8 +208,11 @@ impl AppState {
         if let Some(writer) = DomainWriter::from_env("agents", coordinator.clone()) {
             state = state.with_agents_writer(Arc::new(writer));
         }
-        if let Some(writer) = DomainWriter::from_env("chat", coordinator) {
+        if let Some(writer) = DomainWriter::from_env("chat", coordinator.clone()) {
             state = state.with_chat_writer(Arc::new(writer));
+        }
+        if let Some(writer) = DomainWriter::from_env("security", coordinator) {
+            state = state.with_security_writer(Arc::new(writer));
         }
         state
     }

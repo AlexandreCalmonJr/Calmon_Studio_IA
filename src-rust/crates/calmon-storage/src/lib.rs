@@ -20,6 +20,7 @@ mod packs;
 mod path;
 mod query;
 mod recovery;
+mod security;
 mod skills;
 mod studio_extensions;
 mod studios;
@@ -90,6 +91,10 @@ pub use maestro::{
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
     SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
+};
+pub use security::{
+    SecurityRepository, PERMISSIONS_MATRIX_NAMESPACE, PERMISSION_ACTIONS, PERMISSION_MODES,
+    SENTINEL_INCIDENTS_NAMESPACE,
 };
 pub use studios::{
     CodingMessageInput, StudiosRepository, APPROVALS_NAMESPACE, MOCK_ENDPOINTS_NAMESPACE,
