@@ -12,6 +12,13 @@ import type { DesktopRuntime } from '../desktop/types';
 export const BACKEND_ENDPOINT_ATTEMPTS = 12;
 /** Intervalo entre tentativas enquanto o sidecar não está pronto. */
 export const BACKEND_ENDPOINT_RETRY_MS = 250;
+/**
+ * Orçamento em produção: o sidecar Node pode levar dezenas de segundos no
+ * primeiro boot (Windows Defender, criação do schema). Melhor esperar do que
+ * cair em URL relativa e falar com o protocolo de assets do shell.
+ */
+export const BACKEND_ENDPOINT_PRODUCTION_ATTEMPTS = 60;
+export const BACKEND_ENDPOINT_PRODUCTION_RETRY_MS = 500;
 
 export interface DiscoverBackendOptions {
   attempts?: number;
@@ -107,6 +114,21 @@ export async function discoverBackendOrigin(
   return '';
 }
 
+/** Origem HTTP servida em loopback (modo dev do Express/Vite). */
+function isLoopbackHttpOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    return (
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Em `tauri dev` a página é servida pelo próprio Express em localhost:3000 e o
  * endpoint descoberto é 127.0.0.1:3000: é o mesmo servidor, então relativo já
@@ -136,14 +158,21 @@ export async function bootstrapBackendEndpoint(
   options: BootstrapBackendOptions = {}
 ): Promise<string> {
   if (host.runtime !== 'tauri') return '';
-  const origin = await discoverBackendOrigin(() => host.getBackendEndpoint(), options);
-  if (!origin) return '';
   const pageOrigin =
     options.pageOrigin !== undefined
       ? options.pageOrigin
       : typeof window !== 'undefined'
         ? window.location.origin
         : null;
+  // Em dev o próprio Express serve a página em loopback: relativo já funciona
+  // e aplicar a origem só criaria cross-origin (CORS/cookies).
+  if (pageOrigin && isLoopbackHttpOrigin(pageOrigin)) return '';
+  const origin = await discoverBackendOrigin(() => host.getBackendEndpoint(), {
+    ...options,
+    attempts: options.attempts ?? BACKEND_ENDPOINT_PRODUCTION_ATTEMPTS,
+    delayMs: options.delayMs ?? BACKEND_ENDPOINT_PRODUCTION_RETRY_MS,
+  });
+  if (!origin) return '';
   if (pageOrigin && isSameLoopbackServer(pageOrigin, origin)) return '';
   return origin;
 }
