@@ -6,6 +6,8 @@
  */
 import { apiFetch } from '../../chat/sessionTransport';
 import { API_BASE } from '../../api/client';
+import { getDesktopBridge, type DesktopHost } from '../../desktop/desktopBridge';
+import type { DesktopBridge } from '../../desktop/types';
 
 export interface AutomationOutboxPayload {
   type: 'openApp' | 'volume' | 'lockWorkstation' | 'mediaKey';
@@ -21,19 +23,15 @@ export interface AutomationOutboxAction {
   createdAt: string;
 }
 
-export interface CalmonDesktopBridge {
-  openAllowedApp?: (target: string) => Promise<unknown>;
-  setSystemVolume?: (direction: string) => Promise<unknown>;
-  sendMediaKey?: (key: string) => Promise<unknown>;
-  lockWorkstation?: () => Promise<unknown>;
-}
-
 const SAFE_TARGET_RE = /^[A-Za-z0-9][A-Za-z0-9._:/?=&-]{0,199}$/;
 
-export function getCalmonDesktopBridge(): CalmonDesktopBridge | null {
-  if (typeof window === 'undefined') return null;
-  const bridge = (window as unknown as { calmonDesktop?: CalmonDesktopBridge }).calmonDesktop;
-  return bridge || null;
+/**
+ * Ponte desktop tipada, ou `null` fora do desktop (fallback web).
+ * `host` é injetável para testes.
+ */
+export function getCalmonDesktopBridge(host?: DesktopHost): DesktopBridge | null {
+  const bridge = getDesktopBridge(host);
+  return bridge.isDesktop ? bridge : null;
 }
 
 export function isDesktopBridgeAvailable(): boolean {
@@ -106,24 +104,20 @@ export async function ackAutomationOutbox(
 }
 
 async function executeWithBridge(
-  bridge: CalmonDesktopBridge,
+  bridge: DesktopBridge,
   payload: AutomationOutboxPayload
 ): Promise<boolean> {
   switch (payload.type) {
     case 'openApp':
-      if (!bridge.openAllowedApp) return false;
       await bridge.openAllowedApp(payload.target || '');
       return true;
     case 'volume':
-      if (!bridge.setSystemVolume) return false;
       await bridge.setSystemVolume(payload.direction || 'mute');
       return true;
     case 'mediaKey':
-      if (!bridge.sendMediaKey) return false;
       await bridge.sendMediaKey(payload.key || 'play_pause');
       return true;
     case 'lockWorkstation':
-      if (!bridge.lockWorkstation) return false;
       await bridge.lockWorkstation();
       return true;
     default:

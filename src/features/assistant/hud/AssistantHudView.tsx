@@ -133,6 +133,8 @@ import {
   drainAutomationOutbox,
   getCalmonDesktopBridge,
 } from '../../../services/assistant/automation/automationOutbox';
+import { getDesktopBridge } from '../../../services/desktop/desktopBridge';
+import type { UacUpdateAction } from '../../../services/desktop/types';
 import { Button } from '../../../components/ui';
 
 /** F6-A: aviso quando o provedor ativo não executa ferramentas do Studio. */
@@ -634,10 +636,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     try {
       const enabled = localStorage.getItem(getAccountStorageKey('calmon_audio_ducking')) !== '0';
       if (!enabled) return;
-      const bridge = (window as unknown as {
-        calmonDesktop?: { setAudioDucking?: (a: boolean) => Promise<unknown> };
-      }).calmonDesktop;
-      void bridge?.setAudioDucking?.(active);
+      const bridge = getDesktopBridge();
+      if (!bridge.isDesktop) return;
+      void bridge.setAudioDucking(active).catch(() => {
+        // fallback silencioso
+      });
     } catch {
       // fallback silencioso
     }
@@ -2616,14 +2619,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                         );
                         const data = (await resp.json()) as { messagePt?: string };
                         setPendingApproval((p) => (p ? { ...p, status: 'approved' } : null));
-                        const bridge = (window as unknown as {
-                          calmonDesktop?: {
-                            lockWorkstation?: () => Promise<unknown>;
-                            runWingetInstall?: (pkg: string) => Promise<unknown>;
-                            runUacUpdate?: (action: string) => Promise<unknown>;
-                          };
-                        }).calmonDesktop;
-                        if (pendingElectronAction && !bridge) {
+                        const bridge = getDesktopBridge();
+                        if (pendingElectronAction && !bridge.isDesktop) {
                           // Sem desktop: a outbox executa quando o app abrir.
                           console.info(
                             JSON.stringify({
@@ -2638,11 +2635,13 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                           return;
                         }
                         if (pendingElectronAction?.type === 'lockWorkstation') {
-                          void bridge?.lockWorkstation?.();
+                          void bridge.lockWorkstation().catch(() => undefined);
                         } else if (pendingElectronAction?.type === 'wingetInstall' && pendingElectronAction.target) {
-                          void bridge?.runWingetInstall?.(pendingElectronAction.target);
+                          void bridge.runWingetInstall(pendingElectronAction.target).catch(() => undefined);
                         } else if (pendingElectronAction?.type === 'uacRepair' && pendingElectronAction.target) {
-                          void bridge?.runUacUpdate?.(pendingElectronAction.target);
+                          void bridge
+                            .runUacUpdate(pendingElectronAction.target as UacUpdateAction)
+                            .catch(() => undefined);
                         }
                         setPendingElectronAction(null);
                         setLiveAssistantCaption(data.messagePt || 'Ação autorizada.');
