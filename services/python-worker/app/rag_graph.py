@@ -3,28 +3,13 @@
 from __future__ import annotations
 
 import re
-import warnings
+import threading
 from typing import Any, TypedDict
 
+from . import embedding_runtime
 from .vector_store import OpenClawVectorStore
 
-try:
-    # langchain_core instala filtros de warning no import; precisamos carregá-lo
-    # antes do nosso filtro para que ele não seja sobrescrito.
-    import langchain_core  # noqa: F401
-
-    # langgraph 0.2.x cria `Reviver()` sem `allowed_objects`, o que emite um
-    # PendingDeprecationWarning com langchain-core >= 0.3.85. Não usamos
-    # checkpoint/serializer; silenciamos só esse aviso de importação.
-    warnings.filterwarnings(
-        "ignore",
-        message=r"The default value of `allowed_objects`.*",
-        category=PendingDeprecationWarning,
-    )
-    from langgraph.graph import END, StateGraph
-    HAS_LANGGRAPH = True
-except ImportError:  # pragma: no cover
-    HAS_LANGGRAPH = False
+HAS_LANGGRAPH = embedding_runtime.module_available("langgraph")
 
 
 class RagWorkflowState(TypedDict, total=False):
@@ -63,11 +48,31 @@ def extract_hermes_facts(transcript: str) -> list[dict[str, Any]]:
 
 
 class OpenClawRagGraph:
-    """Pipeline LangGraph: retrieve -> assemble_context -> extract_facts."""
+    """Pipeline LangGraph: retrieve -> assemble_context -> extract_facts.
+
+    O grafo é compilado na primeira execução (lazy, thread-safe); até lá o
+    import do LangGraph e a compilação não custam memória no startup.
+    """
 
     def __init__(self, store: OpenClawVectorStore) -> None:
         self.store = store
-        self._compiled = self._build_graph() if HAS_LANGGRAPH else None
+        self._compiled: Any = None
+        self._compile_attempted = False
+        self._lock = threading.Lock()
+
+    def _ensure_compiled(self) -> None:
+        if self._compile_attempted:
+            return
+        with self._lock:
+            if self._compile_attempted:
+                return
+            self._compile_attempted = True
+            if not HAS_LANGGRAPH:
+                return
+            try:
+                self._compiled = self._build_graph()
+            except Exception:  # instalação incompatível: cai no fluxo sequencial
+                self._compiled = None
 
     def _node_retrieve(self, state: RagWorkflowState) -> RagWorkflowState:
         hits = self.store.query(
@@ -86,6 +91,22 @@ class OpenClawRagGraph:
         return {**state, "context_markdown": "\n\n".join(blocks)}
 
     def _build_graph(self) -> Any:
+        import warnings
+
+        # langchain_core instala filtros de warning no import; precisamos carregá-lo
+        # antes do nosso filtro para que ele não seja sobrescrito.
+        import langchain_core  # noqa: F401
+
+        # langgraph 0.2.x cria `Reviver()` sem `allowed_objects`, o que emite um
+        # PendingDeprecationWarning com langchain-core >= 0.3.85. Não usamos
+        # checkpoint/serializer; silenciamos só esse aviso de importação.
+        warnings.filterwarnings(
+            "ignore",
+            message=r"The default value of `allowed_objects`.*",
+            category=PendingDeprecationWarning,
+        )
+        from langgraph.graph import END, StateGraph
+
         graph = StateGraph(RagWorkflowState)
         graph.add_node("retrieve", self._node_retrieve)
         graph.add_node("assemble_context", self._node_assemble_context)
@@ -95,6 +116,7 @@ class OpenClawRagGraph:
         return graph.compile()
 
     def run(self, *, workspace_slug: str, query: str, top_k: int = 6) -> RagWorkflowState:
+        self._ensure_compiled()
         initial: RagWorkflowState = {
             "workspace_slug": workspace_slug,
             "query": query,

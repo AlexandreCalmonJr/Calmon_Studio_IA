@@ -39,7 +39,7 @@ _STT_SEMAPHORE = threading.BoundedSemaphore(2)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """PY-10: Warmup leve na inicialização e encerramento gracioso no shutdown."""
+    """PY-10: sem warmup por padrão; modelos só carregam com PYTHON_WORKER_WARMUP=1."""
     settings.ensure_dirs()
     voice_sidecar.warmup()
     try:

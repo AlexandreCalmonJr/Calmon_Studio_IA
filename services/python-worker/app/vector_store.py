@@ -1,38 +1,73 @@
-"""Armazenamento híbrido compatível com OpenClaw: SQLAlchemy (SQLite WAL / Postgres) + ChromaDB + SentenceTransformers."""
+"""Armazenamento híbrido compatível com OpenClaw: SQLAlchemy (SQLite WAL / Postgres) + ChromaDB + SentenceTransformers.
+
+As dependências pesadas (SQLAlchemy/ORM, ChromaDB e o SentenceTransformer) são
+importadas e instanciadas apenas na primeira operação que realmente precisa
+delas; o `/health` usa `diagnostics()` e não abre banco, ChromaDB nem modelo.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import math
 import re
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import embedding_runtime
 from .config import settings
 
-try:
-    from sqlalchemy import Column, DateTime, Float, Integer, String, Text, create_engine, text
-    from sqlalchemy.orm import declarative_base, sessionmaker
-    HAS_SQLALCHEMY = True
-except ImportError:  # pragma: no cover
-    HAS_SQLALCHEMY = False
-
-try:
-    import chromadb
-    from chromadb.config import Settings as ChromaSettings
-    HAS_CHROMADB = True
-except ImportError:  # pragma: no cover
-    HAS_CHROMADB = False
-
-try:
-    from sentence_transformers import SentenceTransformer
-    HAS_SENTENCE_TRANSFORMERS = True
-except ImportError:  # pragma: no cover
-    HAS_SENTENCE_TRANSFORMERS = False
+HAS_SQLALCHEMY = embedding_runtime.module_available("sqlalchemy")
+HAS_CHROMADB = embedding_runtime.module_available("chromadb")
+HAS_SENTENCE_TRANSFORMERS = embedding_runtime.is_available()
 
 ALLOWED_OPENCLAW_FILES = ("SOUL.md", "MEMORY.md", "USER.md")
 TOKEN_RE = re.compile(r"[a-zA-Z0-9À-ÿ_]{2,}", re.UNICODE)
+
+_SQL_IMPORT_LOCK = threading.Lock()
+_SQL_IMPORT_ATTEMPTED = False
+Base: Any = None
+OpenClawDocumentRow: Any = None
+
+
+def _define_orm() -> Any:
+    from sqlalchemy import Column, DateTime, Integer, String, Text
+    from sqlalchemy.orm import declarative_base
+
+    base = declarative_base()
+
+    class OpenClawDocumentRow(base):  # type: ignore[misc, valid-type]
+        __tablename__ = "openclaw_rag_documents"
+
+        id = Column(String(64), primary_key=True)
+        workspace_slug = Column(String(64), index=True, nullable=False, default="default")
+        source_ref = Column(String(255), index=True, nullable=False)
+        heading = Column(String(255), nullable=False, default="Geral")
+        content = Column(Text, nullable=False)
+        content_hash = Column(String(64), nullable=False)
+        token_estimate = Column(Integer, nullable=False, default=0)
+        created_at = Column(DateTime(timezone=True), nullable=False)
+
+    return base, OpenClawDocumentRow
+
+
+def _load_sqlalchemy() -> bool:
+    """Importa SQLAlchemy e define o ORM no máximo uma vez (thread-safe)."""
+    global _SQL_IMPORT_ATTEMPTED, Base, OpenClawDocumentRow
+    if _SQL_IMPORT_ATTEMPTED:
+        return Base is not None
+    with _SQL_IMPORT_LOCK:
+        if _SQL_IMPORT_ATTEMPTED:
+            return Base is not None
+        _SQL_IMPORT_ATTEMPTED = True
+        if not HAS_SQLALCHEMY:
+            return False
+        try:
+            Base, OpenClawDocumentRow = _define_orm()
+        except ImportError:  # pragma: no cover - instalação quebrada
+            Base, OpenClawDocumentRow = None, None
+        return Base is not None
 
 
 def _fallback_embed(text_input: str, dims: int = 128) -> list[float]:
@@ -86,36 +121,48 @@ def _chunk_markdown(content: str, max_chars: int = 1200, overlap: int = 180) -> 
     return chunks
 
 
-if HAS_SQLALCHEMY:
-    Base = declarative_base()
-
-    class OpenClawDocumentRow(Base):
-        __tablename__ = "openclaw_rag_documents"
-
-        id = Column(String(64), primary_key=True)
-        workspace_slug = Column(String(64), index=True, nullable=False, default="default")
-        source_ref = Column(String(255), index=True, nullable=False)
-        heading = Column(String(255), nullable=False, default="Geral")
-        content = Column(Text, nullable=False)
-        content_hash = Column(String(64), nullable=False)
-        token_estimate = Column(Integer, nullable=False, default=0)
-        created_at = Column(DateTime(timezone=True), nullable=False)
-
-
 class OpenClawVectorStore:
     """Camada unificada SQLAlchemy + ChromaDB + SentenceTransformers compatível com OpenClaw."""
 
     def __init__(self) -> None:
-        self._embedder: Any = None
         self._chroma_client: Any = None
         self._engine: Any = None
         self._session_factory: Any = None
-        self._init_sql()
-        self._init_chroma()
+        self._sql_lock = threading.Lock()
+        self._chroma_lock = threading.Lock()
+        self._sql_ready = False
+        self._chroma_ready = False
+
+    # -- inicialização lazy (thread-safe) ---------------------------------
+
+    def _ensure_sql(self) -> None:
+        if self._sql_ready:
+            return
+        with self._sql_lock:
+            if self._sql_ready:
+                return
+            self._init_sql()
+            self._sql_ready = True
+
+    def _ensure_chroma(self) -> None:
+        if self._chroma_ready:
+            return
+        with self._chroma_lock:
+            if self._chroma_ready:
+                return
+            self._init_chroma()
+            self._chroma_ready = True
+
+    def _ensure_storage(self) -> None:
+        self._ensure_sql()
+        self._ensure_chroma()
 
     def _init_sql(self) -> None:
-        if not HAS_SQLALCHEMY:
+        if not _load_sqlalchemy():
             return
+        from sqlalchemy import create_engine, text
+        from sqlalchemy.orm import sessionmaker
+
         db_url = settings.database_url
         if db_url.startswith("sqlite:///"):
             raw_path = db_url.replace("sqlite:///", "", 1)
@@ -132,6 +179,11 @@ class OpenClawVectorStore:
     def _init_chroma(self) -> None:
         if not HAS_CHROMADB:
             return
+        try:
+            import chromadb
+            from chromadb.config import Settings as ChromaSettings
+        except ImportError:  # pragma: no cover - instalação quebrada
+            return
         settings.chroma_persist_dir.mkdir(parents=True, exist_ok=True)
         # O worker promete não acessar rede externa: desliga a telemetria do
         # ChromaDB (que por padrão envia eventos ao PostHog).
@@ -140,19 +192,17 @@ class OpenClawVectorStore:
             settings=ChromaSettings(anonymized_telemetry=False),
         )
 
-    def _get_embedder(self) -> Any:
-        if self._embedder is None and HAS_SENTENCE_TRANSFORMERS:
-            self._embedder = SentenceTransformer(settings.embedding_model)
-        return self._embedder
+    # -- embeddings -------------------------------------------------------
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
-        embedder = self._get_embedder()
+        embedder = embedding_runtime.get_embedder()
         if embedder is not None:
             vectors = embedder.encode(texts, normalize_embeddings=True)
             return [v.tolist() for v in vectors]
         return [_fallback_embed(t) for t in texts]
 
     def _collection_for(self, workspace_slug: str) -> Any:
+        self._ensure_chroma()
         if self._chroma_client is None:
             return None
         safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", workspace_slug).strip("_") or "default"
@@ -177,6 +227,7 @@ class OpenClawVectorStore:
         if not chunks:
             return {"workspace_slug": workspace_slug, "source_ref": source_ref, "chunks_indexed": 0}
 
+        self._ensure_storage()
         texts = [c["text"] for c in chunks]
         embeddings = self.embed_texts(texts)
         now = datetime.now(timezone.utc)
@@ -237,6 +288,7 @@ class OpenClawVectorStore:
         top_k: int = 6,
     ) -> list[dict[str, Any]]:
         limit = max(1, min(20, top_k))
+        self._ensure_storage()
         collection = self._collection_for(workspace_slug)
         if collection is not None and collection.count() > 0:
             q_vec = self.embed_texts([query_text])[0]
@@ -310,6 +362,7 @@ class OpenClawVectorStore:
         }
 
     def diagnostics(self) -> dict[str, Any]:
+        # Não inicializa banco/ChromaDB/modelo: apenas flags de disponibilidade.
         return {
             "sqlalchemy_available": HAS_SQLALCHEMY,
             "chromadb_available": HAS_CHROMADB,

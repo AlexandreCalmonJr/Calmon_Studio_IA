@@ -14,27 +14,26 @@ import io
 import math
 import os
 import subprocess
+import threading
 import wave
 from typing import Any, List
 
-_EMBEDDER = None
+from . import embedding_runtime
+
 _KOKORO = None
+_KOKORO_LOCK = threading.Lock()
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def try_load_embedder():
-    """Carrega sentence-transformers/all-MiniLM-L6-v2 quando disponível."""
-    global _EMBEDDER
-    if _EMBEDDER is not None:
-        return _EMBEDDER
-    try:
-        from sentence_transformers import SentenceTransformer  # type: ignore
-
-        _EMBEDDER = SentenceTransformer(
-            os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
-        )
-        return _EMBEDDER
-    except Exception:
-        return None
+    """Carrega (uma única vez) o sentence-transformers/all-MiniLM-L6-v2 compartilhado."""
+    return embedding_runtime.get_embedder()
 
 
 def deterministic_384_embedding(text: str) -> List[float]:
@@ -72,7 +71,10 @@ def embed_texts(texts: List[str]) -> dict[str, Any]:
 
 
 def warmup() -> dict[str, Any]:
-    """Pré-carrega motores opcionais no startup (non-fatal se ausentes)."""
+    """Pré-carrega motores opcionais apenas com PYTHON_WORKER_WARMUP=1 (opt-in)."""
+    if _env_flag("PYTHON_WORKER_WARMUP", False):
+        try_load_embedder()
+        try_load_kokoro()
     return capabilities()
 
 
@@ -88,13 +90,28 @@ def _wrap_pcm16_in_wav(pcm: bytes, sample_rate: int | None = None, channels: int
     return buf.getvalue()
 
 
+def _kokoro_paths() -> tuple[str, str]:
+    model_path = os.getenv("KOKORO_ONNX_MODEL", "") or os.path.join("models", "kokoro-v1.0.onnx")
+    voices_path = os.getenv("KOKORO_VOICES_BIN", "") or os.path.join("models", "voices-v1.0.bin")
+    return model_path, voices_path
+
+
+def _kokoro_available() -> bool:
+    """Disponibilidade sem carregar o ONNX: arquivos presentes + pacote instalado."""
+    model_path, voices_path = _kokoro_paths()
+    return bool(
+        embedding_runtime.module_available("kokoro_onnx")
+        and os.path.exists(model_path)
+        and os.path.exists(voices_path)
+    )
+
+
 def try_load_kokoro():
     """Carrega kokoro-onnx apenas se os arquivos de modelo existirem."""
     global _KOKORO
     if _KOKORO is not None:
         return _KOKORO
-    model_path = os.getenv("KOKORO_ONNX_MODEL", "") or os.path.join("models", "kokoro-v1.0.onnx")
-    voices_path = os.getenv("KOKORO_VOICES_BIN", "") or os.path.join("models", "voices-v1.0.bin")
+    model_path, voices_path = _kokoro_paths()
     if not (
         model_path
         and voices_path
@@ -102,13 +119,16 @@ def try_load_kokoro():
         and os.path.exists(voices_path)
     ):
         return None
-    try:
-        from kokoro_onnx import Kokoro  # type: ignore
+    with _KOKORO_LOCK:
+        if _KOKORO is not None:
+            return _KOKORO
+        try:
+            from kokoro_onnx import Kokoro  # type: ignore
 
-        _KOKORO = Kokoro(model_path, voices_path)
-        return _KOKORO
-    except Exception:
-        return None
+            _KOKORO = Kokoro(model_path, voices_path)
+            return _KOKORO
+        except Exception:
+            return None
 
 
 def _piper_ready() -> bool:
@@ -123,10 +143,11 @@ def _piper_ready() -> bool:
 
 
 def capabilities() -> dict[str, Any]:
+    """Reporta disponibilidade sem instanciar modelos (checa deps, arquivos e config)."""
     return {
-        "embeddings": "all-MiniLM-L6-v2" if try_load_embedder() is not None else "deterministic-384-fallback",
+        "embeddings": "all-MiniLM-L6-v2" if embedding_runtime.is_available() else "deterministic-384-fallback",
         "tts": {
-            "kokoro_onnx": try_load_kokoro() is not None,
+            "kokoro_onnx": _kokoro_available(),
             "piper": _piper_ready(),
         },
     }

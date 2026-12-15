@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import importlib.util
 import io
 import math
 import os
@@ -75,6 +76,30 @@ def verify_internal_token(x_worker_token: str | None = Header(default=None)) -> 
 
 _EMBEDDER = None
 _KOKORO = None
+
+
+def _module_available(name: str) -> bool:
+    """Checa a dependência sem importá-la (nem carregar pesos)."""
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _embedder_available() -> bool:
+    return _module_available("sentence_transformers")
+
+
+def _kokoro_available() -> bool:
+    model_path = os.environ.get("KOKORO_ONNX_MODEL", "")
+    voices_path = os.environ.get("KOKORO_VOICES_BIN", "")
+    return bool(
+        model_path
+        and voices_path
+        and os.path.exists(model_path)
+        and os.path.exists(voices_path)
+        and _module_available("kokoro_onnx")
+    )
 
 
 def _try_load_embedder():
@@ -147,8 +172,9 @@ class TtsRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    embedder_ready = _try_load_embedder() is not None
-    kokoro_ready = _try_load_kokoro() is not None
+    # Sonda barata: reporta disponibilidade por deps/arquivos, sem carregar modelos.
+    embedder_ready = _embedder_available()
+    kokoro_ready = _kokoro_available()
     piper_bin = os.environ.get("PIPER_BIN_PATH", "")
     piper_ready = bool(piper_bin and os.path.exists(piper_bin))
     return {
