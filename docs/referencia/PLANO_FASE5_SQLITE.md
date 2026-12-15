@@ -1,0 +1,247 @@
+# Fase 5 — SQLite, SQLx e camada de persistência (plano)
+
+**Regra da fase:** um escritor por banco a cada instante (ADR-008). Nenhuma etapa avança sem passar pela porta de aprovação anterior.
+**Estado de partida:** Node (`node:sqlite`) é o único escritor; Rust (`calmon-storage`) lê em modo read-only. Linha de base: `bench-results/sqlite-baseline-2026-12-15.txt` (p95 geral 0,849 ms).
+
+---
+
+## Visão geral das etapas
+
+```
+0. Preparação e inventário
+1. Contratos de repositório            → Porta G1
+2. Testes de equivalência              → Porta G2
+3. SQLx em ambiente temporário         → Porta G3
+4. Comparação Node × Rust              → Porta G4
+5. Concorrência (lease/epoch)          → Porta G5
+6. Recuperação (corrupção/falha)       → Porta G6
+7. Backup e verificação               → Porta G7
+8. Migração controlada (piloto)        → Porta G8
+9. Validação de integridade           → Porta G9
+10. Remoção da implementação antiga    → Porta G10
+```
+
+Cada porta exige evidência anexada (relatório, números, diff) e aprovação explícita antes da etapa seguinte.
+
+---
+
+## Etapa 0 — Preparação e inventário
+
+**Objetivo:** congelar o estado atual como referência.
+
+- Gerar banco de referência a partir do código atual (schema + dados sintéticos do benchmark + dados reais anonimizados, se houver).
+- Registrar `PRAGMA user_version`, versão da `schema_migrations`, lista de tabelas/índices/triggers e `quick_check`.
+- Fotografar as quatro fontes de schema (DDL, `schema_migrations`, `user_version`, ALTERs ad-hoc) em um documento único.
+- Reexecutar `npm run bench:sqlite` 3× e registrar mediana do p95.
+
+**Saída:** `docs/referencia/FASE5_INVENTARIO_SCHEMA.md` (a criar) + 3 execuções do benchmark.
+
+---
+
+## Etapa 1 — Contratos de repositório
+
+**Objetivo:** definir a interface que todo domínio implementa, independente do motor.
+
+Contrato mínimo por domínio:
+
+```
+interface <Dominio>Repository {
+  // leitura
+  getById(id): T | null
+  list(filtro, paginação): T[]
+  // escrita
+  insert(input): T
+  update(id, patch): T
+  delete(id): boolean
+  // transação
+  transact<T>(fn: (tx) => T): T
+  // diagnóstico
+  explain(query): plano
+}
+```
+
+Regras do contrato:
+- Tipos de retorno idênticos entre implementação Node e Rust (mesmos campos, mesma ordem de serialização, mesmos `null`).
+- Erros mapeados por categoria (`not_found`, `conflict`, `validation`, `busy`, `corrupt`, `io`), nunca por mensagem livre.
+- Nenhum contrato expõe handle de banco, SQL cru ou `PRAGMA`.
+- Toda escrita passa por `transact` quando toca mais de uma tabela.
+
+**Porta G1:** contratos revisados e aprovados; nenhum repositório de produção alterado ainda.
+
+---
+
+## Etapa 2 — Testes de equivalência
+
+**Objetivo:** provar que Node e Rust produzem o mesmo estado observável.
+
+- Suite rodando as duas implementações contra bancos cópia idênticos (seed determinístico).
+- Comparação camada por camada: linhas retornadas, ordem, tipos, `updated_at`, `changes()`, estado final de `quick_check`, `user_version` e tamanho lógico.
+- Casos obrigatórios: vazio, 1 registro, volume do benchmark, acentos/pt-BR, strings longas, JSON inválido, FK em cascata, conflito de PK (inclui a colisão de id de `audit_logs`), transação abortada no meio, concorrência leitura×escrita.
+- Normalização apenas de campos voláteis (timestamp gerado, id aleatório) com regra explícita.
+
+**Porta G2:** 100% dos casos verdes; divergências documentadas com decisão (corrigir ou manter quirk).
+
+---
+
+## Etapa 3 — SQLx em ambiente temporário
+
+**Objetivo:** provar a camada SQLx sem tocar o banco real.
+
+- Implementar o repositório Rust do domínio piloto com `sqlx::SqlitePool` (write pool `max_connections=1` por processo escritor; read pool separado).
+- Banco temporário em `%TEMP%` criado a partir do schema de referência.
+- Aplicar os mesmos PRAGMAs de conexão do Node (WAL, `synchronous=NORMAL`, `busy_timeout`, `foreign_keys`, `cache_size`, `mmap_size`).
+- Nenhuma DDL própria: Rust lê o schema como está (a consolidação de migrations é pré-requisito da Etapa 8).
+- Testar `BEGIN IMMEDIATE`, rollback, `busy_timeout`, `SQLITE_BUSY` e `query_only` no pool de leitura.
+
+**Porta G3:** testes Rust verdes em banco temporário; nenhuma conexão de escrita aberta no banco real.
+
+---
+
+## Etapa 4 — Comparação
+
+**Objetivo:** comparar Node × Rust em dados reais (cópia).
+
+- Cópia consistente do banco real (`VACUUM INTO`) por execução.
+- Rodar a suite da Etapa 2 contra a cópia.
+- Comparar performance: mesma carga de leitura/escrita do benchmark + operações do domínio piloto; registrar p50/p95/p99.
+- Critério de aceite: p95 do domínio piloto ≤ linha de base + 10% (ou justificativa aprovada).
+
+**Porta G4:** relatório de comparação aprovado (equivalência 100% + performance dentro do orçamento).
+
+---
+
+## Etapa 5 — Concorrência
+
+**Objetivo:** validar o protocolo de propriedade do ADR-008.
+
+- Implementar lease de escritor (arquivo `<dataDir>/writer.lock`: `epoch`, PID, heartbeat, checksum) e recusa de escrita com epoch antigo.
+- Testes: dois escritores tentando ao mesmo tempo (um deve falhar), handoff limpo, dono morto sem liberar lease (expiração por heartbeat), leitor durante escrita (WAL), checkpoint durante handoff.
+- Teste de estresse: N ciclos de alternância com escrita contínua e verificação de integridade entre ciclos.
+- Medir `SQLITE_BUSY` e tempo de handoff.
+
+**Porta G5:** 0 corrupções em N ciclos (N ≥ 50), 0 escritas duplicadas, handoff ≤ 1 s com banco do benchmark.
+
+---
+
+## Etapa 6 — Recuperação
+
+**Objetivo:** garantir que falhas não destroem dados.
+
+Cenários obrigatórios:
+- Kill -9 do escritor no meio de transação (recuperação WAL).
+- WAL/SHM desalinhado (quarentena como hoje).
+- Arquivo truncado/corrompido (detecção por `quick_check`, quarentena, recriação).
+- Disco cheio durante escrita e durante backup.
+- Lease órfão (dono morto) e epoch regredido.
+
+Critério: nenhuma perda além da transação em andamento; banco sempre abre íntegro ou é quarentenado com evidência.
+
+**Porta G6:** todos os cenários reproduzidos e documentados com o resultado esperado/obtido.
+
+---
+
+## Etapa 7 — Backup e verificação
+
+**Objetivo:** backup confiável antes de qualquer migração.
+
+- Backup online (`VACUUM INTO` ou API de backup do SQLite) com `quick_check` obrigatório no arquivo gerado (hoje o erro é engolido em `sqliteBrainSchema.ts:199-210`).
+- Retenção de N backups + checksum + manifesto (`user_version`, tamanho, timestamp, epoch do escritor).
+- Restauração testada em ambiente temporário (backup → abrir → `quick_check` → comparar contagens).
+- Backup antes e depois de cada alternância de escritor na Etapa 8.
+
+**Porta G7:** restauração completa validada a partir de um backup gerado em produção (cópia).
+
+---
+
+## Etapa 8 — Migração controlada (piloto `skills`)
+
+**Objetivo:** alternar a escrita do domínio piloto para o Rust com rollback pronto.
+
+Pré-requisitos: G1–G7 aprovadas; schema consolidado (uma única cadeia versionada; remover ALTERs silenciosos do caminho crítico).
+
+Sequência:
+1. Feature flag `CALMON_SQLITE_WRITER=node|rust` por domínio (default `node`).
+2. Quiesce do domínio no Node → checkpoint PASSIVE → epoch++ → Rust assume a escrita.
+3. Rodar smoke tests de produção em sombra (Rust escreve, Node lê e valida).
+4. Monitorar 24–72 h: erros, `busy`, latência, integridade.
+5. Rollback: epoch++ devolvendo ao Node; nunca os dois escrevendo.
+
+**Porta G8:** 72 h sem incidente e com integridade OK; ou rollback executado e documentado.
+
+---
+
+## Etapa 9 — Validação de integridade
+
+**Objetivo:** fechar a migração do domínio com prova de estado.
+
+- `PRAGMA integrity_check` completo + `foreign_key_check` no banco final.
+- Comparação de contagens/checksums por tabela contra o backup pré-migração.
+- Reconciliação de qualquer diferença (documentada e aprovada).
+- Reexecutar o benchmark e comparar com a linha de base.
+
+**Porta G9:** integridade OK, zero diferenças não explicadas, benchmark dentro do orçamento.
+
+---
+
+## Etapa 10 — Remoção da implementação antiga
+
+**Objetivo:** apagar o caminho Node do domínio migrado.
+
+- Remover repositório/queries antigas do domínio, testes duplicados e flags.
+- Atualizar documentação e o mapa de domínios (`docs/referencia/FASE4_FATIAMENTO_DOMINIOS.md`).
+- Verificar que nenhum import/rota ainda usa o caminho antigo.
+
+**Porta G10:** build + suite completa verdes; nenhuma referência morta.
+
+Depois de G10, repetir as Etapas 1–10 para o próximo domínio (ordem sugerida em `PLANO_FASE4_AXUM.md`).
+
+---
+
+## Domínio piloto: `skills`
+
+**Por que:** baixo acoplamento, tabelas simples (`skills`, `agent_skills`, `agent_references`), já há rota própria (`server/routes/skillsRouter.ts`) e caminho de escrita claramente delimitado (`syncWorkspaceSnapshot` em `server/brain/repos/brainTransferRepo.ts:60-105,124-140`).
+
+### Operações de repositório a implementar
+
+| Operação | Origem Node hoje | Tabelas |
+|---|---|---|
+| `getSkill(id)` | SELECT em `brainTransferRepo`/snapshot | skills |
+| `listSkills(limit, offset)` | `brainTransferRepo.ts:281-284` (`ORDER BY updated_at DESC LIMIT 500`) | skills |
+| `upsertSkill(skill)` | `brainTransferRepo.ts:124-136` (`ON CONFLICT(id) DO UPDATE`) | skills |
+| `linkSkillToAgent(agentRole, skillId)` | `brainTransferRepo.ts:138-140` (`INSERT OR IGNORE`) | agent_skills |
+| `listSkillLinks(limit)` | `brainTransferRepo.ts:284` (`LIMIT 2000`) | agent_skills |
+| `toggleApproval(id, approved)` | `skillsRouter.ts:33-43` | skills |
+| `assignAgents(id, roles)` | `skillsRouter.ts:45-67` (+ atualiza `agents.installed_skills_json`) | skills, agents |
+| `createSkill(input)` | `skillsRouter.ts:78-99` | skills |
+| `saveSkillsSnapshot(payload)` / `loadSkillsSnapshot()` | `skillsRouter.ts:18-26` via `app_state_snapshots` namespace `skills_list` | app_state_snapshots |
+| `syncSkillsTx(snapshot)` | transação de `brainTransferRepo.ts:169` | skills, agent_skills, agents |
+
+### Casos de equivalência (mínimo)
+
+1. Banco vazio → seed → mesmas linhas, mesmos campos, mesma ordem.
+2. `upsertSkill` duas vezes com o mesmo id → segundo vence; `updated_at` e `is_approved` idênticos ao Node.
+3. `linkSkillToAgent` repetido → idempotente (sem linha duplicada).
+4. Skill removida do snapshot: comportamento atual **não apaga** (upsert-only) → Rust deve reproduzir o quirk ou a mudança precisa ser aprovada e testada nos dois lados.
+5. FK em cascata: `DELETE FROM skills` → `agent_skills` some.
+6. `is_approved` booleano ↔ `INTEGER 0/1`.
+7. `assigned_agents` ↔ `agent_skills` + `agents.installed_skills_json` consistentes após `assignAgents`.
+8. Snapshot `skills_list` round-trip: salvar → carregar → JSON idêntico (incluindo chaves e ordem).
+9. Texto pt-BR com acentos, emojis e instruções longas (> 100 KB).
+10. `ORDER BY updated_at DESC LIMIT 500` com empates de timestamp → mesma ordem (ou tie-break explícito aprovado).
+11. Transação abortada no meio de `syncSkillsTx` → nenhuma linha parcial em skills/agent_skills/agents.
+12. Duas conexões: Rust escrevendo enquanto Node lê → leitor vê estado consistente (WAL).
+13. Colisão de id (mesmo defeito do `audit_logs`) → Rust não pode piorar; correção, se houver, vale para os dois lados.
+14. Banco com schema antigo (colunas ausentes que os ALTERs adicionariam) → Rust falha de forma clara, nunca silenciosa.
+
+---
+
+## Riscos
+
+| Risco | Mitigação |
+|---|---|
+| Dois escritores por bug de lease | Epoch monotônico + `BEGIN IMMEDIATE` + teste de estresse (G5) |
+| Schema divergente entre Node/Rust | Contrato único + consolidação de migrations antes de G8 |
+| Perda de dados na migração | Backup verificado + restauração testada (G7) + rollback por epoch |
+| Regressão de performance | Benchmark como porteira em G4/G9 |
+| Corrupção já observada no passado | `quick_check` obrigatório em abertura/backup + quarentena com evidência |
+| Escopo crescer além do piloto | Portas G1–G10 por domínio; um domínio por vez |
