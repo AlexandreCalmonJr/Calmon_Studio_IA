@@ -13,6 +13,7 @@
 mod error;
 mod knowledge;
 mod notebooks;
+mod packs;
 mod path;
 mod query;
 mod recovery;
@@ -45,6 +46,13 @@ pub use recovery::{
 pub use notebooks::{
     AddSourceInput, CreateDeliverableInput, CreateFolderInput, NotebookDeliverable, NotebookFolder,
     NotebookSource, NotebooksRepository,
+};
+pub use packs::{
+    build_packs_response_payload, catalog_packs, category_label, core_always_visible_tabs,
+    default_preinstalled_pack_ids, generated_pack_id, get_module_pack_by_id,
+    get_unlocked_tabs_for_packs, merge_catalog_with_custom_packs, normalize_pack_slug,
+    official_pack_ids, sanitize_custom_pack_input, summarize_installed_packs, PackError,
+    PacksRepository, AGENTS_LIST_NAMESPACE, PACKS_CATALOG_JSON,
 };
 pub use knowledge::{
     can_user_read_memory, compute_text_embedding, cosine_similarity, distill_conversation_to_memory,

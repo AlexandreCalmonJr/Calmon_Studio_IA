@@ -1169,4 +1169,94 @@ snapshots e o lease é liberado por operação.
   continuam no Express e precisam de contrato próprio.
 - G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
 
+---
+
+## Progresso G9 do domínio `packs` (2026-12-15, Lote H)
+
+**Veredito:** PASS. `CALMON_RUST_WRITES=packs` liga as 3 escritas de CRUD do
+Estúdio de Pacotes no Axum; `GET /admin/packs` é leitura migrada por padrão.
+
+### Fronteira declarada
+
+As 6 rotas adiadas (`GET /packs`, `GET /packs/updates`, `GET /packs/registry`,
+`POST /packs/:packId/install`, `DELETE /packs/:packId` e
+`POST /admin/packs/updates/apply`) compartilham o mesmo motivo: o payload do
+Express chama `hydrateInstalledPackResourcesForUser`, que PROVISIONA agentes,
+skills e trilhas em `serverState`, em `agent_cores`, nos snapshots e em arquivos
+do workspace dos agentes, a partir de `MODULE_PACK_CATALOG` e do
+`packageVersionEngine`. É estado insubstituível do Node; o registry ainda faz
+fetch externo e grava cache. As rotas migradas reproduzem o corpo JSON do
+payload, mas não o provisionamento incidental: a próxima leitura `GET /packs`
+no Express reexecuta a hidratação idempotente.
+
+### Operações migradas (`calmon-storage/src/packs.rs`)
+
+| Rota | Operação Rust |
+|---|---|
+| `GET /admin/packs` | `list_custom_packs` + catálogo estático |
+| `POST /admin/packs` | `save_custom_pack` + `build_packs_response_payload` |
+| `PUT /admin/packs/:packId` | idem (id forçado pelo path) |
+| `DELETE /admin/packs/:packId` | `delete_custom_pack` + filtro de `agents_list` + payload |
+
+`sanitize_custom_pack_input` foi portado de `modulePackEngine.ts` (slug NFD,
+`slice` UTF-16, limites de tabs/agentes/skills/trilhas, validação de id oficial)
+e o catálogo estático foi embutido em `packs_catalog.json`, gerado de
+`modulePackEngine.ts` por `scripts/contract/packs-catalog.ts`; o contrato falha
+se divergir. Toda mutação roda em `BEGIN IMMEDIATE` sob o lease do domínio.
+
+### Equivalência (`scripts/contract/sqlite-packs-equivalence.mjs`, npm `contract:sqlite:packs`)
+
+Banco temporário com o schema real, cópia para o lado Rust, mesmas operações nas
+duas implementações e comparação de resultados + dump de `installed_packs`,
+`custom_packs`, `audit_logs` e `app_state_snapshots` (+ `quick_check`/
+`foreign_key_check`). Normalização declarada: timestamps ISO, ids de auditoria
+`aud_<ms>_<hex>` e ordem de listas que dependem de `updated_at`/`installed_at`
+(empates no mesmo milissegundo). 3 cenários / 16 operações: payload com
+semeadura de defaults, CRUD completo com remoção de instalados e validações (id
+oficial, nome curto). PASS.
+
+### Contrato (`scripts/contract/axum-packs.mjs`, npm `contract:axum:packs`)
+
+Express sem proxy × Express com proxy × Axum, 10 rotas: catálogo em sincronia;
+401 nas 10 (off/on idênticos; Axum 401 nas 4 migradas e 404 nas 6 adiadas); 403
+cookie-only sem CSRF nos 3; sequência admin 201/200/200/409/409/400/200/404/200
+idêntica off/on/Axum direto; as 6 adiadas seguem no Express
+(200/200/200/200/200/400) com Axum 404. Nenhum aviso de fallback. Normalização:
+só timestamps ISO.
+
+### Contrato de escrita (`scripts/contract/rust-writes-packs.mjs`, npm `contract:rust-writes:packs`)
+
+Express + Axum reais: create via Axum confirmado por leitura; segunda instância
+recusada (503 `writer_busy`); Axum morto → 503 `writer_unavailable` sem fallback
+e sem gravação; flag desligada → Node escreve e o Axum responde 405/404 nas
+escritas (leitura 200); `quick_check` final ok. PASS.
+
+### Resultados
+
+- `cargo test --workspace`: verde (244: 129 da API + 21 de contratos + 94 de
+  storage; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:packs`, `contract:sqlite:packs` e
+  `contract:rust-writes:packs`: PASS.
+- Sem a flag: `contract:axum:skills`, `contract:rust-writes:skills` e
+  `contract:axum:knowledge` PASS.
+
+### Rollback
+
+Remover `packs` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express
+e Axum. O Node volta a atender as 3 escritas e o Axum deixa de registrá-las.
+Nada precisa de reconciliação (mesmo schema, mesmas linhas, lease liberado por
+operação).
+
+### Riscos e pendências
+
+- O provisionamento incidental das respostas admin não roda no Axum; a próxima
+  `GET /packs` no Node o reexecuta (idempotente).
+- `GET /admin/packs` não semeia `installed_packs` (leitura não escreve); o
+  payload das escritas semeia dentro do lease, como o Node.
+- O filtro de `agents_list` no DELETE atua sobre o snapshot persistido; memória
+  ainda não persistida não é vista.
+- G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
+
+
 

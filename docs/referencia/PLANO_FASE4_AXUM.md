@@ -343,3 +343,26 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (229: 122 da API + 21 de contratos + 86 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS e, sem a flag, `contract:axum:skills/notebooks/workflows/workspace/intelligence` e `contract:rust-writes:skills` PASS.
 - **Rollback:** remover `knowledge` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 7 rotas e o Axum deixa de registrá-las. Nada precisa de reconciliação (mesmo schema, mesmos snapshots, lease liberado por operação).
 - **Pendências:** G10 e 72 h de monitoramento; upload multipart (5 MB), index-folder (disco + path guard) e as 4 rotas de assistentes (estado em memória + WS) exigem contrato próprio; `GET /brain/memories` vê no máximo as 300 memórias persistidas (a memória do Node pode ter mais) e o replay do evento WS é best-effort no proxy.
+
+### 2026-12-15 — Lote H: domínio `packs` (10 rotas: 1 leitura, 3 escritas sob flag, 6 adiadas)
+
+- **Rotas** (`server/routes/packsRouter.ts`, montadas em `/api/v1`):
+  | # | Rota | Auth | Estado / banco | Situação |
+  |---|---|---|---|---|
+  | 1 | `GET /packs` | `requireAuth` | lê `installed_packs`/`custom_packs` + PROVISIONA agentes/skills/trilhas (memória + SQLite + arquivos) | adiada (estado insubstituível do Node) |
+  | 2 | `GET /packs/updates` | `requireAuth` | idem + `packageVersionEngine` | adiada (provisionamento + version engine) |
+  | 3 | `GET /packs/registry` | `requireAuth` | idem + fetch externo do registry + cache | adiada (rede externa + cache + catálogo) |
+  | 4 | `POST /packs/:packId/install` | `requireAuth` | grava `installed_packs` + provisiona + persiste `agents_list`/`skills_list` | adiada (provisionamento) |
+  | 5 | `DELETE /packs/:packId` | `requireAuth` | grava `installed_packs` + filtra agentes + provisiona | adiada (provisionamento) |
+  | 6 | `POST /admin/packs/updates/apply` | `requireAuth` + papel | `packageVersionEngine` + provisiona + persiste | adiada (provisionamento + version engine) |
+  | 7 | `GET /admin/packs` | `requireAuth` + papel | lê `custom_packs` + catálogo estático | **migrada** |
+  | 8 | `POST /admin/packs` | `requireAuth` + papel | grava `custom_packs` + semeadura de `installed_packs` + auditoria | **migrada sob flag `packs`** |
+  | 9 | `PUT /admin/packs/:packId` | `requireAuth` + papel | idem 8 | **migrada sob flag** |
+  | 10 | `DELETE /admin/packs/:packId` | `requireAuth` + papel | apaga `custom_packs`/`installed_packs` + filtra `agents_list` + auditoria | **migrada sob flag** |
+- **Fronteira declarada:** as 6 adiadas dependem de `hydrateInstalledPackResourcesForUser` (provisiona `serverState`, `agent_cores`, snapshots e arquivos do workspace a partir do catálogo + version engine) ou do fetch externo do registry. As migradas reproduzem o corpo JSON do payload sem o provisionamento incidental; a próxima `GET /packs` no Express reexecuta a hidratação idempotente.
+- **src-rust:** `routes/packs.rs` monta a cadeia sessão → CSRF/Origin → senha → papel (403 `{detail, code:"forbidden"}` literal do `requirePackStudioRole`). `calmon-storage/src/packs.rs` porta `sanitizeCustomPackInput`, `mergeCatalogWithCustomPacks`, `getUnlockedTabsForPacks`, `summarizeInstalledPacks` e o `PacksRepository` (custom/instalados/auditoria/`agents_list`). O catálogo estático vem de `packs_catalog.json`, gerado de `modulePackEngine.ts` e validado pelo contrato.
+- **Escritas sob flag:** lease → epoch → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera; lease ocupado → **503 `writer_busy`**, epoch antigo → **409 `stale_epoch`**, falha do coordenador → **503 `writer_lease_error`**, SQLite → 500. Sem fallback no proxy; `server.ts` recarrega `agents_list` após 2xx.
+- **Como rodar:** `npm run contract:axum:packs`, `npm run contract:sqlite:packs` e `npm run contract:rust-writes:packs`.
+- **Resultado:** `cargo test --workspace` verde (244: 129 da API + 21 de contratos + 94 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS e, sem a flag, `contract:axum:skills`, `contract:rust-writes:skills` e `contract:axum:knowledge` PASS.
+- **Rollback:** remover `packs` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 3 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação.
+- **Pendências:** G10 e 72 h de monitoramento; provimento/versionamento/registry exigem contrato próprio quando o provisionamento sair do Node.

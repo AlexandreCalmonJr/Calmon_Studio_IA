@@ -543,7 +543,7 @@ pub fn normalize_token(value: &str) -> String {
 /// A remoção de marcas combinantes é aproximada por uma tabela de letras
 /// latinas decomponíveis (mesma técnica do domínio notebooks no Axum, o
 /// `unicode-normalization` não faz parte do workspace offline).
-fn fold_diacritics(text: &str) -> String {
+pub(crate) fn fold_diacritics(text: &str) -> String {
     text.chars()
         .filter(|character| !('\u{0300}'..='\u{036f}').contains(character))
         .map(|character| match character {

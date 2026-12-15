@@ -94,7 +94,7 @@ import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -608,6 +608,11 @@ export async function startServer() {
     app.get('/api/v1/system/onboarding', proxyStateRoute('/api/v1/system/onboarding'));
     app.get('/api/v1/skills/ponytail', proxyStateRoute('/api/v1/skills/ponytail', skillsStateHeaders));
     app.get('/api/v1/skills', proxyStateRoute('/api/v1/skills', skillsStateHeaders));
+
+    // --- Domínio packs (Lote H): 1 leitura migrada ---
+    // `GET /admin/packs` só lê `custom_packs` no Axum; o catálogo oficial é
+    // estático no próprio Axum (packs_catalog.json), sem header de estado.
+    app.get('/api/v1/admin/packs', proxyStateRoute('/api/v1/admin/packs', () => ({})));
 
     // --- Domínio notebooks (Lote B): 4 leituras migradas ---
     // Os GETs não têm corpo; a consulta (POST) é somente leitura no Axum, mas
@@ -1544,6 +1549,74 @@ export async function startServer() {
     app.put('/api/v1/brain/memories/:id', proxyKnowledgeWrite);
     app.delete('/api/v1/brain/memories/:id', proxyKnowledgeWrite);
     app.put('/api/v1/brain/settings', proxyKnowledgeWrite);
+  }
+
+  // Fase 5 (Lote H): CALMON_RUST_WRITES contendo `packs` delega as 3 escritas
+  // do Estúdio de Pacotes ao Axum, SEM fallback para o Express. As rotas de
+  // provisionamento/versionamento (`/packs`, `/packs/updates`, `/packs/registry`,
+  // install, uninstall e updates/apply) seguem no Express e não são
+  // interceptadas: elas dependem do estado em memória do Node.
+  if (rustWriteDomains.has('packs')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    // O Axum grava no SQLite; a memória do Express é recarregada do snapshot
+    // (o DELETE de pacote filtra `agents_list`) para as leituras seguintes.
+    const refreshPacksMemory = () => {
+      if (!localStore) return;
+      try {
+        const agents = localStore.loadStateNamespace<unknown>('agents_list');
+        if (Array.isArray(agents)) {
+          serverState.agentsList = agents as typeof serverState.agentsList;
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    const proxyPacksWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) refreshPacksMemory();
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de packs indisponível.',
+          error: 'Escritor Rust de packs indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    // As 3 escritas de CRUD do Estúdio de Pacotes.
+    app.post('/api/v1/admin/packs', proxyPacksWrite);
+    app.put('/api/v1/admin/packs/:packId', proxyPacksWrite);
+    app.delete('/api/v1/admin/packs/:packId', proxyPacksWrite);
   }
 
   app.use(

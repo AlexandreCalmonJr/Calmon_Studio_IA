@@ -45,6 +45,7 @@ pub const KNOWN_WRITE_DOMAINS: &[&str] = &[
     "workflows",
     "workspace",
     "knowledge",
+    "packs",
 ];
 
 /// Lista validada de `CALMON_RUST_WRITES`.

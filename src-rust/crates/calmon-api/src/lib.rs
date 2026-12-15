@@ -23,6 +23,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::workflows::router(state.clone()))
         .merge(routes::workspace::router(state.clone()))
         .merge(routes::knowledge::router(state.clone()))
+        .merge(routes::packs::router(state.clone()))
         .fallback(error::not_found)
         .with_state(state)
 }

@@ -88,7 +88,10 @@
     "contract:axum:intelligence": "node scripts/contract/axum-intelligence-deferred.mjs",
     "contract:axum:knowledge": "node scripts/contract/axum-knowledge.mjs",
     "contract:sqlite:knowledge": "tsx scripts/contract/sqlite-knowledge-equivalence.mjs",
-    "contract:rust-writes:knowledge": "node scripts/contract/rust-writes-knowledge.mjs"
+    "contract:rust-writes:knowledge": "node scripts/contract/rust-writes-knowledge.mjs",
+    "contract:axum:packs": "node scripts/contract/axum-packs.mjs",
+    "contract:sqlite:packs": "tsx scripts/contract/sqlite-packs-equivalence.mjs",
+    "contract:rust-writes:packs": "node scripts/contract/rust-writes-packs.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
