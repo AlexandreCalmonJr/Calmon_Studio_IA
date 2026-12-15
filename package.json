@@ -75,6 +75,7 @@
     "contract:axum:skills": "node scripts/contract/axum-skills.mjs",
     "contract:sqlite:skills": "node scripts/contract/sqlite-skills-equivalence.mjs",
     "contract:axum:notebooks": "node scripts/contract/axum-notebooks.mjs",
+    "contract:axum:media": "node scripts/contract/axum-media.mjs",
     "contract:axum:intelligence": "node scripts/contract/axum-intelligence-deferred.mjs"
   },
   "dependencies": {

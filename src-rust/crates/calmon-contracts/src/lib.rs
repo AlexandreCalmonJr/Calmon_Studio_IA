@@ -230,6 +230,31 @@ pub struct NotebookQueryResponse {
     pub citations: Vec<FolderCitationHit>,
 }
 
+/// Resposta de `GET /api/v1/spreadsheets` (server/routes/mediaRouter.ts).
+///
+/// `presets` é a constante estática `SPREADSHEET_PRESETS` e `items` são os
+/// `spreadsheetStore` do Node, ambos serializados pelo proxy em headers
+/// internos. Os elementos ficam como [`serde_json::Value`] (o DTO da planilha é
+/// grande e aninhado; o Node continua sendo o dono dele até a Fase 5) e o Axum
+/// apenas ordena `items` por `createdAt` decrescente, como o handler Express.
+/// A feature `preserve_order` do serde_json mantém a ordem de chaves recebida,
+/// o que preserva o JSON byte a byte.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpreadsheetsResponse {
+    pub presets: Vec<serde_json::Value>,
+    pub items: Vec<serde_json::Value>,
+}
+
+/// Erro literal `{error, code}` usado por handlers do Express fora do wrapper.
+///
+/// O mediaRouter responde 404 com `{ error }` e o wrapper da API acrescenta o
+/// `code` ao final; a ordem dos campos reproduz o objeto resultante.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorCodeBody {
+    pub error: String,
+    pub code: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -398,5 +423,32 @@ mod tests {
         let response: super::NotebookQueryResponse = serde_json::from_str(raw).unwrap();
         assert_eq!(response.citations[0].citation_index, 1);
         assert_eq!(serde_json::to_string(&response).unwrap(), raw);
+    }
+
+    #[test]
+    fn spreadsheets_response_preserva_ordem_de_chaves_do_node() {
+        // Chaves fora de ordem alfabética provam que `preserve_order` mantém a
+        // ordem recebida do proxy (o Express serializa o objeto como foi criado).
+        let presets_raw = r#"[{"id":"financeiro_mensal","title":"Controle Financeiro Mensal","sheetNames":["Receitas","Despesas"],"category":"financas"}]"#;
+        let items_raw = r#"[{"id":"xls_1","title":"Planilha","createdAt":"2026-01-01T00:00:00.000Z","sheets":[{"name":"Aba","rows":[{"b":2,"a":1}]}]}]"#;
+        let presets: Vec<serde_json::Value> = serde_json::from_str(presets_raw).unwrap();
+        let items: Vec<serde_json::Value> = serde_json::from_str(items_raw).unwrap();
+        let response = super::SpreadsheetsResponse { presets, items };
+        assert_eq!(
+            serde_json::to_string(&response).unwrap(),
+            format!(r#"{{"presets":{presets_raw},"items":{items_raw}}}"#)
+        );
+    }
+
+    #[test]
+    fn error_code_body_serializa_na_ordem_do_wrapper_do_express() {
+        let body = super::ErrorCodeBody {
+            error: "Tarefa de vídeo não encontrada.".to_owned(),
+            code: "not_found".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_string(&body).unwrap(),
+            r#"{"error":"Tarefa de vídeo não encontrada.","code":"not_found"}"#
+        );
     }
 }

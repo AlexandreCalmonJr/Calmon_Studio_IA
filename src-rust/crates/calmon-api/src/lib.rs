@@ -18,6 +18,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::system::router(state.clone()))
         .merge(routes::skills::router(state.clone()))
         .merge(routes::notebooks::router(state.clone()))
+        .merge(routes::media::router(state.clone()))
         .fallback(error::not_found)
         .with_state(state)
 }

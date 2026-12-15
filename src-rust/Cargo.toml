@@ -13,7 +13,9 @@ calmon-storage = { path = "crates/calmon-storage" }
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# preserve_order: o Axum espelha JSONs do Node (spreadsheets, jobs de vídeo)
+# re-serializando `serde_json::Value` na mesma ordem de chaves recebida.
+serde_json = { version = "1", features = ["preserve_order"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
 tempfile = "3"
 thiserror = "2"

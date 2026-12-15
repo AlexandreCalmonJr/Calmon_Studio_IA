@@ -200,3 +200,26 @@ Passos por domínio:
 - **Contrato:** `npm run contract:axum:notebooks` (`scripts/contract/axum-notebooks.mjs`): 2 Express (proxy off/on, SQLite separados) + Axum lendo o do proxy. Migradas: 200 × 3 backends para as 4 rotas (normalizando só ids/timestamps; `rrfScore` comparado exato), 401 × 3, 400 de pergunta vazia × 3, 403 cookie-only sem CSRF × 3, 200 com cookie + double-submit + Origin same-host × 3 e pasta inexistente → lista vazia. Adiadas: 401 off/on, Axum 404/405, e sucesso autenticado off/on de todas as 7 (create/upload/patch/delete/deliverable/delete folder + 404s).
 - **Resultado:** `cargo test` verde (94: 69 da API + 13 de contratos + 12 de storage), `npm run typecheck` verde e `contract:axum:notebooks` `PASS` (11 rotas: 4 migradas, 7 adiadas documentadas).
 - **Pendências:** as 7 escritas seguem no Express até a Fase 5; o corte de `js_slice` em par substituto é descartado (o JS manteria o high surrogate isolado) e a remoção de acentos cobre letras latinas decomponíveis (documentado no módulo).
+
+### 2026-12-15 — Lote C: domínio `media` (2 de 11 rotas migradas)
+
+- **Rotas** (`server/routes/mediaRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
+  | Rota | Situação | Motivo |
+  |---|---|---|
+  | `GET /spreadsheets` | **migrada** | só lê `serverState.spreadsheetStore` + `SPREADSHEET_PRESETS` (estado via headers) |
+  | `GET /media/videos/:jobId` | **migrada** | só lê `serverState.videoJobStore.get(jobId).job` (estado via header) |
+  | `POST /spreadsheets/generate` | adiada | gera spec (IA/credencial externa), renderiza XLSX e escreve em `spreadsheetStore` |
+  | `GET /spreadsheets/:id/download` | adiada | devolve `xlsxBuffer` binário (ou CSV) do estado do Node; não cabe em header |
+  | `DELETE /spreadsheets/:id` | adiada | muta `spreadsheetStore` no Node |
+  | `GET /media/youtube/search` | adiada | rede externa (YouTube/Deezer) + caches; portar duplicaria a regra do Node |
+  | `GET /media/assets` | adiada | `imageGallery` carrega `dataUrl` base64 (não cabe em header) + job store |
+  | `POST /media/images` | adiada | geração por IA + escrita em `imageGallery`/`assetOwners` |
+  | `POST /media/videos` | adiada | inicia job assíncrono e escreve em `videoJobStore` |
+  | `GET /media/videos/:jobId/file` | adiada | devolve o buffer binário do vídeo |
+  | `DELETE /media/assets/:id` | adiada | muta `imageGallery`/`videoJobStore`/`assetOwners` |
+- **src-rust:** `routes/media.rs` monta as 2 leituras com a mesma cadeia do `requireAuth` (sessão → CSRF → senha). `GET /spreadsheets` recebe `X-Calmon-Spreadsheet-Presets` (teto 4.096 B) e `X-Calmon-Spreadsheet-Items` (teto 12.288 B), ordena os itens por `createdAt` decrescente (mesmo comparador do Express) e devolve `{presets, items}`. `GET /media/videos/:jobId` recebe `X-Calmon-Video-Job` (teto 4.096 B): ausente → **404** `{error, code:"not_found"}` literal do Express; presente → **200** `{job}` espelhando o JSON; marcador `X-Calmon-Video-Job-Overflow: 1` → **503** para o proxy cair no Express (nunca truncar).
+- **calmon-contracts:** `SpreadsheetsResponse` (`presets`/`items` como `serde_json::Value` — o Node segue dono do DTO aninhado da planilha) e `ErrorCodeBody` (`{error, code}`), com testes byte a byte. A feature `preserve_order` do `serde_json` foi ativada no workspace para o Axum re-serializar os JSONs do Node na mesma ordem de chaves.
+- **server.ts:** o proxy injeta presets e specs do `spreadsheetStore`, e para o job de vídeo injeta o `entry.job` (ou o marcador de overflow). Estado acima do teto é **omitido**, nunca truncado: o Axum responde 503 e o handler Express atende. Só com `CALMON_USE_AXUM=1`.
+- **Contrato:** `npm run contract:axum:media` (`scripts/contract/axum-media.mjs`): 2 Express (proxy off/on, SQLite separados) + Axum lendo o do proxy. Migradas: `GET /spreadsheets` 200 × 3 (2 planilhas semeadas via `POST /spreadsheets/generate` com `useAi:false`; normalizando só id/createdAt), `GET /media/videos/:jobId` 200 × 3 (job real criado por `POST /media/videos` com chave fictícia; normalizando id/createdAt/status/progressMessage/error/completedAt), 404 de job inexistente × 3, 401 × 3, 400 de header inválido, 503 de overflow e de estado ausente no Axum. Adiadas: 401 off/on idênticos, Axum 404 e 403 cookie-only sem CSRF nas escritas.
+- **Resultado:** `cargo test` verde (145: 83 da API + 15 de contratos + 47 de storage), `npm run typecheck` verde e `contract:axum:media` `PASS` (11 rotas: 2 migradas, 9 adiadas documentadas).
+- **Pendências:** as 9 rotas restantes (arquivos binários, geração por IA e mutações do estado em memória) seguem no Express até a Fase 5; `GET /media/assets` só migra quando a galeria deixar de carregar `dataUrl` no estado.

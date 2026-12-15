@@ -81,6 +81,7 @@ import { attachSummaryStore } from './server/control-plane/memorySummarizer.ts';
 import { startProactivityScheduler } from './server/control-plane/proactivityScheduler.ts';
 import { handleLiveMessage } from './server/control-plane/liveTransport.ts';
 import { startAssistantNotificationScheduler } from './server/routes/assistantIntents/notifier.ts';
+import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts';
 
 export function buildApiRouter(options?: {
   store?: LocalSqliteBrainStore;
@@ -568,6 +569,65 @@ export async function startServer() {
     app.get('/api/v1/notebooks/folders/:id/sources', proxyNotebooksRoute('GET'));
     app.get('/api/v1/notebooks/folders/:id/deliverables', proxyNotebooksRoute('GET'));
     app.post('/api/v1/notebooks/folders/:id/query', proxyNotebooksRoute('POST'));
+
+    // --- Domínio media (Lote C): 2 leituras migradas ---
+    // Tetos do estado em memória do Node. Acima do teto o header é OMITIDO
+    // (nunca truncado): o Axum responde 503 e cai no handler Express.
+    const MAX_SPREADSHEET_PRESETS_HEADER_BYTES = 4_096;
+    const MAX_SPREADSHEET_ITEMS_HEADER_BYTES = 12_288;
+    const MAX_VIDEO_JOB_HEADER_BYTES = 4_096;
+
+    const spreadsheetStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const presets = boundedHeaderSafeJsonOrNull(
+        SPREADSHEET_PRESETS,
+        MAX_SPREADSHEET_PRESETS_HEADER_BYTES
+      );
+      if (presets) headers['X-Calmon-Spreadsheet-Presets'] = presets;
+      const items = boundedHeaderSafeJsonOrNull(
+        Array.from(serverState.spreadsheetStore.values()).map((entry) => entry.spec),
+        MAX_SPREADSHEET_ITEMS_HEADER_BYTES
+      );
+      if (items) headers['X-Calmon-Spreadsheet-Items'] = items;
+      return headers;
+    };
+
+    app.get(
+      '/api/v1/spreadsheets',
+      proxyStateRoute('/api/v1/spreadsheets', spreadsheetStateHeaders)
+    );
+
+    // Job de vídeo: um único objeto por id. Job inexistente → sem header
+    // (Axum 404); job grande demais → marcador de overflow (Axum 503 →
+    // fallback Express), nunca truncado.
+    app.get('/api/v1/media/videos/:jobId', async (req, res, next) => {
+      const jobId = String(req.params.jobId || '');
+      const entry = serverState.videoJobStore.get(jobId);
+      const headers: Record<string, string> = { ...sessionForwardHeaders(req) };
+      if (entry) {
+        const job = boundedHeaderSafeJsonOrNull(entry.job, MAX_VIDEO_JOB_HEADER_BYTES);
+        if (job) headers['X-Calmon-Video-Job'] = job;
+        else headers['X-Calmon-Video-Job-Overflow'] = '1';
+      }
+      try {
+        const upstream = await fetch(
+          `${axumBaseUrl}/api/v1/media/videos/${encodeURIComponent(jobId)}`,
+          { headers, signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS) }
+        );
+        if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+        const body = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(body);
+      } catch (err) {
+        console.warn(
+          '[axum-proxy] GET /api/v1/media/videos/:jobId indisponível no Axum; usando Express:',
+          err instanceof Error ? err.message : err
+        );
+        next();
+      }
+    });
 
     app.get('/api/v1/system/update-check', async (_req, res, next) => {
       try {
