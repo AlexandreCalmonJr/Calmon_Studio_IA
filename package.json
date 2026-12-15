@@ -80,6 +80,8 @@
     "contract:axum:notebooks": "node scripts/contract/axum-notebooks.mjs",
     "contract:axum:media": "node scripts/contract/axum-media.mjs",
     "contract:axum:workflows": "node scripts/contract/axum-workflows.mjs",
+    "contract:sqlite:workflows": "tsx scripts/contract/sqlite-workflows-equivalence.mjs",
+    "contract:rust-writes:workflows": "node scripts/contract/rust-writes-workflows.mjs",
     "contract:axum:intelligence": "node scripts/contract/axum-intelligence-deferred.mjs"
   },
   "dependencies": {

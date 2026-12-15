@@ -18,6 +18,7 @@ mod recovery;
 mod skills;
 #[cfg(any(test, feature = "test-writable"))]
 pub mod test_support;
+mod workflows;
 mod write_support;
 mod writer_lease;
 
@@ -46,6 +47,12 @@ pub use notebooks::{
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
     SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
+};
+pub use workflows::{
+    detect_deliverable_kind, js_len, js_slice, js_string, js_truthy, normalize_js_numbers,
+    normalize_token, parse_workflow_prompt_to_graph, validate_cron_schedule, WorkflowError,
+    WorkflowsRepository, MAX_PERSISTED_RUNS, SAVED_WORKFLOWS_NAMESPACE,
+    WORKFLOW_RUNS_NAMESPACE,
 };
 pub use writer_lease::{
     HandoffReport, LeaseError, LeaseMetadata, LeaseOwnerInfo, WriteGuard, WriterCoordinator,

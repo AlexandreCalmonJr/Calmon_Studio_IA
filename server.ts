@@ -90,9 +90,9 @@ import { startAssistantNotificationScheduler } from './server/routes/assistantIn
 import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts';
 
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
-// (ex.: "skills,notebooks"). Entradas desconhecidas são ignoradas com log e a
-// flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks']);
+// (ex.: "skills,notebooks,workflows"). Entradas desconhecidas são ignoradas
+// com log e a flag vazia (default) mantém o Node como único escritor.
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -220,6 +220,21 @@ export function buildApiRouter(options?: {
   if (rustWriteDomains.has('notebooks')) {
     try {
       ensureNotebookSchema(localBrainStore.getDatabaseHandle());
+    } catch {
+      // Best-effort: a primeira escrita Rust responde erro claro se faltar.
+    }
+  }
+  // Mesma ideia para workflows: o snapshot em `app_state_snapshots` precisa
+  // existir antes da primeira escrita Rust (o Axum não tem o estado em memória
+  // do Node para semear). Só cria quando ainda não há nada gravado.
+  if (rustWriteDomains.has('workflows')) {
+    try {
+      if (localBrainStore.loadStateNamespace('saved_workflows') == null) {
+        localBrainStore.saveStateNamespace('saved_workflows', serverState.savedWorkflows);
+      }
+      if (localBrainStore.loadStateNamespace('workflow_runs') == null) {
+        localBrainStore.saveStateNamespace('workflow_runs', serverState.workflowRuns);
+      }
     } catch {
       // Best-effort: a primeira escrita Rust responde erro claro se faltar.
     }
@@ -994,6 +1009,78 @@ export async function startServer() {
     app.patch('/api/v1/notebooks/folders/:id/sources/:sourceId', proxyNotebookWrite);
     app.delete('/api/v1/notebooks/folders/:id/sources/:sourceId', proxyNotebookWrite);
     app.post('/api/v1/notebooks/folders/:id/deliverables', proxyNotebookWrite);
+  }
+
+  // Fase 5 (Lote F): CALMON_RUST_WRITES contendo `workflows` delega as 4 rotas
+  // de CRUD do domínio ao Axum, também SEM fallback para o Express. As rotas de
+  // IA/streaming (`POST /workflows/:id/run`, `POST /office/roundtable`) seguem
+  // no Express e não são interceptadas aqui.
+  if (rustWriteDomains.has('workflows')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    // O Axum grava no SQLite; a memória do Express é recarregada do snapshot
+    // para que as leituras seguintes (GET /workflows) reflitam a escrita.
+    const refreshWorkflowsMemory = () => {
+      if (!localStore) return;
+      try {
+        const saved = localStore.loadStateNamespace<unknown>('saved_workflows');
+        if (Array.isArray(saved)) {
+          serverState.savedWorkflows = saved as typeof serverState.savedWorkflows;
+        }
+        const runs = localStore.loadStateNamespace<unknown>('workflow_runs');
+        if (Array.isArray(runs)) {
+          serverState.workflowRuns = runs as typeof serverState.workflowRuns;
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    const proxyWorkflowWrite = async (req: Request, res: Response) => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) refreshWorkflowsMemory();
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de workflows indisponível.',
+          error: 'Escritor Rust de workflows indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    // As 4 rotas de CRUD de workflows (as mesmas do workflowsRouter).
+    app.post('/api/v1/workflows', proxyWorkflowWrite);
+    app.put('/api/v1/workflows/:id', proxyWorkflowWrite);
+    app.delete('/api/v1/workflows/:id', proxyWorkflowWrite);
+    app.post('/api/v1/workflows/generate', proxyWorkflowWrite);
   }
 
   app.use(

@@ -28,6 +28,8 @@ pub struct AppState {
     pub skills_writer: Option<Arc<DomainWriter>>,
     /// Escritor do domínio `notebooks`: mesma regra, com `notebooks` na flag.
     pub notebooks_writer: Option<Arc<DomainWriter>>,
+    /// Escritor do domínio `workflows`: mesma regra, com `workflows` na flag.
+    pub workflows_writer: Option<Arc<DomainWriter>>,
     /// Estado em memória de `POST/GET /skills/ponytail` (o Node também não
     /// persiste isso no SQLite).
     pub ponytail: Arc<Mutex<PonytailState>>,
@@ -40,6 +42,7 @@ impl AppState {
             storage: None,
             skills_writer: None,
             notebooks_writer: None,
+            workflows_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
         }
     }
@@ -62,6 +65,12 @@ impl AppState {
         self
     }
 
+    /// Anexa o escritor do domínio `workflows` (habilita as rotas de escrita).
+    pub fn with_workflows_writer(mut self, writer: Arc<DomainWriter>) -> Self {
+        self.workflows_writer = Some(writer);
+        self
+    }
+
     /// Lê `CALMON_APP_VERSION` com o mesmo fallback do Express (`3.9.0`).
     pub fn from_env() -> Self {
         let app_version = std::env::var("CALMON_APP_VERSION")
@@ -75,8 +84,11 @@ impl AppState {
         if let Some(writer) = DomainWriter::from_env("skills", coordinator.clone()) {
             state = state.with_skills_writer(Arc::new(writer));
         }
-        if let Some(writer) = DomainWriter::from_env("notebooks", coordinator) {
+        if let Some(writer) = DomainWriter::from_env("notebooks", coordinator.clone()) {
             state = state.with_notebooks_writer(Arc::new(writer));
+        }
+        if let Some(writer) = DomainWriter::from_env("workflows", coordinator) {
+            state = state.with_workflows_writer(Arc::new(writer));
         }
         state
     }

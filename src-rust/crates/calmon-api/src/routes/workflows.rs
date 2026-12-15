@@ -1,4 +1,4 @@
-//! Domínio `workflows` (server/routes/workflowsRouter.ts) — Lote D da Fase 4.
+//! Domínio `workflows` (server/routes/workflowsRouter.ts) — Lotes D e F da Fase 4.
 //!
 //! ## Enumeração das 9 rotas
 //!
@@ -6,20 +6,28 @@
 //! |---|---|---|
 //! | `GET /api/v1/office/state` | **migrada** | só lê `serverState.officeAgentStatuses`/`activeRoundtable`/`recentRoundtables` (estado via headers) |
 //! | `GET /api/v1/workflows` | **migrada** | só lê `serverState.savedWorkflows`/`workflowRuns` (estado via headers) + `workflowTemplates` estático |
-//! | `POST /api/v1/office/roundtable` | adiada | deliberação por IA, muta `officeAgentStatuses`/`activeRoundtable`/`recentRoundtables`/`brainMemories`, persiste e emite WS |
-//! | `POST /api/v1/workflows/generate` | adiada | cria em `savedWorkflows` e persiste no SQLite (`persistWorkflows`) |
-//! | `POST /api/v1/workflows` | adiada | cria em `savedWorkflows` e persiste no SQLite |
-//! | `PUT /api/v1/workflows/:id` | adiada | muta o fluxo em `savedWorkflows` e persiste no SQLite |
-//! | `DELETE /api/v1/workflows/:id` | adiada | remove de `savedWorkflows` e persiste no SQLite |
+//! | `POST /api/v1/workflows` | **migrada sob flag** | escrita no SQLite (snapshot + espelho `workflows`); `CALMON_RUST_WRITES=workflows` |
+//! | `POST /api/v1/workflows/generate` | **migrada sob flag** | parser determinístico do Flow Architect (sem IA) + escrita |
+//! | `PUT /api/v1/workflows/:id` | **migrada sob flag** | muta o fluxo do snapshot e persiste |
+//! | `DELETE /api/v1/workflows/:id` | **migrada sob flag** | remove do snapshot e persiste |
+//! | `POST /api/v1/office/roundtable` | adiada | deliberação por IA, muta status/mesa/cérebro, persiste e emite WS |
 //! | `POST /api/v1/workflows/:id/run` | adiada | inferência por IA, muta fluxo/execuções/cérebro, persiste e emite WS |
 //! | `POST /api/v1/artifacts/generate` | adiada | geração de artefato por IA (PPTX/PDF/PNG); portar duplicaria o motor do Node |
 //!
-//! O Node continua sendo o **único escritor** do SQLite nesta fase: as 7 rotas
-//! restantes permanecem no Express e o Axum nem as expõe (o teste de fronteira
-//! garante 404/405). As 2 leituras recebem o estado atual do Node por headers
-//! internos injetados pelo proxy (`server.ts`), com teto de tamanho e validação;
-//! nada é truncado — se o estado não couber, o header é omitido e o Axum
-//! responde 503 para o proxy cair no Express.
+//! ## Escrita (Lote F)
+//!
+//! Por padrão o Node é o **único escritor**: as 4 rotas de CRUD ficam no Express
+//! e o Axum nem as expõe (o teste de fronteira garante 404/405). Com
+//! `CALMON_RUST_WRITES` contendo `workflows` (porta G9), as mesmas 4 rotas
+//! existem aqui e cada escrita roda sob o lease do [`crate::writer::DomainWriter`]
+//! com uma conexão gravável de vida curta e `BEGIN IMMEDIATE`; o proxy do
+//! Express não cai no handler Express. `POST /workflows/:id/run` e
+//! `POST /office/roundtable` seguem no Express (IA/streaming/WS).
+//!
+//! As 2 leituras recebem o estado atual do Node por headers internos injetados
+//! pelo proxy (`server.ts`), com teto de tamanho e validação; nada é truncado —
+//! se o estado não couber, o header é omitido e o Axum responde 503 para o
+//! proxy cair no Express.
 //!
 //! `GET /workflows` também devolve `templates`. A lista é uma constante privada
 //! de `workflowsRouter.ts` (não exportada), então o proxy não consegue
@@ -28,11 +36,14 @@
 //! divergência silenciosa. O Axum aplica os mesmos cortes de leitura do Express:
 //! `workflowRuns` em 20 e `recentRoundtables` em 6.
 
-use axum::http::HeaderMap;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
-use axum::routing::get;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use calmon_contracts::{OfficeStateResponse, WorkflowsResponse};
+use calmon_contracts::{DetailCodeError, OfficeStateResponse, WorkflowsResponse};
+use calmon_storage::{WorkflowError, WorkflowsRepository};
 use serde_json::Value;
 
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
@@ -74,10 +85,29 @@ pub const WORKFLOW_TEMPLATES_JSON: &str = r#"[
 ]"#;
 
 pub fn router(state: AppState) -> Router<AppState> {
+    // As 4 escritas de CRUD só existem com o escritor habilitado
+    // (`CALMON_RUST_WRITES` contendo `workflows`). Flag desligada = fronteira
+    // da Fase 4 (404/405 no Axum, Express atende).
+    let writes_enabled = state.workflows_writer.is_some();
+
+    let mut workflows_route = get(list_workflows);
+    if writes_enabled {
+        workflows_route = workflows_route.post(create_workflow);
+    }
+    let mut session_routes = Router::new()
+        .route("/api/v1/workflows", workflows_route)
+        .route("/api/v1/office/state", get(office_state));
+    if writes_enabled {
+        session_routes = session_routes
+            .route("/api/v1/workflows/generate", post(generate_workflow))
+            .route(
+                "/api/v1/workflows/{id}",
+                put(update_workflow).delete(delete_workflow),
+            );
+    }
+
     // Mesma ordem do requireAuth do Express: sessão → CSRF/Origin → senha.
-    let session_routes = Router::new()
-        .route("/api/v1/workflows", get(list_workflows))
-        .route("/api/v1/office/state", get(office_state))
+    let session_routes = session_routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
@@ -217,6 +247,154 @@ fn state_header<'a>(
     Ok(raw)
 }
 
+// ------------------------------------------------------------- escrita (F)
+
+/// Erro das rotas de escrita: o Express responde 400/404 como `{detail, code}`
+/// (o wrapper da API acrescenta o code) e o lease/SQLite no envelope padrão.
+enum WorkflowRouteError {
+    Api(ApiError),
+    Detail {
+        status: StatusCode,
+        detail: String,
+        code: &'static str,
+    },
+}
+
+impl From<ApiError> for WorkflowRouteError {
+    fn from(value: ApiError) -> Self {
+        Self::Api(value)
+    }
+}
+
+impl From<WorkflowError> for WorkflowRouteError {
+    fn from(value: WorkflowError) -> Self {
+        match value {
+            WorkflowError::Validation(detail) => Self::Detail {
+                status: StatusCode::BAD_REQUEST,
+                detail,
+                // Mesmo fallback do wrapper do Express para 400 sem code.
+                code: "api_error",
+            },
+            WorkflowError::NotFound(detail) => Self::Detail {
+                status: StatusCode::NOT_FOUND,
+                detail,
+                code: "not_found",
+            },
+            WorkflowError::Storage(err) => Self::Api(ApiError::internal(format!(
+                "Falha ao escrever no domínio workflows: {err}"
+            ))),
+        }
+    }
+}
+
+impl IntoResponse for WorkflowRouteError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Api(error) => error.into_response(),
+            Self::Detail {
+                status,
+                detail,
+                code,
+            } => (
+                status,
+                Json(DetailCodeError {
+                    detail,
+                    code: code.to_owned(),
+                }),
+            )
+                .into_response(),
+        }
+    }
+}
+
+fn body_value(body: Option<Json<Value>>) -> Value {
+    body.map(|Json(value)| value).unwrap_or(Value::Null)
+}
+
+/// Executa uma operação de escrita do repositório de workflows sob lease.
+///
+/// `spawn_blocking`: o repositório é `rusqlite` síncrono e a espera pelo lease
+/// não pode bloquear uma worker thread do runtime. `now` é lido dentro do
+/// lease (mesma conexão gravável) e repassado à operação.
+async fn run_workflow_write<T, F>(state: &AppState, op: F) -> Result<T, WorkflowRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&WorkflowsRepository, &str) -> Result<T, WorkflowError> + Send + 'static,
+{
+    let writer = state.workflows_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de workflows não configurado (CALMON_RUST_WRITES=workflows).",
+        )
+    })?;
+    let domain = writer.domain();
+    let outcome = tokio::task::spawn_blocking(move || {
+        writer.with_lease(|db_path| {
+            let repo = WorkflowsRepository::writable(db_path)?;
+            let now = repo.now_iso()?;
+            Ok(op(&repo, &now))
+        })
+    })
+    .await
+    .map_err(|err| {
+        ApiError::internal(format!("Tarefa de escrita de workflows falhou: {err}"))
+    })?;
+
+    match outcome {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => Err(error.into()),
+        Err(error) => Err(error.into_api_error(domain).into()),
+    }
+}
+
+/// `POST /workflows` sob lease (201).
+async fn create_workflow(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), WorkflowRouteError> {
+    let body = body_value(body);
+    let created = run_workflow_write(&state, move |repo, now| {
+        repo.create_workflow(&body, now, None)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+/// `POST /workflows/generate` sob lease (parser determinístico, 201).
+async fn generate_workflow(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), WorkflowRouteError> {
+    let body = body_value(body);
+    let created = run_workflow_write(&state, move |repo, now| {
+        repo.generate_workflow(&body, now, None)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+/// `PUT /workflows/:id` sob lease (200/400/404).
+async fn update_workflow(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, WorkflowRouteError> {
+    let body = body_value(body);
+    let updated = run_workflow_write(&state, move |repo, now| {
+        repo.update_workflow(&id, &body, now)
+    })
+    .await?;
+    Ok(Json(updated))
+}
+
+/// `DELETE /workflows/:id` sob lease (sempre 200, como o Express).
+async fn delete_workflow(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, WorkflowRouteError> {
+    run_workflow_write(&state, move |repo, now| repo.delete_workflow(&id, now)).await?;
+    Ok(Json(serde_json::json!({ "deleted": true })))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -224,7 +402,7 @@ mod tests {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
-    use crate::auth::test_support::{fixture, Fixture};
+    use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
     use crate::{build_app, state::AppState};
 
     const SESSION: &str = "sess-ana";
@@ -247,14 +425,28 @@ mod tests {
         uri: &str,
         headers: &[(&str, &str)],
     ) -> Response {
+        send(state, method, uri, headers, None).await
+    }
+
+    async fn send(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> Response {
         let mut builder = Request::builder().method(method).uri(uri);
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
-        let response = build_app(state)
-            .oneshot(builder.body(Body::empty()).unwrap())
-            .await
-            .unwrap();
+        let request = match body {
+            Some(body) => builder
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_owned()))
+                .unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        };
+        let response = build_app(state).oneshot(request).await.unwrap();
         let status = response.status();
         let content_type = response
             .headers()
@@ -572,9 +764,9 @@ mod tests {
         assert_eq!(response.json["must_change_password"], true);
     }
 
-    /// As 7 rotas restantes continuam no Express: o Axum não pode expô-las.
-    /// `POST /workflows` responde 405 porque o caminho existe só para GET; as
-    /// demais caem no fallback 404 do envelope.
+    /// Sem a flag de escrita, as 7 rotas restantes continuam no Express e o
+    /// Axum não pode expô-las. `POST /workflows` responde 405 porque o caminho
+    /// existe só para GET; as demais caem no fallback 404 do envelope.
     #[tokio::test]
     async fn dominio_workflows_adiado_nao_e_exposto_no_axum() {
         let (state, _fixture) = authenticated_app().await;
@@ -633,5 +825,210 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ------------------------------------------------------------ escrita (F)
+
+    /// Banco com auth + tabelas do domínio workflows.
+    async fn workflow_app() -> (AppState, Fixture) {
+        let builder = FixtureBuilder::new().await;
+        let pool = builder.pool();
+        for statement in [
+            "CREATE TABLE app_state_snapshots (
+                namespace TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )",
+            "CREATE TABLE workflows (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                schedule_cron TEXT,
+                schedule_enabled INTEGER NOT NULL DEFAULT 0,
+                nodes_json TEXT NOT NULL DEFAULT '[]',
+                edges_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TEXT NOT NULL
+            )",
+            "CREATE TABLE workflow_runs (
+                id TEXT PRIMARY KEY,
+                workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+                status TEXT NOT NULL DEFAULT 'completed',
+                output_summary TEXT NOT NULL DEFAULT '',
+                started_at TEXT NOT NULL,
+                finished_at TEXT
+            )",
+        ] {
+            sqlx::query(statement).execute(pool).await.unwrap();
+        }
+        let fixture = builder.finish().await;
+        (
+            AppState::new("4.2.1").with_storage(fixture.db.clone()),
+            fixture,
+        )
+    }
+
+    /// Escritor de workflows apontando para o banco do fixture, com diretório
+    /// de lease próprio (mantido vivo pelo `TempDir` devolvido).
+    fn workflows_writer(
+        db: &std::path::Path,
+        timeout_ms: u64,
+    ) -> (
+        std::sync::Arc<crate::writer::DomainWriter>,
+        tempfile::TempDir,
+    ) {
+        let lease_dir = tempfile::tempdir().unwrap();
+        let writer = crate::writer::DomainWriter::new(
+            "workflows",
+            db,
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path())),
+            std::time::Duration::from_millis(timeout_ms),
+        );
+        (std::sync::Arc::new(writer), lease_dir)
+    }
+
+    #[tokio::test]
+    async fn escritas_de_workflows_sob_lease_quando_o_escritor_existe() {
+        let (state, fixture) = workflow_app().await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        let state = state.with_workflows_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workflows",
+            &auth,
+            Some(
+                r#"{"title":"Fluxo Teste","schedule_enabled":true,"schedule_cron":"*/5 * * * *","nodes":[{"id":"n1"}]}"#,
+            ),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        assert_eq!(created.json["title"], "Fluxo Teste");
+        assert_eq!(created.json["schedule_enabled"], true);
+        let id = created.json["id"].as_str().unwrap().to_owned();
+        assert!(id.starts_with("wf_"));
+
+        {
+            let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
+            let saved = repo.load_workflows().unwrap();
+            assert_eq!(saved[0]["id"], id.as_str());
+            assert_eq!(saved[0]["nodes"], serde_json::json!([{"id": "n1"}]));
+        }
+
+        let updated = send(
+            state.clone(),
+            Method::PUT,
+            &format!("/api/v1/workflows/{id}"),
+            &auth,
+            Some(r#"{"title":"  Renomeado  ","description":"nova","nodes":[{"id":"n2"}]}"#),
+        )
+        .await;
+        assert_eq!(updated.status, StatusCode::OK);
+        assert_eq!(updated.json["title"], "Renomeado");
+        assert_eq!(updated.json["description"], "nova");
+
+        let generated = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workflows/generate",
+            &auth,
+            Some(r#"{"prompt":"Todo dia às 8h quero um resumo"}"#),
+        )
+        .await;
+        assert_eq!(generated.status, StatusCode::CREATED);
+        assert_eq!(generated.json["schedule_cron"], "0 8 * * *");
+        assert_eq!(generated.json["schedule_enabled"], true);
+
+        let invalid = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workflows",
+            &auth,
+            Some(r#"{"schedule_enabled":true,"schedule_cron":"nope"}"#),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+        assert_eq!(invalid.json["code"], "api_error");
+        assert_eq!(
+            invalid.json["detail"],
+            "Expressão Cron inválida. Use 5 campos (ex.: 0 8 * * *)."
+        );
+
+        let missing = send(
+            state.clone(),
+            Method::PUT,
+            "/api/v1/workflows/wf_404",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(missing.json["code"], "not_found");
+        assert_eq!(missing.json["detail"], "Fluxo não encontrado.");
+
+        let deleted = send(
+            state,
+            Method::DELETE,
+            &format!("/api/v1/workflows/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status, StatusCode::OK);
+        assert_eq!(deleted.json, serde_json::json!({"deleted": true}));
+        let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
+        assert!(!repo
+            .load_workflows()
+            .unwrap()
+            .iter()
+            .any(|workflow| workflow["id"] == id.as_str()));
+    }
+
+    #[tokio::test]
+    async fn escrita_de_workflow_sem_sessao_responde_401() {
+        let (state, fixture) = workflow_app().await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        let state = state.with_workflows_writer(writer);
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/workflows",
+            &[],
+            Some(r#"{"title":"Sem sessão"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(response.json["code"], "unauthorized");
+    }
+
+    #[tokio::test]
+    async fn escrita_de_workflow_com_lease_ocupado_responde_503_writer_busy() {
+        let (state, fixture) = workflow_app().await;
+        let lease_dir = tempfile::tempdir().unwrap();
+        let coordinator =
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path()));
+        let held = coordinator
+            .acquire(calmon_storage::WriterMode::Rust)
+            .unwrap();
+        let writer = std::sync::Arc::new(crate::writer::DomainWriter::new(
+            "workflows",
+            fixture.db.path(),
+            coordinator,
+            std::time::Duration::from_millis(100),
+        ));
+        let state = state.with_workflows_writer(writer);
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/workflows",
+            &[("x-calmon-session", SESSION)],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "writer_busy");
+        held.release().unwrap();
     }
 }

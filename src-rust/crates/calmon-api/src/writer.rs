@@ -16,8 +16,9 @@
 //! processos (o lease não é global do app).
 //!
 //! A flag `CALMON_RUST_WRITES` (default desligada) é uma lista separada por
-//! vírgula (`skills,notebooks`). Domínios desconhecidos são ignorados com log;
-//! sem a flag, o Node é o único escritor e nenhuma rota de escrita existe aqui.
+//! vírgula (`skills,notebooks,workflows`). Domínios desconhecidos são ignorados
+//! com log; sem a flag, o Node é o único escritor e nenhuma rota de escrita
+//! existe aqui.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,7 +39,7 @@ pub const DEFAULT_STALE_AFTER: Duration = Duration::from_secs(10);
 const ACQUIRE_RETRY: Duration = Duration::from_millis(25);
 
 /// Domínios com escrita Rust suportada nesta fase.
-pub const KNOWN_WRITE_DOMAINS: &[&str] = &["skills", "notebooks"];
+pub const KNOWN_WRITE_DOMAINS: &[&str] = &["skills", "notebooks", "workflows"];
 
 /// Lista validada de `CALMON_RUST_WRITES`.
 ///

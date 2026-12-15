@@ -898,4 +898,111 @@ transações e o lease é liberado por operação.
 - O teste de crash não foi repetido (já provado na G9 de skills com o mesmo
   lease/WAL).
 
+---
+
+## Progresso G9 do domínio `workflows` (2026-12-15)
+
+**Veredito:** PASS. `CALMON_RUST_WRITES=workflows` (ou `skills,notebooks,workflows`)
+faz as 4 rotas de CRUD de `workflowsRouter.ts` serem atendidas pelo Axum sob o
+mesmo lease exclusivo por operação da G9 de skills/notebooks.
+
+### Flag
+
+- Lista separada por vírgula, validada nos dois lados (`server.ts` e
+  `calmon-api/src/writer.rs::parse_write_domains`); desconhecidos ignorados com
+  log e duplicatas removidas. Vazia = Node único escritor.
+- `server.ts` registra o proxy das 4 rotas ANTES do `workflowsRouter` e **sem
+  fallback**: Axum indisponível → 503 `writer_unavailable` (o Express não
+  escreve). Flag desligada → nenhuma rota registrada; Axum responde 405 em
+  `POST /workflows` (caminho existe só para GET) e 404 nos demais.
+- No boot com a flag ligada, se `saved_workflows`/`workflow_runs` ainda não
+  existem em `app_state_snapshots`, o Node grava o estado em memória uma vez
+  (o Axum não tem memória para semear). Depois de cada 2xx, o proxy recarrega
+  `serverState.savedWorkflows`/`workflowRuns` do snapshot.
+
+### Operações migradas (`calmon-storage/src/workflows.rs`)
+
+| Operação Rust | Rota Node | Persistência |
+|---|---|---|
+| `create_workflow` | `POST /workflows` | snapshot + espelho |
+| `generate_workflow` | `POST /workflows/generate` | snapshot + espelho |
+| `update_workflow` | `PUT /workflows/:id` | snapshot + espelho |
+| `delete_workflow` | `DELETE /workflows/:id` | snapshot + espelho |
+
+Cada operação roda em `BEGIN IMMEDIATE`, lê `saved_workflows`/`workflow_runs`,
+aplica a mutação e grava: snapshot completo de `saved_workflows`; `workflow_runs`
+cortado em 60; espelho `workflows` (upsert-only, `nodes_json` de `nodes`,
+`edges_json` de `edges`). O espelho nunca apaga linhas (mesmo quirk do
+`syncWorkspaceSnapshot`). Defaults, coerções (`String`/`Boolean` do JS),
+validação de cron e truncamentos UTF-16 são os do Node.
+
+**Fronteira declarada:** `persistWorkflows` no Node também re-sincroniza
+`agents`, `skills` e `knowledge_documents` a partir da memória. O Axum não tem
+esse estado; essa parte fica no Node e é no-op quando a memória foi hidratada
+do banco.
+
+### Equivalência (`scripts/contract/sqlite-workflows-equivalence.mjs`, npm `contract:sqlite:workflows`)
+
+Cria o banco com o schema real (`SQLITE_SCHEMA_DDL`), semeia pelos métodos do
+store Node, copia e roda a MESMA lista de operações no Node (lógica das 4 rotas
++ `persistWorkflows` com o store real) e no Rust (example
+`workflows-equivalence`, feature `test-writable`). Compara resultados e o dump
+canônico de `app_state_snapshots`, `workflows` e `workflow_runs` +
+`quick_check`/`foreign_key_check`.
+
+Normalização declarada: apenas `app_state_snapshots.updated_at` (relógio real
+do processo Node) e ids gerados (`wf_<10 hex>` → `<wf-id>`). `now` e ids das
+operações são injetados e comparados exatos, inclusive a ordem das chaves do
+`payload_json`. 8 cenários: vazio; create (defaults/coerções/cron inválido);
+generate (parser do prompt); update (campos tipados, cron, 404); delete
+(existente, repetido, inexistente); runs cortadas em 60; espelho upsert-only
+(linha órfã permanece); acentos/emoji/conteúdo longo.
+
+### Contrato de escrita (`scripts/contract/rust-writes-workflows.mjs`, npm `contract:rust-writes:workflows`)
+
+Express + Axum reais no mesmo banco temporário, flag ligada:
+
+1. `POST /workflows` via proxy → 201 no Axum; `GET /workflows` no Express
+   confirma (snapshot relido).
+2. `PUT /workflows/:id` → 200; leitura Express confirma título/descrição.
+3. `POST /workflows/generate` → 201 (`0 8 * * *`, agendado); leitura confirma.
+4. `DELETE /workflows/:id` → 200 `{deleted:true}`; leitura Express e snapshot
+   SQLite confirmam a remoção.
+5. `POST /workflows/:id/run` (404 do Express) e `POST /office/roundtable` (400
+   do Express) provam que as rotas de IA/WS não são interceptadas.
+6. Segundo escritor (`writer-lease-hold`) mantém o lease → **503
+   `writer_busy`** sem alterar estado; após liberar, o retry passa (epoch 5 → 6).
+7. Axum morto → **503 `writer_unavailable`**, sem fallback para o Express.
+8. Flag desligada (com `workflows_typo` na lista) → o Node escreve, o Axum
+   responde 405/404 e o domínio desconhecido é ignorado com log.
+9. `quick_check` final ok.
+
+### Resultados
+
+- `cargo test --workspace`: verde (189: 105 da API + 18 de contratos + 66 de
+  storage; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+- `contract:sqlite:workflows`: PASS (8 cenários).
+- `contract:rust-writes:workflows`: PASS.
+- Sem a flag: `contract:axum:workflows` e `contract:rust-writes:notebooks` PASS.
+
+### Rollback
+
+Remover `workflows` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar
+Express e Axum. O Node volta a ser o único escritor do domínio; o Axum deixa de
+registrar as rotas. Nada precisa ser reconciliado: mesmo schema, mesmo
+snapshot e o lease é liberado por operação.
+
+### Riscos e pendências
+
+- `POST /workflows/:id/run`, `POST /office/roundtable` e
+  `POST /artifacts/generate` continuam no Express (IA/streaming/WS) e precisam
+  de contrato próprio quando migrarem.
+- O espelho `workflows` é upsert-only: fluxos removidos do snapshot continuam
+  na tabela (comportamento herdado do Node).
+- O `syncWorkspaceSnapshot` de agents/skills/knowledge segue exclusivo do Node.
+- G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
+- O teste de crash não foi repetido (já provado na G9 de skills com o mesmo
+  lease/WAL).
+
 
