@@ -107,6 +107,15 @@ export interface DesktopBridge extends DesktopInfo {
    * Electron e web devolvem `null` (o endpoint é gerenciado internamente).
    */
   getBackendEndpoint(): Promise<string | null>;
+  /**
+   * Assina a visibilidade da janela principal no shell nativo.
+   *
+   * Só o Tauri emite esse evento (o WebView2 não atualiza
+   * `document.visibilityState` ao esconder a janela). Electron e web não
+   * assinam nada: `visibilitychange` do documento continua sendo a fonte.
+   * Devolve a função de cancelamento.
+   */
+  onMainWindowVisibilityChange(listener: (hidden: boolean) => void): () => void;
 }
 
 export function normalizeDesktopPlatform(value: unknown): DesktopPlatform {

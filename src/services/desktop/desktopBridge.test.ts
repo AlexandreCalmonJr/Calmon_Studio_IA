@@ -241,3 +241,62 @@ test('getDesktopBridge seleciona tauri, electron ou web', () => {
   assert.equal(detectDesktopRuntime(undefined), 'web');
   assert.equal(getDesktopBridge(undefined).runtime, 'web');
 });
+
+test('tauriAdapter assina a visibilidade da janela e consulta o estado atual', async () => {
+  const calls: TauriCall[] = [];
+  let registered: ((message: unknown) => void) | undefined;
+  let callbackId = 0;
+  const callbackIds: number[] = [];
+
+  const invoke = (async (command: string, args?: Record<string, unknown>) => {
+    calls.push({ command, args });
+    if (command === 'plugin:event|listen') return 7;
+    if (command === 'is_main_window_hidden') return true;
+    if (command === 'plugin:event|unlisten') return undefined;
+    throw new Error(`Command ${command} not found`);
+  }) as TauriInvoke;
+  const transformCallback = (callback: (message: unknown) => void) => {
+    registered = callback;
+    callbackId += 1;
+    return callbackId;
+  };
+
+  const bridge = createTauriAdapter(invoke, transformCallback, (id) => callbackIds.push(id));
+  const hidden: boolean[] = [];
+  const unsubscribe = bridge.onMainWindowVisibilityChange((value) => hidden.push(value));
+
+  // Deixa o listen e a consulta inicial resolverem.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(hidden, [true]);
+  assert.deepEqual(calls[0], {
+    command: 'plugin:event|listen',
+    args: {
+      event: 'calmon:main-window-visibility',
+      target: { kind: 'Any' },
+      handler: 1,
+    },
+  });
+
+  registered?.({
+    event: 'calmon:main-window-visibility',
+    id: 7,
+    payload: { hidden: false },
+  });
+  assert.deepEqual(hidden, [true, false]);
+
+  unsubscribe();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(callbackIds, [1]);
+  assert.deepEqual(calls[calls.length - 1], {
+    command: 'plugin:event|unlisten',
+    args: { event: 'calmon:main-window-visibility', eventId: 7 },
+  });
+});
+
+test('tauriAdapter sem transformCallback não assina visibilidade', () => {
+  const { invoke } = createFakeTauriInvoke();
+  const bridge = createTauriAdapter(invoke);
+  const off = bridge.onMainWindowVisibilityChange(() => {});
+  assert.equal(typeof off, 'function');
+  off();
+});

@@ -10,13 +10,20 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{
-    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::state::{AppState, BackendStatus};
 
 pub const MAIN_WINDOW_LABEL: &str = "main";
+
+/// Evento emitido à janela principal sempre que ela é escondida/mostrada.
+///
+/// O WebView2 no Windows não atualiza `document.visibilityState` quando a
+/// janela nativa é escondida, então o frontend depende deste sinal explícito
+/// (o mesmo nome é usado em src/services/desktop/tauriAdapter.ts).
+pub const MAIN_WINDOW_VISIBILITY_EVENT: &str = "calmon:main-window-visibility";
 pub const SPOTLIGHT_LABEL: &str = "spotlight";
 pub const SPOTLIGHT_WIDTH: f64 = 720.0;
 pub const SPOTLIGHT_HEIGHT: f64 = 480.0;
@@ -29,8 +36,8 @@ const SPOTLIGHT_FALLBACK_URL: &str = "about:blank";
 const SPOTLIGHT_SYNC_INTERVAL: Duration = Duration::from_millis(250);
 const SPOTLIGHT_SYNC_TIMEOUT: Duration = Duration::from_secs(40);
 
-/// Marcada apenas por "Sair" (tray) ou encerramento do app: libera o close real
-/// em vez do hide-on-close.
+/// Marcada por "Sair" (tray) ou encerramento do app: o próximo
+/// `CloseRequested` deixa de esconder para a bandeja.
 static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// Modo benchmark (harness da Fase 1): janela oculta e close encerra de verdade,
@@ -49,6 +56,35 @@ pub fn request_quit(app: &AppHandle) {
     app.exit(0);
 }
 
+/// Payload do evento de visibilidade da janela principal: `{ hidden: bool }`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MainWindowVisibility {
+    pub hidden: bool,
+}
+
+impl MainWindowVisibility {
+    pub const HIDDEN: Self = Self { hidden: true };
+    pub const SHOWN: Self = Self { hidden: false };
+}
+
+fn emit_main_window_visibility(window: &WebviewWindow, visibility: MainWindowVisibility) {
+    if let Err(err) = window.emit(MAIN_WINDOW_VISIBILITY_EVENT, visibility) {
+        log::warn!("Falha ao sinalizar visibilidade da janela principal: {err}");
+    }
+}
+
+/// Esconde a janela principal e avisa o frontend explicitamente.
+pub fn hide_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
+        log::warn!("Janela principal não encontrada para esconder.");
+        return;
+    };
+    match window.hide() {
+        Ok(()) => emit_main_window_visibility(&window, MainWindowVisibility::HIDDEN),
+        Err(err) => log::error!("Falha ao esconder a janela principal: {err}"),
+    }
+}
+
 /// Mostra e foca a janela principal (tray, duplo clique, segunda instância).
 pub fn show_main_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
@@ -60,8 +96,40 @@ pub fn show_main_window(app: &AppHandle) {
         log::error!("Falha ao mostrar a janela principal: {err}");
         return;
     }
+    emit_main_window_visibility(&window, MainWindowVisibility::SHOWN);
     if let Err(err) = window.set_focus() {
         log::debug!("Foco da janela principal recusado: {err}");
+    }
+}
+
+/// Comando: estado atual da janela principal.
+///
+/// O hide do setup (benchmark) acontece antes de o WebView carregar, quando o
+/// evento ainda não tem quem o escute; o frontend consulta este comando ao
+/// assinar para não ficar com o estado inicial errado.
+#[tauri::command]
+pub fn is_main_window_hidden(app: AppHandle) -> bool {
+    app.get_webview_window(MAIN_WINDOW_LABEL)
+        .and_then(|window| window.is_visible().ok())
+        .map(|visible| !visible)
+        .unwrap_or(false)
+}
+
+/// Decisão ao receber `CloseRequested` na janela principal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseAction {
+    /// Esconde para a bandeja (comportamento padrão do app).
+    Hide,
+    /// Encerra o app de verdade (benchmark ou "Sair" já pedido).
+    Exit,
+}
+
+/// Fechar esconde para a bandeja, exceto em benchmark ou após "Sair".
+pub fn close_action(bench_mode: bool, quit_requested: bool) -> CloseAction {
+    if bench_mode || quit_requested {
+        CloseAction::Exit
+    } else {
+        CloseAction::Hide
     }
 }
 
@@ -73,15 +141,20 @@ pub fn setup_window_lifecycle(app: &AppHandle) {
     };
     if bench_mode() {
         // Paridade com o baseline Electron (janela oculta no modo E2E).
-        let _ = main.hide();
+        hide_main_window(app);
     }
     let window = main.clone();
     main.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
-            if !is_quit_requested() && !bench_mode() {
-                api.prevent_close();
-                if let Err(err) = window.hide() {
-                    log::error!("Falha ao esconder a janela principal: {err}");
+            // O encerramento é sempre coordenado por nós: hide para o tray ou
+            // `app.exit(0)` no benchmark. Nunca deixamos o destroy implícito.
+            api.prevent_close();
+            match close_action(bench_mode(), is_quit_requested()) {
+                CloseAction::Hide => hide_main_window(window.app_handle()),
+                CloseAction::Exit => {
+                    if !is_quit_requested() {
+                        request_quit(window.app_handle());
+                    }
                 }
             }
         }
@@ -278,13 +351,6 @@ pub fn register_spotlight_shortcut(app: &AppHandle) {
     }
 }
 
-/// Libera o atalho no encerramento para não deixá-lo preso ao processo.
-pub fn unregister_spotlight_shortcut(app: &AppHandle) {
-    if let Err(err) = app.global_shortcut().unregister_all() {
-        log::warn!("Falha ao liberar atalhos globais: {err}");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,5 +381,25 @@ mod tests {
         assert!(spotlight_url("ftp://127.0.0.1:3000").is_err());
         assert!(spotlight_url("file:///etc/passwd").is_err());
         assert!(spotlight_url("javascript:alert(1)").is_err());
+    }
+
+    #[test]
+    fn close_hides_to_tray_only_outside_bench_and_quit() {
+        assert_eq!(close_action(false, false), CloseAction::Hide);
+        assert_eq!(close_action(true, false), CloseAction::Exit);
+        assert_eq!(close_action(false, true), CloseAction::Exit);
+        assert_eq!(close_action(true, true), CloseAction::Exit);
+    }
+
+    #[test]
+    fn visibility_payload_is_a_simple_hidden_flag() {
+        assert_eq!(
+            serde_json::to_value(MainWindowVisibility::HIDDEN).unwrap(),
+            serde_json::json!({ "hidden": true })
+        );
+        assert_eq!(
+            serde_json::to_value(MainWindowVisibility::SHOWN).unwrap(),
+            serde_json::json!({ "hidden": false })
+        );
     }
 }

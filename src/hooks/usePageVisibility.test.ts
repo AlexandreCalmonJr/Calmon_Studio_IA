@@ -5,6 +5,7 @@ import {
   isDocumentVisible,
   subscribeDocumentVisibility,
   syncDocumentVisibilityClass,
+  type WindowVisibilityBridge,
 } from './usePageVisibility';
 
 interface FakeDocument {
@@ -58,6 +59,34 @@ function asDocument(fake: FakeDocument): Document {
   return fake as unknown as Document;
 }
 
+interface FakeWindowBridge {
+  bridge: WindowVisibilityBridge;
+  setHidden: (hidden: boolean) => void;
+  listenerCount: () => number;
+  unsubscribeCount: () => number;
+}
+
+function createFakeWindowBridge(): FakeWindowBridge {
+  let listener: ((hidden: boolean) => void) | null = null;
+  let unsubscribed = 0;
+  return {
+    bridge: {
+      onMainWindowVisibilityChange(next) {
+        listener = next;
+        return () => {
+          unsubscribed += 1;
+          listener = null;
+        };
+      },
+    },
+    setHidden(hidden) {
+      listener?.(hidden);
+    },
+    listenerCount: () => (listener ? 1 : 0),
+    unsubscribeCount: () => unsubscribed,
+  };
+}
+
 test('isDocumentVisible só é falso quando o documento está oculto', () => {
   assert.equal(isDocumentVisible(asDocument(createFakeDocument('visible'))), true);
   assert.equal(isDocumentVisible(asDocument(createFakeDocument('hidden'))), false);
@@ -93,5 +122,41 @@ test('subscribeDocumentVisibility notifica mudanças e remove o listener no clea
   assert.equal(fake.listenerCount(), 0);
 
   fake.setVisibility('hidden');
+  assert.deepEqual(seen, [false, true]);
+});
+
+test('evento nativo da janela oculta mesmo com o documento visível e limpa no cleanup', () => {
+  const fake = createFakeDocument('visible');
+  const windowBridge = createFakeWindowBridge();
+  const seen: boolean[] = [];
+
+  const unsubscribe = subscribeDocumentVisibility(
+    asDocument(fake),
+    (visible) => seen.push(visible),
+    windowBridge.bridge
+  );
+
+  assert.equal(windowBridge.listenerCount(), 1);
+
+  windowBridge.setHidden(true);
+  assert.deepEqual(seen, [false]);
+
+  // Documento também oculto não gera notificação duplicada.
+  fake.setVisibility('hidden');
+  assert.deepEqual(seen, [false]);
+
+  // Janela mostrada, mas documento ainda oculto: continua pausado.
+  windowBridge.setHidden(false);
+  assert.deepEqual(seen, [false]);
+
+  fake.setVisibility('visible');
+  assert.deepEqual(seen, [false, true]);
+
+  unsubscribe();
+  assert.equal(fake.listenerCount(), 0);
+  assert.equal(windowBridge.listenerCount(), 0);
+  assert.equal(windowBridge.unsubscribeCount(), 1);
+
+  windowBridge.setHidden(true);
   assert.deepEqual(seen, [false, true]);
 });

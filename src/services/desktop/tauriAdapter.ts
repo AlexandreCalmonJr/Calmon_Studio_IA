@@ -2,21 +2,27 @@ import {
   DesktopBridgeError,
   errorMessage,
   invalidResponse,
+  readBooleanField,
   readDesktopResult,
   readStringField,
   type DesktopBridge,
 } from './types';
+import {
+  listenTauriEvent,
+  type TauriInvoke,
+  type TauriTransformCallback,
+} from './tauriEvents';
+
+export type { TauriInvoke } from './tauriEvents';
 
 /**
- * Contrato de baixo nível do Tauri 2: `window.__TAURI_INTERNALS__.invoke`.
+ * Contrato de baixo nível do Tauri 2: `window.__TAURI_INTERNALS__`.
  * É o mesmo usado por `@tauri-apps/api`, sem depender do pacote.
  */
-export interface TauriInvoke {
-  <T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T>;
-}
-
 export interface TauriInternals {
   invoke: TauriInvoke;
+  transformCallback?: TauriTransformCallback;
+  unregisterCallback?: (id: number) => void;
 }
 
 declare global {
@@ -30,7 +36,15 @@ const COMMANDS = {
   getBackendEndpoint: 'get_backend_endpoint',
   openAllowedApp: 'open_allowed_app',
   revealInExplorer: 'reveal_in_explorer',
+  isMainWindowHidden: 'is_main_window_hidden',
 } as const;
+
+/**
+ * Evento de visibilidade da janela principal emitido pelo shell Rust.
+ * Mesmo nome de `MAIN_WINDOW_VISIBILITY_EVENT` em
+ * src-tauri/src/commands/window.rs.
+ */
+const MAIN_WINDOW_VISIBILITY_EVENT = 'calmon:main-window-visibility';
 
 function notImplemented(operation: string, command?: string): DesktopBridgeError {
   return new DesktopBridgeError(
@@ -56,7 +70,11 @@ function isUnknownCommand(error: unknown): boolean {
  * Adaptador Tauri 2. Só chama comandos fixos declarados em COMMANDS; nunca
  * aceita um comando arbitrário vindo do chamador.
  */
-export function createTauriAdapter(invoke?: TauriInvoke): DesktopBridge {
+export function createTauriAdapter(
+  invoke?: TauriInvoke,
+  transformCallback?: TauriTransformCallback,
+  unregisterCallback?: (id: number) => void
+): DesktopBridge {
   async function call(
     operation: string,
     command: string,
@@ -141,6 +159,46 @@ export function createTauriAdapter(invoke?: TauriInvoke): DesktopBridge {
       const endpoint = readStringField(raw, 'endpoint') ?? readStringField(raw, 'url');
       if (endpoint) return endpoint;
       throw invalidResponse('getBackendEndpoint', 'esperado string ou { endpoint }');
+    },
+
+    onMainWindowVisibilityChange(listener) {
+      if (!invoke || !transformCallback) return () => {};
+
+      let disposed = false;
+      let unlisten: (() => Promise<void>) | null = null;
+
+      void (async () => {
+        const off = await listenTauriEvent(
+          { invoke, transformCallback, unregisterCallback },
+          MAIN_WINDOW_VISIBILITY_EVENT,
+          (payload) => {
+            const hidden = readBooleanField(payload, 'hidden');
+            if (hidden !== undefined) listener(hidden);
+          }
+        );
+        if (disposed) {
+          await off();
+          return;
+        }
+        unlisten = off;
+
+        // O hide do setup/benchmark pode ter acontecido antes do WebView
+        // carregar; consulta o estado atual para não perder o sinal inicial.
+        const hidden = await call('onMainWindowVisibilityChange', COMMANDS.isMainWindowHidden);
+        if (!disposed && typeof hidden === 'boolean') listener(hidden);
+      })().catch((error: unknown) => {
+        // Sem evento nativo, `visibilitychange` do documento continua valendo.
+        console.warn(
+          `[desktop] visibilidade nativa indisponível: ${errorMessage(error)}`
+        );
+      });
+
+      return () => {
+        disposed = true;
+        const off = unlisten;
+        unlisten = null;
+        if (off) void off();
+      };
     },
   };
 }

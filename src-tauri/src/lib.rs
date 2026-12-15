@@ -47,13 +47,17 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       commands::backend::get_backend_endpoint,
       commands::window::sync_spotlight_url,
+      commands::window::is_main_window_hidden,
       commands::system::show_notification
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")
     .run(|app, event| {
       if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
-        commands::window::unregister_spotlight_shortcut(app);
+        // Nada de `unregister_all` do atalho global aqui: o plugin enfileira a
+        // operação no event loop e bloqueia esperando a resposta; como este
+        // callback roda na thread principal, o app nunca terminaria de sair.
+        // O SO libera o hotkey quando o processo encerra.
         if let Some(state) = app.try_state::<state::AppState>() {
           state.shutdown();
         }

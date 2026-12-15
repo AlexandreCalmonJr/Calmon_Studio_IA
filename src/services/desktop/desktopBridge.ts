@@ -61,6 +61,10 @@ export function createWebAdapter(): DesktopBridge {
     async getBackendEndpoint() {
       return null;
     },
+    onMainWindowVisibilityChange() {
+      // Navegador usa `visibilitychange` do documento (ver usePageVisibility).
+      return () => {};
+    },
   };
 }
 
@@ -77,7 +81,13 @@ export function getDesktopBridge(
   host: DesktopHost | undefined = defaultHost()
 ): DesktopBridge {
   const runtime = detectDesktopRuntime(host);
-  if (runtime === 'tauri') return createTauriAdapter(host?.__TAURI_INTERNALS__?.invoke);
+  if (runtime === 'tauri') {
+    return createTauriAdapter(
+      host?.__TAURI_INTERNALS__?.invoke,
+      host?.__TAURI_INTERNALS__?.transformCallback,
+      host?.__TAURI_INTERNALS__?.unregisterCallback
+    );
+  }
   if (runtime === 'electron' && host?.calmonDesktop) {
     return createElectronAdapter(host.calmonDesktop);
   }

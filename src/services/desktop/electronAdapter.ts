@@ -162,5 +162,10 @@ export function createElectronAdapter(api: CalmonDesktopApi): DesktopBridge {
       // O endpoint do backend é interno ao processo principal do Electron.
       return null;
     },
+
+    onMainWindowVisibilityChange() {
+      // No Electron o hide da BrowserWindow já atualiza visibilityState.
+      return () => {};
+    },
   };
 }
