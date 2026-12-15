@@ -3778,9 +3778,10 @@
 
 .calmon-hud-speaking-bars i {
   width: 3px;
-  height: 4px;
+  height: 12px;
   border-radius: 2px;
   background: var(--info-color);
+  transform-origin: bottom;
   animation: calmon-hud-speaking-bar 0.9s ease-in-out infinite;
 }
 
@@ -3799,11 +3800,11 @@
 @keyframes calmon-hud-speaking-bar {
   0%,
   100% {
-    height: 4px;
+    transform: scaleY(0.3333);
     opacity: 0.55;
   }
   50% {
-    height: 12px;
+    transform: scaleY(1);
     opacity: 1;
   }
 }

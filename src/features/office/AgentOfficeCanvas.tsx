@@ -126,6 +126,11 @@ const ROUNDTABLE_SEATS = [
   isoToScreen(6.4, 6.3),
 ];
 
+// Pontos fixos: calculados uma vez em vez de a cada quadro.
+const COFFEE_POINT = isoToScreen(COFFEE_GRID.gx, COFFEE_GRID.gy);
+const RESEARCH_POINT = isoToScreen(RESEARCH_GRID.gx, RESEARCH_GRID.gy);
+const ROUNDTABLE_POINT = isoToScreen(ROUNDTABLE_CENTER_GRID.gx, ROUNDTABLE_CENTER_GRID.gy);
+
 function drawIsoDiamond(
   ctx: CanvasRenderingContext2D,
   gx: number,
@@ -287,8 +292,8 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
 
     const statusByRole = new Map(liveStatuses.map((s) => [s.agent_role, s]));
     const rtSet = new Set(roundtableActiveRoles);
-    const coffeePos = isoToScreen(COFFEE_GRID.gx, COFFEE_GRID.gy);
-    const researchPos = isoToScreen(RESEARCH_GRID.gx, RESEARCH_GRID.gy);
+    const coffeePos = COFFEE_POINT;
+    const researchPos = RESEARCH_POINT;
 
     let seatIdx = 0;
     avatars.forEach((av) => {
@@ -368,35 +373,57 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
     });
   }, []);
 
-  // Single mount 60 FPS Canvas loop — never torn down by React state updates
+  // Single mount Canvas loop (~30 FPS cap) — never torn down by React state updates
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const sceneCanvas = document.createElement('canvas');
+    sceneCanvas.width = canvas.width;
+    sceneCanvas.height = canvas.height;
+    const sceneCtx = sceneCanvas.getContext('2d');
+    if (!sceneCtx) return;
+
+    const FRAME_INTERVAL_MS = 1000 / 30;
+    const BASE_FRAME_MS = 1000 / 60;
+
     let frameId = 0;
     let disposed = false;
     let tick = 0;
-    // Gradiente de fundo só é recriado quando as dimensões do canvas mudam.
-    let backdropGradient: { width: number; height: number; gradient: CanvasGradient } | null = null;
+    let lastTimestamp: number | null = null;
+    let elapsed = 0;
+    let sceneKey = '';
+    const sortedAvatars: CanvasAvatar[] = [];
+    const textWidthCache = new Map<string, number>();
 
-    const render = () => {
-      frameId = 0;
-      if (disposed || !isDocumentVisible(document)) return;
-      tick += 0.025;
-      const width = canvas.width;
-      const height = canvas.height;
+    const measureTextCached = (font: string, text: string): number => {
+      const key = `${font}|${text}`;
+      const cached = textWidthCache.get(key);
+      if (cached !== undefined) return cached;
+      if (textWidthCache.size > 200) textWidthCache.clear();
+      ctx.font = font;
+      const measured = ctx.measureText(text).width;
+      // Antes das fontes carregarem a largura é provisória: não cacheia.
+      if (!document.fonts || document.fonts.status === 'loaded') textWidthCache.set(key, measured);
+      return measured;
+    };
 
+    // 1-6: everything that does not depend on tick or avatar positions.
+    const drawStaticScene = (
+      ctx: CanvasRenderingContext2D,
+      width: number,
+      height: number,
+      isDebating: boolean,
+      assistantName: string
+    ) => {
       // 1. Deep Obsidian backdrop with subtle warm radial ambient
-      if (!backdropGradient || backdropGradient.width !== width || backdropGradient.height !== height) {
-        const bgGrad = ctx.createRadialGradient(width / 2, height * 0.48, 30, width / 2, height * 0.5, width * 0.6);
-        bgGrad.addColorStop(0, '#141925');
-        bgGrad.addColorStop(0.65, '#0d1017');
-        bgGrad.addColorStop(1, '#090b10');
-        backdropGradient = { width, height, gradient: bgGrad };
-      }
-      ctx.fillStyle = backdropGradient.gradient;
+      const bgGrad = ctx.createRadialGradient(width / 2, height * 0.48, 30, width / 2, height * 0.5, width * 0.6);
+      bgGrad.addColorStop(0, '#141925');
+      bgGrad.addColorStop(0.65, '#0d1017');
+      bgGrad.addColorStop(1, '#090b10');
+      ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, width, height);
 
       // 2. Isometric room floor slab (16x16 diamond grid + 3D floor thickness)
@@ -485,15 +512,13 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
 
       // 4. Coffee Bar Station (top center)
       drawIsoDiamond(ctx, 7.1, 1.4, 1.8, 1.6, 'rgba(245, 158, 11, 0.14)', 'rgba(245, 158, 11, 0.45)', 1);
-      const coffeeCenter = isoToScreen(COFFEE_GRID.gx, COFFEE_GRID.gy);
       ctx.fillStyle = '#fbbf24';
       ctx.font = '700 8.5px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('COFFEE BAR', coffeeCenter.x, coffeeCenter.y - 12);
+      ctx.fillText('COFFEE BAR', COFFEE_POINT.x, COFFEE_POINT.y - 12);
 
       // 5. Central Glowing Mesa Redonda (Isometric Ellipse Table)
-      const rt = isoToScreen(ROUNDTABLE_CENTER_GRID.gx, ROUNDTABLE_CENTER_GRID.gy);
-      const isDebating = Boolean(roundtableTopicRef.current) || manualMeetingRef.current;
+      const rt = ROUNDTABLE_POINT;
 
       // Ambient orange glow ring on floor
       const haloGrad = ctx.createRadialGradient(rt.x, rt.y, 12, rt.x, rt.y, 108);
@@ -519,7 +544,62 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
       ctx.lineWidth = isDebating ? 2.4 : 1.6;
       ctx.stroke();
 
+      ctx.fillStyle = isDebating ? '#fed7aa' : 'rgba(243, 244, 246, 0.72)';
+      ctx.font = '700 9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        isDebating ? 'MESA REDONDA · EM DEBATE' : `MESA REDONDA · ${assistantName.toUpperCase()}`,
+        rt.x,
+        rt.y + 21
+      );
+
+      // 6. Isometric desks per department
+      ISO_ZONES.forEach((zone) => {
+        const slots = DEPT_DESK_GRID[zone.id] || [];
+        slots.forEach((slot) => drawIsoDesk(ctx, slot.gx, slot.gy, zone.accent));
+      });
+    };
+
+    const render = (now: number) => {
+      frameId = 0;
+      if (disposed || !isDocumentVisible(document)) return;
+
+      // ~30 FPS: redesenha apenas quando o acumulador atinge o intervalo.
+      let frameScale = 1;
+      if (lastTimestamp !== null) {
+        elapsed += Math.min(now - lastTimestamp, 250);
+        if (elapsed < FRAME_INTERVAL_MS) {
+          lastTimestamp = now;
+          scheduleFrame();
+          return;
+        }
+        const stepMs = Math.min(elapsed, FRAME_INTERVAL_MS * 2);
+        elapsed = 0;
+        frameScale = stepMs / BASE_FRAME_MS;
+      }
+      lastTimestamp = now;
+
+      tick += 0.025 * frameScale;
+      const width = canvas.width;
+      const height = canvas.height;
+      const avatars = avatarsRef.current;
+      const isDebating = Boolean(roundtableTopicRef.current) || manualMeetingRef.current;
+
+      // Cena estática: só é redesenhada quando tamanho/tema/nome/fontes mudam.
+      const fontsStatus = document.fonts?.status ?? 'unavailable';
+      const nextSceneKey = `${width}x${height}|${isDebating ? 1 : 0}|${assistantNameRef.current}|${fontsStatus}`;
+      if (nextSceneKey !== sceneKey) {
+        if (sceneCanvas.width !== width || sceneCanvas.height !== height) {
+          sceneCanvas.width = width;
+          sceneCanvas.height = height;
+        }
+        drawStaticScene(sceneCtx, width, height, isDebating, assistantNameRef.current);
+        sceneKey = nextSceneKey;
+      }
+      ctx.drawImage(sceneCanvas, 0, 0);
+
       // Animated holographic reactor core in center of Mesa Redonda
+      const rt = ROUNDTABLE_POINT;
       const pulse = 1 + Math.sin(tick * 2.5) * 0.14;
       ctx.strokeStyle = isDebating ? '#fb923c' : 'rgba(56, 189, 248, 0.6)';
       ctx.lineWidth = 1.6;
@@ -532,28 +612,12 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
       ctx.arc(rt.x, rt.y - 2, 4.5, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = isDebating ? '#fed7aa' : 'rgba(243, 244, 246, 0.72)';
-      ctx.font = '700 9px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(
-        isDebating ? 'MESA REDONDA · EM DEBATE' : `MESA REDONDA · ${assistantNameRef.current.toUpperCase()}`,
-        rt.x,
-        rt.y + 21
-      );
-
-      // 6. Isometric desks per department
-      ISO_ZONES.forEach((zone) => {
-        const slots = DEPT_DESK_GRID[zone.id] || [];
-        slots.forEach((slot) => drawIsoDesk(ctx, slot.gx, slot.gy, zone.accent));
-      });
-
       // 7. Update & Y-Sort Slime/Mascot Avatars
-      const avatars = avatarsRef.current;
-      const coffeePt = isoToScreen(COFFEE_GRID.gx, COFFEE_GRID.gy);
+      const coffeePt = COFFEE_POINT;
 
       avatars.forEach((av) => {
         if (isWanderingRef.current && !manualMeetingRef.current && !av.isLiveControlled) {
-          av.pauseTimer -= 1;
+          av.pauseTimer -= frameScale;
           if (av.pauseTimer <= 0) {
             av.pauseTimer = 220 + Math.random() * 280;
             const r = Math.random();
@@ -582,10 +646,11 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
 
         if (dist > 2) {
           av.state = 'walking';
-          av.x += (dx / dist) * av.speed;
-          av.y += (dy / dist) * av.speed;
+          const step = Math.min(dist, av.speed * frameScale);
+          av.x += (dx / dist) * step;
+          av.y += (dy / dist) * step;
           av.facing = dx < 0 ? 'left' : 'right';
-          av.walkCycle += 0.26;
+          av.walkCycle += 0.26 * frameScale;
         } else {
           av.state = av.isLiveControlled ? 'working' : 'idle';
           av.x = av.targetX;
@@ -593,16 +658,18 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
         }
 
         if (av.bubbleTimer > 0) {
-          av.bubbleTimer -= 1;
+          av.bubbleTimer -= frameScale;
           if (av.bubbleTimer <= 0 && !av.isLiveControlled) {
             av.speechBubble = null;
           }
         }
       });
 
-      const sorted = [...avatars].sort((a, b) => a.y - b.y);
+      sortedAvatars.length = 0;
+      for (const av of avatars) sortedAvatars.push(av);
+      sortedAvatars.sort((a, b) => a.y - b.y);
 
-      sorted.forEach((av) => {
+      sortedAvatars.forEach((av) => {
         const isHovered = hoveredIdRef.current === av.id;
         const isActive = av.isLiveControlled || av.mood !== 'idle';
         const bounce =
@@ -686,8 +753,7 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
         if (av.speechBubble || isHovered) {
           const rawText = av.speechBubble || `${av.properName} · ${av.role}`;
           const text = rawText.length > 34 ? `${rawText.slice(0, 32)}…` : rawText;
-          ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
-          const tw = ctx.measureText(text).width;
+          const tw = measureTextCached('600 9px "Plus Jakarta Sans", sans-serif', text);
           const bw = tw + 14;
           const bh = 19;
           const by = -25 - bounce;
@@ -718,6 +784,9 @@ export const AgentOfficeCanvas: React.FC<AgentOfficeCanvasProps> = ({
 
     const unsubscribeVisibility = subscribeDocumentVisibility(document, (visible) => {
       if (visible) {
+        // Evita um salto de simulação depois de voltar de uma pausa.
+        lastTimestamp = null;
+        elapsed = 0;
         scheduleFrame();
       } else {
         cancelAnimationFrame(frameId);

@@ -464,17 +464,28 @@ textarea.ds-control {
 
 /* ==================== SKELETON ==================== */
 .ds-skeleton {
+  position: relative;
   display: block;
+  overflow: hidden;
   width: var(--skeleton-width, 100%);
   height: var(--skeleton-height, 16px);
   border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+/* O shimmer é um pseudo-elemento deslocado via transform (composto pela GPU)
+   em vez de animar background-position, que repinta a área inteira. */
+.ds-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: linear-gradient(
     90deg,
-    var(--bg-surface) 25%,
+    transparent 25%,
     var(--bg-elevated) 50%,
-    var(--bg-surface) 75%
+    transparent 75%
   );
-  background-size: 200% 100%;
+  transform: translateX(-100%);
   animation: dsSkeletonShimmer 1.4s ease-in-out infinite;
 }
 
@@ -485,15 +496,15 @@ textarea.ds-control {
 
 @keyframes dsSkeletonShimmer {
   0% {
-    background-position: 200% 0;
+    transform: translateX(-100%);
   }
   100% {
-    background-position: -200% 0;
+    transform: translateX(100%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ds-skeleton {
+  .ds-skeleton::after {
     animation: none;
   }
 }

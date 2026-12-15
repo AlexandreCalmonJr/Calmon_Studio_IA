@@ -29,6 +29,15 @@ interface OrbitParticle {
   alpha: number;
 }
 
+const LOGICAL_SIZE = 300;
+const BASE_RADIUS = 96;
+const RING_SEGMENTS = 64;
+// cos/sin dos 64 segmentos dos anéis: calculados uma vez, não a cada quadro.
+const RING_TRIG = Array.from({ length: RING_SEGMENTS + 1 }, (_, i) => {
+  const theta = (i / RING_SEGMENTS) * Math.PI * 2;
+  return { theta, cos: Math.cos(theta), sin: Math.sin(theta) };
+});
+
 export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
   assistantName,
   state,
@@ -63,10 +72,16 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 
-    const LOGICAL_SIZE = 300;
+    const FRAME_INTERVAL_MS = 1000 / 30;
+    const BASE_FRAME_MS = 1000 / 60;
+
     const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
     canvas.width = LOGICAL_SIZE * dpr;
     canvas.height = LOGICAL_SIZE * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const cx = LOGICAL_SIZE / 2;
+    const cy = LOGICAL_SIZE / 2;
 
     const particles: OrbitParticle[] = Array.from({ length: 48 }, () => ({
       angle: Math.random() * Math.PI * 2,
@@ -80,23 +95,40 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
     let disposed = false;
     let time = 0;
     let smoothedLevel = 0;
+    let lastTimestamp: number | null = null;
+    let elapsed = 0;
 
-    const renderFrame = () => {
+    // Gradientes são caros de recriar a cada quadro; reutiliza enquanto a
+    // cor/estado não muda (o cônico do estilo rgb_fluid ainda depende do ângulo).
+    const ambientGradientCache = new Map<string, CanvasGradient>();
+    const ringGradientCache = new Map<string, CanvasGradient>();
+
+    const renderFrame = (now: number) => {
       rafId = 0;
       if (disposed || !isDocumentVisible(document)) return;
-      const w = LOGICAL_SIZE;
-      const h = LOGICAL_SIZE;
-      const cx = w / 2;
-      const cy = h / 2;
-      const baseRadius = 96;
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
+      // ~30 FPS: redesenha apenas quando o acumulador atinge o intervalo.
+      let frameScale = 1;
+      if (lastTimestamp !== null) {
+        elapsed += Math.min(now - lastTimestamp, 250);
+        if (elapsed < FRAME_INTERVAL_MS) {
+          lastTimestamp = now;
+          scheduleFrame();
+          return;
+        }
+        const stepMs = Math.min(elapsed, FRAME_INTERVAL_MS * 2);
+        elapsed = 0;
+        frameScale = stepMs / BASE_FRAME_MS;
+      }
+      lastTimestamp = now;
+
+      ctx.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
 
       const curState = stateRef.current;
       const curStyle = styleRef.current;
       const targetAudio = Math.max(0, Math.min(1, audioRef.current));
-      smoothedLevel += (targetAudio - smoothedLevel) * 0.22;
+      // Suavização independente de FPS.
+      smoothedLevel += (targetAudio - smoothedLevel) * (1 - Math.pow(1 - 0.22, frameScale));
 
       const colors = resolveLedRingColors(curState, curStyle, accentRef.current);
       const speedFactor =
@@ -107,7 +139,7 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
             : 0.03;
 
       if (!prefersReducedMotion) {
-        time += speedFactor;
+        time += speedFactor * frameScale;
       }
 
       const activePulse =
@@ -116,18 +148,24 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
           : Math.sin(time * 5) * (5 + smoothedLevel * 18);
 
       // 0. Brilho radial ambiente reativo atrás do monograma
-      const ambientGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, baseRadius + 28 + smoothedLevel * 20);
-      ambientGrad.addColorStop(0, colors.glow);
-      ambientGrad.addColorStop(0.55, 'rgba(14, 165, 233, 0.06)');
-      ambientGrad.addColorStop(1, 'transparent');
+      const ambientKey = `${colors.glow}|${Math.round(smoothedLevel * 20)}`;
+      let ambientGrad = ambientGradientCache.get(ambientKey);
+      if (!ambientGrad) {
+        if (ambientGradientCache.size > 40) ambientGradientCache.clear();
+        ambientGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, BASE_RADIUS + 28 + smoothedLevel * 20);
+        ambientGrad.addColorStop(0, colors.glow);
+        ambientGrad.addColorStop(0.55, 'rgba(14, 165, 233, 0.06)');
+        ambientGrad.addColorStop(1, 'transparent');
+        ambientGradientCache.set(ambientKey, ambientGrad);
+      }
       ctx.fillStyle = ambientGrad;
       ctx.beginPath();
-      ctx.arc(cx, cy, baseRadius + 30 + smoothedLevel * 20, 0, Math.PI * 2);
+      ctx.arc(cx, cy, BASE_RADIUS + 30 + smoothedLevel * 20, 0, Math.PI * 2);
       ctx.fill();
 
       // 1. Anéis concêntricos energéticos
       for (let ringIdx = 0; ringIdx < 3; ringIdx++) {
-        const ringRadius = baseRadius + ringIdx * 14 + activePulse * (1 - ringIdx * 0.2);
+        const ringRadius = BASE_RADIUS + ringIdx * 14 + activePulse * (1 - ringIdx * 0.2);
         ctx.save();
         ctx.translate(cx, cy);
 
@@ -140,23 +178,29 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
           grad.addColorStop(1, '#00f2fe');
           ctx.strokeStyle = grad;
         } else {
-          const grad = ctx.createLinearGradient(-ringRadius, -ringRadius, ringRadius, ringRadius);
-          grad.addColorStop(0, colors.primary);
-          grad.addColorStop(1, colors.secondary);
+          const gradKey = `${ringIdx}|${colors.primary}|${colors.secondary}`;
+          let grad = ringGradientCache.get(gradKey);
+          if (!grad) {
+            if (ringGradientCache.size > 32) ringGradientCache.clear();
+            const gradientRadius = BASE_RADIUS + ringIdx * 14;
+            grad = ctx.createLinearGradient(-gradientRadius, -gradientRadius, gradientRadius, gradientRadius);
+            grad.addColorStop(0, colors.primary);
+            grad.addColorStop(1, colors.secondary);
+            ringGradientCache.set(gradKey, grad);
+          }
           ctx.strokeStyle = grad;
         }
 
         ctx.beginPath();
-        const segments = 64;
-        for (let i = 0; i <= segments; i++) {
-          const theta = (i / segments) * Math.PI * 2;
+        for (let i = 0; i <= RING_SEGMENTS; i++) {
+          const { theta, cos, sin } = RING_TRIG[i];
           const harmonic =
             curState === 'LISTENING' || curState === 'SPEAKING'
               ? Math.sin(theta * 6 + time * 4 + ringIdx) * (2.5 + smoothedLevel * 12)
               : Math.cos(theta * 3 - time * 2) * 1.6;
           const r = ringRadius + (prefersReducedMotion ? 0 : harmonic);
-          const x = Math.cos(theta) * r;
-          const y = Math.sin(theta) * r;
+          const x = cos * r;
+          const y = sin * r;
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
@@ -181,7 +225,7 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
           const angle = (b / bars) * Math.PI * 2 + time * 0.4;
           const wave = Math.abs(Math.sin(time * 6 + b * 0.55));
           const len = 4 + wave * (8 + smoothedLevel * 22);
-          const rStart = baseRadius - 14;
+          const rStart = BASE_RADIUS - 14;
           const rEnd = rStart - len;
           ctx.globalAlpha = 0.38 + wave * 0.45;
           ctx.beginPath();
@@ -202,7 +246,7 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
         ctx.lineWidth = 1.8;
         ctx.globalAlpha = 0.72;
         ctx.beginPath();
-        ctx.arc(0, 0, baseRadius + 34, 0, Math.PI * 1.45);
+        ctx.arc(0, 0, BASE_RADIUS + 34, 0, Math.PI * 1.45);
         ctx.stroke();
         ctx.restore();
       }
@@ -210,8 +254,8 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
       // 2. Partículas orbitais
       if (!prefersReducedMotion) {
         for (const p of particles) {
-          p.angle += p.speed + (curState !== 'IDLE' ? 0.008 : 0);
-          const pr = baseRadius + 10 + p.radiusOffset + activePulse * 0.6;
+          p.angle += (p.speed + (curState !== 'IDLE' ? 0.008 : 0)) * frameScale;
+          const pr = BASE_RADIUS + 10 + p.radiusOffset + activePulse * 0.6;
           const px = cx + Math.cos(p.angle) * pr;
           const py = cy + Math.sin(p.angle) * pr;
           ctx.beginPath();
@@ -233,6 +277,9 @@ export const HolographicCoreC: React.FC<HolographicCoreCProps> = ({
 
     const unsubscribeVisibility = subscribeDocumentVisibility(document, (visible) => {
       if (visible) {
+        // Evita um salto de animação depois de voltar de uma pausa.
+        lastTimestamp = null;
+        elapsed = 0;
         scheduleFrame();
       } else {
         cancelAnimationFrame(rafId);
