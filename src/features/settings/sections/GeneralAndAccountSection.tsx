@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, CreditCard, Save, Settings, User, Volume2 } from 'lucide-react';
-import { PageHeader } from '../../../shared/layout/PageHeader';
+import { Alert, Button, Switch } from '../../../components/ui';
+import { FormField, Grid, getFormFieldAria, PageHeader, Section } from '../../../components/ui/layout';
 import { notify } from '../../../shared/common/Toast';
 import { getUserProfile, UserProfileData } from '../../../shared/common/UserProfileModal';
 import { useAssistantIdentity } from '../../../context/AssistantIdentityContext';
@@ -15,8 +16,8 @@ import {
   setVoiceAutoSpeakPref,
   setWakeWordEnabledPref,
 } from '../../../hooks/useWakeWordListener';
-import { renderSettingToggle, useGeneralSettings } from './settingsUiHelpers';
-import { Button } from '../../../components/ui';
+import { useGeneralSettings } from './settingsUiHelpers';
+import styles from './GeneralAndAccountSection.module.css';
 
 export interface GeneralAndAccountSectionProps {
   activeSubTab: 'general' | 'profile' | 'notifications' | 'billing';
@@ -82,141 +83,123 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
     return (
       <>
         <PageHeader
-          icon={<Settings size={18} />}
+          icon={<Settings size={18} aria-hidden />}
           title="Geral"
           subtitle="Comportamento padrão das conversas, atalhos de envio e privacidade neste dispositivo."
         />
 
-        <section className="calmon-settings-section">
-          <h3 className="calmon-settings-section__title">Conversas</h3>
-          <div className="calmon-settings-card">
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Atalho de envio</div>
-                <div className="calmon-setting-row__desc">
-                  Escolha as teclas que enviam uma mensagem neste dispositivo e navegador.
-                </div>
-              </div>
-              <div className="calmon-setting-row__control">
-                <select
-                  aria-label="Atalho de envio"
-                  value={settings.sendShortcut}
-                  onChange={(e) => {
-                    const val = e.target.value as 'enter' | 'ctrl_enter';
-                    updateGeneralSettings({ sendShortcut: val });
-                  }}
-                  className="calmon-select"
-                  style={{ width: 'auto', minWidth: '190px' }}
-                >
-                  <option value="enter">Enter para enviar</option>
-                  <option value="ctrl_enter">Ctrl + Enter para enviar</option>
-                </select>
-              </div>
-            </div>
+        <Section title="Conversas" subtitle="Preferências aplicadas ao chat neste navegador.">
+          <div className={styles.rows}>
+            <FormField id="general-send-shortcut" label="Atalho de envio" hint="Escolha as teclas que enviam uma mensagem neste dispositivo e navegador.">
+              <select
+                id="general-send-shortcut"
+                aria-describedby={getFormFieldAria('general-send-shortcut', { hint: true }).describedBy}
+                value={settings.sendShortcut}
+                onChange={(e) => {
+                  const val = e.target.value as 'enter' | 'ctrl_enter';
+                  updateGeneralSettings({ sendShortcut: val });
+                }}
+                className="ds-control"
+              >
+                <option value="enter">Enter para enviar</option>
+                <option value="ctrl_enter">Ctrl + Enter para enviar</option>
+              </select>
+            </FormField>
 
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Ordenar conversas</div>
-                <div className="calmon-setting-row__desc">
-                  Define como a barra lateral ordena as conversas neste dispositivo. Manual e Atividade recente desativam o grupo Não lidas.
-                </div>
-              </div>
-              <div className="calmon-setting-row__control">
-                <select
-                  aria-label="Ordenar conversas"
-                  value={settings.orderConversations}
-                  onChange={(e) => {
-                    const val = e.target.value as 'unread_group' | 'recent' | 'manual';
-                    updateGeneralSettings({ orderConversations: val });
-                  }}
-                  className="calmon-select"
-                  style={{ width: 'auto', minWidth: '190px' }}
-                >
-                  <option value="unread_group">Não lidas em um grupo</option>
-                  <option value="recent">Atividade recente</option>
-                  <option value="manual">Manual</option>
-                </select>
-              </div>
-            </div>
+            <FormField
+              id="general-order-conversations"
+              label="Ordenar conversas"
+              hint="Define como a barra lateral ordena as conversas. Manual e Atividade recente desativam o grupo Não lidas."
+            >
+              <select
+                id="general-order-conversations"
+                aria-describedby={getFormFieldAria('general-order-conversations', { hint: true }).describedBy}
+                value={settings.orderConversations}
+                onChange={(e) => {
+                  const val = e.target.value as 'unread_group' | 'recent' | 'manual';
+                  updateGeneralSettings({ orderConversations: val });
+                }}
+                className="ds-control"
+              >
+                <option value="unread_group">Não lidas em um grupo</option>
+                <option value="recent">Atividade recente</option>
+                <option value="manual">Manual</option>
+              </select>
+            </FormField>
 
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Mostrar etapas do agente</div>
-                <div className="calmon-setting-row__desc">
+            <FormField
+              id="general-external-links"
+              label="Abrir links externos em"
+              hint="Define o destino padrão para links de chats, documentação e páginas externas."
+            >
+              <select
+                id="general-external-links"
+                aria-describedby={getFormFieldAria('general-external-links', { hint: true }).describedBy}
+                value={settings.openExternalLinksIn}
+                onChange={(e) => {
+                  const val = e.target.value as 'default_browser' | 'embedded';
+                  updateGeneralSettings({ openExternalLinksIn: val });
+                }}
+                className="ds-control"
+              >
+                <option value="default_browser">Navegador padrão</option>
+                <option value="embedded">Navegador embutido</option>
+              </select>
+            </FormField>
+
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.rowTitle}>Mostrar etapas do agente</span>
+                <span className={styles.rowDesc}>
                   Expande por padrão o raciocínio, as chamadas de ferramentas e as mudanças de memória de cada turno.
-                </div>
+                </span>
               </div>
-              <div className="calmon-setting-row__control">
-                {renderSettingToggle(
-                  settings.showAgentSteps,
-                  () => updateGeneralSettings({ showAgentSteps: !settings.showAgentSteps }),
-                  'Mostrar etapas do agente',
-                )}
+              <div className={styles.rowControl}>
+                <Switch
+                  checked={settings.showAgentSteps}
+                  onChange={() => updateGeneralSettings({ showAgentSteps: !settings.showAgentSteps })}
+                  aria-label="Mostrar etapas do agente"
+                />
               </div>
             </div>
 
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Ações de mensagem compactas</div>
-                <div className="calmon-setting-row__desc">
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.rowTitle}>Ações de mensagem compactas</span>
+                <span className={styles.rowDesc}>
                   Mostra Reagir, Responder e Mais ao lado da mensagem, com horário condensado entre turnos.
-                </div>
+                </span>
               </div>
-              <div className="calmon-setting-row__control">
-                {renderSettingToggle(
-                  settings.compactMessageActions,
-                  () => updateGeneralSettings({ compactMessageActions: !settings.compactMessageActions }),
-                  'Ações de mensagem compactas',
-                )}
-              </div>
-            </div>
-
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Abrir links externos em</div>
-                <div className="calmon-setting-row__desc">
-                  Define o destino padrão para links de chats, documentação e páginas externas.
-                </div>
-              </div>
-              <div className="calmon-setting-row__control">
-                <select
-                  aria-label="Abrir links externos em"
-                  value={settings.openExternalLinksIn}
-                  onChange={(e) => {
-                    const val = e.target.value as 'default_browser' | 'embedded';
-                    updateGeneralSettings({ openExternalLinksIn: val });
-                  }}
-                  className="calmon-select"
-                  style={{ width: 'auto', minWidth: '190px' }}
-                >
-                  <option value="default_browser">Navegador padrão</option>
-                  <option value="embedded">Navegador embutido</option>
-                </select>
+              <div className={styles.rowControl}>
+                <Switch
+                  checked={settings.compactMessageActions}
+                  onChange={() => updateGeneralSettings({ compactMessageActions: !settings.compactMessageActions })}
+                  aria-label="Ações de mensagem compactas"
+                />
               </div>
             </div>
           </div>
-        </section>
+        </Section>
 
-        <section className="calmon-settings-section">
-          <h3 className="calmon-settings-section__title">Permissões & Privacidade</h3>
-          <div className="calmon-settings-card">
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Vincular telemetria à minha conta</div>
-                <div className="calmon-setting-row__desc">
-                  Ativado: os metadados de uso e confiabilidade são associados à sua conta local no Calmon Studio, incluindo ferramentas acionadas e resumo diário. Desativado: apenas métricas básicas de turnos e tokens são registradas de forma anônima.
-                </div>
-              </div>
-              <div className="calmon-setting-row__control">
-                {renderSettingToggle(
-                  settings.linkTelemetryToAccount,
-                  () => updateGeneralSettings({ linkTelemetryToAccount: !settings.linkTelemetryToAccount }),
-                  'Vincular telemetria à minha conta',
-                )}
-              </div>
+        <Section title="Permissões & Privacidade" subtitle="Como os metadados de uso são associados à sua conta local.">
+          <div className={styles.row}>
+            <div className={styles.rowInfo}>
+              <span className={styles.rowTitle}>Vincular telemetria à minha conta</span>
+              <span className={styles.rowDesc}>
+                Ativado: os metadados de uso e confiabilidade são associados à sua conta local no Calmon
+                Studio, incluindo ferramentas acionadas e resumo diário. Desativado: apenas métricas
+                básicas de turnos e tokens são registradas de forma anônima.
+              </span>
+            </div>
+            <div className={styles.rowControl}>
+              <Switch
+                checked={settings.linkTelemetryToAccount}
+                onChange={() => updateGeneralSettings({ linkTelemetryToAccount: !settings.linkTelemetryToAccount })}
+                aria-label="Vincular telemetria à minha conta"
+              />
             </div>
           </div>
-        </section>
+        </Section>
       </>
     );
   }
@@ -225,7 +208,7 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
     return (
       <>
         <PageHeader
-          icon={<User size={18} />}
+          icon={<User size={18} aria-hidden />}
           title="Perfil & Identidade do Assistente"
           subtitle="Personalize seu nome, como chamar o assistente por voz e o estilo ideal de resposta."
           actions={
@@ -236,137 +219,106 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
               variant="primary"
               size="sm"
             >
-              <Save size={14} />
+              <Save size={14} aria-hidden />
               <span>{savingProfile ? 'Salvando…' : 'Salvar Perfil'}</span>
             </Button>
           }
         />
 
-        <section
-          className="calmon-settings-card"
-          style={{
-            background: 'linear-gradient(135deg, rgba(249,115,22,0.11) 0%, rgba(17,22,33,0.95) 68%)',
-            borderColor: 'var(--border-accent)',
-          }}
-        >
-          <div className="calmon-setting-row">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <div
-                style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: '14px',
-                  backgroundColor: 'var(--bg-primary)',
-                  border: '1px solid var(--border-accent)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '1.55rem',
-                  flexShrink: 0,
-                }}
-              >
-                {profile.avatarIcon || '🙂'}
-              </div>
-              <div>
-                <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {profile.displayName || 'Usuário'}
-                </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                  Assistente ativo:{' '}
-                  <strong style={{ color: 'var(--accent-light)' }}>
-                    {normalizeAssistantName(profile.assistantName)}
-                  </strong>{' '}
-                  · {identity.experienceMode === 'simple' ? 'Modo Dia a Dia' : 'Modo Avançado'}
-                </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '3px' }}>
-                  Comando de voz: &ldquo;Ei {normalizeAssistantName(profile.assistantName)}, como posso ajudar?&rdquo;
-                </div>
-              </div>
+        <div className={styles.profileHero}>
+          <div className={styles.profileIdentity}>
+            <div className={styles.avatar} aria-hidden="true">
+              {profile.avatarIcon || '🙂'}
             </div>
+            <div className={styles.profileText}>
+              <span className={styles.profileName}>{profile.displayName || 'Usuário'}</span>
+              <span className={styles.profileMeta}>
+                Assistente ativo: <strong>{normalizeAssistantName(profile.assistantName)}</strong> ·{' '}
+                {identity.experienceMode === 'simple' ? 'Modo Dia a Dia' : 'Modo Avançado'}
+              </span>
+              <span className={styles.profileVoice}>
+                Comando de voz: “Ei {normalizeAssistantName(profile.assistantName)}, como posso ajudar?”
+              </span>
+            </div>
+          </div>
 
+          <Button
+            type="button"
+            onClick={() => {
+              const clean = normalizeAssistantName(profile.assistantName);
+              try {
+                if ('speechSynthesis' in window) {
+                  window.speechSynthesis.cancel();
+                  const utter = new SpeechSynthesisUtterance(`Oi! Aqui é ${clean}. Como posso ajudar você hoje?`);
+                  utter.lang = 'pt-BR';
+                  window.speechSynthesis.speak(utter);
+                } else {
+                  notify(`Prévia: "Ei ${clean}, como posso ajudar?"`, 'info');
+                }
+              } catch {
+                notify(`Prévia: "Ei ${clean}, como posso ajudar?"`, 'info');
+              }
+            }}
+            variant="secondary"
+            size="sm"
+          >
+            <Volume2 size={14} aria-hidden />
+            <span>Ouvir saudação</span>
+          </Button>
+        </div>
+
+        <Section title="Identidade" subtitle="Nome do assistente e modo de uso do hub.">
+          <FormField
+            id="settings-assistant-name"
+            label="Nome do seu Assistente Principal"
+            hint="Escolha o nome que você quer falar para chamar o assistente (ex.: calmon, Luna, Maria, João)."
+          >
+            <input
+              id="settings-assistant-name"
+              type="text"
+              maxLength={40}
+              value={profile.assistantName || DEFAULT_ASSISTANT_NAME}
+              onChange={(e) => setProfile({ ...profile, assistantName: e.target.value })}
+              aria-describedby={getFormFieldAria('settings-assistant-name', { hint: true }).describedBy}
+              className="ds-control"
+              placeholder="Ex: calmon, Luna, João, Maria..."
+            />
+          </FormField>
+
+          <div className={styles.inlineGroup} role="group" aria-label="Sugestões de nome do assistente">
+            {ASSISTANT_NAME_PRESETS.map((preset) => (
+              <Button
+                key={preset.name}
+                type="button"
+                onClick={() => {
+                  setProfile((prev) => ({ ...prev, assistantName: preset.name }));
+                  void identity.setAssistantName(preset.name);
+                  notify(`Assistente renomeado para ${preset.name}.`, 'success');
+                }}
+                variant={normalizeAssistantName(profile.assistantName) === preset.name ? 'secondary' : 'ghost'}
+                size="xs"
+                aria-pressed={normalizeAssistantName(profile.assistantName) === preset.name}
+              >
+                {preset.name}
+              </Button>
+            ))}
             <Button
               type="button"
               onClick={() => {
                 const clean = normalizeAssistantName(profile.assistantName);
-                try {
-                  if ('speechSynthesis' in window) {
-                    window.speechSynthesis.cancel();
-                    const utter = new SpeechSynthesisUtterance(`Oi! Aqui é ${clean}. Como posso ajudar você hoje?`);
-                    utter.lang = 'pt-BR';
-                    window.speechSynthesis.speak(utter);
-                  } else {
-                    notify(`Prévia: "Ei ${clean}, como posso ajudar?"`, 'info');
-                  }
-                } catch {
-                  notify(`Prévia: "Ei ${clean}, como posso ajudar?"`, 'info');
-                }
+                void identity.setAssistantName(clean);
+                notify(`Assistente renomeado para ${clean}.`, 'success');
               }}
               variant="secondary"
               size="sm"
             >
-              <Volume2 size={14} color="var(--accent-light)" />
-              <span>Ouvir saudação</span>
+              Aplicar nome
             </Button>
           </div>
-        </section>
 
-        <section className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div>
-            <label className="user-profile-field-label" htmlFor="settings-assistant-name">
-              Nome do seu Assistente Principal
-            </label>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0 0 10px' }}>
-              Escolha o nome que você quer falar para chamar o assistente (ex.: calmon, Luna, Maria, João).
-            </p>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
-              {ASSISTANT_NAME_PRESETS.map((preset) => (
-                <Button
-                  key={preset.name}
-                  type="button"
-                  onClick={() => {
-                    setProfile((prev) => ({ ...prev, assistantName: preset.name }));
-                    void identity.setAssistantName(preset.name);
-                    notify(`Assistente renomeado para ${preset.name}.`, 'success');
-                  }}
-                  variant={normalizeAssistantName(profile.assistantName) === preset.name ? 'secondary' : 'ghost'}
-                  size="xs"
-                  className={
-                    normalizeAssistantName(profile.assistantName) === preset.name ? 'is-active' : undefined
-                  }
-                >
-                  {preset.name}
-                </Button>
-              ))}
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <input
-                id="settings-assistant-name"
-                type="text"
-                maxLength={40}
-                value={profile.assistantName || DEFAULT_ASSISTANT_NAME}
-                onChange={(e) => setProfile({ ...profile, assistantName: e.target.value })}
-                className="calmon-input"
-                style={{ flex: 1, minWidth: '200px' }}
-                placeholder="Ex: calmon, Luna, João, Maria..."
-              />
-              <Button
-                type="button"
-                onClick={() => {
-                  const clean = normalizeAssistantName(profile.assistantName);
-                  void identity.setAssistantName(clean);
-                  notify(`Assistente renomeado para ${clean}.`, 'success');
-                }}
-                variant="secondary"
-                size="sm"
-              >
-                Aplicar nome
-              </Button>
-            </div>
-          </div>
-
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '14px' }}>
-            <div className="user-profile-field-label">Modo de Uso do Hub</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+          <div className={styles.dividerTop}>
+            <span className={styles.fieldLabel}>Modo de Uso do Hub</span>
+            <Grid minItemWidth="panel" gap="sm">
               {[
                 {
                   id: 'simple' as const,
@@ -393,32 +345,30 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
                       'info',
                     );
                   }}
-                  className={`calmon-choice-card ${identity.experienceMode === opt.id ? 'is-active' : ''}`}
+                  className={styles.choiceCard}
                 >
-                  <div style={{ fontSize: '0.83rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {opt.label}
-                  </div>
-                  <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>{opt.desc}</div>
+                  <span className={styles.choiceTitle}>{opt.label}</span>
+                  <span className={styles.choiceDesc}>{opt.desc}</span>
                 </button>
               ))}
-            </div>
+            </Grid>
           </div>
-        </section>
+        </Section>
 
-        <section className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div className="calmon-setting-row">
-            <div className="calmon-setting-row__info">
-              <div className="calmon-setting-row__title">
-                Ouvir &ldquo;Ei {normalizeAssistantName(profile.assistantName)}&rdquo; automaticamente
-              </div>
-              <div className="calmon-setting-row__desc">
+        <Section title="Voz & Resposta" subtitle="Escuta contínua, leitura em voz alta e estilo padrão.">
+          <div className={styles.row}>
+            <div className={styles.rowInfo}>
+              <span className={styles.rowTitle}>
+                Ouvir “Ei {normalizeAssistantName(profile.assistantName)}” automaticamente
+              </span>
+              <span className={styles.rowDesc}>
                 Permite chamar seu assistente por voz sem precisar clicar no botão do microfone.
-              </div>
+              </span>
             </div>
-            <div className="calmon-setting-row__control">
-              {renderSettingToggle(
-                wakeWordEnabled,
-                () => {
+            <div className={styles.rowControl}>
+              <Switch
+                checked={wakeWordEnabled}
+                onChange={() => {
                   const next = !wakeWordEnabled;
                   setWakeWordEnabled(next);
                   setWakeWordEnabledPref(next);
@@ -428,35 +378,35 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
                       : 'Escuta mãos-livres pausada.',
                     'info',
                   );
-                },
-                'Ativar escuta contínua por nome',
-              )}
+                }}
+                aria-label="Ativar escuta contínua por nome"
+              />
             </div>
           </div>
 
-          <div className="calmon-setting-row" style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '12px' }}>
-            <div className="calmon-setting-row__info">
-              <div className="calmon-setting-row__title">Responder falando em voz alta</div>
-              <div className="calmon-setting-row__desc">
+          <div className={styles.row}>
+            <div className={styles.rowInfo}>
+              <span className={styles.rowTitle}>Responder falando em voz alta</span>
+              <span className={styles.rowDesc}>
                 Reproduz as respostas em áudio automaticamente durante conversas por voz.
-              </div>
+              </span>
             </div>
-            <div className="calmon-setting-row__control">
-              {renderSettingToggle(
-                autoSpeakEnabled,
-                () => {
+            <div className={styles.rowControl}>
+              <Switch
+                checked={autoSpeakEnabled}
+                onChange={() => {
                   const next = !autoSpeakEnabled;
                   setAutoSpeakEnabled(next);
                   setVoiceAutoSpeakPref(next);
-                },
-                'Ativar resposta falada automática',
-              )}
+                }}
+                aria-label="Ativar resposta falada automática"
+              />
             </div>
           </div>
 
-          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '12px' }}>
-            <div className="user-profile-field-label">Estilo de resposta preferido</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '8px' }}>
+          <div className={styles.dividerTop}>
+            <span className={styles.fieldLabel}>Estilo de resposta preferido</span>
+            <Grid minItemWidth="panel" gap="sm">
               {[
                 { id: 'concise' as const, label: 'Direto ao ponto', desc: 'Curto, claro e prático.' },
                 { id: 'educational' as const, label: 'Explicativo', desc: 'Didático com exemplos simples.' },
@@ -467,77 +417,63 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
                   type="button"
                   aria-pressed={profile.responseStyle === st.id}
                   onClick={() => setProfile((prev) => ({ ...prev, responseStyle: st.id }))}
-                  className={`calmon-choice-card ${profile.responseStyle === st.id ? 'is-active' : ''}`}
+                  className={styles.choiceCard}
                 >
-                  <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>{st.label}</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{st.desc}</div>
+                  <span className={styles.choiceTitle}>{st.label}</span>
+                  <span className={styles.choiceDesc}>{st.desc}</span>
                 </button>
               ))}
-            </div>
+            </Grid>
           </div>
-        </section>
+        </Section>
 
-        <section className="calmon-settings-card" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div className="user-profile-grid">
-            <div>
-              <label className="user-profile-field-label" htmlFor="settings-display-name">
-                Seu nome
-              </label>
+        <Section title="Sobre você" subtitle="Contexto opcional usado para personalizar as respostas.">
+          <Grid minItemWidth="panel" gap="md">
+            <FormField id="settings-display-name" label="Seu nome">
               <input
                 id="settings-display-name"
                 type="text"
                 value={profile.displayName}
                 onChange={(e) => setProfile({ ...profile, displayName: e.target.value })}
-                className="calmon-input"
+                className="ds-control"
                 placeholder="Ex: Ana Souza"
               />
-            </div>
+            </FormField>
 
-            <div>
-              <label className="user-profile-field-label" htmlFor="settings-role-title">
-                Seu foco principal (opcional)
-              </label>
+            <FormField id="settings-role-title" label="Seu foco principal (opcional)">
               <input
                 id="settings-role-title"
                 type="text"
                 value={profile.roleTitle}
                 onChange={(e) => setProfile({ ...profile, roleTitle: e.target.value })}
-                className="calmon-input"
+                className="ds-control"
                 placeholder="Ex: Estudos, Negócios, Casa ou Tecnologia"
               />
-            </div>
-          </div>
+            </FormField>
+          </Grid>
 
-          <div>
-            <label className="user-profile-field-label" htmlFor="settings-user-bg">
-              Sobre você e sua rotina (opcional)
-            </label>
+          <FormField id="settings-user-bg" label="Sobre você e sua rotina (opcional)">
             <textarea
               id="settings-user-bg"
               value={profile.userBackground}
               onChange={(e) => setProfile({ ...profile, userBackground: e.target.value })}
               rows={2}
-              className="calmon-textarea"
-              style={{ resize: 'vertical' }}
+              className="ds-control"
               placeholder="Ex: Quero organizar finanças da casa, estudar inglês e criar planilhas rapidamente."
             />
-          </div>
+          </FormField>
 
-          <div>
-            <label className="user-profile-field-label" htmlFor="settings-guidelines">
-              Preferências extras de resposta (opcional)
-            </label>
+          <FormField id="settings-guidelines" label="Preferências extras de resposta (opcional)">
             <textarea
               id="settings-guidelines"
               value={profile.responseGuidelines}
               onChange={(e) => setProfile({ ...profile, responseGuidelines: e.target.value })}
               rows={2}
-              className="calmon-textarea"
-              style={{ resize: 'vertical' }}
+              className="ds-control"
               placeholder="Ex: Evite termos complicados e destaque sempre os próximos passos."
             />
-          </div>
-        </section>
+          </FormField>
+        </Section>
       </>
     );
   }
@@ -546,75 +482,83 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
     return (
       <>
         <PageHeader
-          icon={<Bell size={18} />}
+          icon={<Bell size={18} aria-hidden />}
           title="Notificações"
           subtitle="Preferências locais de alertas visuais e sonoros."
         />
 
-        <div className="calmon-callout calmon-callout--warning" role="note">
-          Estas opções ainda não estão ligadas ao sistema de notificações do sistema operacional; ficam guardadas apenas nesta sessão da interface.
-        </div>
+        <Alert tone="warning" title="Preferências locais">
+          Estas opções ainda não estão ligadas ao sistema de notificações do sistema operacional;
+          ficam guardadas apenas nesta sessão da interface.
+        </Alert>
 
-        <section className="calmon-settings-section">
-          <h3 className="calmon-settings-section__title">Preferências de Alerta</h3>
-          <div className="calmon-settings-card">
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Conclusão de Tarefas Longas</div>
-                <div className="calmon-setting-row__desc">
+        <Section title="Preferências de Alerta" subtitle="Alertas exibidos dentro do Calmon Studio.">
+          <div className={styles.rows}>
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.rowTitle}>Conclusão de Tarefas Longas</span>
+                <span className={styles.rowDesc}>
                   Emite alerta quando um especialista concluir geração de código ou auditoria.
-                </div>
+                </span>
               </div>
-              <div className="calmon-setting-row__control">
-                {renderSettingToggle(
-                  notifyTaskCompletion,
-                  () => setNotifyTaskCompletion(!notifyTaskCompletion),
-                  'Conclusão de Tarefas Longas',
-                )}
+              <div className={styles.rowControl}>
+                <Switch
+                  checked={notifyTaskCompletion}
+                  onChange={() => setNotifyTaskCompletion(!notifyTaskCompletion)}
+                  aria-label="Conclusão de Tarefas Longas"
+                />
               </div>
             </div>
 
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Alertas de Segurança & Aprovações</div>
-                <div className="calmon-setting-row__desc">
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.rowTitle}>Alertas de Segurança & Aprovações</span>
+                <span className={styles.rowDesc}>
                   Alerta imediatamente quando uma ferramenta exigir aprovação humana (Approval Center).
-                </div>
+                </span>
               </div>
-              <div className="calmon-setting-row__control">
-                {renderSettingToggle(
-                  notifySecurityAlerts,
-                  () => setNotifySecurityAlerts(!notifySecurityAlerts),
-                  'Alertas de Segurança e Aprovações',
-                )}
+              <div className={styles.rowControl}>
+                <Switch
+                  checked={notifySecurityAlerts}
+                  onChange={() => setNotifySecurityAlerts(!notifySecurityAlerts)}
+                  aria-label="Alertas de Segurança e Aprovações"
+                />
               </div>
             </div>
 
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Efeitos Sonoros Sutis</div>
-                <div className="calmon-setting-row__desc">
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.rowTitle}>Efeitos Sonoros Sutis</span>
+                <span className={styles.rowDesc}>
                   Reproduz áudio discreto ao receber mensagens ou alertas do sistema.
-                </div>
+                </span>
               </div>
-              <div className="calmon-setting-row__control">
-                {renderSettingToggle(soundEffects, () => setSoundEffects(!soundEffects), 'Efeitos Sonoros Sutis')}
+              <div className={styles.rowControl}>
+                <Switch
+                  checked={soundEffects}
+                  onChange={() => setSoundEffects(!soundEffects)}
+                  aria-label="Efeitos Sonoros Sutis"
+                />
               </div>
             </div>
 
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Resumo Diário de Atividades</div>
-                <div className="calmon-setting-row__desc">
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.rowTitle}>Resumo Diário de Atividades</span>
+                <span className={styles.rowDesc}>
                   Apresenta ao final do dia um resumo de tokens processados e tarefas executadas.
-                </div>
+                </span>
               </div>
-              <div className="calmon-setting-row__control">
-                {renderSettingToggle(dailyDigest, () => setDailyDigest(!dailyDigest), 'Resumo Diário de Atividades')}
+              <div className={styles.rowControl}>
+                <Switch
+                  checked={dailyDigest}
+                  onChange={() => setDailyDigest(!dailyDigest)}
+                  aria-label="Resumo Diário de Atividades"
+                />
               </div>
             </div>
           </div>
-        </section>
+        </Section>
       </>
     );
   }
@@ -622,78 +566,48 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
   return (
     <>
       <PageHeader
-        icon={<CreditCard size={18} />}
+        icon={<CreditCard size={18} aria-hidden />}
         title="Cobrança & Quotas"
         subtitle="Calmon Studio é auto-hospedado: execute modelos locais no Ollama ou use chaves próprias no cofre sem cobranças da plataforma."
       />
 
-      <div className="calmon-callout calmon-callout--info">
-        <div className="calmon-setting-row">
-          <div className="calmon-setting-row__info">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: '0.95rem', color: 'var(--text-primary)' }}>
-                Plano da Instância: Community Edition
-              </strong>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#4ade80' }}>
-                Gratuito Vitalício
-              </span>
-            </div>
-            <div className="calmon-setting-row__desc">
-              Sua instalação é local, independente e sem limites arbitrários de mensagens ou de especialistas.
-            </div>
-          </div>
-          <div className="calmon-tabular" style={{ display: 'flex', alignItems: 'baseline', gap: '4px' }}>
-            <span style={{ fontSize: '1.35rem', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
-              R$ 0,00
-            </span>
-            <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>/mês</span>
-          </div>
-        </div>
-      </div>
+      <Alert tone="info" title="Plano da Instância: Community Edition · Gratuito Vitalício">
+        Sua instalação é local, independente e sem limites arbitrários de mensagens ou de especialistas.
+      </Alert>
 
-      <section className="calmon-settings-section">
-        <h3 className="calmon-settings-section__title">Política de Consumo</h3>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
-          <div className="calmon-kpi-card">
-            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Inferências Locais (Ollama)</span>
-            <strong style={{ fontSize: '1.2rem', color: '#4ade80' }}>Ilimitadas</strong>
-            <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-              Custo zero · processamento local em GPU/CPU
-            </span>
+      <Section title="Política de Consumo" subtitle="Como o uso é cobrado nesta instância.">
+        <Grid minItemWidth="panel" gap="md">
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>Inferências Locais (Ollama)</span>
+            <strong className={styles.kpiValue}>Ilimitadas</strong>
+            <span className={styles.kpiHint}>Custo zero · processamento local em GPU/CPU</span>
           </div>
 
-          <div className="calmon-kpi-card">
-            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Provedores em Nuvem</span>
-            <strong style={{ fontSize: '1.2rem', color: 'var(--accent-light)' }}>BYOK Ativo</strong>
-            <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-              Cobrado diretamente pela OpenAI, Anthropic ou Google
-            </span>
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>Provedores em Nuvem</span>
+            <strong className={styles.kpiValue}>BYOK Ativo</strong>
+            <span className={styles.kpiHint}>Cobrado diretamente pela OpenAI, Anthropic ou Google</span>
           </div>
-        </div>
+
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>Mensalidade da plataforma</span>
+            <strong className={styles.kpiValue}>R$ 0,00 / mês</strong>
+            <span className={styles.kpiHint}>Sem assinatura; você paga apenas o provedor que escolher.</span>
+          </div>
+        </Grid>
 
         {onNavigate && (
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }}>
-            <Button
-              type="button"
-              onClick={() => onNavigate('models')}
-              variant="secondary"
-              size="sm"
-            >
-              <CreditCard size={14} />
+          <div className={styles.actionsRow}>
+            <Button type="button" onClick={() => onNavigate('models')} variant="secondary" size="sm">
+              <CreditCard size={14} aria-hidden />
               <span>Gerenciar Provedores & Chaves Privadas</span>
             </Button>
-            <Button
-              type="button"
-              onClick={() => onNavigate('usage')}
-              variant="ghost"
-              size="sm"
-            >
+            <Button type="button" onClick={() => onNavigate('usage')} variant="ghost" size="sm">
               <span>Abrir Relatório de Uso & Custos</span>
             </Button>
           </div>
         )}
-      </section>
+      </Section>
     </>
   );
 };
-

@@ -4,13 +4,13 @@ import { API_BASE } from '../../services/api/client';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { fetchServerLogs, clearServerLogs } from '../../api';
 import { fetchOverviewTelemetry } from '../../services/api/system';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { ModelMetricsCards } from './ModelMetricsCards';
 import { InferenceHistoryTable } from './InferenceHistoryTable';
 import { TerminalLogConsole } from './TerminalLogConsole';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { notify } from '../../shared/common/Toast';
-import { Button } from '../../components/ui';
+import { Alert, Button } from '../../components/ui';
+import { Page, PageHeader, Section, Toolbar } from '../../components/ui/layout';
 import { usePollingWhileVisible } from '../../hooks/usePollingWhileVisible';
 import {
   buildLogExportFilename,
@@ -23,6 +23,7 @@ import {
   type LogExportFormat,
   type ServerLogRecord,
 } from '../../services/system/logExportEngine';
+import styles from './ServerLogsView.module.css';
 
 interface ModelMetrics {
   total_inferences: number;
@@ -297,177 +298,41 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
     }
   };
 
-  return (
-    <div
-      className={embedded ? '' : 'calmon-page-shell'}
-      style={embedded ? { display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' } : undefined}
-    >
-      {!embedded && (
-        <PageHeader
-        title="Logs do Servidor & Métricas"
-        subtitle="Telemetria de inferência, latência e registros de execução em tempo real com exportação para auditoria externa."
-        meta={
-          isAdmin
-            ? [
-                <span
-                  key="stream-state"
-                  style={{
-                    color: isStreaming ? 'var(--success-color)' : 'var(--text-muted)',
-                    fontWeight: 600,
-                  }}
-                >
-                  {isStreaming ? 'Stream ativo' : 'Stream pausado'}
-                </span>,
-                <span key="events-count" className="calmon-tabular">
-                  {hasActiveFilter
-                    ? `${filteredLogs.length} de ${logs.length} eventos`
-                    : `${logs.length} evento${logs.length === 1 ? '' : 's'}`}
-                </span>,
-              ]
-            : undefined
-        }
-        actions={
-          isAdmin ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <Button
-                type="button"
-                onClick={async () => {
-                  try {
-                    const res = await apiFetch(`${API_BASE}/system/diagnostics-bundle`);
-                    if (!res.ok) throw new Error('Falha ao gerar diagnóstico.');
-                    const data = await res.json();
-                    triggerTextFileDownload(
-                      JSON.stringify(data, null, 2),
-                      `calmon-studio-diagnostico-${new Date().toISOString().slice(0, 10)}.json`,
-                      'application/json;charset=utf-8'
-                    );
-                    notify('Diagnóstico sanitizado exportado com sucesso!', 'success');
-                  } catch {
-                    notify('Não foi possível exportar o diagnóstico.', 'error');
-                  }
-                }}
-                variant="secondary"
-                size="sm"
-                title="Exportar diagnóstico sanitizado (sem senhas ou chaves) para reportar bugs"
-                aria-label="Exportar diagnóstico para bug report"
-              >
-                <Download size={14} />
-                <span>Diagnóstico</span>
-              </Button>
-
-              <Button
-                type="button"
-                onClick={() => handleExportLogs('json')}
-                disabled={filteredLogs.length === 0}
-                variant="primary"
-                size="sm"
-                data-export-logs="json"
-                title={
-                  hasActiveFilter
-                    ? `Exportar ${filteredLogs.length} logs filtrados em formato JSON estruturado`
-                    : `Exportar todos os ${filteredLogs.length} logs em formato JSON estruturado`
-                }
-              >
-                <FileJson size={14} />
-                <span>Exportar JSON</span>
-              </Button>
-
-              <Button
-                type="button"
-                onClick={() => handleExportLogs('csv')}
-                disabled={filteredLogs.length === 0}
-                variant="secondary"
-                size="sm"
-                data-export-logs="csv"
-                title={
-                  hasActiveFilter
-                    ? `Exportar ${filteredLogs.length} logs filtrados em planilha CSV (UTF-8)`
-                    : `Exportar todos os ${filteredLogs.length} logs em planilha CSV (UTF-8)`
-                }
-              >
-                <FileSpreadsheet size={14} />
-                <span>Exportar CSV</span>
-              </Button>
-
-              <Button
-                type="button"
-                onClick={() => setIsStreaming(!isStreaming)}
-                variant="secondary"
-                size="sm"
-                title={isStreaming ? 'Pausar recepção de novos logs' : 'Retomar streaming de logs'}
-              >
-                {isStreaming ? <Pause size={13} /> : <Play size={13} />}
-                <span>{isStreaming ? 'Pausar Stream' : 'Retomar'}</span>
-              </Button>
-
-              <Button
-                type="button"
-                onClick={handleCopyLogs}
-                disabled={filteredLogs.length === 0}
-                variant="secondary"
-                size="sm"
-                title="Copiar os logs exibidos para a área de transferência"
-              >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                <span>{copied ? 'Copiado' : 'Copiar'}</span>
-              </Button>
-
-              <Button
-                type="button"
-                onClick={handleClear}
-                variant="danger-ghost"
-                size="sm"
-              >
-                <Trash2 size={13} />
-                <span>Limpar</span>
-              </Button>
-            </div>
-          ) : undefined
-        }
-      />
-      )}
-
+  const content = (
+    <>
       {!roleLoaded && (
-        <div role="status" className="calmon-callout calmon-callout--info">
-          A verificar permissões dos logs do servidor…
-        </div>
+        <Alert tone="info">A verificar permissões dos logs do servidor…</Alert>
       )}
 
       {roleLoaded && !isAdmin && (
-        <div className="calmon-callout calmon-callout--info">
-          Os logs globais do servidor, exportação de auditoria (JSON/CSV) e limpeza do buffer são restritos a administradores. As métricas individuais de inferência permanecem disponíveis nos módulos autorizados da sua conta.
-        </div>
+        <Alert tone="info">
+          Os logs globais do servidor, exportação de auditoria (JSON/CSV) e limpeza do buffer são
+          restritos a administradores. As métricas individuais de inferência permanecem disponíveis
+          nos módulos autorizados da sua conta.
+        </Alert>
       )}
 
       {isAdmin && (
         <>
           {lastExportStatus && (
-            <div
-              role="status"
-              className="calmon-callout calmon-callout--success"
-              style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-            >
-              <Download size={15} />
-              <span>Auditoria pronta: {lastExportStatus}.</span>
-            </div>
+            <Alert tone="success" title="Auditoria pronta">
+              {lastExportStatus}.
+            </Alert>
           )}
-          {loading && (
-            <div role="status" className="calmon-callout calmon-callout--info">
-              Carregando logs e métricas…
-            </div>
-          )}
-          {logsError && (
-            <div role="alert" className="calmon-error-banner">
-              {logsError}
-            </div>
-          )}
+          {loading && <Alert tone="info">Carregando logs e métricas…</Alert>}
+          {logsError && <Alert tone="danger">{logsError}</Alert>}
           {metricsError && (
-            <div role="alert" className="calmon-callout calmon-callout--danger">
-              Métricas indisponíveis: {metricsError}
-            </div>
+            <Alert tone="danger" title="Métricas indisponíveis">
+              {metricsError}
+            </Alert>
           )}
 
-          <ModelMetricsCards metrics={metrics} />
+          <Section
+            title="Métricas de inferência"
+            subtitle="Latência, velocidade e taxa de sucesso das chamadas recentes."
+          >
+            <ModelMetricsCards metrics={metrics} />
+          </Section>
 
           {metrics && (
             <InferenceHistoryTable
@@ -499,6 +364,131 @@ export const ServerLogsView: React.FC<ServerLogsViewProps> = ({ embedded = false
         onConfirm={confirmClear}
         onCancel={() => setConfirmClearOpen(false)}
       />
-    </div>
+    </>
+  );
+
+  if (embedded) {
+    return <div className={styles.embedded}>{content}</div>;
+  }
+
+  return (
+    <Page width="catalog">
+      <PageHeader
+        title="Logs do Servidor & Métricas"
+        subtitle="Telemetria de inferência, latência e registros de execução em tempo real com exportação para auditoria externa."
+        meta={
+          isAdmin
+            ? [
+                <span
+                  key="stream-state"
+                  className={styles.streamState}
+                  data-active={isStreaming}
+                >
+                  {isStreaming ? 'Stream ativo' : 'Stream pausado'}
+                </span>,
+                <span key="events-count" className={styles.tabular}>
+                  {hasActiveFilter
+                    ? `${filteredLogs.length} de ${logs.length} eventos`
+                    : `${logs.length} evento${logs.length === 1 ? '' : 's'}`}
+                </span>,
+              ]
+            : undefined
+        }
+        actions={
+          isAdmin ? (
+            <Toolbar label="Ações dos logs do servidor">
+              <Button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await apiFetch(`${API_BASE}/system/diagnostics-bundle`);
+                    if (!res.ok) throw new Error('Falha ao gerar diagnóstico.');
+                    const data = await res.json();
+                    triggerTextFileDownload(
+                      JSON.stringify(data, null, 2),
+                      `calmon-studio-diagnostico-${new Date().toISOString().slice(0, 10)}.json`,
+                      'application/json;charset=utf-8'
+                    );
+                    notify('Diagnóstico sanitizado exportado com sucesso!', 'success');
+                  } catch {
+                    notify('Não foi possível exportar o diagnóstico.', 'error');
+                  }
+                }}
+                variant="secondary"
+                size="sm"
+                title="Exportar diagnóstico sanitizado (sem senhas ou chaves) para reportar bugs"
+                aria-label="Exportar diagnóstico para bug report"
+              >
+                <Download size={14} aria-hidden />
+                <span>Diagnóstico</span>
+              </Button>
+
+              <Button
+                type="button"
+                onClick={() => handleExportLogs('json')}
+                disabled={filteredLogs.length === 0}
+                variant="primary"
+                size="sm"
+                data-export-logs="json"
+                title={
+                  hasActiveFilter
+                    ? `Exportar ${filteredLogs.length} logs filtrados em formato JSON estruturado`
+                    : `Exportar todos os ${filteredLogs.length} logs em formato JSON estruturado`
+                }
+              >
+                <FileJson size={14} aria-hidden />
+                <span>Exportar JSON</span>
+              </Button>
+
+              <Button
+                type="button"
+                onClick={() => handleExportLogs('csv')}
+                disabled={filteredLogs.length === 0}
+                variant="secondary"
+                size="sm"
+                data-export-logs="csv"
+                title={
+                  hasActiveFilter
+                    ? `Exportar ${filteredLogs.length} logs filtrados em planilha CSV (UTF-8)`
+                    : `Exportar todos os ${filteredLogs.length} logs em planilha CSV (UTF-8)`
+                }
+              >
+                <FileSpreadsheet size={14} aria-hidden />
+                <span>Exportar CSV</span>
+              </Button>
+
+              <Button
+                type="button"
+                onClick={() => setIsStreaming(!isStreaming)}
+                variant="secondary"
+                size="sm"
+                title={isStreaming ? 'Pausar recepção de novos logs' : 'Retomar streaming de logs'}
+              >
+                {isStreaming ? <Pause size={13} aria-hidden /> : <Play size={13} aria-hidden />}
+                <span>{isStreaming ? 'Pausar Stream' : 'Retomar'}</span>
+              </Button>
+
+              <Button
+                type="button"
+                onClick={handleCopyLogs}
+                disabled={filteredLogs.length === 0}
+                variant="secondary"
+                size="sm"
+                title="Copiar os logs exibidos para a área de transferência"
+              >
+                {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+                <span>{copied ? 'Copiado' : 'Copiar'}</span>
+              </Button>
+
+              <Button type="button" onClick={handleClear} variant="danger-ghost" size="sm">
+                <Trash2 size={13} aria-hidden />
+                <span>Limpar</span>
+              </Button>
+            </Toolbar>
+          ) : undefined
+        }
+      />
+      {content}
+    </Page>
   );
 };

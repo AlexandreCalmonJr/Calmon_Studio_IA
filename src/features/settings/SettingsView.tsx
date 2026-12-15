@@ -1,4 +1,5 @@
 import React, { useState, lazy, Suspense } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
   Settings,
   Palette,
@@ -11,19 +12,24 @@ import {
   Layers,
   Cpu,
   RefreshCw,
-  Search,
   ChevronRight,
   Terminal,
-  X,
   ShieldCheck,
   TrendingUp,
   Compass,
   Server,
   Bot,
 } from 'lucide-react';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
-import { Button } from '../../components/ui';
+import { Segmented, SearchField } from '../../components/ui';
+import {
+  EmptyState,
+  FormField,
+  Page,
+  PageHeader,
+  Toolbar,
+} from '../../components/ui/layout';
+import styles from './SettingsView.module.css';
 
 const GeneralAndAccountSection = lazy(() =>
   import('./sections/GeneralAndAccountSection').then((m) => ({ default: m.GeneralAndAccountSection })),
@@ -94,10 +100,10 @@ interface SettingsViewProps {
   canManagePacks?: boolean;
 }
 
-const SectionFallback: React.FC<{ label?: string }> = ({ label = 'A carregar seção...' }) => (
-  <div className="calmon-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+const SectionFallback: React.FC<{ label?: string }> = ({ label = 'A carregar seção…' }) => (
+  <p role="status" className={styles.fallback}>
     {label}
-  </div>
+  </p>
 );
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -179,84 +185,78 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     items: sec.items.filter((item) => !normalizedSearch || item.label.toLowerCase().includes(normalizedSearch)),
   })).filter((sec) => sec.items.length > 0);
 
-  return (
-    <div className="calmon-settings-layout">
-      <aside className="calmon-settings-nav" aria-label="Menu de configurações">
-        <div className="calmon-settings-nav__header">
-          <h2 className="calmon-settings-nav__title">Configurações</h2>
+  const isWide =
+    WIDE_SETTINGS_TABS.has(activeSubTab) ||
+    (activeSubTab === 'voice' && voiceSubMode === 'companion') ||
+    (activeSubTab === 'mobile' && mobileSubMode === 'android_app');
 
-          <div className="calmon-search-box">
-            <Search size={13} />
-            <input
-              type="text"
+  const renderNavItem = (
+    id: string,
+    label: string,
+    Icon: LucideIcon,
+    trailing?: React.ReactNode,
+  ) => {
+    const isActive = activeSubTab === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        onClick={() => setActiveSubTab(id)}
+        aria-current={isActive ? 'page' : undefined}
+        className={styles.navItem}
+      >
+        <Icon size={15} aria-hidden />
+        <span className={styles.navItemLabel}>{label}</span>
+        {trailing}
+      </button>
+    );
+  };
+
+  return (
+    <div className={styles.layout}>
+      <aside className={styles.nav} aria-label="Menu de configurações">
+        <PageHeader headingLevel={2} title="Configurações" className={styles.navHeader} />
+
+        <div className={styles.navSearch}>
+          <FormField id="settings-filter" label="Filtrar seções">
+            <SearchField
+              id="settings-filter"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Filtrar seções..."
+              onClear={() => setSearchTerm('')}
+              placeholder="Filtrar seções…"
               aria-label="Filtrar seções de configurações"
-              className="calmon-search-box__input"
-              style={{ fontSize: '0.8rem', padding: '5px 0' }}
             />
-            {searchTerm && (
-              <Button
-                type="button"
-                onClick={() => setSearchTerm('')}
-                variant="ghost"
-                size="xs"
-                className="ds-btn--icon"
-                aria-label="Limpar busca"
-                style={{ width: '22px', height: '22px', padding: 0 }}
-              >
-                <X size={12} />
-              </Button>
-            )}
-          </div>
+          </FormField>
         </div>
 
-        <nav className="calmon-settings-nav__list">
+        <nav className={styles.navList} aria-label="Seções de configurações">
           {visibleSections.length === 0 ? (
-            <div style={{ padding: '12px 10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Nenhuma seção encontrada para &ldquo;{searchTerm}&rdquo;.
-            </div>
+            <EmptyState
+              compact
+              title="Nenhuma seção encontrada"
+              description={`Nada corresponde a “${searchTerm}”.`}
+            />
           ) : (
             visibleSections.map((sec) => (
-              <div key={sec.title} className="calmon-settings-nav__group">
-                <div className="calmon-settings-nav__group-title">{sec.title}</div>
-                {sec.items.map((item) => {
-                  const isActive = activeSubTab === item.id;
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setActiveSubTab(item.id)}
-                      aria-current={isActive ? 'page' : undefined}
-                      className={`calmon-subnav-btn ${isActive ? 'is-active' : ''}`}
-                    >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-                        <Icon size={15} color={isActive ? 'var(--accent-light)' : 'var(--text-muted)'} />
-                        <span>{item.label}</span>
-                      </span>
-                    </button>
-                  );
-                })}
+              <div key={sec.title} className={styles.navGroup}>
+                <p className={styles.navGroupTitle}>{sec.title}</p>
+                {sec.items.map((item) => renderNavItem(item.id, item.label, item.icon))}
               </div>
             ))
           )}
         </nav>
 
-        <div className="calmon-settings-nav__footer">
+        <div className={styles.navFooter}>
           {identity.experienceMode === 'simple' && (
             <button
               type="button"
               onClick={() => setShowAdvancedInSimple((prev) => !prev)}
-              className="calmon-subnav-btn"
-              style={{ marginBottom: '2px' }}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
-                <Settings size={15} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {showAdvancedInSimple ? 'Ocultar avançadas' : 'Opções avançadas'}
-                </span>
+              <Settings size={15} aria-hidden />
+              <span className={styles.navItemLabel}>
+                {showAdvancedInSimple ? 'Ocultar avançadas' : 'Opções avançadas'}
               </span>
             </button>
           )}
@@ -265,34 +265,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               type="button"
               onClick={() => setActiveSubTab('server')}
               aria-current={activeSubTab === 'server' ? 'page' : undefined}
-              className={`calmon-subnav-btn ${activeSubTab === 'server' ? 'is-active' : ''}`}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
-                <Server
-                  size={15}
-                  color={activeSubTab === 'server' ? 'var(--accent-light)' : 'var(--text-muted)'}
-                  style={{ flexShrink: 0 }}
-                />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  Servidor &amp; Cérebro
-                </span>
-              </span>
-              <ChevronRight size={13} color="var(--text-muted)" />
+              <Server size={15} aria-hidden />
+              <span className={styles.navItemLabel}>Servidor &amp; Cérebro</span>
+              <ChevronRight size={13} aria-hidden className={styles.navItemChevron} />
             </button>
           )}
         </div>
       </aside>
 
-      <main className="calmon-settings-content">
-        <div
-          className={`calmon-settings-container ${
-            WIDE_SETTINGS_TABS.has(activeSubTab) ||
-            (activeSubTab === 'voice' && voiceSubMode === 'companion') ||
-            (activeSubTab === 'mobile' && mobileSubMode === 'android_app')
-              ? 'is-wide'
-              : ''
-          }`}
-        >
+      <div className={styles.content} id="settings-content" tabIndex={-1}>
+        <Page width={isWide ? 'catalog' : 'narrow'}>
           <Suspense fallback={<SectionFallback />}>
             {(activeSubTab === 'general' ||
               activeSubTab === 'profile' ||
@@ -344,39 +328,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </Suspense>
 
           {EMBEDDED_SETTINGS_TABS.has(activeSubTab) && (
-            <div className="calmon-settings-embedded">
+            <div className={styles.embedded}>
               {activeSubTab === 'server_logs' && (
                 <>
                   <PageHeader
-                    icon={<Terminal size={18} />}
+                    icon={<Terminal size={18} aria-hidden />}
                     title="Logs & Custos"
                     subtitle="Acompanhe logs em tempo real, métricas operacionais e consumo por provedor."
                   />
-                  <div className="calmon-settings-tabs" role="tablist" aria-label="Logs e custos">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={logsSubMode === 'logs'}
-                      onClick={() => setLogsSubMode('logs')}
-                      className={`calmon-settings-tab-btn ${logsSubMode === 'logs' ? 'is-active' : ''}`}
-                    >
-                      <Terminal size={14} />
-                      <span>Logs &amp; Métricas</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={logsSubMode === 'usage'}
-                      onClick={() => setLogsSubMode('usage')}
-                      className={`calmon-settings-tab-btn ${logsSubMode === 'usage' ? 'is-active' : ''}`}
-                    >
-                      <TrendingUp size={14} />
-                      <span>Uso e Custos</span>
-                    </button>
-                  </div>
+                  <Toolbar label="Seções de logs e custos">
+                    <Segmented
+                      aria-label="Logs e custos"
+                      size="sm"
+                      value={logsSubMode}
+                      onChange={setLogsSubMode}
+                      options={[
+                        { id: 'logs', label: 'Logs & Métricas', icon: <Terminal size={14} aria-hidden /> },
+                        { id: 'usage', label: 'Uso e Custos', icon: <TrendingUp size={14} aria-hidden /> },
+                      ]}
+                    />
+                  </Toolbar>
                 </>
               )}
-              <Suspense fallback={<SectionFallback label="A carregar módulo..." />}>
+              <Suspense fallback={<SectionFallback label="A carregar módulo…" />}>
                 {activeSubTab === 'security' && (
                   <SecurityCenterView onRefresh={onRefreshSecurity || (() => {})} />
                 )}
@@ -391,8 +365,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </Suspense>
             </div>
           )}
-        </div>
-      </main>
+        </Page>
+      </div>
     </div>
   );
 };

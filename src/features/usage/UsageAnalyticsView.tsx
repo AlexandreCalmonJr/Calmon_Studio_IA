@@ -14,10 +14,18 @@ import {
   InferenceTelemetrySummary,
   ModelPerformanceSummary,
 } from '../../services/api/system';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { TeamQuotasSection } from './TeamQuotasSection';
-import { Button } from '../../components/ui';
+import { Alert, Button } from '../../components/ui';
+import {
+  EmptyState,
+  Grid,
+  Page,
+  PageHeader,
+  Section,
+  Toolbar,
+} from '../../components/ui/layout';
 import { usePollingWhileVisible } from '../../hooks/usePollingWhileVisible';
+import styles from './UsageAnalyticsView.module.css';
 
 type Metric = 'Custo' | 'Tokens' | 'Latência';
 type OpenMenu = 'agent' | 'metric' | 'period' | null;
@@ -318,325 +326,144 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
     )[0]?.model_name;
   }, [modelPerformance]);
 
-  return (
-    <div
-      className={embedded ? '' : 'calmon-page-shell'}
-      style={
-        embedded
-          ? { display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }
-          : { maxWidth: 'var(--content-max-catalog)' }
-      }
-    >
-      {!embedded && (
-        <PageHeader
-          icon={<BarChart3 size={18} />}
-          title="Uso e Custos"
-          subtitle="Telemetria real de inferências, tokens e custos da sua conta, além de métricas de hardware."
-          meta={[
-            <span key="cpu" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-              <Cpu size={13} color="var(--accent-light)" />
-              CPU {cpuUsage === null ? '—' : `${cpuUsage}%`}
-            </span>,
-            <span key="ram" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-              <HardDrive size={13} color="var(--text-secondary)" />
-              RAM {ramUsage === null ? '—' : `${ramUsage}%`}
-            </span>,
-            `${formatInteger(totals.inferences)} inferências (${selectedPeriod})`,
-          ]}
-          actions={
+  const menuButton = (
+    menu: Exclude<OpenMenu, null>,
+    label: string,
+    value: string,
+    items: string[],
+    onSelect: (item: string) => void,
+    menuLabel: string,
+  ) => (
+    <div className={styles.menuWrap}>
+      <Button
+        type="button"
+        onClick={() => setOpenMenu((prev) => (prev === menu ? null : menu))}
+        aria-expanded={openMenu === menu}
+        aria-haspopup="menu"
+        variant="secondary"
+        size="xs"
+        className={openMenu === menu ? 'is-active' : undefined}
+      >
+        <span className={styles.menuLabel}>{label}:</span>
+        <span>{value}</span>
+        <ChevronDown size={12} aria-hidden />
+      </Button>
+
+      {openMenu === menu && (
+        <div className={styles.popover} role="menu" aria-label={menuLabel}>
+          <p className={styles.popoverLabel}>{menuLabel}</p>
+          {items.map((item) => (
             <Button
+              key={item}
               type="button"
-              onClick={() => void refresh()}
-              disabled={loading}
-              variant="secondary"
-              size="sm"
-              aria-label="Atualizar telemetria"
+              role="menuitemradio"
+              aria-checked={value === item}
+              onClick={() => {
+                onSelect(item);
+                setOpenMenu(null);
+              }}
+              variant="ghost"
+              size="xs"
+              block
+              className={`ds-btn--start ${value === item ? 'is-active' : ''}`}
             >
-              <RefreshCw size={14} className={loading ? 'spin' : ''} />
-              <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
+              {item}
             </Button>
-          }
-        />
+          ))}
+        </div>
       )}
+    </div>
+  );
 
-      {/* Barra de Filtros */}
-      <div className="calmon-filter-bar" ref={filterBarRef}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {/* Filtro Agente */}
-          <div style={{ position: 'relative' }}>
-            <Button
-              type="button"
-              onClick={() => setOpenMenu((prev) => (prev === 'agent' ? null : 'agent'))}
-              aria-expanded={openMenu === 'agent'}
-              aria-haspopup="menu"
-              variant="secondary"
-              size="xs"
-              className={openMenu === 'agent' ? 'is-active' : undefined}
-            >
-              <span style={{ color: 'var(--text-muted)' }}>Agente:</span>
-              <span>{selectedAgent}</span>
-              <ChevronDown size={12} />
-            </Button>
+  const content = (
+    <>
+      <div ref={filterBarRef} className={styles.filterBar}>
+        <Toolbar label="Filtros de uso e custos">
+          {menuButton('agent', 'Agente', selectedAgent, agentOptions, setSelectedAgent, 'Filtrar por especialista')}
+          {menuButton(
+            'metric',
+            'Métrica',
+            selectedMetric,
+            ['Custo', 'Tokens', 'Latência'],
+            (item) => setSelectedMetric(item as Metric),
+            'Série temporal',
+          )}
+          {menuButton(
+            'period',
+            'Período',
+            selectedPeriod,
+            Object.keys(PERIOD_DAYS),
+            setSelectedPeriod,
+            'Janela de análise',
+          )}
+        </Toolbar>
 
-            {openMenu === 'agent' && (
-              <div
-                className="calmon-popover"
-                role="menu"
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  left: 0,
-                  minWidth: '210px',
-                  maxHeight: '260px',
-                  overflowY: 'auto',
-                  zIndex: 50,
-                }}
-              >
-                <div className="calmon-popover__label">Filtrar por especialista</div>
-                {agentOptions.map((agent) => (
-                  <Button
-                    key={agent}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSelectedAgent(agent);
-                      setOpenMenu(null);
-                    }}
-                    variant="ghost"
-                    size="xs"
-                    block
-                    className={selectedAgent === agent ? 'ds-btn--start is-active' : 'ds-btn--start'}
-                  >
-                    {agent}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Filtro Métrica */}
-          <div style={{ position: 'relative' }}>
-            <Button
-              type="button"
-              onClick={() => setOpenMenu((prev) => (prev === 'metric' ? null : 'metric'))}
-              aria-expanded={openMenu === 'metric'}
-              aria-haspopup="menu"
-              variant="secondary"
-              size="xs"
-              className={openMenu === 'metric' ? 'is-active' : undefined}
-            >
-              <span style={{ color: 'var(--text-muted)' }}>Métrica:</span>
-              <span>{selectedMetric}</span>
-              <ChevronDown size={12} />
-            </Button>
-
-            {openMenu === 'metric' && (
-              <div
-                className="calmon-popover"
-                role="menu"
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  left: 0,
-                  minWidth: '150px',
-                  zIndex: 50,
-                }}
-              >
-                <div className="calmon-popover__label">Série temporal</div>
-                {(['Custo', 'Tokens', 'Latência'] as Metric[]).map((metric) => (
-                  <Button
-                    key={metric}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSelectedMetric(metric);
-                      setOpenMenu(null);
-                    }}
-                    variant="ghost"
-                    size="xs"
-                    block
-                    className={selectedMetric === metric ? 'ds-btn--start is-active' : 'ds-btn--start'}
-                  >
-                    {metric}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Filtro Período */}
-          <div style={{ position: 'relative' }}>
-            <Button
-              type="button"
-              onClick={() => setOpenMenu((prev) => (prev === 'period' ? null : 'period'))}
-              aria-expanded={openMenu === 'period'}
-              aria-haspopup="menu"
-              variant="secondary"
-              size="xs"
-              className={openMenu === 'period' ? 'is-active' : undefined}
-            >
-              <span style={{ color: 'var(--text-muted)' }}>Período:</span>
-              <span>{selectedPeriod}</span>
-              <ChevronDown size={12} />
-            </Button>
-
-            {openMenu === 'period' && (
-              <div
-                className="calmon-popover"
-                role="menu"
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  left: 0,
-                  minWidth: '150px',
-                  zIndex: 50,
-                }}
-              >
-                <div className="calmon-popover__label">Janela de análise</div>
-                {Object.keys(PERIOD_DAYS).map((period) => (
-                  <Button
-                    key={period}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSelectedPeriod(period);
-                      setOpenMenu(null);
-                    }}
-                    variant="ghost"
-                    size="xs"
-                    block
-                    className={selectedPeriod === period ? 'ds-btn--start is-active' : 'ds-btn--start'}
-                  >
-                    {period}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="calmon-tabular" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+        <p className={`${styles.filterStatus} ${styles.tabular}`}>
           Taxa de sucesso:{' '}
-          <strong style={{ color: 'var(--text-primary)' }}>
-            {totals.inferences ? `${totals.successRate}%` : '—'}
-          </strong>
+          <strong>{totals.inferences ? `${totals.successRate}%` : '—'}</strong>
           {fastestModel ? ` · mais rápido: ${fastestModel}` : ''}
-        </div>
+        </p>
       </div>
 
       {telemetryError && (
-        <div role="alert" className="calmon-error-banner">
-          Telemetria indisponível: {telemetryError}
-        </div>
+        <Alert tone="danger" title="Telemetria indisponível">
+          {telemetryError}
+        </Alert>
       )}
 
-      {/* Métrica Principal + Gráfico Temporal */}
-      <section className="calmon-settings-card" style={{ gap: '18px' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+      <Section panel aria-label="Métrica principal e série temporal">
+        <div className={styles.heroTop}>
           <div>
-            <div style={{ fontSize: '0.74rem', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+            <p className={styles.heroLabel}>
               {selectedMetric} acumulado · {selectedPeriod}
-            </div>
-            <div
-              className="calmon-tabular"
-              style={{
-                fontSize: '2.1rem',
-                fontWeight: 600,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--text-primary)',
-                letterSpacing: '-0.03em',
-                marginTop: '4px',
-              }}
-            >
-              {mainValue}
-            </div>
+            </p>
+            <p className={`${styles.heroValue} ${styles.tabular}`}>{mainValue}</p>
           </div>
-          <div className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+          <p className={`${styles.heroSummary} ${styles.tabular}`}>
             {formatInteger(totals.inferences)} inferências · {formatCompact(totals.tokens)} tokens
-          </div>
+          </p>
         </div>
 
-        <div
-          style={{
-            width: '100%',
-            height: '164px',
-            position: 'relative',
-            backgroundColor: 'var(--bg-tertiary)',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border-subtle)',
-            padding: '14px 16px 12px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
+        <div className={styles.chartBox}>
           {totals.inferences === 0 && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '0.8rem',
-                color: 'var(--text-muted)',
-                pointerEvents: 'none',
-              }}
-            >
-              Sem inferências registadas neste período.
-            </div>
+            <p className={styles.chartEmpty}>Sem inferências registadas neste período.</p>
           )}
           <svg
-            style={{ width: '100%', height: '108px', overflow: 'visible' }}
+            className={styles.chart}
             viewBox="0 0 800 100"
             preserveAspectRatio="none"
+            role="img"
             aria-label={`Gráfico temporal de ${selectedMetric}`}
           >
             <defs>
               <linearGradient id="usageGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.0" />
+                <stop offset="0%" className={styles.gradientTop} />
+                <stop offset="100%" className={styles.gradientBottom} />
               </linearGradient>
             </defs>
 
-            <line x1="0" y1="20" x2="800" y2="20" stroke="rgba(255,255,255,0.05)" strokeDasharray="4 4" />
-            <line x1="0" y1="60" x2="800" y2="60" stroke="rgba(255,255,255,0.05)" strokeDasharray="4 4" />
-            <line x1="0" y1="95" x2="800" y2="95" stroke="rgba(255,255,255,0.09)" />
+            <line x1="0" y1="20" x2="800" y2="20" className={styles.gridLine} />
+            <line x1="0" y1="60" x2="800" y2="60" className={styles.gridLine} />
+            <line x1="0" y1="95" x2="800" y2="95" className={styles.axisLine} />
 
             {chart.area && <path d={chart.area} fill="url(#usageGradient)" />}
-            {chart.line && (
-              <path d={chart.line} fill="none" stroke="#3b82f6" strokeWidth="2.25" />
-            )}
+            {chart.line && <path d={chart.line} className={styles.chartLine} />}
             {chart.last && (
-              <circle cx={chart.last.x} cy={chart.last.y} r="4.2" fill="#60a5fa" stroke="#0d1117" strokeWidth="2" />
+              <circle cx={chart.last.x} cy={chart.last.y} r="4.2" className={styles.chartDot} />
             )}
           </svg>
 
-          <div
-            className="calmon-tabular"
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: '0.72rem',
-              color: 'var(--text-muted)',
-              padding: '0 2px',
-            }}
-          >
+          <div className={`${styles.chartAxis} ${styles.tabular}`} aria-hidden="true">
             <span>{series[0]?.day}</span>
             <span>{series[Math.floor(series.length / 3)]?.day}</span>
             <span>{series[Math.floor((series.length * 2) / 3)]?.day}</span>
             <span>Hoje</span>
           </div>
         </div>
-      </section>
+      </Section>
 
-      {/* Totais de Tokens */}
-      <section className="calmon-settings-section">
-        <h2 className="calmon-settings-section__title">
-          Totais de Execução ({selectedPeriod})
-        </h2>
-
-        <div className="calmon-kpi-strip">
+      <Section title={`Totais de Execução (${selectedPeriod})`} subtitle="Somatório real das inferências filtradas.">
+        <Grid minItemWidth="panel" gap="md">
           {[
             { label: 'Inferências', value: formatInteger(totals.inferences) },
             { label: 'Tokens de entrada', value: formatInteger(totals.inputTokens) },
@@ -647,115 +474,91 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
               value: totals.averageLatencyMs > 0 ? `${(totals.averageLatencyMs / 1000).toFixed(2)} s` : '—',
             },
           ].map((item) => (
-            <div key={item.label} className="calmon-kpi-card">
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{item.label}</div>
-              <div className="calmon-kpi-card__value" style={{ fontSize: '1.28rem' }}>
-                {item.value}
-              </div>
+            <div key={item.label} className={styles.kpiCard}>
+              <span className={styles.kpiLabel}>{item.label}</span>
+              <span className={`${styles.kpiValue} ${styles.tabular}`}>{item.value}</span>
             </div>
           ))}
-        </div>
-      </section>
+        </Grid>
+      </Section>
 
-      {/* Detalhamento por Provedor */}
-      <section className="calmon-settings-section">
-        <h2 className="calmon-settings-section__title">Detalhamento por Provedor</h2>
-
+      <Section title="Detalhamento por Provedor" subtitle="Consumo agrupado pelas chamadas reais do período.">
         {providers.length === 0 ? (
-          <div className="calmon-settings-card" style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-            Nenhuma chamada a provedores registada neste período.
-          </div>
+          <EmptyState
+            compact
+            title="Nenhuma chamada a provedores registada neste período."
+            description="Ajuste o período ou o agente para ver outro recorte."
+          />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className={styles.providerList}>
             {providers.map((provider) => {
               const isExpanded = expandedProvider === provider.id;
               return (
-                <div
-                  key={provider.id}
-                  style={{
-                    backgroundColor: 'var(--bg-secondary)',
-                    border: '1px solid var(--border-color)',
-                    borderRadius: 'var(--radius-lg)',
-                    overflow: 'hidden',
-                  }}
-                >
+                <div key={provider.id} className={styles.providerCard}>
                   <button
                     type="button"
-                    className="calmon-accordion-trigger"
+                    className={styles.providerTrigger}
                     aria-expanded={isExpanded}
                     onClick={() => setExpandedProvider(isExpanded ? null : provider.id)}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <span className={styles.providerInfo}>
                       <ChevronRight
                         size={14}
-                        color="var(--text-muted)"
-                        style={{
-                          transform: isExpanded ? 'rotate(90deg)' : 'none',
-                          transition: 'transform 0.15s ease',
-                          flexShrink: 0,
-                        }}
+                        aria-hidden
+                        className={styles.providerChevron}
+                        data-expanded={isExpanded}
                       />
-                      <div style={{ minWidth: 0 }}>
-                        <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {provider.name}
-                        </span>
-                        <span className="calmon-tabular" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginLeft: '8px' }}>
+                      <span className={styles.providerNameGroup}>
+                        <span className={styles.providerName}>{provider.name}</span>
+                        <span className={`${styles.providerTokens} ${styles.tabular}`}>
                           {formatCompact(provider.tokens)} tokens
                         </span>
-                      </div>
-                    </div>
-
-                    <div className="meta-inline calmon-tabular" style={{ flexShrink: 0 }}>
-                      <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
-                        {formatUsd(provider.cost)}
                       </span>
-                      <span style={{ color: '#4ade80', fontWeight: 500 }}>
+                    </span>
+
+                    <span className={`${styles.providerMeta} ${styles.tabular}`}>
+                      <span className={styles.providerCost}>{formatUsd(provider.cost)}</span>
+                      <span className={styles.providerCalls}>
                         {formatInteger(provider.inferences)} chamadas
                       </span>
-                    </div>
+                    </span>
                   </button>
 
                   {isExpanded && (
-                    <div
-                      style={{
-                        padding: '14px 18px 16px',
-                        borderTop: '1px solid var(--border-subtle)',
-                        backgroundColor: 'var(--bg-primary)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '12px',
-                      }}
-                    >
-                      <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                        <strong style={{ color: 'var(--text-primary)' }}>Modelos:</strong>{' '}
-                        {provider.models.join(', ') || '—'}
+                    <div className={styles.providerBody}>
+                      <p className={styles.providerModels}>
+                        <strong>Modelos:</strong> {provider.models.join(', ') || '—'}
                       </p>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }}>
-                        <div className="calmon-settings-subcard">
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Inferências</div>
-                          <div className="calmon-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
+                      <Grid minItemWidth="panel" gap="sm">
+                        <div className={styles.subCard}>
+                          <span className={styles.subCardLabel}>Inferências</span>
+                          <span className={`${styles.subCardValue} ${styles.tabular}`}>
                             {formatInteger(provider.inferences)}
-                          </div>
+                          </span>
                         </div>
-                        <div className="calmon-settings-subcard">
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Taxa de sucesso</div>
-                          <div className="calmon-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
-                            {provider.inferences ? `${Math.round((provider.successful / provider.inferences) * 1000) / 10}%` : '—'}
-                          </div>
+                        <div className={styles.subCard}>
+                          <span className={styles.subCardLabel}>Taxa de sucesso</span>
+                          <span className={`${styles.subCardValue} ${styles.tabular}`}>
+                            {provider.inferences
+                              ? `${Math.round((provider.successful / provider.inferences) * 1000) / 10}%`
+                              : '—'}
+                          </span>
                         </div>
-                        <div className="calmon-settings-subcard">
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Latência média</div>
-                          <div className="calmon-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
-                            {provider.averageLatencyMs > 0 ? `${(provider.averageLatencyMs / 1000).toFixed(2)} s` : '—'}
-                          </div>
+                        <div className={styles.subCard}>
+                          <span className={styles.subCardLabel}>Latência média</span>
+                          <span className={`${styles.subCardValue} ${styles.tabular}`}>
+                            {provider.averageLatencyMs > 0
+                              ? `${(provider.averageLatencyMs / 1000).toFixed(2)} s`
+                              : '—'}
+                          </span>
                         </div>
-                        <div className="calmon-settings-subcard">
-                          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Custo registado</div>
-                          <div className="calmon-tabular" style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '3px', fontFamily: 'var(--font-mono)' }}>
+                        <div className={styles.subCard}>
+                          <span className={styles.subCardLabel}>Custo registado</span>
+                          <span className={`${styles.subCardValue} ${styles.tabular}`}>
                             {formatUsd(provider.cost)}
-                          </div>
+                          </span>
                         </div>
-                      </div>
+                      </Grid>
                     </div>
                   )}
                 </div>
@@ -764,14 +567,53 @@ export const UsageAnalyticsView: React.FC<UsageAnalyticsViewProps> = ({ embedded
           </div>
         )}
 
-        <div className="calmon-tabular" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-          Fonte: <code>/api/v1/system/inference-telemetry</code> (janela das 500 inferências mais recentes da conta).
+        <p className={`${styles.sourceNote} ${styles.tabular}`}>
+          Fonte: <code>/api/v1/system/inference-telemetry</code> (janela das 500 inferências mais
+          recentes da conta).
           {summary ? ` Total histórico: ${formatInteger(summary.total_inferences)} inferências.` : ''}
-        </div>
-      </section>
+        </p>
+      </Section>
 
-      {/* Cotas por Usuário & Escala PostgreSQL/pgvector */}
       <TeamQuotasSection />
-    </div>
+    </>
+  );
+
+  if (embedded) {
+    return <div className={styles.embedded}>{content}</div>;
+  }
+
+  return (
+    <Page width="catalog">
+      <PageHeader
+        icon={<BarChart3 size={18} aria-hidden />}
+        title="Uso e Custos"
+        subtitle="Telemetria real de inferências, tokens e custos da sua conta, além de métricas de hardware."
+        meta={[
+          <span key="cpu" className={styles.hardwareMeta}>
+            <Cpu size={13} aria-hidden />
+            CPU {cpuUsage === null ? '—' : `${cpuUsage}%`}
+          </span>,
+          <span key="ram" className={styles.hardwareMeta}>
+            <HardDrive size={13} aria-hidden />
+            RAM {ramUsage === null ? '—' : `${ramUsage}%`}
+          </span>,
+          `${formatInteger(totals.inferences)} inferências (${selectedPeriod})`,
+        ]}
+        actions={
+          <Button
+            type="button"
+            onClick={() => void refresh()}
+            disabled={loading}
+            variant="secondary"
+            size="sm"
+            aria-label="Atualizar telemetria"
+          >
+            <RefreshCw size={14} className={loading ? 'spin' : ''} aria-hidden />
+            <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
+          </Button>
+        }
+      />
+      {content}
+    </Page>
   );
 };

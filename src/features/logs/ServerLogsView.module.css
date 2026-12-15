@@ -1,0 +1,21 @@
+/* ServerLogsView — cabeçalho e telemetria de logs do servidor. */
+
+.embedded {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+  min-width: 0;
+}
+
+.streamState {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-muted);
+}
+
+.streamState[data-active='true'] {
+  color: var(--success-text);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

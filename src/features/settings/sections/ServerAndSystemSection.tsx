@@ -1,21 +1,18 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  Cpu,
   Database,
   Download,
-  Lock,
-  Network,
   RefreshCw,
   Server,
   Terminal,
 } from 'lucide-react';
-import { PageHeader } from '../../../shared/layout/PageHeader';
+import { Alert, Button, Segmented, Switch } from '../../../components/ui';
+import { FormField, Grid, PageHeader, Section, Toolbar } from '../../../components/ui/layout';
 import { notify } from '../../../shared/common/Toast';
 import { emitAppEvent } from '../../../shared/state/appBus';
-import { renderSettingToggle } from './settingsUiHelpers';
 import { RuntimeMetricsPanel } from './RuntimeMetricsPanel';
-import { Button } from '../../../components/ui';
+import styles from './ServerAndSystemSection.module.css';
 
 const BrainServerHubView = lazy(() =>
   import('../../brain/BrainServerHubView').then((m) => ({ default: m.BrainServerHubView })),
@@ -164,26 +161,25 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
     return (
       <>
         <PageHeader
-          icon={<RefreshCw size={18} />}
+          icon={<RefreshCw size={18} aria-hidden />}
           title="Atualizações do Sistema"
           subtitle="Calmon Studio v3.0.1 · O estado de atualização não é verificado automaticamente nesta instalação."
         />
 
-        <section className="calmon-settings-card">
-          <div className="calmon-setting-row">
-            <div className="calmon-setting-row__info">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <CheckCircle2 size={15} color="#4ade80" />
-                <strong className="calmon-tabular" style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>
-                  Versão Instalada: v3.0.1
-                </strong>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>· Não verificado</span>
-              </div>
-              <div className="calmon-setting-row__desc">
-                A verificação de releases ainda não está ligada ao backend. Consulte o repositório para confirmar atualizações.
-              </div>
+        <Section panel title="Versão instalada" subtitle="Distribuição atual do Calmon Studio.">
+          <div className={styles.row}>
+            <div className={styles.rowInfo}>
+              <span className={styles.versionLine}>
+                <CheckCircle2 size={15} aria-hidden className={styles.successIcon} />
+                <strong className={styles.versionValue}>Versão Instalada: v3.0.1</strong>
+                <span className={styles.versionNote}>· Não verificado</span>
+              </span>
+              <span className={styles.rowDesc}>
+                A verificação de releases ainda não está ligada ao backend. Consulte o repositório para
+                confirmar atualizações.
+              </span>
             </div>
-            <div className="calmon-setting-row__control">
+            <div className={styles.rowControl}>
               <Button
                 type="button"
                 onClick={handleCheckUpdates}
@@ -191,55 +187,43 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
                 variant="secondary"
                 size="sm"
               >
-                <RefreshCw size={13} className={checkingUpdates ? 'spin' : ''} />
+                <RefreshCw size={13} className={checkingUpdates ? 'spin' : ''} aria-hidden />
                 <span>{checkingUpdates ? 'Verificando…' : 'Verificar Atualizações'}</span>
               </Button>
             </div>
           </div>
-        </section>
+        </Section>
 
-        <section className="calmon-settings-section">
-          <h3 className="calmon-settings-section__title">Canal de Distribuição</h3>
-          <div className="calmon-settings-card">
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Canal de Atualização</div>
-                <div className="calmon-setting-row__desc">
-                  Escolha a frequência de recebimento de novos recursos.
-                </div>
-              </div>
-              <div className="calmon-setting-row__control">
-                <select
-                  aria-label="Canal de Atualização"
-                  value={updateChannel}
-                  onChange={(e) => setUpdateChannel(e.target.value as 'stable' | 'beta' | 'dev')}
-                  className="calmon-select"
-                  style={{ width: 'auto', minWidth: '190px' }}
-                >
-                  <option value="stable">Estável (Recomendado)</option>
-                  <option value="beta">Beta (Acesso Antecipado)</option>
-                  <option value="dev">Desenvolvedor (Canary)</option>
-                </select>
-              </div>
+        <Section title="Canal de Distribuição" subtitle="Frequência de recebimento de novos recursos.">
+          <FormField id="updates-channel" label="Canal de Atualização" hint="Escolha a frequência de recebimento de novos recursos.">
+            <select
+              id="updates-channel"
+              value={updateChannel}
+              onChange={(e) => setUpdateChannel(e.target.value as 'stable' | 'beta' | 'dev')}
+              className="ds-control"
+            >
+              <option value="stable">Estável (Recomendado)</option>
+              <option value="beta">Beta (Acesso Antecipado)</option>
+              <option value="dev">Desenvolvedor (Canary)</option>
+            </select>
+          </FormField>
+
+          <div className={styles.row}>
+            <div className={styles.rowInfo}>
+              <span className={styles.rowTitle}>Verificar Automaticamente ao Iniciar</span>
+              <span className={styles.rowDesc}>
+                Busca releases no repositório em segundo plano e notifica sobre novas versões.
+              </span>
             </div>
-
-            <div className="calmon-setting-row">
-              <div className="calmon-setting-row__info">
-                <div className="calmon-setting-row__title">Verificar Automaticamente ao Iniciar</div>
-                <div className="calmon-setting-row__desc">
-                  Busca releases no repositório em segundo plano e notifica sobre novas versões.
-                </div>
-              </div>
-              <div className="calmon-setting-row__control">
-                {renderSettingToggle(
-                  autoCheckUpdates,
-                  () => setAutoCheckUpdates(!autoCheckUpdates),
-                  'Verificar Automaticamente ao Iniciar',
-                )}
-              </div>
+            <div className={styles.rowControl}>
+              <Switch
+                checked={autoCheckUpdates}
+                onChange={() => setAutoCheckUpdates(!autoCheckUpdates)}
+                aria-label="Verificar Automaticamente ao Iniciar"
+              />
             </div>
           </div>
-        </section>
+        </Section>
       </>
     );
   }
@@ -247,15 +231,12 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
   return (
     <>
       <PageHeader
-        icon={<Server size={18} />}
+        icon={<Server size={18} aria-hidden />}
         title="Servidor & Cérebro"
         subtitle="Diagnóstico da instância local (Node.js/SQLite) e gerenciamento do Cérebro & Dados."
         meta={[
-          <span
-            key="fastapi-status"
-            className={`calmon-status-pill ${apiHealthy === false ? 'is-error' : 'is-ok'}`}
-          >
-            <span className="calmon-status-pill__dot" />
+          <span key="backend-status" className={styles.statusPill} data-state={apiHealthy === false ? 'error' : 'ok'}>
+            <span className={styles.statusDot} aria-hidden />
             {apiHealthy === null
               ? 'Backend: verificando…'
               : apiHealthy
@@ -271,42 +252,32 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
             variant="secondary"
             size="sm"
           >
-            <RefreshCw size={13} className={testingApi ? 'spin' : ''} />
+            <RefreshCw size={13} className={testingApi ? 'spin' : ''} aria-hidden />
             <span>{testingApi ? 'Testando…' : 'Testar Conexão'}</span>
           </Button>
         }
       />
 
-      <div className="calmon-settings-tabs" role="tablist" aria-label="Modo de servidor e cérebro">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={serverSubMode === 'diagnostics'}
-          onClick={() => setServerSubMode('diagnostics')}
-          className={`calmon-settings-tab-btn ${serverSubMode === 'diagnostics' ? 'is-active' : ''}`}
-        >
-          <Server size={14} />
-          <span>Diagnóstico do Servidor</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={serverSubMode === 'brain_server'}
-          onClick={() => setServerSubMode('brain_server')}
-          className={`calmon-settings-tab-btn ${serverSubMode === 'brain_server' ? 'is-active' : ''}`}
-        >
-          <Database size={14} />
-          <span>Cérebro &amp; Dados</span>
-        </button>
+      <div className={styles.modeTabs}>
+        <Segmented
+          aria-label="Modo de servidor e cérebro"
+          size="sm"
+          value={serverSubMode}
+          onChange={setServerSubMode}
+          options={[
+            { id: 'diagnostics', label: 'Diagnóstico do Servidor', icon: <Server size={14} aria-hidden /> },
+            { id: 'brain_server', label: 'Cérebro & Dados', icon: <Database size={14} aria-hidden /> },
+          ]}
+        />
       </div>
 
       {serverSubMode === 'brain_server' ? (
-        <div className="calmon-settings-embedded">
+        <div className={styles.embedded}>
           <Suspense
             fallback={
-              <div className="calmon-settings-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              <p role="status" className={styles.fallback}>
                 A carregar Cérebro &amp; Dados...
-              </div>
+              </p>
             }
           >
             <BrainServerHubView onNavigate={onNavigate} canManagePacks={canManagePacks} />
@@ -314,289 +285,207 @@ export const ServerAndSystemSection: React.FC<ServerAndSystemSectionProps> = ({
         </div>
       ) : (
         <>
-          <div className="calmon-callout calmon-callout--warning" role="note">
-            Configuração somente leitura: bind, porta, expiração de sessão, runtime e nível de logs são definidos no arranque do backend por variáveis de ambiente ou arquivo de configuração. Reinicie o servidor para alterar esses parâmetros.
-          </div>
+          <Alert tone="warning" title="Configuração somente leitura">
+            Bind, porta, expiração de sessão, runtime e nível de logs são definidos no arranque do
+            backend por variáveis de ambiente ou arquivo de configuração. Reinicie o servidor para
+            alterar esses parâmetros.
+          </Alert>
 
-          <section className="calmon-settings-section">
-            <h3 className="calmon-settings-section__title">
-              <Lock size={14} color="var(--accent-light)" />
-              <span>Gestão de Acessos & Credenciais</span>
-            </h3>
-
-            <div className="calmon-settings-card">
-              <div className="calmon-setting-row">
-                <div className="calmon-setting-row__info">
-                  <div className="calmon-setting-row__title">Gestão de Acessos & Usuários</div>
-                  <div className="calmon-setting-row__desc">
-                    Crie novas contas, redefina senhas de administrador e controle os tokens de acesso da instância.
-                  </div>
-                </div>
-                <div className="calmon-setting-row__control">
-                  <Button
-                    type="button"
-                    onClick={() => emitAppEvent('calmon:open-access-management')}
-                    variant="secondary"
-                    size="sm"
-                  >
-                    Gerir Acessos
-                  </Button>
-                </div>
+          <Section title="Gestão de Acessos & Credenciais" subtitle="Contas, senhas e tokens da instância.">
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.rowTitle}>Gestão de Acessos & Usuários</span>
+                <span className={styles.rowDesc}>
+                  Crie novas contas, redefina senhas de administrador e controle os tokens de acesso da instância.
+                </span>
               </div>
-
-              <div className="calmon-setting-row">
-                <div className="calmon-setting-row__info">
-                  <div className="calmon-setting-row__title">Expiração de Sessão & Tokens JWT</div>
-                  <div className="calmon-setting-row__desc">
-                    Tempo de validade do cookie de autenticação segura antes de solicitar novo login.
-                  </div>
-                </div>
-                <div className="calmon-setting-row__control">
-                  <select
-                    aria-label="Expiração de Sessão e Tokens JWT"
-                    value={jwtExpirationHours}
-                    onChange={(e) => setJwtExpirationHours(parseInt(e.target.value, 10))}
-                    disabled
-                    title="Definido no arranque do backend; não editável no dashboard."
-                    className="calmon-select"
-                    style={{ width: 'auto', minWidth: '170px' }}
-                  >
-                    <option value={8}>8 horas</option>
-                    <option value={24}>24 horas (Padrão)</option>
-                    <option value={168}>7 dias</option>
-                    <option value={720}>30 dias</option>
-                  </select>
-                </div>
+              <div className={styles.rowControl}>
+                <Button
+                  type="button"
+                  onClick={() => emitAppEvent('calmon:open-access-management')}
+                  variant="secondary"
+                  size="sm"
+                >
+                  Gerir Acessos
+                </Button>
               </div>
             </div>
-          </section>
 
-          <section className="calmon-settings-section">
-            <h3 className="calmon-settings-section__title">
-              <Network size={14} color="var(--accent-light)" />
-              <span>Conectividade, Portas & Rede</span>
-            </h3>
-
-            <div className="calmon-settings-card">
-              <div className="calmon-setting-row">
-                <div className="calmon-setting-row__info">
-                  <div className="calmon-setting-row__title">Endereço de Bind da Instância</div>
-                  <div className="calmon-setting-row__desc">
-                    <code>127.0.0.1</code> aceita apenas conexões locais. <code>0.0.0.0</code> permite acesso de dispositivos na mesma rede Wi-Fi.
-                  </div>
-                </div>
-                <div className="calmon-setting-row__control">
-                  <select
-                    aria-label="Endereço de Bind da Instância"
-                    value={serverHost}
-                    onChange={(e) => setServerHost(e.target.value as '127.0.0.1' | '0.0.0.0')}
-                    disabled
-                    title="Definido no arranque do backend; não editável no dashboard."
-                    className="calmon-select"
-                    style={{ width: 'auto', minWidth: '205px' }}
-                  >
-                    <option value="127.0.0.1">127.0.0.1 (Somente Local)</option>
-                    <option value="0.0.0.0">0.0.0.0 (Rede Local / Android)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div
-                className="calmon-tabular"
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}
+            <FormField
+              id="server-jwt-expiration"
+              label="Expiração de Sessão & Tokens JWT"
+              hint="Tempo de validade do cookie de autenticação segura antes de solicitar novo login."
+            >
+              <select
+                id="server-jwt-expiration"
+                value={jwtExpirationHours}
+                onChange={(e) => setJwtExpirationHours(parseInt(e.target.value, 10))}
+                disabled
+                title="Definido no arranque do backend; não editável no dashboard."
+                className="ds-control"
               >
-                <div className="calmon-settings-subcard">
-                  <label htmlFor="server-api-port" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
-                    Porta da API FastAPI
-                  </label>
-                  <input
-                    id="server-api-port"
-                    type="number"
-                    value={serverPort}
-                    onChange={(e) => setServerPort(parseInt(e.target.value, 10) || 8000)}
-                    readOnly
-                    title="Definido no arranque do backend; não editável no dashboard."
-                    className="calmon-input"
-                    style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, minHeight: '32px', padding: '5px 8px' }}
-                  />
-                </div>
-                <div className="calmon-settings-subcard">
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px' }}>
-                    Porta do Dashboard Web
-                  </span>
-                  <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                    5173
-                  </div>
-                </div>
-                <div className="calmon-settings-subcard">
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginBottom: '6px' }}>
-                    WebSocket de Eventos
-                  </span>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#4ade80', fontFamily: 'var(--font-mono)' }}>
-                    /ws/events (Ativo)
-                  </div>
-                </div>
+                <option value={8}>8 horas</option>
+                <option value={24}>24 horas (Padrão)</option>
+                <option value={168}>7 dias</option>
+                <option value={720}>30 dias</option>
+              </select>
+            </FormField>
+          </Section>
+
+          <Section title="Conectividade, Portas & Rede" subtitle="Endereço de bind e portas locais da instância.">
+            <FormField
+              id="server-bind-host"
+              label="Endereço de Bind da Instância"
+              hint="127.0.0.1 aceita apenas conexões locais. 0.0.0.0 permite acesso de dispositivos na mesma rede Wi-Fi."
+            >
+              <select
+                id="server-bind-host"
+                value={serverHost}
+                onChange={(e) => setServerHost(e.target.value as '127.0.0.1' | '0.0.0.0')}
+                disabled
+                title="Definido no arranque do backend; não editável no dashboard."
+                className="ds-control"
+              >
+                <option value="127.0.0.1">127.0.0.1 (Somente Local)</option>
+                <option value="0.0.0.0">0.0.0.0 (Rede Local / Android)</option>
+              </select>
+            </FormField>
+
+            <Grid minItemWidth="panel" gap="md">
+              <FormField id="server-api-port" label="Porta da API FastAPI">
+                <input
+                  id="server-api-port"
+                  type="number"
+                  value={serverPort}
+                  onChange={(e) => setServerPort(parseInt(e.target.value, 10) || 8000)}
+                  readOnly
+                  title="Definido no arranque do backend; não editável no dashboard."
+                  className="ds-control"
+                />
+              </FormField>
+              <div className={styles.infoCard}>
+                <span className={styles.infoLabel}>Porta do Dashboard Web</span>
+                <span className={styles.infoValue}>5173</span>
+              </div>
+              <div className={styles.infoCard}>
+                <span className={styles.infoLabel}>WebSocket de Eventos</span>
+                <span className={styles.infoValue}>/ws/events (Ativo)</span>
+              </div>
+            </Grid>
+          </Section>
+
+          <Section title="Banco de Dados SQLite & Armazenamento" subtitle="Persistência local e backup físico.">
+            <div className={styles.row}>
+              <div className={styles.rowInfo}>
+                <span className={styles.versionLine}>
+                  <code className={styles.code}>data/calmon.db</code>
+                  <span className={styles.successText}>WAL Mode Ativo</span>
+                </span>
+                <span className={styles.rowDesc}>
+                  Banco relacional com transações isoladas por conta, suporte a concorrência assíncrona
+                  e migrações automáticas.
+                </span>
+              </div>
+              <div className={styles.rowControl}>
+                <Button
+                  type="button"
+                  onClick={handleBackupDb}
+                  disabled={backingUpDb}
+                  variant="secondary"
+                  size="sm"
+                >
+                  <Download size={13} aria-hidden />
+                  <span>{backingUpDb ? 'Gerando…' : 'Backup Físico'}</span>
+                </Button>
               </div>
             </div>
-          </section>
+          </Section>
 
-          <section className="calmon-settings-section">
-            <h3 className="calmon-settings-section__title">
-              <Database size={14} color="#4ade80" />
-              <span>Banco de Dados SQLite & Armazenamento</span>
-            </h3>
+          <Section title="Runtime de Inferência Local (Ollama)" subtitle="Daemon local e janela de contexto.">
+            <FormField
+              id="server-ollama-endpoint"
+              label="Endpoint do Servidor Ollama"
+              hint="URL do daemon Ollama local onde os modelos GGUF estão carregados."
+            >
+              <input
+                id="server-ollama-endpoint"
+                type="text"
+                value={ollamaEndpoint}
+                onChange={(e) => setOllamaEndpoint(e.target.value)}
+                readOnly
+                title="Configurado pelo backend; use Testar Ollama para verificar o runtime ativo."
+                className="ds-control"
+              />
+            </FormField>
 
-            <div className="calmon-settings-card">
-              <div className="calmon-setting-row">
-                <div className="calmon-setting-row__info">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <code style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      data/calmon.db
-                    </code>
-                    <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#4ade80' }}>
-                      WAL Mode Ativo
-                    </span>
-                  </div>
-                  <div className="calmon-setting-row__desc">
-                    Banco relacional com transações isoladas por conta, suporte a concorrência assíncrona e migrações automáticas.
-                  </div>
-                </div>
-                <div className="calmon-setting-row__control">
-                  <Button
-                    type="button"
-                    onClick={handleBackupDb}
-                    disabled={backingUpDb}
-                    variant="secondary"
-                    size="sm"
-                  >
-                    <Download size={13} />
-                    <span>{backingUpDb ? 'Gerando…' : 'Backup Físico'}</span>
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </section>
+            <Toolbar label="Ações do runtime local">
+              <Button
+                type="button"
+                onClick={handleTestOllama}
+                disabled={testingOllama}
+                variant="secondary"
+                size="sm"
+              >
+                <span>{testingOllama ? 'Verificando…' : 'Testar Ollama'}</span>
+              </Button>
+            </Toolbar>
 
-          <section className="calmon-settings-section">
-            <h3 className="calmon-settings-section__title">
-              <Cpu size={14} color="var(--accent-light)" />
-              <span>Runtime de Inferência Local (Ollama)</span>
-            </h3>
-
-            <div className="calmon-settings-card">
-              <div className="calmon-setting-row">
-                <div className="calmon-setting-row__info">
-                  <div className="calmon-setting-row__title">Endpoint do Servidor Ollama</div>
-                  <div className="calmon-setting-row__desc">
-                    URL do daemon Ollama local onde os modelos GGUF estão carregados.
-                  </div>
-                </div>
-                <div className="calmon-setting-row__control" style={{ flexWrap: 'wrap' }}>
-                  <input
-                    aria-label="Endpoint do Servidor Ollama"
-                    type="text"
-                    value={ollamaEndpoint}
-                    onChange={(e) => setOllamaEndpoint(e.target.value)}
-                    readOnly
-                    title="Configurado pelo backend; use Testar Ollama para verificar o runtime ativo."
-                    className="calmon-input"
-                    style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem', width: '210px' }}
-                  />
-                  <Button
-                    type="button"
-                    onClick={handleTestOllama}
-                    disabled={testingOllama}
-                    variant="secondary"
-                    size="sm"
-                  >
-                    <span>{testingOllama ? 'Verificando…' : 'Testar Ollama'}</span>
-                  </Button>
-                </div>
-              </div>
-
-              <div className="calmon-setting-row">
-                <div className="calmon-setting-row__info">
-                  <div className="calmon-setting-row__title">Janela de Contexto Padrão (Tokens)</div>
-                  <div className="calmon-setting-row__desc">
-                    Capacidade de memória e histórico que cada especialista mantém na sessão de raciocínio.
-                  </div>
-                </div>
-                <div className="calmon-setting-row__control">
-                  <select
-                    aria-label="Janela de Contexto Padrão"
-                    value={contextWindow}
-                    onChange={(e) => setContextWindow(e.target.value)}
-                    disabled
-                    title="Configurado pelo backend; não editável no dashboard."
-                    className="calmon-select"
-                    style={{ width: 'auto', minWidth: '185px' }}
-                  >
-                    <option value="8192">8.192 tokens (Padrão)</option>
-                    <option value="16384">16.384 tokens (Médio)</option>
-                    <option value="32768">32.768 tokens (Longo)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          </section>
+            <FormField
+              id="server-context-window"
+              label="Janela de Contexto Padrão (Tokens)"
+              hint="Capacidade de memória e histórico que cada especialista mantém na sessão de raciocínio."
+            >
+              <select
+                id="server-context-window"
+                value={contextWindow}
+                onChange={(e) => setContextWindow(e.target.value)}
+                disabled
+                title="Configurado pelo backend; não editável no dashboard."
+                className="ds-control"
+              >
+                <option value="8192">8.192 tokens (Padrão)</option>
+                <option value="16384">16.384 tokens (Médio)</option>
+                <option value="32768">32.768 tokens (Longo)</option>
+              </select>
+            </FormField>
+          </Section>
 
           <RuntimeMetricsPanel />
 
-          <section className="calmon-settings-section">
-            <h3 className="calmon-settings-section__title">
-              <Terminal size={14} color="#fbbf24" />
-              <span>Logs do Servidor & Diagnóstico</span>
-            </h3>
+          <Section title="Logs do Servidor & Diagnóstico" subtitle="Verbosity e exportação de evidências.">
+            <FormField
+              id="server-log-level"
+              label="Nível de Detalhe dos Logs (Verbosity)"
+              hint="Controle o nível de detalhe dos registros da API FastAPI no console e em disco."
+            >
+              <select
+                id="server-log-level"
+                value={logLevel}
+                onChange={(e) => setLogLevel(e.target.value as 'INFO' | 'DEBUG' | 'WARNING' | 'ERROR')}
+                disabled
+                title="Definido no arranque do backend; não editável no dashboard."
+                className="ds-control"
+              >
+                <option value="DEBUG">DEBUG</option>
+                <option value="INFO">INFO</option>
+                <option value="WARNING">WARNING</option>
+                <option value="ERROR">ERROR</option>
+              </select>
+            </FormField>
 
-            <div className="calmon-settings-card">
-              <div className="calmon-setting-row">
-                <div className="calmon-setting-row__info">
-                  <div className="calmon-setting-row__title">Nível de Detalhe dos Logs (Verbosity)</div>
-                  <div className="calmon-setting-row__desc">
-                    Controle o nível de detalhe dos registros da API FastAPI no console e em disco.
-                  </div>
-                </div>
-                <div className="calmon-setting-row__control" style={{ flexWrap: 'wrap' }}>
-                  <select
-                    aria-label="Nível de Detalhe dos Logs"
-                    value={logLevel}
-                    onChange={(e) => setLogLevel(e.target.value as 'INFO' | 'DEBUG' | 'WARNING' | 'ERROR')}
-                    disabled
-                    title="Definido no arranque do backend; não editável no dashboard."
-                    className="calmon-select"
-                    style={{ width: 'auto', minWidth: '115px' }}
-                  >
-                    <option value="DEBUG">DEBUG</option>
-                    <option value="INFO">INFO</option>
-                    <option value="WARNING">WARNING</option>
-                    <option value="ERROR">ERROR</option>
-                  </select>
-
-                  <Button
-                    type="button"
-                    onClick={onOpenServerLogs}
-                    variant="secondary"
-                    size="sm"
-                  >
-                    <span>Ver Logs ao Vivo</span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    onClick={handleExportDiagnostics}
-                    variant="secondary"
-                    size="sm"
-                  >
-                    <Download size={13} />
-                    <span>Exportar Diagnóstico</span>
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </section>
+            <Toolbar label="Ações de logs e diagnóstico">
+              <Button type="button" onClick={onOpenServerLogs} variant="secondary" size="sm">
+                <Terminal size={13} aria-hidden />
+                <span>Ver Logs ao Vivo</span>
+              </Button>
+              <Button type="button" onClick={handleExportDiagnostics} variant="secondary" size="sm">
+                <Download size={13} aria-hidden />
+                <span>Exportar Diagnóstico</span>
+              </Button>
+            </Toolbar>
+          </Section>
         </>
       )}
     </>
   );
 };
-
