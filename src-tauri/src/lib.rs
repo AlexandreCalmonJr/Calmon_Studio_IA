@@ -4,11 +4,28 @@ mod runtime;
 mod security;
 mod state;
 
-use tauri::{Manager, RunEvent};
+use tauri::{
+  webview::{PermissionKind, PermissionResponse},
+  Manager, RunEvent,
+};
+
+/// Política de permissões do app: o microfone é liberado apenas para a janela
+/// principal (o assistente voice-first); o resto segue o comportamento padrão.
+fn permission_response(label: &str, kind: PermissionKind) -> PermissionResponse {
+  match kind {
+    PermissionKind::Microphone if label == "main" => PermissionResponse::Allow,
+    _ => PermissionResponse::Default,
+  }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
+    // O assistente é voice-first: o WebView2 no Windows não tem uma UI de
+    // permissão confiável para a origem http://tauri.localhost e, quando o
+    // pedido é dispensado/negado uma vez, `getUserMedia` passa a falhar com
+    // NotAllowedError sem novo prompt.
+    .on_permission_request(|webview, kind| permission_response(webview.label(), kind))
     // Deve ser o primeiro plugin: garante uma única instância do app.
     .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
       commands::window::show_main_window(app);
@@ -74,4 +91,29 @@ pub fn run() {
         }
       }
     });
+}
+
+#[cfg(test)]
+mod permission_tests {
+  use super::*;
+
+  #[test]
+  fn microphone_is_allowed_only_for_the_main_window() {
+    assert_eq!(
+      permission_response("main", PermissionKind::Microphone),
+      PermissionResponse::Allow
+    );
+    assert_eq!(
+      permission_response("spotlight", PermissionKind::Microphone),
+      PermissionResponse::Default
+    );
+  }
+
+  #[test]
+  fn other_permissions_keep_the_platform_default() {
+    assert_eq!(
+      permission_response("main", PermissionKind::Camera),
+      PermissionResponse::Default
+    );
+  }
 }

@@ -167,7 +167,7 @@ test('fluxo Live: repassa transcrição, fallback e estado de escuta ao HUD', as
 
   state.handlers?.onListeningChange(true);
   state.handlers?.onTranscript('bom dia');
-  state.handlers?.onFallback();
+  state.handlers?.onFallback(new Blob(['wav'], { type: 'audio/wav' }), 'audio/wav');
   state.handlers?.onError('mic negado');
 
   assert.deepEqual(log, [

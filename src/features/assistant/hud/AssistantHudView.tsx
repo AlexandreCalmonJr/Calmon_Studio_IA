@@ -102,6 +102,12 @@ import {
   speakWithBrowserSynthesis,
   stopAudioPlayback,
 } from '../../../services/voice/browserSpeech';
+import {
+  describeMicrophoneError,
+  getMicrophoneSupport,
+} from '../../../services/voice/microphoneAccess';
+import { blobToBase64, pickRecorderMimeType } from '../../../services/assistant/voice/liveAudioStream';
+import { transcribeVoiceAudio } from '../../../services/api/companionPhase6';
 import { MusicPlayerCard } from '../cards/MusicPlayerCard';
 import { extractMusicQuery, isMusicStopCommand } from '../../../services/assistant/music/musicIntent';
 import { resolveMusicTrack, type MusicPreview, type MusicTrack } from '../../../services/api/creativeStudio';
@@ -488,6 +494,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioRafRef = useRef<number>(0);
+  // Fallback sem SpeechRecognition (WebView2): MediaRecorder → /voice/transcribe.
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const playbackAudioRef = useRef<HTMLAudioElement | null>(null);
   const speechSessionRef = useRef<number>(0);
   const recognitionRef = useRef<{ stop?: () => void } | null>(null);
@@ -945,6 +953,18 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   }, [cardStage, speakHudText]);
 
   const stopAudioMonitor = useCallback(() => {
+    // Gravação do fallback (WebView2): descarta o turno. O caminho de envio
+    // anula a ref antes de chamar stopAudioMonitor para transcrever.
+    if (mediaRecorderRef.current) {
+      const recorder = mediaRecorderRef.current;
+      mediaRecorderRef.current = null;
+      recorder.onstop = null;
+      try {
+        recorder.stop();
+      } catch {
+        // já parado
+      }
+    }
     if (liveCaptureRef.current) {
       try {
         liveCaptureRef.current.cancel();
@@ -1750,12 +1770,64 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
     ]
   );
 
+  // Fallback de transcrição pelo servidor: usado quando o WebSocket Live não
+  // devolve texto (worker/provedor indisponível) ou quando o WebView não tem
+  // SpeechRecognition (WebView2 no Windows). Devolve null e já explica na UI.
+  const transcribeVoiceBlob = useCallback(
+    async (blob: Blob, mimeType: string): Promise<string | null> => {
+      if (!blob || blob.size < 400) {
+        setLiveAssistantCaption('Áudio muito curto. Clique no microfone e fale seu comando.');
+        setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+        return null;
+      }
+      setLiveAssistantCaption('Transcrevendo sua fala...');
+      try {
+        const audio_base64 = await blobToBase64(blob);
+        const result = await transcribeVoiceAudio({
+          audio_base64,
+          mime_type: mimeType || 'audio/webm',
+          language: 'pt',
+        });
+        const transcript = String(result?.transcript || '').trim();
+        if (!transcript) {
+          setLiveAssistantCaption('Nenhuma fala audível detectada. Tente falar mais perto do microfone.');
+          setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+          return null;
+        }
+        return transcript;
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : String(err ?? '');
+        const message = /Nenhum provedor de transcrição/i.test(raw)
+          ? 'Transcrição indisponível: nenhum provedor de voz configurado e o worker local (Python) está desligado. Configure uma chave em Configurações → Modelos & Provedores.'
+          : `Não consegui transcrever sua fala: ${raw || 'falha no servidor de voz.'}`;
+        setLiveAssistantCaption(message);
+        setCoreState('ERROR');
+        return null;
+      }
+    },
+    [isOnline]
+  );
+
   const toggleMic = useCallback(async () => {
     if (micPrivacyLocked) {
       setLiveAssistantCaption('Microfone bloqueado pelo modo de privacidade. Desbloqueie no botão de cadeado.');
       return;
     }
     if (micActive) {
+      if (mediaRecorderRef.current) {
+        // Gravação do fallback: envia o áudio ao servidor em vez de descartar.
+        const recorder = mediaRecorderRef.current;
+        mediaRecorderRef.current = null;
+        setLiveAssistantCaption('Transcrevendo seu pedido...');
+        setMicActive(false);
+        try {
+          recorder.stop();
+        } catch {
+          // já parado
+        }
+        stopAudioMonitor();
+        return;
+      }
       if (liveCaptureRef.current) {
         // Encerra o turno Live; a transcrição chega em `onTranscript`.
         setLiveAssistantCaption('Transcrevendo seu pedido...');
@@ -1766,6 +1838,13 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         stopAudioMonitor();
       }
       setCoreState(isOnline ? 'IDLE' : 'OFFLINE');
+      return;
+    }
+
+    const micSupport = getMicrophoneSupport();
+    if (!micSupport.supported) {
+      setCoreState('ERROR');
+      setLiveAssistantCaption(micSupport.message);
       return;
     }
 
@@ -1801,12 +1880,15 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           setLiveUserTranscript(transcript);
           void runDemoOrLivePrompt(transcript);
         },
-        onFallback: () => {
+        onFallback: (blob, mimeType) => {
           liveCaptureRef.current = null;
           stopAudioMonitor();
-          setLiveAssistantCaption(
-            'Voz Live indisponível neste navegador. Usando o modo padrão.'
-          );
+          setLiveAssistantCaption('Voz Live sem transcrição. Tentando transcrever o áudio gravado...');
+          void transcribeVoiceBlob(blob, mimeType).then((transcript) => {
+            if (!transcript) return;
+            setLiveUserTranscript(transcript);
+            void runDemoOrLivePrompt(transcript);
+          });
         },
         onError: (message) => {
           console.warn(
@@ -1896,16 +1978,60 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         };
         rec.start();
         recognitionRef.current = rec;
+      } else if (typeof MediaRecorder !== 'undefined') {
+        // WebView2 não implementa SpeechRecognition: grava e transcreve no
+        // servidor (/voice/transcribe) em vez de deixar o microfone aberto
+        // sem produzir texto nenhum.
+        const mimeType = pickRecorderMimeType((candidate) => MediaRecorder.isTypeSupported(candidate));
+        let recorder: MediaRecorder;
+        try {
+          recorder = new MediaRecorder(stream, { mimeType });
+        } catch {
+          recorder = new MediaRecorder(stream);
+        }
+        const chunks: Blob[] = [];
+        mediaRecorderRef.current = recorder;
+        recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) chunks.push(event.data);
+        };
+        recorder.onstop = () => {
+          const recorded = new Blob(chunks, { type: recorder.mimeType || mimeType });
+          void transcribeVoiceBlob(recorded, recorder.mimeType || mimeType).then((transcript) => {
+            if (!transcript) return;
+            setLiveUserTranscript(transcript);
+            void runDemoOrLivePrompt(transcript);
+          });
+        };
+        recorder.start();
+        setLiveUserTranscript('Ouvindo sua voz… clique no microfone para enviar.');
+      } else {
+        stopAudioMonitor();
+        setCoreState('ERROR');
+        setLiveAssistantCaption(
+          'Reconhecimento de voz indisponível neste WebView e o modo Live não abriu. Atualize o WebView2 ou use o Calmon no navegador.'
+        );
+        return;
       }
 
       setMicActive(true);
       setCoreState('LISTENING');
-      setLiveUserTranscript('Ouvindo sua voz...');
-    } catch {
+      if (SpeechRec) setLiveUserTranscript('Ouvindo sua voz...');
+    } catch (err) {
+      stopAudioMonitor();
       setCoreState('ERROR');
-      setLiveAssistantCaption('Não foi possível acessar o microfone. Verifique as permissões.');
+      setLiveAssistantCaption(describeMicrophoneError(err));
     }
-  }, [isOnline, micActive, muted, runDemoOrLivePrompt, stopAudioMonitor, stopSpeaking]);
+  }, [
+    assistantName,
+    continuousWakeWord,
+    isOnline,
+    micActive,
+    muted,
+    runDemoOrLivePrompt,
+    stopAudioMonitor,
+    stopSpeaking,
+    transcribeVoiceBlob,
+  ]);
 
   // F3/PR10 — depois do barge-in, reabre o microfone e volta a ouvir.
   useEffect(() => {

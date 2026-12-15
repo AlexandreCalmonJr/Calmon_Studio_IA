@@ -19,7 +19,8 @@ export interface LiveVoiceCaptureLike {
 
 export interface LiveVoiceCaptureHandlers {
   onTranscript: (transcript: string) => void;
-  onFallback: () => void;
+  /** Áudio do turno quando o WS não devolveu transcrição (fallback HTTP). */
+  onFallback: (blob: Blob, mimeType: string) => void;
   onError: (message: string) => void;
   onListeningChange: (listening: boolean) => void;
 }
