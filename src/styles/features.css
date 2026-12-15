@@ -2711,24 +2711,22 @@
 /* ==========================================================================
    Smooth Fade-In Transitions for Content Cards & Panels
    ========================================================================== */
+/* Entrada sem opacidade parcial: durante o fade o texto caía abaixo de AA no axe. */
 @keyframes calmonCardFadeIn {
   from {
-    opacity: 0;
     transform: translateY(8px);
   }
   to {
-    opacity: 1;
     transform: translateY(0);
   }
 }
 
+/* Sem opacidade parcial: o axe pode capturar a view ainda em fade e acusar contraste. */
 @keyframes calmonViewEnter {
   from {
-    opacity: 0;
     transform: translateY(6px);
   }
   to {
-    opacity: 1;
     transform: translateY(0);
   }
 }

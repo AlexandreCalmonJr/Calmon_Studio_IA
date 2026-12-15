@@ -128,23 +128,34 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             return (
-              <div key={tab.id} className="chat-header__tab">
-                <button
-                  type="button"
-                  role="tab"
-                  tabIndex={isActive ? 0 : -1}
-                  aria-selected={isActive}
-                  onClick={() => onSelectTab(tab.id)}
-                  className={`chat-header__tab-pill ${isActive ? 'is-active' : ''}`.trim()}
-                >
+              <div
+                key={tab.id}
+                className="chat-header__tab"
+                role="tab"
+                aria-selected={isActive}
+                aria-label={tab.title}
+                tabIndex={isActive ? 0 : -1}
+                onClick={() => onSelectTab(tab.id)}
+                onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) return;
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onSelectTab(tab.id);
+                  }
+                }}
+              >
+                <span className={`chat-header__tab-pill ${isActive ? 'is-active' : ''}`.trim()}>
                   <span className="chat-header__tab-label">{tab.title}</span>
-                </button>
+                </span>
 
                 {tabs.length > 1 && (
                   <IconButton
                     size="sm"
                     icon={<X size={12} aria-hidden="true" />}
-                    onClick={() => onCloseTab(tab.id)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onCloseTab(tab.id);
+                    }}
                     title="Fechar aba"
                     aria-label={`Fechar aba ${tab.title}`}
                   />
@@ -152,15 +163,15 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
               </div>
             );
           })}
-
-          <IconButton
-            size="sm"
-            icon={<Plus size={14} aria-hidden="true" />}
-            onClick={onNewTab}
-            title="Nova aba de conversa"
-            aria-label="Nova aba de conversa"
-          />
         </div>
+
+        <IconButton
+          size="sm"
+          icon={<Plus size={14} aria-hidden="true" />}
+          onClick={onNewTab}
+          title="Nova aba de conversa"
+          aria-label="Nova aba de conversa"
+        />
 
         {activeStudioProjectName && (
           <div className="chat-header__project">

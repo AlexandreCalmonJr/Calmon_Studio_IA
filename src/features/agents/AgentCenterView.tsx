@@ -525,7 +525,7 @@ export const AgentCenterView: React.FC<AgentCenterViewProps> = ({
                   <span style={{ color: 'var(--text-muted)' }}>Motor</span>
                   <span
                     style={{
-                      color: isOnlineModel ? '#38bdf8' : '#4ade80',
+                      color: isOnlineModel ? 'var(--info-color)' : 'var(--success-color)',
                       fontWeight: 600,
                     }}
                   >

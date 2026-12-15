@@ -56,6 +56,12 @@
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+  border-radius: var(--radius-md);
+}
+
+.chat-header__tab:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
 }
 
 .chat-header__tab-pill {
