@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
   DEFAULT_ASSISTANT_NAME,
@@ -251,20 +251,33 @@ export const AssistantIdentityProvider: React.FC<{ children: React.ReactNode }> 
     [assistantName, experienceMode, persistEverywhere, profile]
   );
 
+  const value = useMemo<AssistantIdentityContextValue>(
+    () => ({
+      assistantName,
+      experienceMode,
+      profile,
+      firebaseUser,
+      syncedWithCloud,
+      setAssistantName,
+      setExperienceMode,
+      updateIdentityProfile,
+      refreshIdentity,
+    }),
+    [
+      assistantName,
+      experienceMode,
+      profile,
+      firebaseUser,
+      syncedWithCloud,
+      setAssistantName,
+      setExperienceMode,
+      updateIdentityProfile,
+      refreshIdentity,
+    ]
+  );
+
   return (
-    <AssistantIdentityContext.Provider
-      value={{
-        assistantName,
-        experienceMode,
-        profile,
-        firebaseUser,
-        syncedWithCloud,
-        setAssistantName,
-        setExperienceMode,
-        updateIdentityProfile,
-        refreshIdentity,
-      }}
-    >
+    <AssistantIdentityContext.Provider value={value}>
       {children}
     </AssistantIdentityContext.Provider>
   );

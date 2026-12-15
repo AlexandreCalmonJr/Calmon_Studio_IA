@@ -190,81 +190,159 @@ export interface calmonRealtimeEvent {
   payload?: any;
 }
 
-export function subscribecalmonRealtime(onEvent: (event: calmonRealtimeEvent) => void): () => void {
+type calmonRealtimeSubscriber = (event: calmonRealtimeEvent) => void;
+
+interface calmonRealtimeHub {
+  url: string;
+  /** Assinantes únicos e quantas assinaturas cada callback possui. */
+  subscribers: Map<calmonRealtimeSubscriber, number>;
+  ws: WebSocket | null;
+  retryTimer: number | null;
+  attempt: number;
+  authBlocked: boolean;
+  visibilityBound: boolean;
+  handleVisibilityChange: () => void;
+}
+
+/** Uma conexão WebSocket por origem/URL, compartilhada por todos os call sites. */
+const calmonRealtimeHubs = new Map<string, calmonRealtimeHub>();
+
+function dispatchcalmonRealtimeEvent(hub: calmonRealtimeHub, event: calmonRealtimeEvent): void {
+  // Snapshot das chaves: um callback pode cancelar a própria assinatura ao reagir.
+  for (const callback of Array.from(hub.subscribers.keys())) {
+    try {
+      callback(event);
+    } catch {
+      // isola falhas de um assinante para não derrubar a distribuição aos demais
+    }
+  }
+}
+
+function schedulecalmonRealtimeReconnect(hub: calmonRealtimeHub): void {
+  if (hub.subscribers.size === 0 || hub.authBlocked) return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+  const delayMs = Math.min(30_000, 2000 * Math.pow(2, Math.min(hub.attempt, 4)));
+  hub.attempt += 1;
+  if (hub.retryTimer !== null) window.clearTimeout(hub.retryTimer);
+  hub.retryTimer = window.setTimeout(() => {
+    hub.retryTimer = null;
+    connectcalmonRealtimeHub(hub);
+  }, delayMs);
+}
+
+function connectcalmonRealtimeHub(hub: calmonRealtimeHub): void {
+  if (hub.subscribers.size === 0 || hub.authBlocked) return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+  if (hub.ws && hub.ws.readyState !== WebSocket.CLOSED) return;
+
+  if (hub.retryTimer !== null) {
+    window.clearTimeout(hub.retryTimer);
+    hub.retryTimer = null;
+  }
+
+  try {
+    const ws = new WebSocket(hub.url);
+    hub.ws = ws;
+    ws.onopen = () => {
+      hub.attempt = 0;
+    };
+    ws.onmessage = (ev) => {
+      try {
+        const parsed = JSON.parse(String(ev.data || '{}'));
+        if (parsed && parsed.type) dispatchcalmonRealtimeEvent(hub, parsed);
+      } catch {
+        // ignore malformed event
+      }
+    };
+    ws.onclose = (ev) => {
+      if (hub.ws === ws) hub.ws = null;
+      // 1008 = policy/auth rejection: interrompe loop barulhento até nova sessão/foco
+      if (ev.code === 1008 || ev.code === 4401) {
+        hub.authBlocked = true;
+        return;
+      }
+      // Só agenda se este ainda for o socket atual (evita reconexão duplicada).
+      if (!hub.ws && hub.subscribers.size > 0) {
+        schedulecalmonRealtimeReconnect(hub);
+      }
+    };
+    ws.onerror = () => {
+      // tratado silenciosamente via onclose
+    };
+  } catch {
+    hub.ws = null;
+    schedulecalmonRealtimeReconnect(hub);
+  }
+}
+
+function createcalmonRealtimeHub(url: string): calmonRealtimeHub {
+  const hub: calmonRealtimeHub = {
+    url,
+    subscribers: new Map(),
+    ws: null,
+    retryTimer: null,
+    attempt: 0,
+    authBlocked: false,
+    visibilityBound: false,
+    handleVisibilityChange: () => {},
+  };
+  hub.handleVisibilityChange = () => {
+    if (document.hidden || hub.ws) return;
+    hub.authBlocked = false;
+    hub.attempt = 0;
+    connectcalmonRealtimeHub(hub);
+  };
+  return hub;
+}
+
+export function subscribecalmonRealtime(onEvent: calmonRealtimeSubscriber): () => void {
   if (typeof window === 'undefined' || typeof WebSocket === 'undefined') {
     return () => {};
   }
-  let closed = false;
-  let ws: WebSocket | null = null;
-  let retryTimer: number | null = null;
-  let attempt = 0;
-  let authBlocked = false;
 
-  const scheduleReconnect = () => {
-    if (closed || authBlocked) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-    const delayMs = Math.min(30_000, 2000 * Math.pow(2, Math.min(attempt, 4)));
-    attempt += 1;
-    if (retryTimer !== null) window.clearTimeout(retryTimer);
-    retryTimer = window.setTimeout(connect, delayMs);
-  };
-
-  const connect = () => {
-    if (closed || authBlocked) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-    try {
-      ws = new WebSocket(getBackendWsUrl('/ws'));
-      ws.onopen = () => {
-        attempt = 0;
-      };
-      ws.onmessage = (ev) => {
-        try {
-          const parsed = JSON.parse(String(ev.data || '{}'));
-          if (parsed && parsed.type) onEvent(parsed);
-        } catch {
-          // ignore malformed event
-        }
-      };
-      ws.onclose = (ev) => {
-        ws = null;
-        // 1008 = policy/auth rejection: interrompe loop barulhento até nova sessão/foco
-        if (ev.code === 1008 || ev.code === 4401) {
-          authBlocked = true;
-          return;
-        }
-        if (!closed) {
-          scheduleReconnect();
-        }
-      };
-      ws.onerror = () => {
-        // tratado silenciosamente via onclose
-      };
-    } catch {
-      scheduleReconnect();
-    }
-  };
-
-  const handleVisibilityChange = () => {
-    if (closed) return;
-    if (!document.hidden && !ws) {
-      authBlocked = false;
-      attempt = 0;
-      connect();
-    }
-  };
-
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+  const url = getBackendWsUrl('/ws');
+  let hub = calmonRealtimeHubs.get(url);
+  if (!hub) {
+    hub = createcalmonRealtimeHub(url);
+    calmonRealtimeHubs.set(url, hub);
   }
 
-  connect();
+  hub.subscribers.set(onEvent, (hub.subscribers.get(onEvent) ?? 0) + 1);
+  if (!hub.visibilityBound && typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', hub.handleVisibilityChange);
+    hub.visibilityBound = true;
+  }
+  connectcalmonRealtimeHub(hub);
 
+  let active = true;
   return () => {
-    closed = true;
-    if (retryTimer !== null) window.clearTimeout(retryTimer);
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    if (!active) return;
+    active = false;
+
+    const current = calmonRealtimeHubs.get(url);
+    if (!current) return;
+
+    const count = current.subscribers.get(onEvent) ?? 0;
+    if (count > 1) {
+      current.subscribers.set(onEvent, count - 1);
+      return;
     }
+    current.subscribers.delete(onEvent);
+
+    if (current.subscribers.size > 0) return;
+
+    // Último assinante saiu: encerra a conexão compartilhada.
+    calmonRealtimeHubs.delete(url);
+    if (current.retryTimer !== null) {
+      window.clearTimeout(current.retryTimer);
+      current.retryTimer = null;
+    }
+    if (current.visibilityBound && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', current.handleVisibilityChange);
+      current.visibilityBound = false;
+    }
+    const ws = current.ws;
+    current.ws = null;
     try {
       ws?.close();
     } catch {
