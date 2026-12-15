@@ -163,14 +163,54 @@ test('rotas do assistente: limite de comandos, 3º stream, dashboard truncado e 
       const listText = await listRes.text();
       assert.ok(!listText.includes(paired.deviceToken), 'a lista não pode expor o token');
       const list = JSON.parse(listText) as {
-        devices: Array<{ deviceId: string; deviceName: string }>;
+        devices: Array<{ deviceId: string; deviceName: string; ownerUserId?: string }>;
       };
-      assert.ok(list.devices.some((device) => device.deviceId === paired.deviceId));
+      const pairedDevice = list.devices.find((device) => device.deviceId === paired.deviceId);
+      assert.ok(pairedDevice);
+      assert.equal(pairedDevice.ownerUserId, 'admin', 'pareamento grava o dono que autorizou');
 
       const companionHeaders = {
         'x-companion-device-token': paired.deviceToken,
         'Content-Type': 'application/json',
       };
+
+      // Companion não herda admin: rota administrativa continua negando.
+      const adminOnly = await fetch(`${baseUrl}/assistant/metrics`, { headers: companionHeaders });
+      assert.equal(adminOnly.status, 401, 'companion não acessa rota admin-only');
+
+      // Fluxo normal do assistente continua funcionando via companion.
+      const companionCommand = await fetch(`${baseUrl}/assistant/command`, {
+        method: 'POST',
+        headers: companionHeaders,
+        body: JSON.stringify({ prompt: 'gastei 20 reais no mercado' }),
+      });
+      assert.equal(companionCommand.status, 200);
+      await companionCommand.text();
+
+      // Auditoria registra quem/device/rota sem vazar o token.
+      const companionAudit = serverState.auditLogs.find(
+        (entry) =>
+          entry.action === 'assistant.companion.auth' && entry.details.includes(paired.deviceId)
+      );
+      assert.ok(companionAudit, 'auditoria do companion registra o deviceId');
+      assert.equal(companionAudit.actor, 'companion:admin');
+      assert.ok(companionAudit.resource?.includes('/assistant/command'));
+      assert.ok(!JSON.stringify(companionAudit).includes(paired.deviceToken), 'auditoria não vaza o token');
+
+      // Dono inativo recusa o token, mesmo com TTL válido.
+      const adminAccount = users.get('admin')!;
+      adminAccount.is_active = false;
+      try {
+        const inactiveOwner = await fetch(`${baseUrl}/assistant/mobile/upload-to-folder`, {
+          method: 'POST',
+          headers: companionHeaders,
+          body: JSON.stringify({ filename: 'captura.txt', content: 'texto do celular' }),
+        });
+        assert.equal(inactiveOwner.status, 401, 'dono inativo não autentica');
+      } finally {
+        adminAccount.is_active = true;
+      }
+
       const uploadOk = await fetch(`${baseUrl}/assistant/mobile/upload-to-folder`, {
         method: 'POST',
         headers: companionHeaders,
