@@ -439,3 +439,33 @@ Passos por domínio:
 - **Resultados:** `cargo test --workspace` verde (281: 154 da API + 22 de contratos + 105 de storage), `npm.cmd run typecheck` verde e os 2 contratos novos PASS. Regressão com a flag desligada: `contract:axum:maestro`, `contract:rust-writes:maestro`, `contract:axum:sync` e `contract:axum:skills` PASS.
 - **Rollback:** remover `remote-control` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender `POST /remote/wol` e o Axum deixa de registrá-la. Nada precisa de reconciliação (nenhum estado persistido; lease liberado por operação).
 - **Pendências:** as 12 adiadas exigem uma ponte de execução no SO (ou deixá-las no Electron/Node), dono de WebSocket no Axum e a Fase 5 para o clipboard/aprovações; `GET /remote/status` só migra quando o cache de clipboard tiver um dono acessível ao proxy.
+
+### 2026-12-15 — Lote L: domínio `studios` (26 rotas registradas: 15 leituras, 5 escritas sob flag, 6 adiadas)
+
+- **Rotas** (`server/routes/studiosRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`; o briefing fala em 25, a contagem real de registros é 26 porque `router.all(/^\/mock(\/.*)?$/)` é uma rota):
+  | # | Rota | Estado Node / SQLite / disco | Situação |
+  |---|---|---|---|
+  | 1 | `GET /coding/tools` | lê `mcp_servers` | **migrada** |
+  | 2 | `POST /mcp/reload` | lê `mcp_servers` (sem efeito) | **migrada** |
+  | 3 | `GET /coding/sessions/:id/messages` | lê `coding_session_messages` | **migrada** |
+  | 4 | `POST /coding/sessions/:id/messages` | grava a mesma tabela | **migrada sob flag** |
+  | 5 | `DELETE /coding/sessions/:id/messages` | apaga a mesma tabela | **migrada sob flag** |
+  | 6 | `POST /coding/approvals/:id/decide` | muta `approvals` + persiste | **migrada sob flag** |
+  | 7 | `POST /coding/run/stream` | IA + SSE + grava mensagens | adiada (IA/SSE) |
+  | 8 | `GET /mock-server/endpoints` | `serverState.mockEndpoints` | **migrada** |
+  | 9 | `POST /mock-server/endpoints` | muta lista + persiste | **migrada sob flag** |
+  | 10 | `DELETE /mock-server/endpoints/:id` | muta lista + persiste | **migrada sob flag** |
+  | 11 | `ALL /mock(/*)?` | lê mock endpoints; latência até 2 s | adiada (latência > timeout do proxy) |
+  | 12–15 | `backend-studio` databases/inspect/query/audit | nenhum (amostras) | **migradas** |
+  | 16–19 | `quality-studio` tests/run/playwright/chaos | nenhum | **migradas** |
+  | 20–22 | `design-studio` palette/audit-wcag/components | nenhum (puras) | **migradas** |
+  | 23 | `GET /apps` | `appProjectStore` (memória + ZIP) | adiada (estado insubstituível) |
+  | 24 | `POST /apps/scaffold` | IA + JSZip + muta o store | adiada (IA + binário) |
+  | 25 | `GET /apps/:id/download` | ZIP binário do store | adiada (binário) |
+  | 26 | `DELETE /apps/:id` | muta o store em memória | adiada (estado insubstituível) |
+- **src-rust:** `routes/studios.rs` monta as 15 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha) e as 5 escritas só com `CALMON_RUST_WRITES=studios`. `GET /mock-server/endpoints` recebe `X-Calmon-Mock-Endpoints` (teto 12.288 B; ausente → 503, inválido → 400). `calmon-storage/src/studios.rs` porta `listMcpServers`/`rowToMcpServer`, as mensagens de código (slices UTF-16) e as mutações de snapshot de mock/approvals.
+- **server.ts:** `studios` entra em `RUST_WRITE_DOMAINS`; as 15 leituras são proxiadas só com `CALMON_USE_AXUM=1`; as 5 escritas só com a flag, sem fallback, com reload de `serverState.mockEndpoints`/`approvals` após 2xx; no boot com a flag o Node semeia uma vez os namespaces `mock_endpoints`/`approvals` que não existirem.
+- **Como rodar:** `npm run contract:axum:studios`, `npm run contract:sqlite:studios` e `npm run contract:rust-writes:studios`.
+- **Resultado:** `cargo test --workspace` verde (292: 161 da API + 22 de contratos + 109 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS e, sem a flag, `contract:axum:skills` e `contract:rust-writes:skills` PASS.
+- **Rollback:** remover `studios` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 5 escritas e o Axum deixa de registrá-las. Nada precisa de reconciliação.
+- **Pendências:** G10 e 72 h de monitoramento; as 6 adiadas exigem dono de ZIP/binário, memória de apps e SSE/IA no Axum; com a flag ligada o Node ainda grava mensagens em `POST /coding/run/stream` fora do lease (WAL + `busy_timeout` serializam; risco declarado).

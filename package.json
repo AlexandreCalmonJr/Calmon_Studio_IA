@@ -98,7 +98,10 @@
     "contract:axum:sync": "node scripts/contract/axum-sync.mjs",
     "contract:sqlite:sync": "tsx scripts/contract/sqlite-sync-equivalence.mjs",
     "contract:axum:remote-control": "node scripts/contract/axum-remote-control.mjs",
-    "contract:rust-writes:remote-control": "node scripts/contract/rust-writes-remote-control.mjs"
+    "contract:rust-writes:remote-control": "node scripts/contract/rust-writes-remote-control.mjs",
+    "contract:axum:studios": "node scripts/contract/axum-studios.mjs",
+    "contract:sqlite:studios": "tsx scripts/contract/sqlite-studios-equivalence.mjs",
+    "contract:rust-writes:studios": "node scripts/contract/rust-writes-studios.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

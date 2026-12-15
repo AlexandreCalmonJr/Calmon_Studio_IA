@@ -6,6 +6,7 @@ pub mod notebooks;
 pub mod packs;
 pub mod remote_control;
 pub mod skills;
+pub mod studios;
 pub mod sync;
 pub mod system;
 pub mod workflows;

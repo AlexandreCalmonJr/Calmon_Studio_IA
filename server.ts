@@ -94,7 +94,7 @@ import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -262,6 +262,23 @@ export function buildApiRouter(options?: {
           'project_memories',
           Array.from(serverState.projectMemories.entries())
         );
+      }
+    } catch {
+      // Best-effort: a primeira escrita Rust responde erro claro se faltar.
+    }
+  }
+
+  // Studios: as escritas migradas mutam os namespaces `mock_endpoints` e
+  // `approvals`, que o Axum não tem como semear a partir da memória do Node.
+  // Só grava o que ainda não existe (o mock server tem 2 endpoints semeados em
+  // memória que nunca foram persistidos no primeiro boot).
+  if (rustWriteDomains.has('studios')) {
+    try {
+      if (localBrainStore.loadStateNamespace('mock_endpoints') == null) {
+        localBrainStore.saveStateNamespace('mock_endpoints', serverState.mockEndpoints);
+      }
+      if (localBrainStore.loadStateNamespace('approvals') == null) {
+        localBrainStore.saveStateNamespace('approvals', serverState.approvals);
       }
     } catch {
       // Best-effort: a primeira escrita Rust responde erro claro se faltar.
@@ -687,6 +704,40 @@ export async function startServer() {
     app.post('/api/v1/maestro/excel-dashboard', proxyNotebooksRoute('POST'));
     app.post('/api/v1/offline-brain/query', proxyNotebooksRoute('POST'));
     app.get('/api/v1/offline-brain/queue', proxyStateRoute('/api/v1/offline-brain/queue', () => ({})));
+
+    // --- Domínio studios (Lote L): 15 leituras migradas ---
+    // `GET /mock-server/endpoints` lê `serverState.mockEndpoints` no Node (fonte
+    // da verdade nesta fase) via header; acima do teto o header é OMITIDO e o
+    // Axum responde 503 para o Express atender. As demais leem o SQLite
+    // (coding tools/mensagens) ou são puras/estáticas (sem estado).
+    const MAX_MOCK_ENDPOINTS_HEADER_BYTES = 12_288;
+    const studiosStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const mockEndpoints = boundedHeaderSafeJsonOrNull(
+        serverState.mockEndpoints,
+        MAX_MOCK_ENDPOINTS_HEADER_BYTES
+      );
+      if (mockEndpoints) headers['X-Calmon-Mock-Endpoints'] = mockEndpoints;
+      return headers;
+    };
+    app.get(
+      '/api/v1/mock-server/endpoints',
+      proxyStateRoute('/api/v1/mock-server/endpoints', studiosStateHeaders)
+    );
+    app.get('/api/v1/coding/tools', proxyStateRoute('/api/v1/coding/tools', () => ({})));
+    app.post('/api/v1/mcp/reload', proxyNotebooksRoute('POST'));
+    app.get('/api/v1/coding/sessions/:id/messages', proxyNotebooksRoute('GET'));
+    app.get('/api/v1/backend-studio/databases/:projectId', proxyNotebooksRoute('GET'));
+    app.post('/api/v1/backend-studio/sql/inspect', proxyNotebooksRoute('POST'));
+    app.post('/api/v1/backend-studio/sql/query', proxyNotebooksRoute('POST'));
+    app.post('/api/v1/backend-studio/sql/audit', proxyNotebooksRoute('POST'));
+    app.get('/api/v1/quality-studio/tests/:projectId', proxyNotebooksRoute('GET'));
+    app.post('/api/v1/quality-studio/run', proxyNotebooksRoute('POST'));
+    app.post('/api/v1/quality-studio/generate-playwright', proxyNotebooksRoute('POST'));
+    app.get('/api/v1/quality-studio/chaos-edge-cases', proxyNotebooksRoute('GET'));
+    app.post('/api/v1/design-studio/palette', proxyNotebooksRoute('POST'));
+    app.post('/api/v1/design-studio/audit-wcag', proxyNotebooksRoute('POST'));
+    app.get('/api/v1/design-studio/components/:type', proxyNotebooksRoute('GET'));
 
     // --- Domínio media (Lote C): 2 leituras migradas ---
     // Tetos do estado em memória do Node. Acima do teto o header é OMITIDO
@@ -1814,6 +1865,82 @@ export async function startServer() {
     };
 
     app.post('/api/v1/remote/wol', proxyRemoteControlWrite);
+  }
+
+  // Fase 5 (Lote L): CALMON_RUST_WRITES contendo `studios` delega ao Axum as 5
+  // escritas do domínio que têm dono no SQLite, SEM fallback para o Express.
+  // `POST /coding/run/stream`, `POST /apps/scaffold`, `DELETE /apps/:id` e as
+  // leituras binárias de apps seguem no Express (IA/SSE, ZIP e memória do
+  // processo). Após 2xx, a memória do Express é recarregada dos snapshots que o
+  // Axum gravou (mock endpoints e approvals); as mensagens de código o store lê
+  // direto do SQLite.
+  if (rustWriteDomains.has('studios')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    const refreshStudiosMemory = (pathname: string) => {
+      if (!localStore) return;
+      try {
+        if (pathname.includes('/mock-server/endpoints')) {
+          const saved = localStore.loadStateNamespace<unknown>('mock_endpoints');
+          if (Array.isArray(saved)) {
+            serverState.mockEndpoints = saved as typeof serverState.mockEndpoints;
+          }
+        } else if (pathname.includes('/coding/approvals/')) {
+          const saved = localStore.loadStateNamespace<unknown>('approvals');
+          if (Array.isArray(saved)) {
+            serverState.approvals = saved as typeof serverState.approvals;
+          }
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    const proxyStudiosWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) refreshStudiosMemory(req.path);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de studios indisponível.',
+          error: 'Escritor Rust de studios indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    app.post('/api/v1/coding/sessions/:id/messages', proxyStudiosWrite);
+    app.delete('/api/v1/coding/sessions/:id/messages', proxyStudiosWrite);
+    app.post('/api/v1/coding/approvals/:id/decide', proxyStudiosWrite);
+    app.post('/api/v1/mock-server/endpoints', proxyStudiosWrite);
+    app.delete('/api/v1/mock-server/endpoints/:id', proxyStudiosWrite);
   }
 
   app.use(

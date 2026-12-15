@@ -48,6 +48,7 @@ pub const KNOWN_WRITE_DOMAINS: &[&str] = &[
     "packs",
     "maestro",
     "remote-control",
+    "studios",
 ];
 
 /// Lista validada de `CALMON_RUST_WRITES`.

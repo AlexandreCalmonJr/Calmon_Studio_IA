@@ -1504,3 +1504,83 @@ o lease é liberado a cada operação).
 
 
 
+
+## Progresso do domínio `studios` (2026-12-15, Lote L)
+
+**Veredito:** 15 leituras/funções puras migradas, 5 escritas migradas sob lease e 6 rotas
+adiadas. O domínio de `server/routes/studiosRouter.ts` (26 rotas registradas) fecha com
+`CALMON_RUST_WRITES=studios` para as escritas que têm dono no SQLite.
+
+### Fronteira declarada
+
+Continuam no Express: `ALL /mock(/*)?` (a resposta é arbitrária em status/corpo e tem
+`setTimeout` de até 2 s, maior que o timeout de 2 s do proxy de leitura), `GET /apps`,
+`POST /apps/scaffold`, `GET /apps/:id/download` e `DELETE /apps/:id` (dependem do
+`appProjectStore`, memória do processo com buffers ZIP, sem snapshot no SQLite) e
+`POST /coding/run/stream` (SSE alimentado por IA que grava mensagens no meio do stream).
+As decisões de adiamento estão enumeradas no doc de `routes/studios.rs`.
+
+### Operações migradas (`calmon-storage/src/studios.rs`)
+
+| Rota | Operação Rust |
+|---|---|
+| `GET /coding/tools`, `POST /mcp/reload` | `StudiosRepository::list_mcp_servers` (mesma query/ordem de `workspaceMcpRepo.listMcpServers`) |
+| `GET /coding/sessions/:id/messages` | `list_coding_messages` (LIMIT 200, `id ASC`, mesma projeção) |
+| `POST /coding/sessions/:id/messages` | `append_coding_message` (`BEGIN IMMEDIATE`, slices UTF-16 de 128/32/32000) |
+| `DELETE /coding/sessions/:id/messages` | `clear_coding_messages` |
+| `POST /mock-server/endpoints` | `create_mock_endpoint` (normaliza path, clamps 100..599 e 0..5000, defaults, substitui mesmo método+caminho) |
+| `DELETE /mock-server/endpoints/:id` | `delete_mock_endpoint` |
+| `POST /coding/approvals/:id/decide` | `decide_approval` (igualdade estrita de string; persiste só se encontrou) |
+
+Configuração de escrita: `DomainWriter::with_lease` (lease ≤ 5 s) → `WriteGuard::check`
+(epoch) → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Lease ocupado
+→ **503 `writer_busy`**, epoch antigo → **409 `stale_epoch`**, falha do coordenador → **503
+`writer_lease_error`**, SQLite → 500.
+
+### Equivalência (`scripts/contract/sqlite-studios-equivalence.mjs`, npm `contract:sqlite:studios`)
+
+4 cenários / 22 operações em cópias do schema real: mensagens (append/list/ordem/slices/
+clear), mock endpoints (criar/substituir/apagar/defaults), approvals (`decide` encontrado/
+inexistente/id numérico) e projeção de `mcp_servers`. O harness replica o corpo dos
+handlers de mock/approvals porque o router não os exporta (declarado no script); as demais
+operações usam os métodos reais do store. Normalização só de timestamps ISO e ids
+`mock_<hex8>`; dump de `coding_session_messages`, snapshots e `quick_check` comparados.
+
+### Contrato
+
+- `scripts/contract/axum-studios.mjs` (`npm run contract:axum:studios`): 2 Express
+  (proxy off/on, SQLite separados) + Axum lendo o do proxy. 401 × 20 chamadas nos 3
+  backends, 403 cookie-only sem CSRF nos POST, sucesso autenticado × 3 (normalizando só
+  timestamps e ids de mock) e as 6 adiadas com Express atendendo e Axum 404. Nenhum
+  aviso de fallback.
+- `scripts/contract/rust-writes-studios.mjs` (`npm run contract:rust-writes:studios`):
+  flag ligada com as 5 escritas via Axum (confirmadas por GET do proxy e snapshot),
+  segundo escritor recusado (503 `writer_busy`) e retry 201, Axum morto → 503
+  `writer_unavailable` sem fallback e sem gravação, flag desligada → Node 201 e Axum
+  405/405/404 nas escritas (leitura 200), `quick_check` final.
+
+### Resultados
+
+- `cargo test --workspace`: verde (292: 161 da API + 22 de contratos + 109 de storage).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:studios`, `contract:sqlite:studios` e `contract:rust-writes:studios`: PASS.
+- Regressão com a flag desligada: `contract:axum:skills` e `contract:rust-writes:skills` PASS.
+
+### Rollback
+
+Remover `studios` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum:
+o Express volta a atender as 5 escritas e o Axum deixa de registrá-las. Nada precisa de
+reconciliação (mesmo schema, mesmos snapshots `mock_endpoints`/`approvals`, lease liberado
+por operação).
+
+### Riscos e pendências
+
+- Com a flag ligada, o Express ainda escreve `mock_endpoints`/`approvals`/mensagens em
+  caminhos não interceptados (`ALL /mock` só lê; `POST /coding/run/stream` grava mensagens).
+  O WAL + `busy_timeout` serializam, mas não há coordenação lógica entre Node e Axum para o
+  mesmo namespace: uma atualização concorrente pode perder escrita. Declarado; o produto é
+  single-user (ADR-015).
+- `GET /mock-server/endpoints` depende do header interno (teto 12.288 B); acima do teto o
+  proxy omite e o Express atende (503 do Axum).
+- As 6 adiadas exigem dono de ZIP/binário, memória de apps e SSE/IA no Axum; G10 e o
+  monitoramento de 72 h com a flag ligada seguem abertos.

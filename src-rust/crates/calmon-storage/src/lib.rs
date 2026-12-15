@@ -19,6 +19,7 @@ mod path;
 mod query;
 mod recovery;
 mod skills;
+mod studios;
 mod sync;
 #[cfg(any(test, feature = "test-writable"))]
 pub mod test_support;
@@ -73,6 +74,9 @@ pub use maestro::{
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
     SkillsRepository, SkillsStateInput, SkillsSyncSnapshot, SyncOutcome,
+};
+pub use studios::{
+    CodingMessageInput, StudiosRepository, APPROVALS_NAMESPACE, MOCK_ENDPOINTS_NAMESPACE,
 };
 pub use sync::{SyncChatSession, SyncRepository};
 pub use workflows::{
