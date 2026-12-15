@@ -98,3 +98,22 @@ Passos por domínio:
   - `npm run contract:axum:system:health` (Express com proxy ativo × Axum no estado padrão false, depois Axum direto com header `"1"` validando o JSON true; falha se o proxy cair no fallback; encerra os dois processos no finally).
 - **Resultado:** `cargo test` verde (9 testes: 6 da API + 3 de contratos), `npm run typecheck` verde, `contract:axum:system` e `contract:axum:system:health` `PASS`.
 - **Pendências:** restante do domínio `system` sem banco (health/details exige auth e uptime dinâmico), validar o proxy com o frontend e repetir o gate acima antes da próxima rota.
+
+### 2026-12-15 — terceira fatia: domínio `intelligence` (0 de 3 rotas migradas)
+
+- **Rotas analisadas** (`server/routes/intelligenceRouter.ts`, montadas em `/api/v1`):
+  | Rota | Auth | Dependências | Contrato |
+  |---|---|---|---|
+  | `GET /intelligence/productivity-roi` | `requireAuth` + `requireRole('admin')` | `serverState.tasksList`, `serverState.telemetryRecords` | 200 JSON de ROI; 401/403 |
+  | `GET /intelligence/tech-debt/:projectId` | `requireAuth` | `serverState.workspaceProjects`, `serverState.ideFiles`, arquivos do disco em `process.cwd()` | 200 JSON de dívida; 401; 404 `{error:{code,message}}` |
+  | `GET /intelligence/executive-report` | `requireAuth` (+ papel da sessão) | mesmos estados acima | 200 JSON com Markdown; 401; 404 |
+- **Decisão: nenhuma migrada; as 3 adiadas**, com motivo:
+  - todas leem estado mutável do Node (`serverState`), vedado pela regra de ouro desta fase;
+  - todas exigem sessão e ainda não há mecanismo de auth compartilhado Express × Axum; o proxy atual não repassa credenciais;
+  - `tech-debt` ainda depende do `process.cwd()` do Node para resolver caminhos seguros e do fallback `ideFiles`;
+  - transferir esses dados por header interno duplicaria regra de negócio e não preservaria o contrato.
+- **src-rust:** `routes/intelligence.rs` documenta o adiamento e fixa a fronteira com o teste `dominio_intelligence_continua_adiado_no_axum`, que exige fallback 404 no envelope `{detail,error,code}` para as 3 rotas.
+- **server.ts:** sem alteração; nenhuma rota deste domínio entra no proxy `CALMON_USE_AXUM=1`.
+- **Contrato:** `npm run contract:axum:intelligence` (`scripts/contract/axum-intelligence-deferred.mjs`) sobe Axum + 2 Express (proxy off/on, diretórios SQLite separados, portas livres) e valida, para as 3 rotas: Express 401 idêntico com proxy off/on (`{detail, code:"unauthorized"}`), Axum 404 (não exposta), nenhum aviso `[axum-proxy]` e limpeza dos processos no `finally`.
+- **Resultado:** `cargo test` verde (10 testes: 7 da API + 3 de contratos), `npm run typecheck` verde e `contract:axum:intelligence` PASS (`Express 401 · Axum 404` nas 3 rotas).
+- **Pendências:** migrar `intelligence` só quando houver (1) validação de sessão compartilhada (ou proxy repassando credenciais) e (2) contrato de leitura do estado na Fase 5; até lá o domínio permanece no Express.
