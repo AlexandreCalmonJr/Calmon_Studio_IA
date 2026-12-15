@@ -1,4 +1,8 @@
-use tauri::Manager;
+mod commands;
+mod runtime;
+mod state;
+
+use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -22,8 +26,27 @@ pub fn run() {
             .build(),
         )?;
       }
+
+      // Estado do backend local + inicialização assíncrona (dev: Express já
+      // rodando; produção: sidecar Node com porta efêmera e readiness).
+      app.manage(state::AppState::default());
+      let handle = app.handle().clone();
+      tauri::async_runtime::spawn(async move {
+        commands::backend::initialize_backend(handle).await;
+      });
+
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("error while building tauri application");
+    .invoke_handler(tauri::generate_handler![
+      commands::backend::get_backend_endpoint
+    ])
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application")
+    .run(|app, event| {
+      if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
+        if let Some(state) = app.try_state::<state::AppState>() {
+          state.shutdown();
+        }
+      }
+    });
 }

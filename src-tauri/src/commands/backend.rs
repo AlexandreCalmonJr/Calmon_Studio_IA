@@ -1,0 +1,123 @@
+//! Comandos Tauri e inicialização do backend local.
+
+use std::time::Duration;
+
+use tauri::{AppHandle, Manager, State};
+
+use crate::runtime::health::wait_for_readiness;
+use crate::runtime::ports::find_free_port;
+use crate::runtime::sidecar::{
+    is_dev_mode, load_or_create_secrets, resolve_dev_endpoint, resolve_production_paths,
+    start_sidecar, SidecarEnv, SidecarOptions,
+};
+use crate::state::{AppState, BackendSnapshot};
+
+const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Único contrato exposto ao frontend: endpoint atual e status do backend.
+#[tauri::command]
+pub fn get_backend_endpoint(state: State<'_, AppState>) -> BackendSnapshot {
+    state.snapshot()
+}
+
+/// Executado uma vez no `setup`: resolve o endpoint (dev) ou sobe o sidecar
+/// Node (produção) e aguarda readiness.
+pub async fn initialize_backend(app: AppHandle) {
+    if is_dev_mode() {
+        initialize_dev(app).await;
+    } else {
+        initialize_production(app).await;
+    }
+}
+
+async fn initialize_dev(app: AppHandle) {
+    let state = app.state::<AppState>();
+    let endpoint = resolve_dev_endpoint();
+    state.set_starting(&endpoint);
+    log::info!("Modo dev: reutilizando o Express já iniciado em {endpoint}.");
+
+    match wait_for_readiness(&endpoint, READY_TIMEOUT).await {
+        Ok(()) => {
+            state.set_ready(&endpoint);
+            log::info!("Backend dev pronto em {endpoint}.");
+        }
+        Err(err) => {
+            log::error!("Backend dev indisponível em {endpoint}: {err}");
+            state.set_failed(Some(&endpoint));
+        }
+    }
+}
+
+async fn initialize_production(app: AppHandle) {
+    let state = app.state::<AppState>();
+
+    let app_data = match app.path().app_data_dir() {
+        Ok(dir) => dir,
+        Err(err) => {
+            log::error!("Diretório de dados do app indisponível: {err}");
+            state.set_failed(None);
+            return;
+        }
+    };
+    let resource_dir = match app.path().resource_dir() {
+        Ok(dir) => dir,
+        Err(err) => {
+            log::error!("Diretório de recursos do app indisponível: {err}");
+            state.set_failed(None);
+            return;
+        }
+    };
+    let port = match find_free_port() {
+        Ok(port) => port,
+        Err(err) => {
+            log::error!("Não foi possível reservar uma porta loopback livre: {err}");
+            state.set_failed(None);
+            return;
+        }
+    };
+    let secrets = match load_or_create_secrets(&app_data) {
+        Ok(secrets) => secrets,
+        Err(err) => {
+            log::error!("{err}");
+            state.set_failed(None);
+            return;
+        }
+    };
+    let (node_binary, server_script) = match resolve_production_paths(&resource_dir) {
+        Ok(paths) => paths,
+        Err(err) => {
+            log::error!("{err}");
+            state.set_failed(None);
+            return;
+        }
+    };
+
+    let env = SidecarEnv::new(
+        port,
+        app_data.join("calmon-brain"),
+        secrets.jwt_secret,
+        secrets.keyvault_master_key,
+    );
+    let endpoint = env.endpoint();
+    state.set_starting(&endpoint);
+
+    let options = SidecarOptions {
+        node_binary,
+        server_script,
+        env,
+        log_path: app_data.join("logs").join("sidecar.log"),
+    };
+
+    match start_sidecar(options).await {
+        Ok(runtime) => {
+            let endpoint = runtime.endpoint.clone();
+            state.attach_child(runtime);
+            state.set_ready(&endpoint);
+            log::info!("Backend de produção pronto em {endpoint}.");
+        }
+        Err(err) => {
+            log::error!("{err}");
+            state.set_failed(Some(&endpoint));
+        }
+    }
+}

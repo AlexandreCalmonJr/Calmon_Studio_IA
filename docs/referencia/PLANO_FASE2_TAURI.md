@@ -4,6 +4,14 @@
 **Regra:** o Electron permanece funcional e é o desktop oficial até a Fase 9 aprovar.
 **Não usar Tauri 3 alpha.** Tauri 2 estável + Wry padrão (WebView2 no Windows, WebKitGTK 4.1 no Linux).
 
+## 0. Progresso (2026-12-15)
+
+- Toolchain Rust 1.100.1 instalado; MSVC Build Tools e WebView2 159 presentes.
+- Scaffold `src-tauri/` criado, `cargo check` verde e `tauri dev` abrindo a UI React no WebView nativo.
+- Watcher do Vite corrigido para ignorar `src-tauri/target` (EBUSY no Windows).
+- Em andamento: runtime do sidecar Node (Rust) e ponte desktop tipada (TS).
+- Pendente: tray, Spotlight, capabilities por janela, sidecar empacotado em produção, testes e comparação com Electron.
+
 ## 1. Objetivo
 
 Criar uma **segunda implementação desktop** capaz de executar a interface React existente, com o backend Express atual como sidecar Node, sem remover o Electron.
