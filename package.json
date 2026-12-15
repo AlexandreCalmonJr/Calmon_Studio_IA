@@ -82,6 +82,9 @@
     "contract:axum:workflows": "node scripts/contract/axum-workflows.mjs",
     "contract:sqlite:workflows": "tsx scripts/contract/sqlite-workflows-equivalence.mjs",
     "contract:rust-writes:workflows": "node scripts/contract/rust-writes-workflows.mjs",
+    "contract:axum:workspace": "node scripts/contract/axum-workspace.mjs",
+    "contract:sqlite:workspace": "tsx scripts/contract/sqlite-workspace-equivalence.mjs",
+    "contract:rust-writes:workspace": "node scripts/contract/rust-writes-workspace.mjs",
     "contract:axum:intelligence": "node scripts/contract/axum-intelligence-deferred.mjs"
   },
   "dependencies": {

@@ -1005,4 +1005,84 @@ snapshot e o lease é liberado por operação.
 - O teste de crash não foi repetido (já provado na G9 de skills com o mesmo
   lease/WAL).
 
+## Progresso G9 do domínio `workspace` (2026-12-15)
+
+### Flag
+
+`CALMON_RUST_WRITES` passa a aceitar `workspace` (lista
+`skills,notebooks,workflows,workspace`, validada nos dois lados). Vazio
+(default) = Node único escritor; o Axum nem registra as 5 rotas.
+
+### Operações migradas (`calmon-storage/src/workspace.rs`)
+
+| Rota | Operação Rust |
+|---|---|
+| `DELETE /workspace/projects/:id` | `delete_project` |
+| `POST /workspace/projects/:id/memory` | `add_memory` |
+| `POST /workspace/projects/:id/rollback` | `rollback` |
+| `POST /workspace/projects/:id/dockerize` | `dockerize` |
+| `POST /workspace/projects/:id/files/write` | `write_project_file` |
+
+`persistWorkspace` regrava quatro namespaces a cada mutação
+(`workspace_projects`, `ide_files`, `ide_checkpoints` cortado em 60 e
+`project_memories` como entradas de `Map`). Cada operação lê os quatro
+snapshots dentro de `BEGIN IMMEDIATE`, aplica a mesma mutação do Express e
+regrava tudo na mesma transação. O path guard, o hard-block de segredos/bancos
+e o Vault Lock foram portados do Node e comparados cenário a cenário.
+
+### Equivalência (`scripts/contract/sqlite-workspace-equivalence.mjs`, npm `contract:sqlite:workspace`)
+
+Banco temporário com o schema real, cópia para o lado Rust, mesmas operações
+nas duas implementações e comparação de resultados + dump de
+`app_state_snapshots` (+ `quick_check`). Normalização declarada: só o
+`updated_at` real dos snapshots e ids gerados não injetados (`pm_<ms>`,
+`chk_<hex>`). 10 cenários: vazio/integridade, delete 404, memória com override
+de id, rollback (arquivo presente/ausente/sem checkpoint), dockerize
+cria/atualiza, files/write cria/atualiza/markdown, hard-block + path guard +
+Vault Lock, checkpoints em 60, unicode/emoji/conteúdo longo. **PASS**.
+
+### Contrato de escrita (`scripts/contract/rust-writes-workspace.mjs`, npm `contract:rust-writes:workspace`)
+
+Express + Axum reais: 5 escritas via proxy confirmadas por leitura Express e
+snapshot; segunda instância recusada (503 `writer_busy`, epoch avança 6→7);
+Axum morto → 503 `writer_unavailable` sem fallback; flag desligada → Node
+escreve e Axum responde 404/405; `quick_check` final ok. **PASS**.
+
+### Leituras e contrato do domínio (`scripts/contract/axum-workspace.mjs`)
+
+8 leituras migradas (projetos, memória, git-history, preview HTML, open-root,
+open-folder, open-code, ide/workspace) comparadas Express off × on × Axum, 401
+nas 8 e validação de headers; as 5 escritas ausentes sem flag; as 8 adiadas
+(import, file, export-zip, architecture/analyze, ide/propose, ide/apply,
+ide/checkpoints/:id/restore, workspace/symbols) provadas fora do proxy e
+404 no Axum. **PASS**.
+
+### Resultados
+
+- `cargo test --workspace`: verde (205: 113 da API + 18 de contratos + 74 de
+  storage; 0 falhas).
+- `npm.cmd run typecheck`: verde.
+- `contract:axum:workspace`, `contract:sqlite:workspace` e
+  `contract:rust-writes:workspace`: PASS.
+- Sem a flag: `contract:axum:workflows`, `contract:axum:skills`,
+  `contract:rust-writes:skills` e `contract:sqlite:skills` PASS.
+
+### Rollback
+
+Remover `workspace` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar
+Express e Axum. O Node volta a ser o único escritor do domínio; o Axum deixa de
+registrar as rotas. Nada precisa ser reconciliado: mesmo schema, mesmos quatro
+snapshots e o lease é liberado por operação.
+
+### Riscos e pendências
+
+- `import`, `file`, `export-zip`, `architecture/analyze`, `ide/propose`,
+  `ide/apply`, `ide/checkpoints/:id/restore` e `workspace/symbols` continuam no
+  Express (disco/binário/IA/WS/worker Python) e precisam de contrato próprio.
+- `GET /ide/workspace` carrega o conteúdo inteiro de `ideFiles`; acima do teto
+  do header o proxy cai no Express (nunca trunca).
+- O `hash` do git-history é `checkpoint.id.slice(-7)`: volátil por natureza e
+  normalizado no contrato.
+- G10 (remoção do caminho Node) e 72 h de monitoramento seguem abertos.
+
 

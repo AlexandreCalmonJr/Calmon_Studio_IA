@@ -4,3 +4,4 @@ pub mod notebooks;
 pub mod skills;
 pub mod system;
 pub mod workflows;
+pub mod workspace;

@@ -19,6 +19,7 @@ mod skills;
 #[cfg(any(test, feature = "test-writable"))]
 pub mod test_support;
 mod workflows;
+mod workspace;
 mod write_support;
 mod writer_lease;
 
@@ -53,6 +54,12 @@ pub use workflows::{
     normalize_token, parse_workflow_prompt_to_graph, validate_cron_schedule, WorkflowError,
     WorkflowsRepository, MAX_PERSISTED_RUNS, SAVED_WORKFLOWS_NAMESPACE,
     WORKFLOW_RUNS_NAMESPACE,
+};
+pub use workspace::{
+    is_hard_blocked_workspace_path, is_protected_secret_path, resolve_safe_project_path,
+    WorkspaceError, WorkspaceRepository, WriteProjectFileInput, ALLOWED_IDE_EXTENSIONS,
+    IDE_CHECKPOINTS_NAMESPACE, IDE_FILES_NAMESPACE, MAX_PERSISTED_CHECKPOINTS,
+    PROJECT_MEMORIES_NAMESPACE, WORKSPACE_PROJECTS_NAMESPACE,
 };
 pub use writer_lease::{
     HandoffReport, LeaseError, LeaseMetadata, LeaseOwnerInfo, WriteGuard, WriterCoordinator,

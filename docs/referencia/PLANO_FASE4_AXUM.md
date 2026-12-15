@@ -276,3 +276,39 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (189: 105 da API + 18 de contratos + 66 de storage), `npm.cmd run typecheck` verde, `contract:sqlite:workflows` PASS (8 cenários) e `contract:rust-writes:workflows` PASS (4 rotas confirmadas por leitura Express, lease recusado, Axum morto sem fallback, flag desligada, `quick_check` final ok). Regressão com a flag desligada: `contract:axum:workflows` e `contract:rust-writes:notebooks` PASS.
 - **Rollback:** remover `workflows` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 4 rotas e o Axum deixa de registrá-las. Nenhum dado precisa de reconciliação (mesmo schema, mesmo snapshot, lease liberado por operação).
 - **Pendências:** G10 (remoção do caminho Node) e 72 h de monitoramento com a flag ligada; `run`/`roundtable`/`artifacts` exigem contrato próprio de IA/streaming quando migrarem; o `syncWorkspaceSnapshot` de agents/skills/knowledge segue exclusivo do Node.
+
+### 2026-12-15 — Lote E: domínio `workspace` (21 rotas: 8 leituras, 5 escritas sob flag, 8 adiadas)
+
+- **Rotas** (`server/routes/workspaceRouter.ts`, montadas em `/api/v1`, todas com `requireAuth`):
+  | # | Rota | Estado Node / banco / disco | Corpo/resposta | Situação |
+  |---|---|---|---|---|
+  | 1 | `GET /workspace/projects` | `workspaceProjects` | array | **migrada** |
+  | 2 | `DELETE /workspace/projects/:id` | `workspaceProjects`+`projectMemories`; persiste 4 namespaces | `{deleted,project_id}`; 404 | **migrada sob flag** |
+  | 3 | `POST /workspace/import` | `workspaceProjects`; `readdir`/`stat` do cwd | `folder_path`,`name`; 201 | adiada (disco do processo Node) |
+  | 4 | `GET /workspace/projects/:id/file` | `ideFiles`+`workspaceProjects`+`vaultLocked`; lê arquivo | `path` (query); até 200k | adiada (disco + estado + Vault Lock) |
+  | 5 | `POST /workspace/projects/:id/files/write` | `ideFiles`+checkpoints; path guard/Vault Lock | `path`,`content`,`reason` | **migrada sob flag** |
+  | 6 | `GET /workspace/projects/:id/memory` | `projectMemories` | array | **migrada** |
+  | 7 | `POST /workspace/projects/:id/memory` | `projectMemories`; persiste | 201 entrada | **migrada sob flag** |
+  | 8 | `GET /workspace/projects/:id/git-history` | `ideCheckpoints` | 12 commits | **migrada** |
+  | 9 | `POST /workspace/projects/:id/rollback` | `ideCheckpoints`+`ideFiles`; persiste | 200/404 | **migrada sob flag** |
+  | 10 | `GET /workspace/projects/:id/preview` | `workspaceProjects` | HTML | **migrada** |
+  | 11 | `GET /workspace/projects/:id/export-zip` | `ideFiles`+allowlist; JSZip | binário ZIP | adiada (binário/download) |
+  | 12 | `POST /workspace/projects/:id/dockerize` | `ideFiles`; persiste | 200 | **migrada sob flag** |
+  | 13 | `POST /workspace/open-root` | nenhum (web mode) | JSON estático | **migrada** |
+  | 14 | `POST /workspace/projects/:id/open-folder` | `workspaceProjects` | JSON | **migrada** |
+  | 15 | `POST /workspace/projects/:id/open-code` | nenhum (web mode) | JSON estático | **migrada** |
+  | 16 | `GET /architecture/analyze` | disco via `architectureAnalyzer.ts` | relatório | adiada (engine Node) |
+  | 17 | `GET /ide/workspace` | `ideFiles`+`ideCheckpoints`+`vaultLocked` | `{files,checkpoints,vault_locked}` | **migrada** |
+  | 18 | `POST /ide/propose` | IA (`runHybridInference`) + permissões + estado | diff | adiada (IA) |
+  | 19 | `POST /ide/apply` | `ideFiles`+checkpoints; auditoria; WS | 200 | adiada (WebSocket + auditoria) |
+  | 20 | `POST /ide/checkpoints/:id/restore` | idem; WS | 200/404 | adiada (WebSocket + auditoria) |
+  | 21 | `POST /workspace/symbols` | worker Python externo + disco | símbolos | adiada (worker Python) |
+- **Envelope dos erros de rota:** o `fail(...)` do Express responde `{error:{code,message}}` (sem `detail`); o Axum reproduz essa forma (`WorkspaceRouteError::Fail`) e mantém `{detail,error,code}` só para lease/SQLite e `{detail,code}` no 401/CSRF.
+- **src-rust:** `routes/workspace.rs` monta as 8 leituras com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha) e recebe o estado do Node por headers internos: `X-Calmon-Workspace-Projects` (8.192 B), `X-Calmon-Project-Memories` (12.288 B), `X-Calmon-Ide-Files` (12.288 B), `X-Calmon-Ide-Checkpoints` (12.288 B) e `X-Calmon-Vault-Locked` (`0|1`). Ausente → **503**; inválido/acima do teto → **400**; estado grande é omitido (nunca truncado) e o proxy cai no Express.
+- **Escritas (Lote E):** as 5 rotas existem no Axum só com `CALMON_RUST_WRITES` contendo `workspace`; cada uma executa lease (≤5 s) → `WriteGuard::check` (epoch) → conexão gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Lease ocupado → **503 `writer_busy`**, epoch antigo → **409 `stale_epoch`**, falha do coordenador → **503 `writer_lease_error`**, SQLite → 500.
+- **calmon-storage:** `workspace.rs` (`WorkspaceRepository`) espelha `persistWorkspace` (4 namespaces; checkpoints em 60; memórias como entradas de `Map`) e as 5 mutações, incluindo o porte do path guard de `serverHardening.ts`, do hard-block/Vault Lock de `sentinelSecurity.ts` e do `fs.existsSync` da base do projeto. `ALLOWED_IDE_EXTENSIONS` fica documentada para as rotas adiadas que a usam (`export-zip`, `ide/apply`).
+- **server.ts:** o proxy de leitura repassa credencial, CSRF/Origin/host e os headers de estado; o de escrita (flag `workspace`) não tem fallback e, após 2xx, recarrega os quatro namespaces em `serverState` (projetos, arquivos, checkpoints e `projectMemories`). No boot com a flag, o Node semeia os namespaces ausentes uma única vez.
+- **Como rodar:** `npm run contract:axum:workspace` (leitura + fronteira), `npm run contract:sqlite:workspace` (equivalência em cópias do banco) e `npm run contract:rust-writes:workspace` (flag, lease, Axum morto, rollback da flag).
+- **Resultado:** `cargo test --workspace` verde (205: 113 da API + 18 de contratos + 74 de storage), `npm.cmd run typecheck` verde, `contract:axum:workspace` PASS (21 rotas: 8 migradas, 5 sob flag ausentes sem flag, 8 adiadas), `contract:sqlite:workspace` PASS (10 cenários) e `contract:rust-writes:workspace` PASS (5 escritas confirmadas por leitura Express/snapshot, lease recusado, Axum morto sem fallback, flag desligada, `quick_check` final). Regressão com a flag desligada: `contract:axum:workflows`, `contract:axum:skills`, `contract:rust-writes:skills` e `contract:sqlite:skills` PASS.
+- **Rollback:** remover `workspace` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 5 rotas e o Axum deixa de registrá-las. Nenhum dado precisa de reconciliação (mesmo schema, mesmos quatro snapshots, lease liberado por operação).
+- **Pendências:** G10 (remoção do caminho Node do domínio) e 72 h de monitoramento com a flag ligada; `import`, `file`, `export-zip`, `architecture/analyze`, `ide/propose`, `ide/apply`, `ide/checkpoints/:id/restore` e `workspace/symbols` exigem contratos próprios (disco, binário, IA, WS e worker Python).

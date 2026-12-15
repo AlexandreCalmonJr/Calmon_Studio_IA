@@ -90,9 +90,9 @@ import { startAssistantNotificationScheduler } from './server/routes/assistantIn
 import { SPREADSHEET_PRESETS } from './src/services/studios/spreadsheetEngine.ts';
 
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
-// (ex.: "skills,notebooks,workflows"). Entradas desconhecidas são ignoradas
-// com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows']);
+// (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
+// ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -234,6 +234,32 @@ export function buildApiRouter(options?: {
       }
       if (localBrainStore.loadStateNamespace('workflow_runs') == null) {
         localBrainStore.saveStateNamespace('workflow_runs', serverState.workflowRuns);
+      }
+    } catch {
+      // Best-effort: a primeira escrita Rust responde erro claro se faltar.
+    }
+  }
+  // Workspace: `persistWorkspace` regrava quatro namespaces; o Axum não tem a
+  // memória do Node para semear o primeiro boot. Só grava o que ainda não existe.
+  if (rustWriteDomains.has('workspace')) {
+    try {
+      if (localBrainStore.loadStateNamespace('workspace_projects') == null) {
+        localBrainStore.saveStateNamespace('workspace_projects', serverState.workspaceProjects);
+      }
+      if (localBrainStore.loadStateNamespace('ide_files') == null) {
+        localBrainStore.saveStateNamespace('ide_files', serverState.ideFiles);
+      }
+      if (localBrainStore.loadStateNamespace('ide_checkpoints') == null) {
+        localBrainStore.saveStateNamespace(
+          'ide_checkpoints',
+          serverState.ideCheckpoints.slice(0, 60)
+        );
+      }
+      if (localBrainStore.loadStateNamespace('project_memories') == null) {
+        localBrainStore.saveStateNamespace(
+          'project_memories',
+          Array.from(serverState.projectMemories.entries())
+        );
       }
     } catch {
       // Best-effort: a primeira escrita Rust responde erro claro se faltar.
@@ -746,6 +772,117 @@ export async function startServer() {
       proxyStateRoute('/api/v1/office/state', officeStateHeaders)
     );
 
+    // --- Domínio workspace (Lote E): 8 leituras migradas ---
+    // Mesmos tetos do Axum (`routes/workspace.rs`). Estado acima do teto é
+    // OMITIDO (nunca truncado): o Axum responde 503 e cai no Express.
+    const MAX_WORKSPACE_PROJECTS_HEADER_BYTES = 8_192;
+    const MAX_PROJECT_MEMORIES_HEADER_BYTES = 12_288;
+    const MAX_IDE_FILES_HEADER_BYTES = 12_288;
+    const MAX_IDE_CHECKPOINTS_HEADER_BYTES = 12_288;
+
+    const workspaceProjectsHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const projects = boundedHeaderSafeJsonOrNull(
+        serverState.workspaceProjects,
+        MAX_WORKSPACE_PROJECTS_HEADER_BYTES
+      );
+      if (projects) headers['X-Calmon-Workspace-Projects'] = projects;
+      return headers;
+    };
+
+    const projectMemoriesHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const memories = boundedHeaderSafeJsonOrNull(
+        Array.from(serverState.projectMemories.entries()),
+        MAX_PROJECT_MEMORIES_HEADER_BYTES
+      );
+      if (memories) headers['X-Calmon-Project-Memories'] = memories;
+      return headers;
+    };
+
+    const ideCheckpointsHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const checkpoints = boundedHeaderSafeJsonOrNull(
+        serverState.ideCheckpoints,
+        MAX_IDE_CHECKPOINTS_HEADER_BYTES
+      );
+      if (checkpoints) headers['X-Calmon-Ide-Checkpoints'] = checkpoints;
+      return headers;
+    };
+
+    const ideWorkspaceHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {
+        'X-Calmon-Vault-Locked': serverState.vaultLocked ? '1' : '0',
+      };
+      const files = boundedHeaderSafeJsonOrNull(serverState.ideFiles, MAX_IDE_FILES_HEADER_BYTES);
+      if (files) headers['X-Calmon-Ide-Files'] = files;
+      const checkpoints = boundedHeaderSafeJsonOrNull(
+        serverState.ideCheckpoints,
+        MAX_IDE_CHECKPOINTS_HEADER_BYTES
+      );
+      if (checkpoints) headers['X-Calmon-Ide-Checkpoints'] = checkpoints;
+      return headers;
+    };
+
+    // GETs sem corpo e POSTs sem efeito (open-root/open-folder/open-code): o
+    // mesmo proxy repassa credencial, guard CSRF e o host original.
+    const proxyWorkspaceRoute =
+      (method: 'GET' | 'POST', stateHeaders: () => Record<string, string>) =>
+      async (req: Request, res: Response, next: NextFunction) => {
+        try {
+          const upstream = await fetch(`${axumBaseUrl}${req.path}`, {
+            method,
+            headers: {
+              ...sessionForwardHeaders(req),
+              ...(req.headers['x-csrf-token']
+                ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+                : {}),
+              ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+              ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+              ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+              ...stateHeaders(),
+            },
+            signal: AbortSignal.timeout(AXUM_PROXY_TIMEOUT_MS),
+          });
+          if (upstream.status >= 500) throw new Error(`axum_http_${upstream.status}`);
+          const body = await upstream.text();
+          res.status(upstream.status);
+          const contentType = upstream.headers.get('content-type');
+          if (contentType) res.setHeader('Content-Type', contentType);
+          res.send(body);
+        } catch (err) {
+          console.warn(
+            `[axum-proxy] ${method} ${req.path} indisponível no Axum; usando Express:`,
+            err instanceof Error ? err.message : err
+          );
+          next();
+        }
+      };
+
+    app.get(
+      '/api/v1/workspace/projects',
+      proxyWorkspaceRoute('GET', workspaceProjectsHeaders)
+    );
+    app.get(
+      '/api/v1/workspace/projects/:id/memory',
+      proxyWorkspaceRoute('GET', projectMemoriesHeaders)
+    );
+    app.get(
+      '/api/v1/workspace/projects/:id/git-history',
+      proxyWorkspaceRoute('GET', ideCheckpointsHeaders)
+    );
+    app.get(
+      '/api/v1/workspace/projects/:id/preview',
+      proxyWorkspaceRoute('GET', workspaceProjectsHeaders)
+    );
+    app.post('/api/v1/workspace/open-root', proxyWorkspaceRoute('POST', () => ({})));
+    app.post(
+      '/api/v1/workspace/projects/:id/open-folder',
+      proxyWorkspaceRoute('POST', workspaceProjectsHeaders)
+    );
+    app.post('/api/v1/workspace/projects/:id/open-code', proxyWorkspaceRoute('POST', () => ({})));
+    app.get('/api/v1/ide/workspace', proxyWorkspaceRoute('GET', ideWorkspaceHeaders));
+
     app.get('/api/v1/system/update-check', async (_req, res, next) => {
       try {
         const upstream = await fetch(`${axumBaseUrl}/api/v1/system/update-check`, {
@@ -1081,6 +1218,95 @@ export async function startServer() {
     app.put('/api/v1/workflows/:id', proxyWorkflowWrite);
     app.delete('/api/v1/workflows/:id', proxyWorkflowWrite);
     app.post('/api/v1/workflows/generate', proxyWorkflowWrite);
+  }
+
+  // Fase 5 (Lote E): CALMON_RUST_WRITES contendo `workspace` delega as 5
+  // escritas de dados do domínio ao Axum, SEM fallback para o Express. As
+  // rotas adiadas (IA/WebSocket/binários/disco: import, file, export-zip,
+  // architecture, ide/propose, ide/apply, restore e symbols) não são
+  // interceptadas aqui.
+  if (rustWriteDomains.has('workspace')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    // O Axum grava no SQLite; a memória do Express é recarregada dos quatro
+    // namespaces de `persistWorkspace` para as leituras seguintes refletirem.
+    const refreshWorkspaceMemory = () => {
+      if (!localStore) return;
+      try {
+        const projects = localStore.loadStateNamespace<unknown>('workspace_projects');
+        if (Array.isArray(projects)) {
+          serverState.workspaceProjects = projects as typeof serverState.workspaceProjects;
+        }
+        const files = localStore.loadStateNamespace<unknown>('ide_files');
+        if (Array.isArray(files)) serverState.ideFiles = files as typeof serverState.ideFiles;
+        const checkpoints = localStore.loadStateNamespace<unknown>('ide_checkpoints');
+        if (Array.isArray(checkpoints)) {
+          serverState.ideCheckpoints = checkpoints as typeof serverState.ideCheckpoints;
+        }
+        const memories = localStore.loadStateNamespace<unknown>('project_memories');
+        if (Array.isArray(memories)) {
+          serverState.projectMemories.clear();
+          for (const pair of memories) {
+            if (!Array.isArray(pair) || pair.length < 2) continue;
+            const [key, value] = pair;
+            if (key && value) serverState.projectMemories.set(String(key), value);
+          }
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    const proxyWorkspaceWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            // Vault Lock segue no Node como fonte da verdade nesta fase.
+            ...(/\/files\/write$/.test(req.path)
+              ? { 'X-Calmon-Vault-Locked': serverState.vaultLocked ? '1' : '0' }
+              : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) refreshWorkspaceMemory();
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de workspace indisponível.',
+          error: 'Escritor Rust de workspace indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    // As 5 escritas de dados do domínio workspace.
+    app.delete('/api/v1/workspace/projects/:id', proxyWorkspaceWrite);
+    app.post('/api/v1/workspace/projects/:id/files/write', proxyWorkspaceWrite);
+    app.post('/api/v1/workspace/projects/:id/memory', proxyWorkspaceWrite);
+    app.post('/api/v1/workspace/projects/:id/rollback', proxyWorkspaceWrite);
+    app.post('/api/v1/workspace/projects/:id/dockerize', proxyWorkspaceWrite);
   }
 
   app.use(

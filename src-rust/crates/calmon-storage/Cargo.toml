@@ -44,6 +44,12 @@ required-features = ["test-writable"]
 name = "workflows-equivalence"
 required-features = ["test-writable"]
 
+# Equivalência Node × Rust do domínio workspace (Fase 5, Lote E): roda em
+# CÓPIAS do banco com a feature de escrita de teste, nunca no runtime.
+[[example]]
+name = "workspace-equivalence"
+required-features = ["test-writable"]
+
 # Segundo escritor de teste (porta G9): adquire o lease e o mantém por N ms
 # para provar que outra instância é recusada. Não abre o banco.
 [[example]]
