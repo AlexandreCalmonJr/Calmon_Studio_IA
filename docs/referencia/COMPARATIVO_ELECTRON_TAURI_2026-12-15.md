@@ -34,6 +34,21 @@ A diferença de RAM vem de o Tauri manter **WebView2 + um backend Node separado*
 
 **Conclusão:** a premissa "Tauri consome menos" **não se confirmou** nesta aplicação em modo dev. Não há base para remover o Electron. Antes de qualquer decisão, medir o build **release/empacotado** do Tauri (sem overhead de debug) e investigar a RAM do WebView2 e do sidecar Node. O ganho de CPU ociosa é legítimo e pode ser portado também para o Electron.
 
+## Release (build otimizado, `CALMON_BENCH_TAURI_PROFILE=release`)
+
+3 execuções, mesmo método:
+
+| Métrica | Electron | Tauri release | Meta | Veredito |
+|---|---|---|---|---|
+| Startup até `/readyz` | **2082 ms** | **4017 ms** (IQR 98) | ≥10% melhor | ❌ pior ~93% |
+| RAM total no start | **445 MB** | **~581 MB** (580–583) | ≥15% menor | ❌ pior ~31% |
+| CPU ociosa 2 min | 3,31% | **0,59%** | ~0 | ✅ |
+| CPU ociosa 10 min | 2,93% | **0,26%** | ~0 | ✅ |
+| Shutdown | 131 ms | **134 ms** (IQR 4,5) | sem regressão | ✅ |
+| Reinício até pronto | 1931 ms | 3526 ms | — | ⚠️ pior |
+
+O build release confirma o diagnóstico: otimização não muda a conclusão. O custo dominante continua sendo WebView2 + sidecar Node separado.
+
 ## Limitações
 
 - Modo dev, janela oculta; startup Tauri inclui backend Node separado.
