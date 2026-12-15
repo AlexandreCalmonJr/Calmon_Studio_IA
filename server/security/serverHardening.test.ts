@@ -328,6 +328,83 @@ test('verifyWebSocketUpgrade enforces session authentication in production and a
   });
 });
 
+test('verifyWebSocketUpgrade aplica allowlist exata de origem (shell Tauri incluído)', () => {
+  const sessions = new Map<string, BaseSessionRecord>();
+  const users = new Map<string, BaseUserAccount>();
+  users.set('admin_user', { username: 'admin_user', is_active: true });
+  sessions.set('sess_ws_origin', {
+    session_id: 'sess_ws_origin',
+    username: 'admin_user',
+    role: 'admin',
+    kind: 'human',
+    created_at: Date.now(),
+  });
+
+  const options = {
+    isProduction: true,
+    sessionMap: sessions,
+    userMap: users,
+    allowedOriginsEnv: '',
+  };
+  const authHeaders = {
+    cookie: `${SESSION_COOKIE}=sess_ws_origin`,
+    host: '127.0.0.1:45123',
+  };
+
+  // Shell Tauri: Windows (http) e Linux/macOS (tauri:).
+  for (const origin of ['http://tauri.localhost', 'tauri://localhost']) {
+    const result = verifyWebSocketUpgrade(
+      { headers: { ...authHeaders, origin }, url: '/ws' },
+      options
+    );
+    assert.equal(result.authorized, true, `origem do shell deveria ser aceita: ${origin}`);
+  }
+
+  // Same-host continua aceito.
+  assert.equal(
+    verifyWebSocketUpgrade(
+      { headers: { ...authHeaders, origin: 'http://127.0.0.1:45123' }, url: '/ws' },
+      options
+    ).authorized,
+    true
+  );
+
+  // Origem arbitrária é negada mesmo com sessão válida.
+  for (const origin of ['https://evil.example', 'null', 'not a url']) {
+    const denied = verifyWebSocketUpgrade(
+      { headers: { ...authHeaders, origin }, url: '/ws' },
+      options
+    );
+    assert.equal(denied.authorized, false, `origem deveria ser negada: ${origin}`);
+    assert.equal(denied.statusCode, 403);
+  }
+
+  // calmon_ALLOWED_ORIGINS habilita uma origem extra explicitamente.
+  const extraOrigin = 'https://app.example.com';
+  assert.equal(
+    verifyWebSocketUpgrade(
+      { headers: { ...authHeaders, origin: extraOrigin }, url: '/ws' },
+      { ...options, allowedOriginsEnv: extraOrigin }
+    ).authorized,
+    true
+  );
+  assert.equal(
+    verifyWebSocketUpgrade(
+      { headers: { ...authHeaders, origin: extraOrigin }, url: '/ws' },
+      options
+    ).authorized,
+    false
+  );
+
+  // Origem permitida não substitui a exigência de sessão.
+  const anonymous = verifyWebSocketUpgrade(
+    { headers: { host: '127.0.0.1:45123', origin: 'http://tauri.localhost' }, url: '/ws' },
+    options
+  );
+  assert.equal(anonymous.authorized, false);
+  assert.equal(anonymous.statusCode, 401);
+});
+
 test('resolveSafeProjectFilePath bloqueia path traversal e acesso direto a .git', () => {
   const root = path.resolve(process.cwd());
   assert.throws(() => resolveSafeProjectFilePath(root, '../../etc/passwd'));

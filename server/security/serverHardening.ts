@@ -1,7 +1,13 @@
 import type http from 'node:http';
 import path from 'node:path';
 import type { Request, Response, NextFunction } from 'express';
+import { isOriginAllowed } from './corsAllowlist.ts';
 import { redactSecrets } from './redaction.ts';
+
+/** Requisição de upgrade mínima: headers/url e, quando real, o socket TCP. */
+type UpgradeRequestLike = Pick<http.IncomingMessage, 'headers' | 'url'> & {
+  socket?: { localPort?: number } | null;
+};
 
 export const SESSION_COOKIE = 'calmon_session';
 export const DEFAULT_BOOTSTRAP_ADMIN_EMAIL = 'alexandrecalmonjunior@gmail.com';
@@ -61,7 +67,7 @@ export function isBootstrapAdminUser(
 }
 
 export function getSessionFromUpgradeRequest<S extends BaseSessionRecord, U extends BaseUserAccount>(
-  request: Pick<http.IncomingMessage, 'headers' | 'url'> | undefined | null,
+  request: UpgradeRequestLike | undefined | null,
   sessionMap: Map<string, S> | undefined | null,
   userMap?: Map<string, U> | null
 ): S | null {
@@ -74,7 +80,9 @@ export function getSessionFromUpgradeRequest<S extends BaseSessionRecord, U exte
 
   // Autenticação do upgrade só por cookie, header ou Bearer. Token em query
   // string vaza em logs/histórico/proxies e foi removido de propósito.
-  const sid = cookies[SESSION_COOKIE] || headerToken || bearerToken;
+  // Credencial explícita vence o cookie: no shell Tauri o cookie SameSite=Lax
+  // não atravessa origens e um cookie antigo não pode sombrear o header válido.
+  const sid = headerToken || bearerToken || cookies[SESSION_COOKIE];
   if (!sid) return null;
 
   const session = sessionMap.get(sid);
@@ -96,39 +104,26 @@ export interface UpgradeCheckResult<S extends BaseSessionRecord> {
 }
 
 export function verifyWebSocketUpgrade<S extends BaseSessionRecord, U extends BaseUserAccount>(
-  request: Pick<http.IncomingMessage, 'headers' | 'url'> | undefined | null,
+  request: UpgradeRequestLike | undefined | null,
   options: {
     isProduction?: boolean;
     sessionMap: Map<string, S>;
     userMap?: Map<string, U>;
+    /** Override injetável de `calmon_ALLOWED_ORIGINS` (testes/embeds). */
+    allowedOriginsEnv?: string;
   }
 ): UpgradeCheckResult<S> {
   try {
     const originHeader = String(request?.headers?.origin || '').trim();
     const hostHeader = String(request?.headers?.host || '').trim().toLowerCase();
     if (originHeader) {
-      let originHost = '';
-      let normalizedOrigin = '';
-      try {
-        const parsed = new URL(originHeader);
-        originHost = parsed.host.toLowerCase();
-        normalizedOrigin = `${parsed.protocol}//${parsed.host}`.toLowerCase();
-      } catch {
-        return {
-          authorized: false,
-          session: null,
-          statusCode: 403,
-          statusText: 'Forbidden',
-        };
-      }
-      const extraOrigins = new Set(
-        String(process.env.calmon_ALLOWED_ORIGINS || '')
-          .split(',')
-          .map((o) => o.trim().toLowerCase().replace(/\/+$/, ''))
-          .filter(Boolean)
-      );
-      const sameHost = Boolean(hostHeader && originHost === hostHeader);
-      if (!sameHost && !extraOrigins.has(normalizedOrigin)) {
+      const originAllowed = isOriginAllowed(originHeader, {
+        hostHeader,
+        localPort: request?.socket?.localPort,
+        isProduction: options.isProduction,
+        envValue: options.allowedOriginsEnv,
+      });
+      if (!originAllowed) {
         return {
           authorized: false,
           session: null,

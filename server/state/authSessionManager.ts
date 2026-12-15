@@ -4,6 +4,10 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { parseCookies } from '../security/serverHardening.ts';
+import {
+  getConfiguredAllowedOrigins,
+  getLoopbackBackendOrigins,
+} from '../security/corsAllowlist.ts';
 import { getClientIp } from '../security/rateLimiter.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type { SessionRecord, UserAccount } from './types.ts';
@@ -283,7 +287,10 @@ export function getSessionFromReq(req: Request): SessionRecord | null {
   const authHeader = String(req.headers.authorization || '').trim();
   const bearerToken = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
 
-  const sid = cookies[SESSION_COOKIE] || headerToken || bearerToken;
+  // Credencial explícita vence o cookie: no fluxo cross-origin (shell Tauri ->
+  // 127.0.0.1) o cookie SameSite=Lax nem é enviado, e quando ambos existirem a
+  // sessão deve ser a do token que isenta o CSRF, não a de um cookie ambiente.
+  const sid = headerToken || bearerToken || cookies[SESSION_COOKIE];
   if (!sid) return null;
   const cached = sessions.get(sid);
   if (cached) {
@@ -324,8 +331,21 @@ export function getSessionFromReq(req: Request): SessionRecord | null {
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const CSRF_COOKIE = 'calmon_csrf';
 
+/**
+ * Modelo CSRF final:
+ * - O cookie de sessão (`calmon_session`) é HttpOnly e, sobre HTTP, SameSite=Lax;
+ *   ele NÃO atravessa a origem do shell Tauri para 127.0.0.1. O fluxo
+ *   cross-origin usa `X-calmon-Session` (credencial explícita), que é isenta do
+ *   double-submit porque um site terceiro não consegue definir esse header sem
+ *   passar pelo preflight CORS da allowlist.
+ * - O cookie `calmon_csrf` + header `X-CSRF-Token` (double-submit) continua
+ *   obrigatório apenas quando a autenticação é exclusivamente por cookie, o que
+ *   na prática é tráfego same-origin (SameSite=Lax). Não exigimos esse cookie
+ *   de uma requisição cross-origin autenticada por header, nem relaxamos a
+ *   exigência para sessões cookie-only.
+ */
 function getAllowedCsrfOrigins(req: Request): Set<string> {
-  const allowed = new Set<string>();
+  const allowed = getConfiguredAllowedOrigins();
   const hosts = [
     String(req.headers['x-forwarded-host'] || ''),
     String(req.headers.host || ''),
@@ -338,11 +358,9 @@ function getAllowedCsrfOrigins(req: Request): Set<string> {
       allowed.add(`https://${host}`);
     }
   }
-  const extra = String(process.env.calmon_ALLOWED_ORIGINS || '').trim();
-  if (extra) {
-    for (const item of extra.split(',')) {
-      const normalized = item.trim().toLowerCase().replace(/\/+$/, '');
-      if (normalized) allowed.add(normalized);
+  if (process.env.NODE_ENV !== 'production') {
+    for (const origin of getLoopbackBackendOrigins(req.socket?.localPort)) {
+      allowed.add(origin);
     }
   }
   return allowed;

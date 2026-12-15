@@ -31,6 +31,7 @@ import { createHubInfraRegistry } from './server/infra/infraRegistry.ts';
 import { validateSandboxCommand } from './server/infra/sandboxRunner.ts';
 import { redactSecrets } from './server/security/redaction.ts';
 import { securityHeaders } from './server/security/securityHeaders.ts';
+import { corsAllowlist } from './server/security/corsAllowlist.ts';
 import { jsonGzip } from './server/security/httpCompression.ts';
 import { jsonBodyLimits, payloadErrorHandler, DEFAULT_JSON_LIMIT } from './server/security/bodyLimits.ts';
 import {
@@ -342,8 +343,10 @@ export async function startServer() {
     return Date.now() - session.created_at <= SESSION_TTL_MS;
   });
 
-  // Hardening HTTP: headers em todas as respostas e gzip só para JSON grande.
+  // Hardening HTTP: headers em todas as respostas, CORS estrito por allowlist
+  // (shell Tauri + origens explícitas + loopback em dev) e gzip só para JSON grande.
   app.use(securityHeaders());
+  app.use(corsAllowlist());
   app.use(jsonGzip());
 
   isShuttingDown = false;
