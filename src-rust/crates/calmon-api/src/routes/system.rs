@@ -7,7 +7,7 @@ use calmon_contracts::{
     HealthResponse, OnboardingResponse, SidecarStatusResponse, UpdateCheckResponse,
 };
 
-use crate::auth::require_session;
+use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -23,11 +23,15 @@ const ONBOARDING_HEADER: &str = "x-calmon-onboarding";
 const MAX_STATE_HEADER_BYTES: usize = 2048;
 
 pub fn router(state: AppState) -> Router<AppState> {
-    // Rotas com sessão: o middleware valida auth_sessions/auth_users no SQLite
-    // read-only antes de qualquer handler.
+    // Rotas com sessão: valida auth_sessions/auth_users no SQLite read-only,
+    // aplica o guard CSRF/Origin e bloqueia troca de senha pendente, na mesma
+    // ordem do requireAuth do Express. No axum o último `route_layer` aplicado
+    // é o mais externo, então a ordem de execução é sessão → CSRF → senha.
     let session_routes = Router::new()
         .route("/api/v1/system/sidecar", get(sidecar))
         .route("/api/v1/system/onboarding", get(onboarding))
+        .route_layer(middleware::from_fn(require_password_change_cleared))
+        .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
 
     Router::new()
@@ -376,6 +380,45 @@ mod tests {
 
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(json["code"], "invalid_sidecar_status_header");
+    }
+
+    #[tokio::test]
+    async fn sidecar_com_cookie_de_sessao_nao_exige_csrf_em_get() {
+        let (state, _fixture) = authenticated_app().await;
+        let (status, _, json) = get_with_state(
+            state,
+            "/api/v1/system/sidecar",
+            &[
+                ("cookie", "calmon_session=sess-ana"),
+                ("X-Calmon-Sidecar-Status", SIDECAR_JSON),
+            ],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json["state"], "running");
+    }
+
+    #[tokio::test]
+    async fn sidecar_com_troca_de_senha_pendente_responde_403() {
+        let (state, _fixture) = authenticated_app().await;
+        let (status, _, json) = get_with_state(
+            state,
+            "/api/v1/system/sidecar",
+            &[
+                ("x-calmon-session", "sess-dora-troca"),
+                ("X-Calmon-Sidecar-Status", SIDECAR_JSON),
+            ],
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(json["code"], "password_change_required");
+        assert_eq!(json["must_change_password"], true);
+        assert_eq!(
+            json["detail"],
+            "Troca de senha inicial obrigatória antes de acessar o sistema."
+        );
     }
 
     #[tokio::test]

@@ -145,3 +145,15 @@ Passos por domínio:
   - `npm run axum:test` (`cargo test`).
 - **Resultado:** `cargo test` verde (42: 24 da API + 6 de contratos + 12 de storage), `npm run typecheck` verde e os 4 contratos `PASS` (`contract:axum:system`, `:health`, `:session`, `:intelligence`).
 - **Pendências:** CSRF/origin guard e `must_change_password` continuam só no Express (o Axum aceita a sessão mesmo com troca de senha pendente); validar o proxy com o frontend antes da próxima rota.
+
+### 2026-12-15 — quinta fatia: CSRF/Origin guard + bloqueio de troca de senha pendente no Axum
+
+- **Referência Express:** `passesCsrfOriginGuard`/`requireAuth` em `server/state/authSessionManager.ts` e `server/security/corsAllowlist.ts`.
+- **`calmon-api/src/auth.rs`** ganhou três middlewares componíveis, na ordem do `requireAuth` (sessão → CSRF → senha):
+  - `require_session`: inalterado no contrato, mas a extensão `SessionUser` agora carrega `must_change_password` (lido de `auth_users`, read-only).
+  - `csrf_origin_guard`: só para POST/PUT/PATCH/DELETE autenticados **exclusivamente** por cookie `calmon_session`; credencial explícita (`X-calmon-Session` ou qualquer `Authorization`) é isenta. Exige `calmon_csrf` == `X-CSRF-Token` (tempo constante, ambos não vazios) e, quando há `Origin`/`Referer`, origem normalizada como `new URL()` contra a allowlist: shell Tauri (`http://tauri.localhost`, `tauri://localhost`), same-host (`Host`/`X-Forwarded-Host`), loopback de dev (fora de `NODE_ENV=production`) e `calmon_ALLOWED_ORIGINS`. Sem `Origin`, vale o double-submit (como no Express). Bloqueio → **403** `{detail}` exatamente como o Express.
+  - `require_password_change_cleared`: `must_change_password = 1` → **403** `{detail, code:"password_change_required", must_change_password:true}` (mesmo formato), liberando `/auth/me`, `/auth/logout`, `/auth/change-password` e `/auth/password/change` (com ou sem o prefixo `/api/v1`).
+- **Rotas `system` migradas** (`sidecar`/`onboarding`) passaram a aplicar os três middlewares.
+- **Divergência encontrada no Express:** `passesCsrfOriginGuard` termina com `return Boolean(normalizedOrigin)`, então **qualquer** origem parseável passa quando o token é válido (a allowlist é calculada mas não decide nada) — confirmado executando o guard com `http://atacante.invalid`. O Axum aplica a allowlist de fato (comportamento descrito no modelo do guard e em `corsAllowlist.ts`), logo é mais estrito que o Express nesse caso.
+- **Testes:** `cargo test` verde (62: 44 da API + 6 de contratos + 12 de storage), com banco temporário: CSRF ausente/divergente/válido, cookie × header, Origin Tauri/same-host/negada/inválida/ausente, isenção por header/Bearer, normalização e allowlist, `must_change_password` 0/1, rotas liberadas e sessão expirada (401 antes do 403). `npm run typecheck` verde.
+- **Pendências:** nenhuma rota `auth` foi migrada (não há handler de troca de senha no Axum); validar o guard com o frontend real via proxy.
