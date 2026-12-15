@@ -315,6 +315,38 @@ const migrationList: MigrationDefinition[] = [
       hasColumns(db, 'agent_references', ['origin']) &&
       hasColumns(db, 'skills', SKILL_COLUMNS),
   },
+  {
+    version: 11,
+    name: '011_owner_scope_agent_history_workspaces',
+    // O dono é aditivo: o catálogo de agentes continua compartilhado.
+    sql: [],
+    addColumns: [
+      { table: 'agent_conversation_history', column: 'owner_user_id', definition: "TEXT NOT NULL DEFAULT 'admin'" },
+      { table: 'agent_workspaces', column: 'owner_user_id', definition: "TEXT NOT NULL DEFAULT 'admin'" },
+    ],
+    isApplied: (db) =>
+      hasColumns(db, 'agent_conversation_history', ['owner_user_id']) &&
+      hasColumns(db, 'agent_workspaces', ['owner_user_id']),
+  },
+  {
+    version: 12,
+    name: '012_owner_scope_backfill_indexes',
+    // Dados anteriores ao escopo pertencem ao admin local. O UPDATE é
+    // idempotente e nunca copia o legado para outro usuário.
+    sql: [
+      `UPDATE agent_conversation_history SET owner_user_id = 'admin'
+        WHERE owner_user_id IS NULL OR TRIM(owner_user_id) = '';`,
+      `UPDATE agent_workspaces SET owner_user_id = 'admin'
+        WHERE owner_user_id IS NULL OR TRIM(owner_user_id) = '';`,
+      `CREATE INDEX IF NOT EXISTS idx_agent_history_owner_role_session
+        ON agent_conversation_history(owner_user_id, agent_role, session_id, id ASC);`,
+      `CREATE INDEX IF NOT EXISTS idx_agent_workspaces_owner_active
+        ON agent_workspaces(owner_user_id, is_active);`,
+    ],
+    isApplied: (db) =>
+      indexExists(db, 'idx_agent_history_owner_role_session') &&
+      indexExists(db, 'idx_agent_workspaces_owner_active'),
+  },
 ];
 
 /** Checksum canônico do que a migração executa (não inclui a função de inspeção). */

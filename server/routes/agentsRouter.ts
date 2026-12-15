@@ -11,6 +11,8 @@ import {
   persistStateNamespace,
   nowIso,
   AgentServerRecord,
+  getAgentMemoriesForOwner,
+  setAgentMemoriesForOwner,
 } from '../state/serverState.ts';
 import { isGeminiApiConfigured, isGeminiModelId, runHybridInference } from '../providers/hybridAiEngine.ts';
 import { inferExternalProviderFromModel } from '../providers/providerEngine.ts';
@@ -32,6 +34,13 @@ import {
 } from '../../src/services/agents/agentCoreEngine.ts';
 import { getModulePackById } from '../../src/services/store/modulePackEngine.ts';
 import { getAgentBlueprint } from '../agents/agentBlueprints.generated.ts';
+import {
+  findAgentRouteForOwner,
+  listAgentRoutesForOwner,
+  normalizeOwnerUserId,
+  removeAgentRouteForOwner,
+  upsertAgentRouteForOwner,
+} from '../agents/agentOwnerScope.ts';
 import {
   MAX_REFERENCE_BYTES,
   detectSecrets,
@@ -110,10 +119,10 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       pack_id: agent.template_id?.startsWith('pack:') ? agent.template_id.slice(5) : null,
     });
     const agentRoute =
-      (serverState.agentRoutes.find((r) => String(r.agent_role || '') === agent.role) as AgentRouteEntry | undefined) ||
+      (findAgentRouteForOwner(serverState.agentRoutes, ownerUserId, agent.role) as AgentRouteEntry | undefined) ||
       null;
     const historyMessages = opts?.sessionId
-      ? store.listAgentHistoryMessages(agent.role, opts.sessionId)
+      ? store.listAgentHistoryMessages(agent.role, opts.sessionId, ownerUserId)
       : [];
     const workspaceProject = opts?.projectId
       ? serverState.workspaceProjects.find((p) => p.id === opts.projectId) || null
@@ -147,7 +156,7 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       agentCore,
       agentPackage,
       skillsList: serverState.skillsList,
-      agentMemories: serverState.agentMemories.get(agent.role) || [],
+      agentMemories: getAgentMemoriesForOwner(ownerUserId, agent.role),
       brainMemories: relevantBrain,
       contextSets: allowedContextPacks,
       workspaceProject,
@@ -353,7 +362,11 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
     // Sincroniza modelo principal no cartão do agente quando existir na lista ativa
     // e remove rota legada conflitante para que a alteração no núcleo entre em vigor imediatamente.
     if (req.body?.primary_model || req.body?.primary_provider) {
-      serverState.agentRoutes = serverState.agentRoutes.filter((r) => r.agent_role !== normalizedRole);
+      serverState.agentRoutes = removeAgentRouteForOwner(
+        serverState.agentRoutes,
+        ownerUserId,
+        normalizedRole
+      );
       persistStateNamespace(store, 'agent_routes', serverState.agentRoutes);
     }
     if (agent && updatedCore.primary_model) {
@@ -501,12 +514,16 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       updated.is_read_only = req.body.autonomy_level === 'read_only';
     }
     serverState.agentsList[idx] = updated;
+    const ownerUserId = getOwnerUserId(req);
     if (req.body?.preferred_model || req.body?.routing_policy) {
-      serverState.agentRoutes = serverState.agentRoutes.filter((r) => r.agent_role !== updated.role);
+      serverState.agentRoutes = removeAgentRouteForOwner(
+        serverState.agentRoutes,
+        ownerUserId,
+        updated.role
+      );
       persistStateNamespace(store, 'agent_routes', serverState.agentRoutes);
     }
     if (req.body?.preferred_model) {
-      const ownerUserId = getOwnerUserId(req);
       store.upsertAgentCore(ownerUserId, updated.role, { primary_model: String(req.body.preferred_model) }, {
         name: updated.name,
         proper_name: updated.proper_name,
@@ -620,13 +637,17 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
     res.json(restored);
   });
 
-  router.get('/agent-routes', requireAuth, (_req: Request, res: Response) => res.json({ routes: serverState.agentRoutes }));
+  router.get('/agent-routes', requireAuth, (req: Request, res: Response) =>
+    res.json({ routes: listAgentRoutesForOwner(serverState.agentRoutes, getOwnerUserId(req)) })
+  );
   router.put('/agent-routes/:role', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwnerUserId(req);
     const role = String(req.params.role || '');
     const targetModel = String(req.body?.model || serverState.hybridConfig.default_model).trim();
     const detectedProvider =
       inferExternalProviderFromModel(targetModel) || (isGeminiModelId(targetModel) ? 'gemini' : 'ollama');
     const entry = {
+      owner_user_id: normalizeOwnerUserId(ownerUserId),
       agent_role: role,
       key_id: String(req.body?.key_id || (detectedProvider === 'gemini' ? 'gemini-server-default' : 'local-ollama-default')),
       model: targetModel,
@@ -635,39 +656,46 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       key_available: true,
       updated_at: nowIso(),
     };
-    serverState.agentRoutes = [...serverState.agentRoutes.filter((r) => r.agent_role !== role), entry];
+    serverState.agentRoutes = upsertAgentRouteForOwner(serverState.agentRoutes, ownerUserId, entry);
     persistStateNamespace(store, 'agent_routes', serverState.agentRoutes);
     res.json(entry);
   });
   router.delete('/agent-routes/:role', requireAuth, (req: Request, res: Response) => {
-    serverState.agentRoutes = serverState.agentRoutes.filter((r) => r.agent_role !== req.params.role);
+    serverState.agentRoutes = removeAgentRouteForOwner(
+      serverState.agentRoutes,
+      getOwnerUserId(req),
+      String(req.params.role || '')
+    );
     persistStateNamespace(store, 'agent_routes', serverState.agentRoutes);
     res.json({ deleted: true });
   });
 
   router.get('/agents/:role/memories', requireAuth, (req: Request, res: Response) => {
-    res.json(serverState.agentMemories.get(String(req.params.role || '')) || []);
+    res.json(getAgentMemoriesForOwner(getOwnerUserId(req), String(req.params.role || '')));
   });
   router.post('/agents/:role/memories', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwnerUserId(req);
     const roleParam = String(req.params.role || '');
-    const list = serverState.agentMemories.get(roleParam) || [];
+    const list = getAgentMemoriesForOwner(ownerUserId, roleParam);
     const item = {
       id: `mem_${Date.now()}`,
       agent_role: roleParam,
+      owner_user_id: normalizeOwnerUserId(ownerUserId),
       ...req.body,
       created_at: nowIso(),
       updated_at: nowIso(),
     };
     list.unshift(item);
-    serverState.agentMemories.set(roleParam, list);
+    setAgentMemoriesForOwner(ownerUserId, roleParam, list);
     persistStateNamespace(store, 'agent_memories', Array.from(serverState.agentMemories.entries()));
     res.status(201).json(item);
   });
   router.delete('/agents/:role/memories/:memoryId', requireAuth, (req: Request, res: Response) => {
+    const ownerUserId = getOwnerUserId(req);
     const roleParam = String(req.params.role || '');
     const memoryId = String(req.params.memoryId || '');
-    const list = (serverState.agentMemories.get(roleParam) || []).filter((m) => m.id !== memoryId);
-    serverState.agentMemories.set(roleParam, list);
+    const list = getAgentMemoriesForOwner(ownerUserId, roleParam).filter((m) => m.id !== memoryId);
+    setAgentMemoriesForOwner(ownerUserId, roleParam, list);
     persistStateNamespace(store, 'agent_memories', Array.from(serverState.agentMemories.entries()));
     res.json({ deleted: true });
   });
@@ -1397,8 +1425,8 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
         externalProvider,
         ...agentTools,
       });
-      store.appendAgentHistoryMessage(agent.role, sessionId, 'user', prompt);
-      store.appendAgentHistoryMessage(agent.role, sessionId, 'assistant', result.text);
+      store.appendAgentHistoryMessage(agent.role, sessionId, 'user', prompt, ownerUserId);
+      store.appendAgentHistoryMessage(agent.role, sessionId, 'assistant', result.text, ownerUserId);
       const item = {
         task_id: `tsk_${Date.now()}`,
         session_id: sessionId,
@@ -1537,8 +1565,8 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
         },
       });
 
-      store.appendAgentHistoryMessage(agent.role, sessionId, 'user', prompt);
-      store.appendAgentHistoryMessage(agent.role, sessionId, 'assistant', result.text);
+      store.appendAgentHistoryMessage(agent.role, sessionId, 'user', prompt, ownerUserId);
+      store.appendAgentHistoryMessage(agent.role, sessionId, 'assistant', result.text, ownerUserId);
       const taskItem = {
         task_id: `tsk_${Date.now()}`,
         session_id: sessionId,
@@ -1621,7 +1649,8 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
   router.get('/agents/:role/history', requireAuth, (req: Request, res: Response) => {
     const roleParam = String(req.params.role || '');
     const sessionId = String(req.query.session_id || 'default');
-    const messages = store.listAgentHistoryMessages(roleParam, sessionId);
+    const ownerUserId = getOwnerUserId(req);
+    const messages = store.listAgentHistoryMessages(roleParam, sessionId, ownerUserId);
     res.json({ agent_role: roleParam, session_id: sessionId, messages });
   });
 

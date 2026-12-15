@@ -15,6 +15,12 @@ import {
   hydrateQuotaBucketsSnapshot,
 } from './tokenQuotaManager.ts';
 import type { UserAccount } from './types.ts';
+import {
+  LEGACY_OWNER_USER_ID,
+  normalizeOwnerUserId,
+  normalizePersistedAgentMemoryEntries,
+  normalizePersistedAgentRoutes,
+} from '../agents/agentOwnerScope.ts';
 
 const LEGACY_PASSWORDS: Record<string, string> = {
   admin: 'calmon@2026!Admin',
@@ -261,8 +267,13 @@ export function hydrateStateFromSqlite(
   }
 
   const relationalSessions = store.listChatSessionsRelational(120);
+  const chatSessionOwners: Map<string, string> =
+    state.chatSessionOwners instanceof Map
+      ? state.chatSessionOwners
+      : (state.chatSessionOwners = new Map<string, string>());
   if (relationalSessions.length > 0) {
     state.chatSessions.clear();
+    chatSessionOwners.clear();
     for (const row of relationalSessions) {
       const dbMsgs = store.getChatSessionMessagesRelational(row.id, 250);
       const firstUser = dbMsgs.find((m) => m.role === 'user')?.content || '';
@@ -282,6 +293,14 @@ export function hydrateStateFromSqlite(
         })),
         tasks: sessionTasks,
       });
+      chatSessionOwners.set(row.id, normalizeOwnerUserId(row.user_id));
+    }
+  } else {
+    // Sessões semeadas em memória (sem linha no SQLite) são legado do admin local.
+    for (const sessionId of state.chatSessions.keys()) {
+      if (!chatSessionOwners.has(sessionId)) {
+        chatSessionOwners.set(sessionId, LEGACY_OWNER_USER_ID);
+      }
     }
   }
 
@@ -302,14 +321,30 @@ export function hydrateStateFromSqlite(
     ['context_sets', 'contextSets'],
     ['mock_endpoints', 'mockEndpoints'],
     ['agents_list', 'agentsList', true],
-    ['agent_routes', 'agentRoutes'],
   ];
   for (const [namespace, field, nonEmpty] of arrayMappings) {
     restoreArrayField(store, state, namespace, field, Boolean(nonEmpty));
   }
 
+  // Rotas de modelo são por dono; entradas antigas sem dono vão para o admin
+  // local uma única vez (normalização idempotente, sem cópia para terceiros).
+  restoreArrayField(store, state, 'agent_routes', 'agentRoutes');
+  if (Array.isArray(state.agentRoutes)) {
+    state.agentRoutes = normalizePersistedAgentRoutes(
+      state.agentRoutes as Array<Record<string, unknown>>
+    );
+  }
+
   restoreMapFromNamespace(store, 'project_memories', state.projectMemories, Array.isArray);
-  restoreMapFromNamespace(store, 'agent_memories', state.agentMemories, Array.isArray);
+  // Memórias de agente: chave composta (dono, papel). Entradas legadas só de
+  // papel são atribuídas ao admin local de forma idempotente.
+  const persistedAgentMemories = store.loadStateNamespace<unknown>('agent_memories');
+  if (Array.isArray(persistedAgentMemories)) {
+    state.agentMemories.clear();
+    for (const [key, value] of normalizePersistedAgentMemoryEntries(persistedAgentMemories)) {
+      state.agentMemories.set(key, value);
+    }
+  }
   restoreMapFromNamespace(store, 'agent_versions', state.agentVersions, Array.isArray);
 
   restoreMergedObjectField(store, state, 'push_bridge_config', 'pushBridgeConfig');

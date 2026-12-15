@@ -9,6 +9,9 @@ import {
   broadcastRealtimeEvent,
   userProfiles,
   persistStateNamespace,
+  getAgentMemoriesForOwner,
+  getChatSessionForOwner,
+  setChatSessionForOwner,
   type UserAccount,
 } from '../state/serverState.ts';
 import {
@@ -16,7 +19,7 @@ import {
   isGeminiApiConfigured,
   type SessionThinkingOverride,
 } from '../providers/hybridAiEngine.ts';
-import { buildAgentRuntimeContext } from '../agents/agentRuntime.ts';
+import { buildAgentRuntimeContext, type AgentRouteEntry } from '../agents/agentRuntime.ts';
 import {
   planMultiAgentExecution,
   resolveSessionAgent,
@@ -65,8 +68,8 @@ import {
   toNeutralToolDeclarations,
 } from '../agents/nativeToolCalling.ts';
 import { buildAgentPackagePrompt } from '../agents/agentPackagePrompt.ts';
+import { findAgentRouteForOwner } from '../agents/agentOwnerScope.ts';
 import {
-  findAgentRoute,
   findWorkspaceProject,
   persistChatTurnRelational,
 } from './chatSessionPersistence.ts';
@@ -210,7 +213,7 @@ export async function runChatStream(params: {
     : { contextBlock: '', citations: [] as ProjectCitation[], project: null, embeddingMode: 'none' };
   const effectiveRequestedModel = requestedModel || projectRag.project?.default_model || undefined;
 
-  const existingSession = serverState.chatSessions.get(sessionId);
+  const existingSession = getChatSessionForOwner(ownerUserId, sessionId);
   const historyForContext = dbSessionBefore?.messages?.length
     ? dbSessionBefore.messages.map((m) => ({ role: m.role, content: m.content }))
     : existingSession?.messages || [];
@@ -253,13 +256,13 @@ export async function runChatStream(params: {
     agent: primaryAgent,
     agentCore: primaryCore,
     skillsList: serverState.skillsList,
-    agentMemories: serverState.agentMemories.get(primaryAgent.role) || [],
+    agentMemories: getAgentMemoriesForOwner(ownerUserId, primaryAgent.role),
     brainMemories: relevantBrain,
     contextSets: allowedContextPacks,
     workspaceProject,
     projectMemories,
     historyMessages: historyForContext,
-    agentRoute: findAgentRoute(primaryAgent.role),
+    agentRoute: findAgentRouteForOwner(serverState.agentRoutes, ownerUserId, primaryAgent.role) as AgentRouteEntry | null,
     agentPackage,
     explicitChatOverride: effectiveRequestedModel,
     systemDefaultModel,
@@ -507,7 +510,7 @@ export async function runChatStream(params: {
           agent: specialist,
           agentCore: specCore,
           skillsList: serverState.skillsList,
-          agentMemories: serverState.agentMemories.get(specialist.role) || [],
+          agentMemories: getAgentMemoriesForOwner(ownerUserId, specialist.role),
           brainMemories: relevantBrain,
           contextSets: serverState.contextSets.filter((cs) =>
             canAgentAccessResource(cs.allowed_agents, specialist.role),
@@ -515,7 +518,7 @@ export async function runChatStream(params: {
           workspaceProject,
           projectMemories,
           historyMessages: existingSession?.messages || [],
-          agentRoute: findAgentRoute(specialist.role),
+          agentRoute: findAgentRouteForOwner(serverState.agentRoutes, ownerUserId, specialist.role) as AgentRouteEntry | null,
           explicitChatOverride: requestedModel,
           systemDefaultModel,
     geminiReady,
@@ -616,13 +619,13 @@ export async function runChatStream(params: {
       agent: primaryAgent,
       agentCore: primaryCore,
       skillsList: serverState.skillsList,
-      agentMemories: serverState.agentMemories.get(primaryAgent.role) || [],
+      agentMemories: getAgentMemoriesForOwner(ownerUserId, primaryAgent.role),
       brainMemories: relevantBrain,
       contextSets: allowedContextPacks,
       workspaceProject,
       projectMemories,
       historyMessages: historyForContext,
-      agentRoute: findAgentRoute(primaryAgent.role),
+      agentRoute: findAgentRouteForOwner(serverState.agentRoutes, ownerUserId, primaryAgent.role) as AgentRouteEntry | null,
       explicitChatOverride: effectiveRequestedModel,
       systemDefaultModel,
     geminiReady,
@@ -908,7 +911,7 @@ export async function runChatStream(params: {
       broadcastRealtimeEvent('brain_memory_updated', { action: 'created', memory: newMem });
     }
 
-    let session = serverState.chatSessions.get(sessionId);
+    let session = getChatSessionForOwner(ownerUserId, sessionId);
     if (!session) {
       session = {
         session_id: sessionId,
@@ -919,7 +922,9 @@ export async function runChatStream(params: {
         messages: [],
         tasks: [],
       };
-      serverState.chatSessions.set(sessionId, session);
+      // Se o id já pertence a outro dono, mantém a sessão local do turno e
+      // NUNCA escreve no registro do outro usuário.
+      setChatSessionForOwner(ownerUserId, sessionId, session);
     }
     session.last_activity = nowIso();
     session.messages.push(

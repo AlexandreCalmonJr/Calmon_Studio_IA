@@ -77,6 +77,50 @@ export class LocalSqliteBrainStore extends BrainStoreFacade {
   public getDatabaseHandle(): DatabaseSync {
     return this.db;
   }
+
+  /**
+   * Histórico de agente é por dono: estas sobrecargas encaminham o dono ao
+   * repositório sem depender do wrapper legado da fachada (que não tem dono).
+   */
+  public override appendAgentHistoryMessage(
+    agentRole: string,
+    sessionId: string,
+    role: 'user' | 'assistant' | 'tool',
+    content: string,
+    ownerUserId = 'admin'
+  ) {
+    return this.chatRepo.appendAgentHistoryMessage(agentRole, sessionId, role, content, ownerUserId);
+  }
+
+  public override listAgentHistoryMessages(
+    agentRole: string,
+    sessionId = 'default',
+    ownerUserId = 'admin'
+  ) {
+    return this.chatRepo.listAgentHistoryMessages(agentRole, sessionId, ownerUserId);
+  }
+
+  // Workspaces de agente também são por dono; sem argumento o contrato legado
+  // continua sendo o do admin local (dados antigos pertencem a ele).
+  public override listWorkspaces(ownerUserId = 'admin') {
+    return this.workspaceMcpRepo.listWorkspaces(ownerUserId);
+  }
+
+  public override getActiveWorkspace(ownerUserId = 'admin') {
+    return this.workspaceMcpRepo.getActiveWorkspace(ownerUserId);
+  }
+
+  public override getWorkspaceStore(slug: string, ownerUserId?: string) {
+    return this.workspaceMcpRepo.getWorkspaceStore(slug, ownerUserId);
+  }
+
+  public override getActiveWorkspaceStore(ownerUserId = 'admin') {
+    return this.workspaceMcpRepo.getActiveWorkspaceStore(ownerUserId);
+  }
+
+  public override activateWorkspace(slug: string, ownerUserId = 'admin') {
+    return this.workspaceMcpRepo.activateWorkspace(slug, ownerUserId);
+  }
   private readonly workspaceStores = new Map<string, WorkspaceMemoryStore>();
   private readonly startedAtMs: number;
   private closed = false;

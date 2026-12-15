@@ -5,6 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createStatementCache, type CachedStatement } from './statementCache.ts';
 import { redactSecrets } from '../../security/redaction.ts';
 import { normalizeAgentRoleSlug } from '../../../src/services/agents/agentCoreEngine.ts';
+import { LEGACY_OWNER_USER_ID, normalizeOwnerUserId } from '../../agents/agentOwnerScope.ts';
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 
 export class ChatRepository {
@@ -144,7 +145,14 @@ export class ChatRepository {
     const sid = String(msg.session_id || '').slice(0, 128);
     if (!sid) return null;
     const now = nowIso();
-    const owner = String(msg.user_id || 'admin').slice(0, 64);
+    const owner = String(msg.user_id || LEGACY_OWNER_USER_ID).slice(0, 64);
+    const existingSession = this.stmt('SELECT user_id FROM chat_sessions WHERE id = ?').get(sid) as
+      | { user_id: string }
+      | undefined;
+    if (existingSession && normalizeOwnerUserId(existingSession.user_id) !== normalizeOwnerUserId(owner)) {
+      // Isolamento: nunca anexa mensagem à sessão de outro dono.
+      return null;
+    }
 
     this.stmt(
         `INSERT OR IGNORE INTO chat_sessions (id, user_id, title, mode, pinned, folder_id, project_id, settings_json, created_at, updated_at)
@@ -797,14 +805,17 @@ export class ChatRepository {
     agentRole: string,
     sessionId: string,
     role: 'user' | 'assistant' | 'tool',
-    content: string
+    content: string,
+    ownerUserId: string = LEGACY_OWNER_USER_ID
   ) {
     const createdAt = nowIso();
+    const owner = normalizeOwnerUserId(ownerUserId).slice(0, 64);
     const info = this.stmt(
-        `INSERT INTO agent_conversation_history (agent_role, session_id, role, content, created_at)
-         VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO agent_conversation_history (owner_user_id, agent_role, session_id, role, content, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
       )
       .run(
+        owner,
         normalizeAgentRoleSlug(agentRole),
         String(sessionId || 'default').slice(0, 128),
         role,
@@ -813,6 +824,7 @@ export class ChatRepository {
       );
     return {
       id: Number(info.lastInsertRowid || Date.now()),
+      owner_user_id: owner,
       agent_role: normalizeAgentRoleSlug(agentRole),
       session_id: String(sessionId || 'default'),
       role,
@@ -821,16 +833,25 @@ export class ChatRepository {
     };
   }
 
-  public listAgentHistoryMessages(agentRole: string, sessionId = 'default') {
+  public listAgentHistoryMessages(
+    agentRole: string,
+    sessionId = 'default',
+    ownerUserId: string = LEGACY_OWNER_USER_ID
+  ) {
     if (this.isClosed()) return [];
     const rows = this.stmt(
         `SELECT * FROM agent_conversation_history
-         WHERE agent_role = ? AND session_id = ?
+         WHERE owner_user_id = ? AND agent_role = ? AND session_id = ?
          ORDER BY id ASC LIMIT 200`
       )
-      .all(normalizeAgentRoleSlug(agentRole), String(sessionId || 'default')) as Array<Record<string, unknown>>;
+      .all(
+        normalizeOwnerUserId(ownerUserId).slice(0, 64),
+        normalizeAgentRoleSlug(agentRole),
+        String(sessionId || 'default')
+      ) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       id: Number(row.id),
+      owner_user_id: String(row.owner_user_id),
       agent_role: String(row.agent_role),
       session_id: String(row.session_id),
       role: String(row.role),

@@ -22,6 +22,7 @@ import { resolveConfinedPath, sanitizeWorkspaceSlug, WorkspaceMemoryStore } from
 import { nowIso, safeJsonParse } from './repoUtils.ts';
 import { createStatementCache, type CachedStatement } from './statementCache.ts';
 import type { AuditLogAppender } from './vaultRepo.ts';
+import { LEGACY_OWNER_USER_ID, normalizeOwnerUserId } from '../../agents/agentOwnerScope.ts';
 
 export interface WorkspaceMcpRepositoryDeps {
   workspacesDir: string;
@@ -55,17 +56,21 @@ export class WorkspaceMcpRepository {
   // ==================== PERFIS ISOLADOS (HERMES / OPENCLAW) ====================
   public ensureDefaultWorkspaceAndMcp(): void {
     const now = nowIso();
+    const legacyOwner = LEGACY_OWNER_USER_ID;
     const wsCount = (
-      this.stmt('SELECT COUNT(*) AS total FROM agent_workspaces').get() as { total: number }
+      this.stmt('SELECT COUNT(*) AS total FROM agent_workspaces WHERE owner_user_id = ?').get(legacyOwner) as {
+        total: number;
+      }
     ).total;
 
     if (wsCount === 0) {
       this.stmt(
-          `INSERT INTO agent_workspaces (slug, name, description, storage_subdir, db_filename, is_active, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'state.db', 1, ?, ?)`
+          `INSERT INTO agent_workspaces (slug, owner_user_id, name, description, storage_subdir, db_filename, is_active, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'state.db', 1, ?, ?)`
         )
         .run(
           'default',
+          legacyOwner,
           'Perfil Principal',
           'Workspace local-first padrão com memória Markdown (SOUL/MEMORY/USER.md) e índice híbrido SQLite FTS5 + vetores.',
           'workspaces/default',
@@ -145,9 +150,18 @@ export class WorkspaceMcpRepository {
     }
   }
 
-  public listWorkspaces(): { activeSlug: string; workspaces: AgentWorkspaceModel[] } {
-    const rows = this.stmt('SELECT * FROM agent_workspaces ORDER BY is_active DESC, created_at ASC')
-      .all() as unknown as AgentWorkspaceModel[];
+  /**
+   * Lista os perfis de um dono. Sem argumento mantém o contrato legado do
+   * admin local (dados anteriores ao escopo por dono pertencem a ele).
+   */
+  public listWorkspaces(ownerUserId: string = LEGACY_OWNER_USER_ID): {
+    activeSlug: string;
+    workspaces: AgentWorkspaceModel[];
+  } {
+    const owner = normalizeOwnerUserId(ownerUserId);
+    const rows = this.stmt(
+      'SELECT * FROM agent_workspaces WHERE owner_user_id = ? ORDER BY is_active DESC, created_at ASC'
+    ).all(owner) as unknown as AgentWorkspaceModel[];
     const active = rows.find((r) => r.is_active === 1) || rows[0];
     return {
       activeSlug: active?.slug || 'default',
@@ -155,26 +169,37 @@ export class WorkspaceMcpRepository {
     };
   }
 
-  public getActiveWorkspace(): AgentWorkspaceModel {
-    const { activeSlug, workspaces } = this.listWorkspaces();
-    return workspaces.find((w) => w.slug === activeSlug) || workspaces[0];
+  public getActiveWorkspace(ownerUserId: string = LEGACY_OWNER_USER_ID): AgentWorkspaceModel {
+    const owner = normalizeOwnerUserId(ownerUserId);
+    const { activeSlug, workspaces } = this.listWorkspaces(owner);
+    const active = workspaces.find((w) => w.slug === activeSlug) || workspaces[0];
+    if (!active) {
+      throw new Error(`Nenhum perfil isolado para o dono "${owner}".`);
+    }
+    return active;
   }
 
-  public getWorkspaceStore(slug: string): WorkspaceMemoryStore {
+  public getWorkspaceStore(slug: string, ownerUserId?: string): WorkspaceMemoryStore {
     const clean = sanitizeWorkspaceSlug(slug);
+    const owner = ownerUserId === undefined ? null : normalizeOwnerUserId(ownerUserId);
+
+    const row = this.stmt('SELECT slug, name, owner_user_id FROM agent_workspaces WHERE slug = ?')
+      .get(clean) as { slug: string; name: string; owner_user_id?: string } | undefined;
+
+    if (!row) {
+      throw new Error(`Perfil isolado "${clean}" não encontrado.`);
+    }
+    if (owner && normalizeOwnerUserId(row.owner_user_id) !== owner) {
+      // Não revela conteúdo de outro dono; falha como se não existisse.
+      throw new Error(`Perfil isolado "${clean}" não encontrado.`);
+    }
+
     const cached = this.deps.workspaceStores.get(clean);
     if (cached) {
       // LRU: uso recente vai para o fim da fila.
       this.deps.workspaceStores.delete(clean);
       this.deps.workspaceStores.set(clean, cached);
       return cached;
-    }
-
-    const row = this.stmt('SELECT slug, name FROM agent_workspaces WHERE slug = ?')
-      .get(clean) as { slug: string; name: string } | undefined;
-
-    if (!row) {
-      throw new Error(`Perfil isolado "${clean}" não encontrado.`);
     }
 
     const identity = this.getIdentity();
@@ -200,16 +225,23 @@ export class WorkspaceMcpRepository {
     return store;
   }
 
-  public getActiveWorkspaceStore(): WorkspaceMemoryStore {
-    const active = this.getActiveWorkspace();
-    return this.getWorkspaceStore(active.slug);
+  public getActiveWorkspaceStore(ownerUserId: string = LEGACY_OWNER_USER_ID): WorkspaceMemoryStore {
+    const owner = normalizeOwnerUserId(ownerUserId);
+    const active = this.getActiveWorkspace(owner);
+    return this.getWorkspaceStore(active.slug, owner);
   }
 
-  public createWorkspace(input: { name: string; description?: string; slug?: string }): {
+  public createWorkspace(input: {
+    name: string;
+    description?: string;
+    slug?: string;
+    ownerUserId?: string;
+  }): {
     created: AgentWorkspaceModel;
     activeSlug: string;
     workspaces: AgentWorkspaceModel[];
   } {
+    const owner = normalizeOwnerUserId(input.ownerUserId);
     const name = String(input.name || '').trim().slice(0, 64);
     if (name.length < 2) {
       throw new Error('Informe um nome para o perfil isolado (mínimo 2 caracteres).');
@@ -230,58 +262,64 @@ export class WorkspaceMcpRepository {
     const now = nowIso();
 
     this.stmt(
-        `INSERT INTO agent_workspaces (slug, name, description, storage_subdir, db_filename, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'state.db', 0, ?, ?)`
+        `INSERT INTO agent_workspaces (slug, owner_user_id, name, description, storage_subdir, db_filename, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'state.db', 0, ?, ?)`
       )
-      .run(slug, name, description, `workspaces/${slug}`, now, now);
+      .run(slug, owner, name, description, `workspaces/${slug}`, now, now);
 
     // Inicializa imediatamente state.db + SOUL.md / MEMORY.md / USER.md em disco
-    this.getWorkspaceStore(slug);
+    this.getWorkspaceStore(slug, owner);
 
     this.appendAuditLog({
       action: 'brain.workspace.created',
-      actor: 'admin',
+      actor: owner,
       resource: slug,
       detail: `Perfil isolado "${name}" criado em workspaces/${slug}/state.db`,
     });
 
-    const listed = this.listWorkspaces();
+    const listed = this.listWorkspaces(owner);
     const created = listed.workspaces.find((w) => w.slug === slug)!;
     return { created, ...listed };
   }
 
-  public activateWorkspace(slug: string): {
+  public activateWorkspace(
+    slug: string,
+    ownerUserId: string = LEGACY_OWNER_USER_ID
+  ): {
     active: AgentWorkspaceModel;
     activeSlug: string;
     workspaces: AgentWorkspaceModel[];
   } {
+    const owner = normalizeOwnerUserId(ownerUserId);
     const clean = sanitizeWorkspaceSlug(slug);
-    const existing = this.stmt('SELECT slug, name FROM agent_workspaces WHERE slug = ?')
-      .get(clean) as { slug: string; name: string } | undefined;
-    if (!existing) {
+    const existing = this.stmt('SELECT slug, name, owner_user_id FROM agent_workspaces WHERE slug = ?')
+      .get(clean) as { slug: string; name: string; owner_user_id?: string } | undefined;
+    if (!existing || normalizeOwnerUserId(existing.owner_user_id) !== owner) {
       throw new Error('Perfil isolado não encontrado.');
     }
 
     const now = nowIso();
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.stmt('UPDATE agent_workspaces SET is_active = 0').run();
-      this.stmt('UPDATE agent_workspaces SET is_active = 1, updated_at = ? WHERE slug = ?').run(now, clean);
+      // Apenas o workspace ativo do próprio dono é alternado.
+      this.stmt('UPDATE agent_workspaces SET is_active = 0 WHERE owner_user_id = ?').run(owner);
+      this.stmt('UPDATE agent_workspaces SET is_active = 1, updated_at = ? WHERE slug = ? AND owner_user_id = ?')
+        .run(now, clean, owner);
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
       throw err;
     }
 
-    this.getWorkspaceStore(clean);
+    this.getWorkspaceStore(clean, owner);
     this.appendAuditLog({
       action: 'brain.workspace.activated',
-      actor: 'admin',
+      actor: owner,
       resource: clean,
       detail: `Perfil isolado ativo alterado para "${existing.name}"`,
     });
 
-    const listed = this.listWorkspaces();
+    const listed = this.listWorkspaces(owner);
     const active = listed.workspaces.find((w) => w.slug === clean)!;
     return { active, ...listed };
   }

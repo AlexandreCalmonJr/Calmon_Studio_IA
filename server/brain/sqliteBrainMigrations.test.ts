@@ -203,7 +203,7 @@ test('banco legado parcial: baseline por inspeção, migra o que falta, preserva
     const report = runBrainMigrations({ db, backupsDir });
 
     assert.deepEqual(report.baseline, [1, 2, 8]);
-    assert.deepEqual(report.applied, [3, 4, 5, 6, 7, 9, 10]);
+    assert.deepEqual(report.applied, [3, 4, 5, 6, 7, 9, 10, 11, 12]);
     assert.equal(report.legacy.userVersion, 2);
     assert.deepEqual(report.legacy.schemaMigrations.map((row) => row.version), [1]);
     assert.ok(report.backupPath && fs.existsSync(report.backupPath));
@@ -280,8 +280,12 @@ test('fontes antigas reconhecidas: user_version=5 e schema_migrations v1–v2 n�
 
     assert.equal(report.legacy.userVersion, 5);
     assert.deepEqual(report.legacy.schemaMigrations.map((row) => row.version), [1, 2]);
-    assert.deepEqual(report.applied, []);
-    assert.deepEqual(report.baseline, BRAIN_MIGRATIONS.map((migration) => migration.version));
+    // v11/v12 (escopo por dono) são posteriores a este banco legado e aplicam.
+    assert.deepEqual(report.applied, [11, 12]);
+    assert.deepEqual(
+      report.baseline,
+      BRAIN_MIGRATIONS.filter((migration) => migration.version <= 10).map((migration) => migration.version)
+    );
     // v2 legado já tinha rodado: a sessão expirada NÃO é apagada de novo.
     assert.equal(count(db, "SELECT COUNT(*) AS n FROM auth_sessions WHERE session_id = 'ancient-session'"), 1);
     assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 5);
@@ -401,6 +405,43 @@ test('store real usa o ledger único e reabrir não reaplica nada', () => {
       reopened.close();
     }
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('migração de escopo por dono: colunas aditivas, legado no admin e reexecução idempotente', () => {
+  const dir = makeTempDir('calmon-mig-owner-scope-');
+  const backupsDir = path.join(dir, 'backups');
+  const db = openDb(path.join(dir, 'brain.db'));
+  try {
+    db.exec(BRAIN_SQLITE_PRAGMAS);
+    db.exec(SQLITE_SCHEMA_TABLES_DDL);
+    db.prepare(
+      "INSERT INTO agent_conversation_history (agent_role, session_id, role, content, created_at) VALUES ('english_tutor', 'default', 'user', 'legado', 'now')"
+    ).run();
+    db.prepare(
+      `INSERT INTO agent_workspaces (slug, name, description, storage_subdir, db_filename, is_active, created_at, updated_at)
+       VALUES ('default', 'Perfil Principal', '', 'workspaces/default', 'state.db', 1, 'now', 'now')`
+    ).run();
+
+    runBrainMigrations({ db, backupsDir });
+
+    assert.ok(tableColumns(db, 'agent_conversation_history').has('owner_user_id'));
+    assert.ok(tableColumns(db, 'agent_workspaces').has('owner_user_id'));
+    assert.equal(
+      count(db, "SELECT COUNT(*) AS n FROM agent_conversation_history WHERE owner_user_id = 'admin'"),
+      1
+    );
+    assert.equal(count(db, "SELECT COUNT(*) AS n FROM agent_workspaces WHERE owner_user_id = 'admin'"), 1);
+
+    const before = ledgerRows(db);
+    const rerun = runBrainMigrations({ db, backupsDir });
+    assert.deepEqual(rerun.applied, []);
+    assert.deepEqual(ledgerRows(db), before);
+    assert.equal(count(db, "SELECT COUNT(*) AS n FROM agent_conversation_history"), 1);
+    assert.equal(quickCheck(db), 'ok');
+  } finally {
+    db.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

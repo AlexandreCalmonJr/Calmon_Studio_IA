@@ -18,6 +18,11 @@ import {
 } from '../../src/services/agents/agentCoreEngine.ts';
 import { pickFallbackAgent, isMasterAgentRole } from '../agents/agentFallback.ts';
 import {
+  agentMemoryKey,
+  normalizeOwnerUserId,
+  LEGACY_OWNER_USER_ID,
+} from '../agents/agentOwnerScope.ts';
+import {
   type ModulePackDefinition,
 } from '../../src/services/store/modulePackEngine.ts';
 import {
@@ -570,6 +575,7 @@ export const serverState = {
   agentVersions: new Map<string, Array<{ version: number; saved_at: string; summary: string; snapshot: Record<string, unknown> }>>(),
   agentRoutes: [
     {
+      owner_user_id: LEGACY_OWNER_USER_ID,
       agent_role: 'calmon_master',
       key_id: isGeminiApiConfigured() ? 'gemini-server-default' : 'external-default',
       model: isGeminiApiConfigured() ? 'gemini-4-hydrogen' : 'auto',
@@ -832,6 +838,12 @@ export const serverState = {
       },
     ],
   ]),
+  /**
+   * Dono de cada sessão em memória. Fonte: `chat_sessions.user_id` no SQLite.
+   * Sessões em memória sem dono registrado são legado e pertencem ao admin
+   * local (ver `getChatSessionForOwner`).
+   */
+  chatSessionOwners: new Map<string, string>([['sess_welcome_01', LEGACY_OWNER_USER_ID]]),
   tasksList: [] as Array<Record<string, unknown>>,
   lastGeminiHealth: null as GeminiServerHealthResult | null,
   brainAutoDistill: true,
@@ -1436,6 +1448,58 @@ export function syncAgentInstalledSkillsFromSkillList() {
   }
 }
 syncAgentInstalledSkillsFromSkillList();
+
+// ==================== ESCOPO POR DONO (memórias, rotas e sessões) ====================
+
+/** Memórias de um agente pertencentes ao dono informado (nunca de outro usuário). */
+export function getAgentMemoriesForOwner(
+  ownerUserId: string,
+  agentRole: string
+): Array<Record<string, unknown>> {
+  return serverState.agentMemories.get(agentMemoryKey(ownerUserId, agentRole)) || [];
+}
+
+/** Substitui as memórias do par (dono, agente) e devolve a chave composta usada. */
+export function setAgentMemoriesForOwner(
+  ownerUserId: string,
+  agentRole: string,
+  memories: Array<Record<string, unknown>>
+): string {
+  const key = agentMemoryKey(ownerUserId, agentRole);
+  serverState.agentMemories.set(key, memories);
+  return key;
+}
+
+/**
+ * Sessão em memória apenas quando pertence ao dono. Sessões sem dono são
+ * legado e pertencem ao admin local; nunca são devolvidas a outro usuário.
+ */
+export function getChatSessionForOwner(
+  ownerUserId: string,
+  sessionId: string
+): StoredChatSession | undefined {
+  const session = serverState.chatSessions.get(sessionId);
+  if (!session) return undefined;
+  const effectiveOwner = normalizeOwnerUserId(serverState.chatSessionOwners.get(sessionId));
+  return effectiveOwner === normalizeOwnerUserId(ownerUserId) ? session : undefined;
+}
+
+/** Registra a sessão em memória se o id não pertencer a outro dono. */
+export function setChatSessionForOwner(
+  ownerUserId: string,
+  sessionId: string,
+  session: StoredChatSession
+): boolean {
+  const owner = normalizeOwnerUserId(ownerUserId);
+  // Dono órfão (sessão já removida do mapa) não bloqueia o id para outro dono.
+  const storedOwner = serverState.chatSessions.has(sessionId)
+    ? serverState.chatSessionOwners.get(sessionId)
+    : undefined;
+  if (storedOwner && normalizeOwnerUserId(storedOwner) !== owner) return false;
+  serverState.chatSessions.set(sessionId, session);
+  serverState.chatSessionOwners.set(sessionId, owner);
+  return true;
+}
 
 export function appendServerLog(
   level: 'INFO' | 'WARNING' | 'ERROR',

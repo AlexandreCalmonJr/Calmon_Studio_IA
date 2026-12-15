@@ -130,6 +130,8 @@ export type McpTransport = 'stdio' | 'http';
 
 export interface AgentWorkspaceModel {
   slug: string;
+  /** Dono do perfil; linhas legadas sem dono pertencem ao admin local. */
+  owner_user_id?: string;
   name: string;
   description: string;
   storage_subdir: string;
