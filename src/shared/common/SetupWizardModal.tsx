@@ -12,6 +12,7 @@ import { ProviderModelSelector } from '../../features/settings/ProviderModelSele
 import { AgentModelRecommendationsPanel } from '../../features/settings/AgentModelRecommendationsPanel';
 import { Button } from '../../components/ui';
 import { getUserProfile, saveUserProfile, type UserProfileData } from '../../services/security/userProfile';
+import styles from './SetupWizardModal.module.css';
 
 interface SetupWizardModalProps {
   isOpen: boolean;
@@ -231,7 +232,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
   };
 
   const wizardFooter = (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', maxWidth: 900, margin: '0 auto' }}>
+    <div className={styles.wizardFooter}>
       {step > 1 ? (
         <Button
           type="button"
@@ -270,60 +271,44 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
   );
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1000,
-        backgroundColor: 'var(--bg-primary)',
-        backgroundImage: 'var(--app-canvas-gradient)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'auto',
-      }}
-    >
+    <div className={styles.overlay}>
       {/* Progress bar */}
-      <div style={{ padding: '24px 32px 0', maxWidth: 900, margin: '0 auto', width: '100%' }}>
-        <div style={{ display: 'flex', gap: '8px', marginBottom: 8 }}>
+      <div className={styles.progressWrap}>
+        <div className={styles.progressTrack}>
           {STEPS.map((s) => (
             <div
               key={s.id}
-              style={{
-                flex: 1,
-                height: '4px',
-                borderRadius: '2px',
-                backgroundColor: step >= s.id ? 'var(--accent-light)' : 'var(--border-subtle)',
-                transition: 'background-color 0.3s',
-              }}
+              className={styles.progressSegment}
+              data-complete={step >= s.id}
             />
           ))}
         </div>
-        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+        <div className={styles.progressCaption}>
           Passo {step} de {STEPS.length} — {STEPS[step - 1].title}
         </div>
       </div>
 
       {/* Body */}
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 32px' }}>
-        <div style={{ width: '100%', maxWidth: 900, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className={styles.body}>
+        <div className={styles.bodyInner}>
           {step === 1 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-              <div style={{ textAlign: 'center' }}>
-                <Sparkles size={48} color="var(--accent-light)" style={{ marginBottom: 12 }} />
-                <h2 style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 8px' }}>
+            <div className={styles.stepColumn}>
+              <div className={styles.hero}>
+                <Sparkles size={48} color="var(--accent-light)" className={styles.heroIcon} />
+                <h2 className={styles.heroTitle}>
                   Bem-vindo ao Calmon Studio
                 </h2>
-                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', margin: 0, maxWidth: 600, marginLeft: 'auto', marginRight: 'auto' }}>
+                <p className={styles.heroDesc}>
                   Configure seu perfil, escolha como rodar a IA e personalize a experiência. Leva menos de 2 minutos.
                 </p>
               </div>
 
-              <div style={{ backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)', padding: 20 }}>
-                <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 8 }}>Termos de uso</h3>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 12px' }}>
+              <div className={styles.panelBox}>
+                <h3 className={styles.panelTitle}>Termos de uso</h3>
+                <p className={styles.panelText}>
                   Ao usar o Calmon Studio, você concorda que suas chaves de API ficam cifradas no cofre da sua conta, que chamadas externas seguem a política de dados sensíveis e que o uso local é de sua responsabilidade.
                 </p>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: '0.84rem', color: 'var(--text-primary)' }}>
+                <label className={styles.termsLabel}>
                   <input
                     type="checkbox"
                     checked={acceptedTerms}
@@ -336,36 +321,34 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
           )}
 
           {step === 2 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div className={styles.stepColumn}>
               <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>Passo 2: Seu perfil</h3>
-                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0 }}>Como você quer ser chamado?</p>
+                <h3 className={styles.stepTitle}>Passo 2: Seu perfil</h3>
+                <p className={styles.stepDesc}>Como você quer ser chamado?</p>
               </div>
 
-              <div style={{ backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)', padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div className={`${styles.panelBoxColumn}`}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 6 }}>Nome de exibição</label>
+                  <label className={styles.fieldLabel}>Nome de exibição</label>
                   <input
                     type="text"
                     value={profile.displayName}
                     onChange={(e) => setProfile({ ...profile, displayName: e.target.value })}
                     placeholder="Seu nome"
-                    style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                    className={styles.textInput}
                   />
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 6 }}>Avatar</label>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <label className={styles.fieldLabel}>Avatar</label>
+                  <div className={styles.avatarRow}>
                     {AVATAR_OPTIONS.map((a) => (
                       <button
                         key={a}
                         type="button"
                         onClick={() => setProfile({ ...profile, avatarIcon: a })}
-                        style={{
-                          width: 40, height: 40, borderRadius: 8, border: profile.avatarIcon === a ? '2px solid var(--accent-light)' : '1px solid var(--border-color)',
-                          background: 'var(--bg-input)', fontSize: '1.2rem', cursor: 'pointer',
-                        }}
+                        className={styles.avatarButton}
+                        data-active={profile.avatarIcon === a}
                       >
                         {a}
                       </button>
@@ -374,13 +357,13 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 6 }}>Nome do assistente</label>
+                  <label className={styles.fieldLabel}>Nome do assistente</label>
                   <input
                     type="text"
                     value={profile.assistantName || ''}
                     onChange={(e) => setProfile({ ...profile, assistantName: e.target.value })}
                     placeholder="Calmon"
-                    style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                    className={styles.textInput}
                   />
                 </div>
               </div>
@@ -388,34 +371,30 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
           )}
 
           {step === 3 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div className={styles.stepColumn}>
               <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>Passo 3: Como rodar a IA?</h3>
-                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0 }}>Escolha o modo de execução.</p>
+                <h3 className={styles.stepTitle}>Passo 3: Como rodar a IA?</h3>
+                <p className={styles.stepDesc}>Escolha o modo de execução.</p>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
+              <div className={styles.modeGrid}>
                 <div
                   onClick={() => setMode('cloud')}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setMode('cloud'); }}
-                  style={{
-                    padding: '18px 20px', borderRadius: 14, cursor: 'pointer',
-                    backgroundColor: mode === 'cloud' ? 'var(--accent-glow)' : 'rgba(255,255,255,0.03)',
-                    border: mode === 'cloud' ? '2px solid var(--accent-light)' : '1px solid rgba(255,255,255,0.08)',
-                    display: 'flex', flexDirection: 'column', gap: 12,
-                  }}
+                  className={styles.modeCard}
+                  data-active={mode === 'cloud'}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: 'var(--accent-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-light)' }}>
+                  <div className={styles.modeCardHead}>
+                    <div className={styles.modeIcon}>
                       <Zap size={20} />
                     </div>
-                    <span className="badge badge-success" style={{ fontSize: '0.7rem' }}>Nuvem</span>
+                    <span className={`badge badge-success ${styles.modeBadge}`}>Nuvem</span>
                   </div>
                   <div>
-                    <h4 style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>Modo Nuvem Híbrido</h4>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.45, margin: 0 }}>Conecte seu provedor (NVIDIA, OpenAI, Claude, Groq, etc.). Chave cifrada no cofre.</p>
+                    <h4 className={styles.modeTitle}>Modo Nuvem Híbrido</h4>
+                    <p className={styles.modeDesc}>Conecte seu provedor (NVIDIA, OpenAI, Claude, Groq, etc.). Chave cifrada no cofre.</p>
                   </div>
                 </div>
 
@@ -424,22 +403,18 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setMode('local'); }}
-                  style={{
-                    padding: '18px 20px', borderRadius: 14, cursor: 'pointer',
-                    backgroundColor: mode === 'local' ? 'var(--accent-glow)' : 'rgba(255,255,255,0.03)',
-                    border: mode === 'local' ? '2px solid var(--accent-light)' : '1px solid rgba(255,255,255,0.08)',
-                    display: 'flex', flexDirection: 'column', gap: 12,
-                  }}
+                  className={styles.modeCard}
+                  data-active={mode === 'local'}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: 'var(--accent-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-light)' }}>
+                  <div className={styles.modeCardHead}>
+                    <div className={styles.modeIcon}>
                       <Cpu size={20} />
                     </div>
-                    <span className="badge badge-purple" style={{ fontSize: '0.7rem' }}>Offline</span>
+                    <span className={`badge badge-purple ${styles.modeBadge}`}>Offline</span>
                   </div>
                   <div>
-                    <h4 style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>Modo Ollama Local</h4>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.45, margin: 0 }}>Execução 100% no seu computador. Requer Ollama instalado.</p>
+                    <h4 className={styles.modeTitle}>Modo Ollama Local</h4>
+                    <p className={styles.modeDesc}>Execução 100% no seu computador. Requer Ollama instalado.</p>
                   </div>
                 </div>
               </div>
@@ -447,33 +422,43 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
           )}
 
           {step === 4 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div className={styles.stepColumn}>
               <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>
+                <h3 className={styles.stepTitle}>
                   {mode === 'cloud' ? 'Passo 4: Provedor e chave de API' : 'Passo 4: Verificação do Ollama'}
                 </h3>
-                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0 }}>
+                <p className={styles.stepDesc}>
                   {mode === 'cloud' ? 'Escolha o provedor e conecte sua chave.' : 'Certifique-se de que o Ollama está em execução.'}
                 </p>
               </div>
 
-              <div className="glass-panel" style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-                <div><strong style={{ color: 'var(--text-primary)', fontSize: '.8rem' }}>Ambiente</strong><div style={{ color: 'var(--text-muted)', fontSize: '.72rem', marginTop: 4 }}>{checkingEnvironment ? 'Consultando…' : 'Estado recebido'}</div></div>
+              <div className={`glass-panel ${styles.envPanel}`}>
+                <div><strong className={styles.envTitle}>Ambiente</strong><div className={styles.envHint}>{checkingEnvironment ? 'Consultando…' : 'Estado recebido'}</div></div>
                 {[
                   ['Base de dados', environmentStatus?.database_available],
                   ['Modelo local', environmentStatus?.local_model_available],
                   ['Cofre cifrado', environmentStatus?.vault_encryption_ready],
-                ].map(([label, ready]) => <div key={String(label)} style={{ fontSize: '.78rem', color: 'var(--text-secondary)' }}>{label}: <strong style={{ color: ready === true ? 'var(--success-color)' : ready === false ? 'var(--warning-color)' : 'var(--text-muted)' }}>{ready === true ? 'Disponível' : ready === false ? 'Não configurado' : 'A verificar'}</strong></div>)}
+                ].map(([label, ready]) => {
+                  const readyState = ready === true ? 'true' : ready === false ? 'false' : 'pending';
+                  return (
+                    <div key={String(label)} className={styles.envItem}>
+                      {label}:{' '}
+                      <strong className={styles.envValue} data-ready={readyState}>
+                        {ready === true ? 'Disponível' : ready === false ? 'Não configurado' : 'A verificar'}
+                      </strong>
+                    </div>
+                  );
+                })}
               </div>
 
               {mode === 'cloud' ? (
-                <div style={{ backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  <label style={{ display: 'grid', gap: 6, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                <div className={styles.providerPanel}>
+                  <label className={styles.fieldLabelGrid}>
                     Provedor
                     <select
                       value={cloudProvider}
                       onChange={(e) => handleProviderChange(e.target.value as CloudProvider)}
-                      style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                      className={styles.selectInput}
                     >
                       <option value="nvidia">NVIDIA NIM</option>
                       <option value="openai">OpenAI</option>
@@ -487,7 +472,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                     </select>
                   </label>
 
-                  <label style={{ display: 'grid', gap: 6, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  <label className={styles.fieldLabelGrid}>
                     Chave de API
                     <input
                       type="password"
@@ -495,33 +480,33 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                       value={cloudApiKey}
                       onChange={(e) => setCloudApiKey(e.target.value)}
                       placeholder="Cole sua chave de API"
-                      style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                      className={styles.selectInput}
                     />
                   </label>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-                    <label style={{ display: 'grid', gap: 6, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  <div className={styles.fieldGrid}>
+                    <label className={styles.fieldLabelGrid}>
                       Modelo predefinido
                       <input
                         value={cloudModel}
                         onChange={(e) => setCloudModel(e.target.value)}
                         placeholder="ex.: nvidia/nemotron-3.5-lightning-30b-a3b"
-                        style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                        className={styles.selectInput}
                       />
                     </label>
-                    <label style={{ display: 'grid', gap: 6, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    <label className={styles.fieldLabelGrid}>
                       Base URL
                       <input
                         value={cloudBaseUrl}
                         onChange={(e) => setCloudBaseUrl(e.target.value)}
                         placeholder="https://api.provedor.com/v1"
-                        style={{ padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                        className={styles.selectInput}
                       />
                     </label>
                   </div>
 
                   {cloudProvider !== 'gemini' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div className={styles.probeRow}>
                       <Button
                         type="button"
                         variant="secondary"
@@ -533,7 +518,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                         {probingModels ? 'Buscando catálogo…' : 'Testar & Descobrir Modelos'}
                       </Button>
                       {probeMessage && (
-                        <span style={{ fontSize: '0.76rem', color: '#4ade80' }}>{probeMessage}</span>
+                        <span className={styles.probeMessage}>{probeMessage}</span>
                       )}
                     </div>
                   )}
@@ -559,20 +544,20 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                     </>
                   )}
 
-                  <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  <span className={styles.hintText}>
                     Pode alterar, testar ou remover a chave mais tarde em Modelos → Cofre de Chaves.
                   </span>
                 </div>
               ) : (
-                <div style={{ backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Cpu size={20} color="#34d399" />
-                    <span style={{ fontSize: '0.94rem', fontWeight: 600, color: 'var(--text-primary)' }}>Modelos Locais Recomendados</span>
+                <div className={styles.localPanel}>
+                  <div className={styles.localModelsRow}>
+                    <Cpu size={20} color="var(--success-color)" />
+                    <span className={styles.localModelsTitle}>Modelos Locais Recomendados</span>
                   </div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  <div className={styles.localModelsDesc}>
                     O Calmon utiliza <code>llama3.2:3b</code> para triagem e <code>qwen2.5-coder:7b</code> para código.
                   </div>
-                  <div style={{ backgroundColor: 'var(--bg-input)', padding: '10px 14px', borderRadius: 8, fontFamily: "'JetBrains Mono', monospace", fontSize: '0.78rem', color: 'var(--accent-light)', border: '1px solid var(--border-color)' }}>
+                  <div className={styles.codeBlock}>
                     ollama run llama3.2:3b
                   </div>
                 </div>
@@ -581,25 +566,20 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
           )}
 
           {step === 5 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div className={styles.stepColumn}>
               <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>Passo 5: Aparência</h3>
-                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0 }}>Escolha o tema da interface.</p>
+                <h3 className={styles.stepTitle}>Passo 5: Aparência</h3>
+                <p className={styles.stepDesc}>Escolha o tema da interface.</p>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+              <div className={styles.themeGrid}>
                 {(['dark', 'light', 'system'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setThemeChoice(t)}
-                    style={{
-                      padding: '16px', borderRadius: 12, cursor: 'pointer',
-                      backgroundColor: themeChoice === t ? 'var(--accent-glow)' : 'rgba(255,255,255,0.03)',
-                      border: themeChoice === t ? '2px solid var(--accent-light)' : '1px solid rgba(255,255,255,0.08)',
-                      color: 'var(--text-primary)', fontSize: '0.86rem', fontWeight: 600,
-                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
-                    }}
+                    className={styles.themeCard}
+                    data-active={themeChoice === t}
                   >
                     <Palette size={24} color="var(--accent-light)" />
                     {t === 'dark' ? 'Escuro' : t === 'light' ? 'Claro' : 'Sistema'}
@@ -610,43 +590,43 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
           )}
 
           {step === 6 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div className={styles.stepColumn}>
               <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>Passo 6: Segurança e conclusão</h3>
-                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0 }}>Configure a segurança local (opcional).</p>
+                <h3 className={styles.stepTitle}>Passo 6: Segurança e conclusão</h3>
+                <p className={styles.stepDesc}>Configure a segurança local (opcional).</p>
               </div>
 
-              <div style={{ backgroundColor: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)', borderRadius: 12, padding: 16, display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                <ShieldCheck size={22} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} />
+              <div className={styles.securityBanner}>
+                <ShieldCheck size={22} color="var(--success-color)" className={styles.securityIcon} />
                 <div>
-                  <h4 style={{ fontSize: '0.9rem', fontWeight: 700, color: '#34d399', margin: '0 0 4px' }}>Políticas de segurança</h4>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+                  <h4 className={styles.securityTitle}>Políticas de segurança</h4>
+                  <p className={styles.securityDesc}>
                     As políticas de autenticação, permissões e auditoria podem ser consultadas no Security Center.
                   </p>
                 </div>
               </div>
 
-              <div style={{ backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)', padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+              <div className={styles.summaryBox}>
                 <div>
-                  <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block' }}>Modo configurado</span>
-                  <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  <span className={styles.summaryLabel}>Modo configurado</span>
+                  <span className={styles.summaryValue}>
                     {mode === 'cloud' ? `Nuvem (${cloudProvider})` : '100% Offline (Ollama)'}
                   </span>
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block' }}>Perfil</span>
-                  <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--accent-light)' }}>
+                  <span className={styles.summaryLabel}>Perfil</span>
+                  <span className={styles.summaryValueAccent}>
                     {profile.displayName || 'Usuário'}
                   </span>
                 </div>
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 6 }}>Segurança local (opcional)</label>
+                <label className={styles.fieldLabel}>Segurança local (opcional)</label>
                 <select
                   value={securityMethod}
                   onChange={(e) => setSecurityMethod(e.target.value as any)}
-                  style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                  className={styles.selectInput}
                 >
                   <option value="none">Nenhuma (padrão)</option>
                   <option value="password">Senha / PIN</option>
@@ -659,7 +639,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                     value={securityPassword}
                     onChange={(e) => setSecurityPassword(e.target.value)}
                     placeholder="Senha ou PIN (mín. 4 caracteres)"
-                    style={{ width: '100%', marginTop: 8, padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                    className={styles.spacedInput}
                   />
                 )}
                 {(securityMethod === 'biometric' || securityMethod === 'face') && (
@@ -668,7 +648,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                     value={securityFallbackPassword}
                     onChange={(e) => setSecurityFallbackPassword(e.target.value)}
                     placeholder="Senha de fallback (opcional)"
-                    style={{ width: '100%', marginTop: 8, padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-input)', color: 'var(--text-primary)' }}
+                    className={styles.spacedInput}
                   />
                 )}
               </div>
@@ -676,7 +656,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
           )}
 
           {finishError && (
-            <div className="calmon-callout calmon-callout--danger" role="alert" style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className={`calmon-callout calmon-callout--danger ${styles.finishError}`} role="alert">
               <AlertCircle size={15} />
               <span>{finishError}</span>
             </div>
@@ -685,7 +665,7 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
       </div>
 
       {/* Footer */}
-      <div style={{ padding: '16px 32px 24px', borderTop: '1px solid var(--border-subtle)' }}>
+      <div className={styles.footer}>
         {wizardFooter}
       </div>
     </div>

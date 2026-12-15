@@ -1,0 +1,339 @@
+/* AssistantHudView — apenas blocos com estilos inline simples do HUD. */
+
+.focusHide[data-hidden='true'] {
+  display: none;
+}
+
+.approvalButton {
+  width: 100%;
+  margin-top: var(--space-2);
+  white-space: normal;
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.avatarButton {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: var(--space-1);
+}
+
+.coreCaptionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.coreCaptionText {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+}
+
+.cardHeaderMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cardDelta {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.cardDelta[data-tone='negative'] {
+  color: var(--danger-text);
+}
+
+.cardDelta[data-tone='positive'] {
+  color: var(--success-text);
+}
+
+.cardImage {
+  width: 100%;
+  max-height: 140px;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-2);
+}
+
+.cardVideo {
+  width: 100%;
+  max-height: 150px;
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-2);
+}
+
+.pomodoroRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.pomodoroClock {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--info-color);
+}
+
+.pomodoroControls {
+  display: flex;
+  gap: 6px;
+}
+
+.healthGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: var(--space-2);
+}
+
+.healthCell {
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+}
+
+.healthLabel {
+  font-size: var(--font-size-2xs);
+  color: var(--text-muted);
+}
+
+.healthValue {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.sourceLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--info-color);
+  margin-bottom: 6px;
+}
+
+.cardFooterRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cardSpacing {
+  margin-bottom: 10px;
+}
+
+.questionText {
+  margin: 0 0 var(--space-2) 0;
+  font-weight: var(--font-weight-semibold);
+}
+
+.chipWrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.approvalCard {
+  margin-bottom: 10px;
+  border-color: var(--warning-color);
+}
+
+.badgeInline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.approvalActions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.undoRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.lessonCard {
+  margin-bottom: 10px;
+  width: 100%;
+  max-width: 540px;
+}
+
+.lessonLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--info-color);
+}
+
+.lessonFrame {
+  width: 100%;
+  height: 180px;
+  border: 0;
+  border-radius: var(--radius-md);
+  margin-bottom: 10px;
+}
+
+.lessonSteps {
+  font-size: var(--font-size-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: 10px;
+}
+
+.lessonDiagram {
+  margin-bottom: 10px;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.lessonChart {
+  width: 100%;
+  height: 130px;
+  margin-bottom: 10px;
+}
+
+.chartFallback {
+  width: 100%;
+  height: 100%;
+}
+
+.quizSection {
+  border-top: 1px solid var(--border-color);
+  padding-top: var(--space-2);
+}
+
+.quizQuestion {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  margin-bottom: 6px;
+}
+
+.quizOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.quizOption {
+  text-align: left;
+}
+
+.quizOption[data-state='correct'] {
+  border-color: var(--success-color);
+}
+
+.quizOption[data-state='wrong'] {
+  border-color: var(--danger-color);
+}
+
+.quizResult {
+  font-size: var(--font-size-xs);
+  margin-top: 6px;
+}
+
+.quizResult[data-correct='true'] {
+  color: var(--success-color);
+}
+
+.quizResult[data-correct='false'] {
+  color: var(--warning-color);
+}
+
+.folderChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.folderChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.folderDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.pairingBox {
+  margin-top: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--info-color);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pairingQr {
+  border-radius: var(--radius-sm);
+  align-self: center;
+}
+
+.pairingUrl {
+  word-break: break-all;
+  color: var(--text-muted);
+}
+
+.pinActions {
+  display: flex;
+  gap: 6px;
+}
+
+.flexButton {
+  flex: 1;
+}
+
+.pinDesc {
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+  margin-top: 0;
+}
+
+.pinError {
+  font-size: var(--font-size-sm);
+  color: var(--danger-text);
+  margin: 0 0 var(--space-2);
+}
+
+.pinHint {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  margin: 0 0 var(--space-2);
+}
+
+.pinFooter {
+  margin-top: 10px;
+}
+
+.clickableCard {
+  cursor: pointer;
+}
+
+.voiceTransport {
+  font-size: var(--font-size-2xs);
+  color: var(--text-muted);
+  align-self: center;
+}
+
+.hiddenInput {
+  display: none;
+}

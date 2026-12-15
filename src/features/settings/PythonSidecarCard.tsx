@@ -9,6 +9,7 @@ import {
 import { notify } from '../../shared/common/Toast';
 import { Button } from '../../components/ui';
 import { usePollingWhileVisible } from '../../hooks/usePollingWhileVisible';
+import styles from './PythonSidecarCard.module.css';
 
 const STATE_LABELS: Record<PythonSidecarStatus['state'], string> = {
   disabled: 'Desativado',
@@ -17,15 +18,6 @@ const STATE_LABELS: Record<PythonSidecarStatus['state'], string> = {
   running: 'Rodando',
   unavailable: 'Indisponível',
   stopped: 'Parado',
-};
-
-const STATE_COLORS: Record<PythonSidecarStatus['state'], string> = {
-  disabled: 'var(--text-muted)',
-  external: '#3b82f6',
-  starting: '#f59e0b',
-  running: '#22c55e',
-  unavailable: '#ef4444',
-  stopped: 'var(--text-muted)',
 };
 
 function describeStatus(status: PythonSidecarStatus | null): string {
@@ -95,18 +87,12 @@ export const PythonSidecarCard: React.FC = () => {
     <div className="calmon-settings-card">
       <div className="calmon-setting-row">
         <div className="calmon-setting-row__info">
-          <div className="calmon-setting-row__title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className={`calmon-setting-row__title ${styles.titleRow}`}>
             <Terminal size={14} />
             Servidor Python (sidecar)
             <span
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                padding: '2px 8px',
-                borderRadius: 999,
-                color: STATE_COLORS[state],
-                border: `1px solid ${STATE_COLORS[state]}`,
-              }}
+              className={styles.statePill}
+              data-state={state}
             >
               {STATE_LABELS[state]}
             </span>
@@ -116,12 +102,12 @@ export const PythonSidecarCard: React.FC = () => {
             {status?.restarts ? ` · reinícios: ${status.restarts}` : ''}
           </div>
           {error && (
-            <div className="calmon-setting-row__desc" style={{ color: 'var(--danger, #ef4444)' }}>
+            <div className={`calmon-setting-row__desc ${styles.errorText}`}>
               {error}
             </div>
           )}
         </div>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <div className={styles.actionsRow}>
           <Button
             type="button"
             onClick={() => void run('start')}

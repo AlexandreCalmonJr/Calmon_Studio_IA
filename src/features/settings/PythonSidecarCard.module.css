@@ -1,0 +1,42 @@
+/* PythonSidecarCard — status e controles do sidecar Python. */
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.statePill {
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  border: 1px solid currentColor;
+}
+
+.statePill[data-state='external'] {
+  color: var(--info-color);
+}
+
+.statePill[data-state='starting'] {
+  color: var(--warning-color);
+}
+
+.statePill[data-state='running'] {
+  color: var(--success-color);
+}
+
+.statePill[data-state='unavailable'] {
+  color: var(--danger-color);
+}
+
+.errorText {
+  color: var(--danger-color);
+}
+
+.actionsRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

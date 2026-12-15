@@ -7,6 +7,7 @@ import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/voice
 import { LIVE_VOICE_FLAG_KEY } from '../../services/assistant/voice/liveCapability';
 import { notify } from '../../shared/common/Toast';
 import { Button } from '../../components/ui';
+import styles from './UnifiedVoiceCatalogPanel.module.css';
 
 interface VoiceOptionItem {
   id: string;
@@ -161,11 +162,11 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
   };
 
   return (
-    <section className="calmon-settings-card" style={{ gap: '14px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+    <section className={`calmon-settings-card ${styles.card}`}>
+      <div className={styles.headerRow}>
         <div>
-          <h3 style={{ margin: 0, fontSize: '0.96rem' }}>Voz Natural Unificada (Assistente + Studio)</h3>
-          <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          <h3 className={styles.title}>Voz Natural Unificada (Assistente + Studio)</h3>
+          <p className={styles.subtitle}>
             A mesma voz configurada aqui é usada no Modo Assistente Pessoal e no Modo Studio.
           </p>
         </div>
@@ -181,7 +182,7 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
         </Button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+      <div className={styles.grid}>
         <div>
           <label className="user-profile-field-label" htmlFor="unified-tts-engine">
             Motor de Voz (TTS)
@@ -229,8 +230,8 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '0.82rem' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+      <div className={styles.optionsRow}>
+        <label className={styles.checkboxLabel}>
           <input
             type="checkbox"
             checked={audioDucking}
@@ -244,7 +245,7 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
           <span>Abaixar música automaticamente ao ouvir comando (Audio Ducking)</span>
         </label>
 
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+        <label className={styles.checkboxLabel}>
           <input
             type="checkbox"
             checked={bargeIn}
@@ -259,14 +260,13 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
         </label>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.82rem', flexWrap: 'wrap' }}>
-        <label htmlFor="unified-live-voice" style={{ minWidth: '150px' }}>
+      <div className={styles.inlineRowWrap}>
+        <label htmlFor="unified-live-voice" className={styles.labelFixed}>
           Voz do Assistente (WebSocket):
         </label>
         <select
           id="unified-live-voice"
-          className="calmon-select"
-          style={{ maxWidth: '260px' }}
+          className={`calmon-select ${styles.selectNarrow}`}
           value={liveVoice}
           onChange={(e) => handleLiveVoiceChange(e.target.value as 'auto' | 'on' | 'off')}
         >
@@ -276,8 +276,8 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
         </select>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.82rem' }}>
-        <label htmlFor="unified-tts-speed" style={{ minWidth: '150px' }}>
+      <div className={styles.inlineRow}>
+        <label htmlFor="unified-tts-speed" className={styles.labelFixed}>
           Velocidade da fala: <strong className="tabular-nums">{speechSpeed.toFixed(2)}x</strong>
         </label>
         <input
@@ -298,19 +298,19 @@ export const UnifiedVoiceCatalogPanel: React.FC = () => {
       </div>
 
       {catalog && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+        <div className={styles.catalogMeta}>
+          <div className={styles.catalogStatusRow}>
+            <span className={styles.catalogStatusItem}>
               {catalog.localStatus.kokoro_local === 'online' ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
               Kokoro-82M local: {catalog.localStatus.kokoro_local === 'online' ? 'Ativo' : 'Não iniciado'}
             </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span className={styles.catalogStatusItem}>
               {catalog.localStatus.piper_local === 'configurado' ? <CheckCircle2 size={13} /> : <AlertCircle size={13} />}
               Piper local: {catalog.localStatus.piper_local === 'configurado' ? 'Configurado' : 'Não configurado'}
             </span>
           </div>
           {catalog.manifest && catalog.manifest.length > 0 && (
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+            <div className={styles.manifestRow}>
               {catalog.manifest.map((m) => (
                 <span key={m.id}>
                   {m.labelPt} ({m.sizeHintMb} MB · SHA-256: {m.expectedSha256.slice(0, 12)}…)

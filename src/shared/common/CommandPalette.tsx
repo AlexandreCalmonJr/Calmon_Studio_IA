@@ -31,6 +31,7 @@ import {
 import { openWorkspaceRoot, savePonytailLevel } from '../../api';
 import { notify } from './Toast';
 import { useFocusTrap } from './useFocusTrap';
+import styles from './CommandPalette.module.css';
 
 export interface CommandPaletteProps {
   isOpen: boolean;
@@ -185,7 +186,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Central de Aprovações',
       subtitle: 'Revise operações que aguardam autorização',
       icon: CheckSquare,
-      iconColor: '#fbbf24',
+      iconColor: 'var(--warning-color)',
       action: () => { onNavigate('approvals'); onClose(); },
     },
     {
@@ -203,7 +204,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Escritório Virtual',
       subtitle: 'Visão 2.5D dos agentes e departamentos registados',
       icon: Building2,
-      iconColor: '#eab308',
+      iconColor: 'var(--warning-color)',
       action: () => {
         onNavigate('office');
         onClose();
@@ -215,7 +216,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Projetos (Workspace Físico)',
       subtitle: 'Gerencie pastas e códigos criados fisicamente no disco do seu PC',
       icon: FolderOpen,
-      iconColor: '#34d399',
+      iconColor: 'var(--success-color)',
       action: () => {
         onNavigate('workspace');
         onClose();
@@ -240,7 +241,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Coding Agent (Terminal & Código)',
       subtitle: 'Agente autônomo com ferramentas de arquivo, busca e execução no terminal',
       icon: Code2,
-      iconColor: '#22d3ee',
+      iconColor: 'var(--info-color)',
       badge: 'Terminal',
       action: () => {
         onNavigate('coding');
@@ -253,7 +254,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Centro de Agentes Especialistas',
       subtitle: 'Gerencie seus agentes instalados, habilidades vinculadas e permissões',
       icon: Bot,
-      iconColor: '#f472b6',
+      iconColor: 'var(--purple-text)',
       badge: 'Agentes',
       action: () => {
         onNavigate('agents');
@@ -304,7 +305,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Qualidade & QA (Testes)',
       subtitle: 'Execução de testes em sandbox, asserções e prevenção de regressões',
       icon: CheckSquare,
-      iconColor: '#34d399',
+      iconColor: 'var(--success-color)',
       badge: 'QA',
       action: () => {
         onNavigate('quality');
@@ -317,7 +318,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Habilidades (Skills ECC)',
       subtitle: 'Gerenciador de capacidades e extensões para os agentes',
       icon: Zap,
-      iconColor: '#fbbf24',
+      iconColor: 'var(--warning-color)',
       badge: 'Skills',
       action: () => {
         onNavigate('skills');
@@ -330,7 +331,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Loja de Integrações',
       subtitle: 'Aplicativos, agentes e habilidades conectados ao hub',
       icon: Store,
-      iconColor: '#38bdf8',
+      iconColor: 'var(--info-color)',
       badge: 'Loja',
       action: () => {
         onNavigate('store');
@@ -343,7 +344,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Fluxos de Trabalho',
       subtitle: 'Canvas visual de orquestração de etapas e agentes',
       icon: Workflow,
-      iconColor: '#c084fc',
+      iconColor: 'var(--purple-accent)',
       action: () => {
         onNavigate('workflows');
         onClose();
@@ -355,7 +356,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Uso & Consumo',
       subtitle: 'Tokens, custo acumulado e telemetria de hardware',
       icon: BarChart3,
-      iconColor: '#f472b6',
+      iconColor: 'var(--purple-text)',
       action: () => {
         onNavigate('usage');
         onClose();
@@ -367,7 +368,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Segurança & Kill Switch',
       subtitle: 'Isolamento local 127.0.0.1, políticas de acesso e auditoria OWASP',
       icon: Shield,
-      iconColor: '#10b981',
+      iconColor: 'var(--success-color)',
       action: () => {
         onNavigate('security');
         onClose();
@@ -379,7 +380,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Hardware Advisor & Telemetria',
       subtitle: 'Monitoramento de recursos locais e diagnóstico de hardware',
       icon: Activity,
-      iconColor: '#34d399',
+      iconColor: 'var(--success-color)',
       action: () => {
         onNavigate('advisor');
         onClose();
@@ -391,7 +392,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Logs do Servidor',
       subtitle: 'Terminal de eventos do backend FastAPI em tempo real',
       icon: Terminal,
-      iconColor: '#94a3b8',
+      iconColor: 'var(--text-secondary)',
       action: () => {
         onNavigate('server_logs');
         onClose();
@@ -403,7 +404,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Relatório Executivo',
       subtitle: 'Relatório e análise do projeto selecionado; ROI global para administradores',
       icon: BarChart3,
-      iconColor: '#fbbf24',
+      iconColor: 'var(--warning-color)',
       badge: 'Métricas',
       action: () => {
         onNavigate('executive_report');
@@ -416,7 +417,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Novidades & Ajuda',
       subtitle: 'Changelog da v3.0.1, guias dos 26 especialistas, FAQs e tutoriais',
       icon: Sparkles,
-      iconColor: '#f97316',
+      iconColor: 'var(--accent-color)',
       badge: 'Ajuda',
       action: () => {
         onNavigate('learning');
@@ -429,7 +430,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Configurações do Sistema',
       subtitle: 'Aparência, servidor FastAPI, SQLite WAL, atalhos e pareamento mobile',
       icon: Settings,
-      iconColor: '#9ca3af',
+      iconColor: 'var(--text-muted)',
       badge: 'Ajustes',
       action: () => {
         onNavigate('settings');
@@ -444,7 +445,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Abrir Pasta Geral do Workspace',
       subtitle: 'Abre a pasta no computador que executa o servidor calmon',
       icon: FolderOpen,
-      iconColor: '#34d399',
+      iconColor: 'var(--success-color)',
       action: handleOpenExplorer,
     },
     {
@@ -453,7 +454,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Iniciar Mesa Redonda de Consenso',
       subtitle: 'Convoque os especialistas técnicos para deliberar uma arquitetura no chat',
       icon: Bot,
-      iconColor: '#eab308',
+      iconColor: 'var(--warning-color)',
       badge: 'Consenso',
       action: () => {
         onNavigate('chat');
@@ -507,7 +508,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Ativar Modo Ponytail Sênior (Padrão Recomendado)',
       subtitle: 'Aplica a Escada da Preguiça Técnica: YAGNI, DRY e bibliotecas nativas',
       icon: Sparkles,
-      iconColor: '#34d399',
+      iconColor: 'var(--success-color)',
       badge: 'Sênior',
       action: () => handleSetPonytail('senior'),
     },
@@ -517,7 +518,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Ativar Modo Ponytail Ultra (Minimalista Radical)',
       subtitle: 'Zero dependências externas, menor boilerplate possível',
       icon: Code2,
-      iconColor: '#10b981',
+      iconColor: 'var(--success-color)',
       badge: 'Ultra',
       action: () => handleSetPonytail('ultra'),
     },
@@ -527,7 +528,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       title: 'Desativar Modo Ponytail (Criação Livre)',
       subtitle: 'Retorna ao comportamento padrão de código sem restrições estritas',
       icon: X,
-      iconColor: '#f87171',
+      iconColor: 'var(--danger-color)',
       badge: 'Off',
       action: () => handleSetPonytail('off'),
     },
@@ -587,18 +588,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   return (
     <div
       role="presentation"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.7)',
-        backdropFilter: 'blur(12px)',
-        zIndex: 99990,
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        paddingTop: '12vh',
-        animation: 'fadeIn 0.15s ease-out',
-      }}
+      className={styles.overlay}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -609,31 +599,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         aria-modal="true"
         aria-label="Paleta de comandos"
         tabIndex={-1}
-        style={{
-          width: '100%',
-          maxWidth: '620px',
-          backgroundColor: 'var(--bg-secondary)',
-          border: '1px solid var(--border-color)',
-          borderRadius: '16px',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.05)',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-          maxHeight: '75vh',
-        }}
+        className={styles.panel}
       >
         {/* Barra de Busca Superior Clean One */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            padding: '14px 18px',
-            borderBottom: '1px solid var(--border-color)',
-            gap: '12px',
-            backgroundColor: 'rgba(255, 255, 255, 0.02)',
-          }}
-        >
-          <Search size={18} color="var(--accent-color)" style={{ flexShrink: 0 }} />
+        <div className={styles.searchBar}>
+          <Search size={18} color="var(--accent-color)" className={styles.searchIcon} />
           <input
             ref={inputRef}
             type="text"
@@ -644,46 +614,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               setSelectedIndex(0);
             }}
             placeholder="Digite um comando, especialista ou tela (ex: escritório, chat, projetos, chaves)..."
-            style={{
-              flex: 1,
-              backgroundColor: 'transparent',
-              border: 'none',
-              outline: 'none',
-              fontSize: '0.94rem',
-              color: 'var(--text-primary)',
-              fontFamily: 'inherit',
-            }}
+            className={styles.searchInput}
           />
-          <kbd
-            style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.06)',
-              padding: '2px 7px',
-              borderRadius: '5px',
-              fontSize: '0.70rem',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-muted)',
-              fontFamily: 'monospace',
-            }}
-          >
+          <kbd className={styles.escKey}>
             ESC
           </kbd>
         </div>
 
         {/* Lista de Resultados */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '8px 10px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '2px',
-          }}
-        >
+        <div className={styles.list}>
           {filtered.length === 0 ? (
-            <div style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <p style={{ fontSize: '0.88rem', margin: 0 }}>Nenhum comando encontrado para &quot;{search}&quot;</p>
-              <p style={{ fontSize: '0.76rem', marginTop: '6px' }}>Tente termos como &quot;escritório&quot;, &quot;projetos&quot;, &quot;chat&quot; ou &quot;chaves&quot;.</p>
+            <div className={styles.empty}>
+              <p className={styles.emptyTitle}>Nenhum comando encontrado para &quot;{search}&quot;</p>
+              <p className={styles.emptyHint}>Tente termos como &quot;escritório&quot;, &quot;projetos&quot;, &quot;chat&quot; ou &quot;chaves&quot;.</p>
             </div>
           ) : (
             filtered.map((cmd, idx) => {
@@ -695,6 +638,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   key={cmd.id}
                   role="button"
                   tabIndex={0}
+                  data-selected={isSelected}
                   onClick={() => cmd.action()}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -703,76 +647,36 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     }
                   }}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  style={{
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    backgroundColor: isSelected ? 'rgba(255, 255, 255, 0.07)' : 'transparent',
-                    border: isSelected ? '1px solid rgba(255, 255, 255, 0.12)' : '1px solid transparent',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    transition: 'all 0.1s ease',
-                  }}
+                  className={styles.item}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                  <div className={styles.itemMain}>
                     <div
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '8px',
-                        backgroundColor: isSelected ? 'rgba(234, 179, 8, 0.12)' : 'rgba(255, 255, 255, 0.04)',
-                        border: isSelected ? '1px solid rgba(234, 179, 8, 0.3)' : '1px solid var(--border-color)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: isSelected ? '#eab308' : cmd.iconColor,
-                        flexShrink: 0,
-                      }}
+                      className={styles.itemIcon}
+                      style={{ color: isSelected ? undefined : cmd.iconColor }}
                     >
                       <Icon size={15} />
                     </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                    <div className={styles.itemText}>
+                      <div className={styles.itemTitleRow}>
+                        <span className={styles.itemTitle}>
                           {cmd.title}
                         </span>
                         {cmd.badge && (
-                          <span
-                            style={{
-                              fontSize: '0.62rem',
-                              padding: '1px 6px',
-                              borderRadius: '8px',
-                              backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                              color: 'var(--text-secondary)',
-                              border: '1px solid var(--border-color)',
-                              fontWeight: 500,
-                            }}
-                          >
+                          <span className={styles.itemBadge}>
                             {cmd.badge}
                           </span>
                         )}
                       </div>
                       {cmd.subtitle && (
-                        <p
-                          style={{
-                            fontSize: '0.72rem',
-                            color: 'var(--text-muted)',
-                            margin: '2px 0 0',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
+                        <p className={styles.itemSubtitle}>
                           {cmd.subtitle}
                         </p>
                       )}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                  <div className={styles.itemMeta}>
+                    <span className={styles.itemCategory}>
                       {cmd.category}
                     </span>
                     {isSelected && <ArrowRight size={13} color="var(--accent-color)" />}
@@ -784,24 +688,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Rodapé Clean One com Dicas de Atalhos */}
-        <div
-          style={{
-            padding: '8px 16px',
-            backgroundColor: 'rgba(0, 0, 0, 0.25)',
-            borderTop: '1px solid var(--border-color)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: '0.70rem',
-            color: 'var(--text-muted)',
-          }}
-        >
-          <div style={{ display: 'flex', gap: '12px' }}>
+        <div className={styles.footer}>
+          <div className={styles.footerHints}>
             <span>↑↓ Navegar</span>
             <span>↵ Abrir</span>
             <span>ESC Fechar</span>
           </div>
-          <span style={{ color: 'var(--text-muted)' }}>Calmon Studio Spotlight</span>
+          <span className={styles.footerBrand}>Calmon Studio Spotlight</span>
         </div>
       </div>
     </div>

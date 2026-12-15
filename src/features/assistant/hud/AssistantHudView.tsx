@@ -33,6 +33,7 @@ import { detectWakeWord } from '../../../services/voice/voiceCompanion';
 import { useFocusTrap } from '../../../shared/common/useFocusTrap';
 import { usePollingWhileVisible } from '../../../hooks/usePollingWhileVisible';
 import { HolographicOrb } from '../mascot/HolographicOrb';
+import styles from './AssistantHudView.module.css';
 import type { CalmonCoreVisualState } from '../../../services/assistant/core/calmonStateMachine';
 import {
   extractWeatherCityFromPrompt,
@@ -2128,7 +2129,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           </span>
         </div>
 
-        <div className="calmon-hud-health-strip" style={{ display: isFocusMode ? 'none' : undefined }}>
+        <div className={`calmon-hud-health-strip ${styles.focusHide}`} data-hidden={isFocusMode}>
           <span className="calmon-hud-health-item">
             {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
             <span>Internet: {isOnline ? 'Conectada' : 'Offline'}</span>
@@ -2227,7 +2228,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             type="button"
             variant="ghost"
             size="sm"
-            style={{ display: isFocusMode ? 'none' : undefined }}
+            className={styles.focusHide}
+            data-hidden={isFocusMode}
             onClick={() =>
               void speakHudText(
                 `Olá! Sou o ${assistantName}. Esta é uma amostra da minha voz unificada no modo Assistente.`
@@ -2243,7 +2245,8 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             type="button"
             variant="ghost"
             size="sm"
-            style={{ display: isFocusMode ? 'none' : undefined }}
+            className={styles.focusHide}
+            data-hidden={isFocusMode}
             onClick={() => {
               primeAudioPlayback();
               readAllCards();
@@ -2310,16 +2313,9 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="badge-warning"
                 onClick={() => onSwitchToStudio('approvals')}
                 title={`${pendingApprovalsCount} autorização(ões) pendente(s)`}
-                style={{
-                  width: '100%',
-                  marginTop: '8px',
-                  whiteSpace: 'normal',
-                  lineHeight: 1.25,
-                  overflowWrap: 'anywhere',
-                }}
+                className={`badge-warning ${styles.approvalButton}`}
               >
                 {pendingApprovalsCount} pendente{pendingApprovalsCount === 1 ? '' : 's'}
               </Button>
@@ -2459,12 +2455,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               type="button"
               onClick={() => void toggleMic()}
               aria-label={`Interagir por voz com ${assistantName} (${getAssistantStateLabelPt(coreState)})`}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                cursor: 'pointer',
-                padding: 4,
-              }}
+              className={styles.avatarButton}
             >
               <HolographicOrb
                 state={
@@ -2478,9 +2469,9 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               />
             </button>
             {!isFocusMode && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div className={styles.coreCaptionRow}>
                 <span className="ds-badge ds-badge--accent">CALMON CORE</span>
-                <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                <span className={styles.coreCaptionText}>
                   {assistantName} · {getAssistantStateLabelPt(coreState)}
                 </span>
               </div>
@@ -2560,17 +2551,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 <span className="calmon-hud-card-badge">
                   {cardStage.spotlightCard.badge || 'Destaque'}
                 </span>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                <div className={styles.cardHeaderMeta}>
                   {cardStage.spotlightCard.deltaText && (
                     <span
-                      className="tabular-nums"
-                      style={{
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        color: cardStage.spotlightCard.deltaText.startsWith('-')
-                          ? 'var(--danger-text)'
-                          : 'var(--success-text)',
-                      }}
+                      className={`tabular-nums ${styles.cardDelta}`}
+                      data-tone={cardStage.spotlightCard.deltaText.startsWith('-') ? 'negative' : 'positive'}
                     >
                       {cardStage.spotlightCard.deltaText}
                     </span>
@@ -2587,25 +2572,25 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 <img
                   src={cardStage.spotlightCard.imageUrl}
                   alt={cardStage.spotlightCard.title}
-                  style={{ width: '100%', maxHeight: 140, objectFit: 'cover', borderRadius: '8px', marginBottom: '8px' }}
+                  className={styles.cardImage}
                 />
               )}
               {cardStage.spotlightCard.videoUrl && (
                 <video
                   src={cardStage.spotlightCard.videoUrl}
                   controls
-                  style={{ width: '100%', maxHeight: 150, borderRadius: '8px', marginBottom: '8px' }}
+                  className={styles.cardVideo}
                 >
                   <track kind="captions" />
                 </video>
               )}
               <p>{cardStage.spotlightCard.summary}</p>
               {cardStage.spotlightCard.kind === 'pomodoro' && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
-                  <strong style={{ fontSize: '1.4rem', fontVariantNumeric: 'tabular-nums', color: 'var(--info-color)' }}>
+                <div className={styles.pomodoroRow}>
+                  <strong className={styles.pomodoroClock}>
                     {formatPomodoroClock(pomodoroSeconds)}
                   </strong>
-                  <div style={{ display: 'flex', gap: '6px' }}>
+                  <div className={styles.pomodoroControls}>
                     <button
                       type="button"
                       className="calmon-hud-chip"
@@ -2627,11 +2612,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 </div>
               )}
               {cardStage.spotlightCard.healthMetrics && cardStage.spotlightCard.healthMetrics.length > 0 && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px', marginBottom: '8px' }}>
+                <div className={styles.healthGrid}>
                   {cardStage.spotlightCard.healthMetrics.map((m) => (
-                    <div key={m.label} style={{ padding: '6px', borderRadius: 'var(--radius-md)', background: 'var(--bg-tertiary)' }}>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{m.label}</div>
-                      <div style={{ fontSize: '0.88rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{m.value}</div>
+                    <div key={m.label} className={styles.healthCell}>
+                      <div className={styles.healthLabel}>{m.label}</div>
+                      <div className={styles.healthValue}>{m.value}</div>
                     </div>
                   ))}
                 </div>
@@ -2641,13 +2626,13 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   href={cardStage.spotlightCard.linkUrl}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.78rem', color: 'var(--info-color)', marginBottom: '6px' }}
+                  className={styles.sourceLink}
                 >
                   <span>Abrir fonte completa</span>
                   <ExternalLink size={12} />
                 </a>
               )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <div className={styles.cardFooterRow}>
                 {cardStage.spotlightCard.sourceLabel && (
                   <span className="calmon-hud-card-source">
                     Fonte: {cardStage.spotlightCard.sourceLabel}
@@ -2698,9 +2683,9 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           )}
 
           {disambiguation && (
-            <div className="calmon-hud-spotlight-card" style={{ marginBottom: '10px' }}>
-              <p style={{ margin: '0 0 8px 0', fontWeight: 600 }}>{disambiguation.questionPt}</p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <div className={`calmon-hud-spotlight-card ${styles.cardSpacing}`}>
+              <p className={styles.questionText}>{disambiguation.questionPt}</p>
+              <div className={styles.chipWrap}>
                 {disambiguation.options.map((opt) => (
                   <button
                     key={opt}
@@ -2716,9 +2701,9 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           )}
 
           {pendingApproval && (
-            <article className="calmon-hud-spotlight-card" style={{ marginBottom: '10px', borderColor: 'var(--warning-color)' }}>
+            <article className={`calmon-hud-spotlight-card ${styles.approvalCard}`}>
               <div className="calmon-hud-card-header">
-                <span className="calmon-hud-card-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <span className={`calmon-hud-card-badge ${styles.badgeInline}`}>
                   <ShieldAlert size={13} />
                   <span>{pendingApproval.titlePt}</span>
                 </span>
@@ -2732,7 +2717,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               </div>
               <p>{pendingApproval.dryRunPreviewPt}</p>
               {pendingApproval.status === 'pending' && (
-                <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                <div className={styles.approvalActions}>
                   <Button
                     type="button"
                     variant="primary"
@@ -2828,15 +2813,15 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           )}
 
           {controlAction?.undoId && (
-            <article className="calmon-hud-spotlight-card" style={{ marginBottom: '10px' }}>
+            <article className={`calmon-hud-spotlight-card ${styles.cardSpacing}`}>
               <div className="calmon-hud-card-header">
-                <span className="calmon-hud-card-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <span className={`calmon-hud-card-badge ${styles.badgeInline}`}>
                   <Undo2 size={13} />
                   <span>{controlAction.capabilityId || 'Ação do Studio'}</span>
                 </span>
                 <span className="calmon-hud-card-meta">Executado · reversível</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
+              <div className={styles.undoRow}>
                 <Button
                   type="button"
                   variant="ghost"
@@ -2873,9 +2858,9 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           )}
 
           {professorLesson && (
-            <article className="calmon-hud-spotlight-card" style={{ marginBottom: '10px', width: '100%', maxWidth: '540px' }}>
+            <article className={`calmon-hud-spotlight-card ${styles.lessonCard}`}>
               <div className="calmon-hud-card-header">
-                <span className="calmon-hud-card-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <span className={`calmon-hud-card-badge ${styles.badgeInline}`}>
                   <GraduationCap size={13} />
                   <span>Modo Professor · {professorLesson.subjectPt}</span>
                 </span>
@@ -2883,7 +2868,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   href={professorLesson.youtubeSearchUrl}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem', color: 'var(--info-color)' }}
+                  className={styles.lessonLink}
                 >
                   <span>{professorLesson.youtubeTitle}</span>
                   <ExternalLink size={12} />
@@ -2893,47 +2878,45 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 <iframe
                   src={professorLesson.youtubeEmbedUrl}
                   title={professorLesson.youtubeTitle}
-                  style={{ width: '100%', height: 180, border: 0, borderRadius: '8px', marginBottom: '10px' }}
+                  className={styles.lessonFrame}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
                 />
               )}
-              <div style={{ fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '10px' }}>
+              <div className={styles.lessonSteps}>
                 {professorLesson.scaffoldingSteps.map((step) => (
                   <div key={step}>{step}</div>
                 ))}
               </div>
               {professorLesson.diagramSvg && (
                 <div
-                  style={{ marginBottom: '10px', borderRadius: '8px', overflow: 'hidden' }}
+                  className={styles.lessonDiagram}
                   aria-label="Diagrama explicativo da aula"
                   dangerouslySetInnerHTML={{ __html: professorLesson.diagramSvg }}
                 />
               )}
-              <div style={{ width: '100%', height: 130, marginBottom: '10px' }}>
-                <Suspense fallback={<div style={{ width: '100%', height: '100%' }} aria-hidden="true" />}>
+              <div className={styles.lessonChart}>
+                <Suspense fallback={<div className={styles.chartFallback} aria-hidden="true" />}>
                   <ProfessorLessonChart series={professorLesson.chartSeries} />
                 </Suspense>
               </div>
-              <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '8px' }}>
-                <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '6px' }}>
+              <div className={styles.quizSection}>
+                <div className={styles.quizQuestion}>
                   {professorLesson.quiz.questionPt}
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                <div className={styles.quizOptions}>
                   {professorLesson.quiz.options.map((opt, idx) => (
                     <button
                       key={opt}
                       type="button"
-                      className="calmon-hud-chip"
-                      style={{
-                        textAlign: 'left',
-                        borderColor:
-                          quizSelectedIdx === idx
-                            ? idx === professorLesson.quiz.correctIndex
-                              ? 'var(--success-color)'
-                              : 'var(--danger-color)'
-                            : undefined,
-                      }}
+                      className={`calmon-hud-chip ${styles.quizOption}`}
+                      data-state={
+                        quizSelectedIdx === idx
+                          ? idx === professorLesson.quiz.correctIndex
+                            ? 'correct'
+                            : 'wrong'
+                          : 'idle'
+                      }
                       onClick={() => setQuizSelectedIdx(idx)}
                     >
                       {opt}
@@ -2941,7 +2924,10 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   ))}
                 </div>
                 {quizSelectedIdx !== null && (
-                  <p style={{ fontSize: '0.78rem', marginTop: '6px', color: quizSelectedIdx === professorLesson.quiz.correctIndex ? 'var(--success-color)' : 'var(--warning-color)' }}>
+                  <p
+                    className={styles.quizResult}
+                    data-correct={quizSelectedIdx === professorLesson.quiz.correctIndex}
+                  >
                     {quizSelectedIdx === professorLesson.quiz.correctIndex
                       ? `Correto! ${professorLesson.quiz.explanationPt}`
                       : `Quase! ${professorLesson.quiz.reinforcementHintPt || professorLesson.quiz.explanationPt}`}
@@ -2980,25 +2966,20 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               Organize fontes, planos de aula, resumos em áudio e entregas por pasta colorida.
             </p>
             {folders.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: '8px' }}>
+              <div className={styles.folderChips}>
                 {folders.slice(0, 5).map((f) => (
                   <button
                     key={f.id}
                     type="button"
-                    className="calmon-hud-chip"
+                    className={`calmon-hud-chip ${styles.folderChip}`}
                     style={{
                       borderColor: activeFolder?.id === f.id ? f.color_hex : undefined,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
                     }}
                     onClick={() => setActiveFolder(f)}
                   >
                     <span
+                      className={styles.folderDot}
                       style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
                         background: f.color_hex || 'var(--info-color)',
                       }}
                     />
@@ -3011,7 +2992,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               type="button"
               variant="secondary"
               size="sm"
-              style={{ width: '100%' }}
+              className={styles.fullWidth}
               onClick={() => onSwitchToStudio('knowledge')}
             >
               Gerenciar pastas
@@ -3028,7 +3009,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               type="button"
               variant="ghost"
               size="sm"
-              style={{ width: '100%' }}
+              className={styles.fullWidth}
               onClick={async () => {
                 try {
                   const res = await apiFetch(`${API_BASE}/assistant/mobile/pair/ticket`, {
@@ -3067,20 +3048,20 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               Gerar código de pareamento
             </Button>
             {pairingCodeBox && (
-              <div style={{ marginTop: '8px', fontSize: '0.78rem', color: 'var(--info-color)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div className={styles.pairingBox}>
                 {pairingQrDataUrl ? (
                   <img
                     src={pairingQrDataUrl}
                     width={88}
                     height={88}
                     alt={`QR Code de pareamento ${pairingCodeBox.code}`}
-                    style={{ borderRadius: 'var(--radius-sm)', alignSelf: 'center' }}
+                    className={styles.pairingQr}
                   />
                 ) : null}
                 <div>
                   Código: <strong>{pairingCodeBox.code}</strong>
                 </div>
-                <div style={{ wordBreak: 'break-all', color: 'var(--text-muted)' }}>{pairingCodeBox.url}</div>
+                <div className={styles.pairingUrl}>{pairingCodeBox.url}</div>
               </div>
             )}
           </div>
@@ -3092,12 +3073,12 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             <p className="calmon-hud-sidedesc">
               PIN local protegido por scrypt; nunca é enviado a LLMs ou logs.
             </p>
-            <div style={{ display: 'flex', gap: '6px' }}>
+            <div className={styles.pinActions}>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                style={{ flex: 1 }}
+                className={styles.flexButton}
                 onClick={() => {
                   setPinStatusMsg(null);
                   setPinInput('');
@@ -3110,7 +3091,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 type="button"
                 variant="secondary"
                 size="sm"
-                style={{ flex: 1 }}
+                className={styles.flexButton}
                 onClick={() => {
                   setPinStatusMsg(null);
                   setPinInput('');
@@ -3179,12 +3160,12 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 </Button>
               )}
             </div>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 0 }}>
+            <p className={styles.pinDesc}>
               {pinVaultLocked
                 ? 'Digite seu PIN numérico para desbloquear o assistente neste dispositivo.'
                 : 'Escolha um PIN de 4 a 12 dígitos. Ele fica isolado no cofre local e nunca vaza para prompts externos.'}
             </p>
-            {pinStatusMsg && <p style={{ fontSize: '0.8rem', color: 'var(--danger-text)', margin: '0 0 8px' }}>{pinStatusMsg}</p>}
+            {pinStatusMsg && <p className={styles.pinError}>{pinStatusMsg}</p>}
             <input
               type="password"
               inputMode="numeric"
@@ -3197,11 +3178,11 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               aria-label="PIN do Cofre"
             />
             {pinInput.length > 0 && pinInput.length < ASSISTANT_PIN_MIN && (
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 8px' }}>
+              <p className={styles.pinHint}>
                 {ASSISTANT_PIN_MESSAGE}
               </p>
             )}
-            <div className="calmon-hud-onboarding-footer" style={{ marginTop: '10px' }}>
+            <div className={`calmon-hud-onboarding-footer ${styles.pinFooter}`}>
               <Button type="submit"
                 disabled={pinInput.length < ASSISTANT_PIN_MIN}
                 variant="primary"
@@ -3220,7 +3201,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
               key={card.id}
               role="button"
               tabIndex={0}
-              className="calmon-hud-docked-card"
+              className={`calmon-hud-docked-card ${styles.clickableCard}`}
               onClick={() => setCardStage((prev) => stageCardToCenter(prev, card))}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -3228,7 +3209,6 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   setCardStage((prev) => stageCardToCenter(prev, card));
                 }
               }}
-              style={{ cursor: 'pointer' }}
             >
               <div className="calmon-hud-card-header">
                 <span className="calmon-hud-card-badge">{card.badge || card.kind}</span>
@@ -3291,7 +3271,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         <span
           aria-live="polite"
           title="Transporte de voz em uso"
-          style={{ fontSize: '0.7rem', color: 'var(--text-muted)', alignSelf: 'center' }}
+          className={styles.voiceTransport}
         >
           Voz: {voiceTransport === 'live' ? 'Live' : 'Navegador'}
         </span>
@@ -3302,7 +3282,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
           ref={csvInputRef}
           type="file"
           accept=".xlsx,.csv,.json"
-          style={{ display: 'none' }}
+          className={styles.hiddenInput}
           onChange={async (e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
@@ -3475,8 +3455,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                 <select
                   value={ledStyle}
                   onChange={(e) => handleLedChange(e.target.value as LedRingStyle)}
-                  className="calmon-hud-select"
-                  style={{ width: '100%' }}
+                  className={`calmon-hud-select ${styles.fullWidth}`}
                 >
                   {LED_RING_STYLE_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>

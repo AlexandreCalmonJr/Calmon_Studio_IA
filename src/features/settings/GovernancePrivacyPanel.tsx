@@ -4,6 +4,7 @@ import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import { notify } from '../../shared/common/Toast';
 import { Button } from '../../components/ui';
+import styles from './GovernancePrivacyPanel.module.css';
 
 type AutonomyLevel = 'assisted' | 'semi_autonomous' | 'policy_autonomous';
 type PrivacyMode = 'air_gapped' | 'hybrid_redacted' | 'cloud_full';
@@ -116,19 +117,19 @@ export const GovernancePrivacyPanel: React.FC = () => {
   };
 
   return (
-    <section className="calmon-settings-card" style={{ gap: '14px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+    <section className={`calmon-settings-card ${styles.card}`}>
+      <div className={styles.headerRow}>
+        <div className={styles.titleGroup}>
           <Shield size={16} />
           <div>
-            <h3 style={{ margin: 0, fontSize: '0.96rem' }}>Autonomia, Privacidade &amp; Backup do Cérebro</h3>
-            <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+            <h3 className={styles.title}>Autonomia, Privacidade &amp; Backup do Cérebro</h3>
+            <p className={styles.subtitle}>
               Controle o nível de autonomia, redação automática de PII e snapshot SHA-256 ({memoryCount} memórias locais).
             </p>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-          <input ref={restoreInputRef} type="file" accept=".json" style={{ display: 'none' }} onChange={(e) => void handleRestoreFile(e)} />
+        <div className={styles.actions}>
+          <input ref={restoreInputRef} type="file" accept=".json" className={styles.hiddenInput} onChange={(e) => void handleRestoreFile(e)} />
           <Button type="button"
             variant="secondary"
             size="sm" onClick={() => void handleExportBackup()}>
@@ -150,7 +151,7 @@ export const GovernancePrivacyPanel: React.FC = () => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+      <div className={styles.grid}>
         <div>
           <label className="user-profile-field-label" htmlFor="calmon-autonomy-dial">
             Seletor de Autonomia
@@ -185,7 +186,7 @@ export const GovernancePrivacyPanel: React.FC = () => {
       </div>
 
       {auditRows.length > 0 && (
-        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', maxHeight: 110, overflowY: 'auto' }}>
+        <div className={styles.auditLog}>
           <strong>Trilha de Auditoria:</strong>
           {auditRows.slice(0, 6).map((row) => (
             <div key={row.id}>

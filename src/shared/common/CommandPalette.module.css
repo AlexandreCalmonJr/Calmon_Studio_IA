@@ -1,0 +1,204 @@
+/* CommandPalette — spotlight de comandos do Calmon Studio. */
+
+@keyframes paletteOverlayIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--modal-backdrop);
+  backdrop-filter: blur(12px);
+  z-index: 99990;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  animation: paletteOverlayIn 0.15s ease-out;
+}
+
+.panel {
+  width: 100%;
+  max-width: 620px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 75vh;
+}
+
+.searchBar {
+  display: flex;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-color);
+  gap: var(--space-3);
+  background: var(--workspace-step-bg);
+}
+
+.searchIcon {
+  flex-shrink: 0;
+}
+
+.searchInput {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: var(--font-size-lg);
+  color: var(--text-primary);
+  font-family: inherit;
+}
+
+.escKey {
+  background: var(--bg-active);
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-2xs);
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.emptyTitle {
+  font-size: var(--font-size-sm);
+  margin: 0;
+}
+
+.emptyHint {
+  font-size: var(--font-size-xs);
+  margin-top: 6px;
+}
+
+.item {
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  transition: var(--transition-fast);
+}
+
+.item[data-selected='true'] {
+  background: var(--bg-active);
+  border-color: var(--border-hover);
+}
+
+.itemMain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.itemIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: var(--workspace-step-bg);
+  border: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.item[data-selected='true'] .itemIcon {
+  background: var(--accent-soft);
+  border-color: var(--border-accent);
+  color: var(--accent-color);
+}
+
+.itemText {
+  min-width: 0;
+}
+
+.itemTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.itemTitle {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+}
+
+.itemBadge {
+  font-size: var(--font-size-2xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-md);
+  background: var(--workspace-step-bg);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  font-weight: var(--font-weight-medium);
+}
+
+.itemSubtitle {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  margin: 2px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.itemCategory {
+  font-size: var(--font-size-2xs);
+  color: var(--text-muted);
+}
+
+.footer {
+  padding: 8px 16px;
+  background: var(--bg-primary);
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--font-size-2xs);
+  color: var(--text-muted);
+}
+
+.footerHints {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.footerBrand {
+  color: var(--text-muted);
+}

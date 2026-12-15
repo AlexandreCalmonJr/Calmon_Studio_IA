@@ -10,6 +10,7 @@ import {
 } from '../../services/api/models';
 import { humanizeLabel } from '../../types';
 import { Button } from '../../components/ui';
+import styles from './KeyVaultManager.module.css';
 
 const providers = ['anthropic', 'openai', 'deepseek', 'groq', 'openrouter', 'xai', 'custom'];
 
@@ -113,7 +114,7 @@ export const KeyVaultManager: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div className={styles.root}>
       <div className="calmon-callout calmon-callout--info">
         Cofre privado por conta: cada utilizador vê e gere apenas as suas credenciais. As chaves ficam cifradas em repouso; a interface mostra apenas a máscara e o segredo nunca é recuperado para o navegador.
       </div>
@@ -140,8 +141,8 @@ export const KeyVaultManager: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        <div className={styles.formGrid}>
+          <div className={styles.field}>
             <label htmlFor="kv-key-id" className="user-profile-field-label">
               ID único
             </label>
@@ -155,7 +156,7 @@ export const KeyVaultManager: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div className={styles.field}>
             <label htmlFor="kv-label" className="user-profile-field-label">
               Nome de identificação
             </label>
@@ -169,7 +170,7 @@ export const KeyVaultManager: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div className={styles.field}>
             <label htmlFor="kv-provider" className="user-profile-field-label">
               Provedor
             </label>
@@ -187,7 +188,7 @@ export const KeyVaultManager: React.FC = () => {
             </select>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div className={styles.field}>
             <label htmlFor="kv-default-model" className="user-profile-field-label">
               Modelo padrão
             </label>
@@ -200,7 +201,7 @@ export const KeyVaultManager: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', gridColumn: '1 / -1' }}>
+          <div className={styles.fieldFull}>
             <label htmlFor="kv-base-url" className="user-profile-field-label">
               Base URL (opcional)
             </label>
@@ -213,7 +214,7 @@ export const KeyVaultManager: React.FC = () => {
             />
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', gridColumn: '1 / -1' }}>
+          <div className={styles.fieldFull}>
             <label htmlFor="kv-secret" className="user-profile-field-label">
               Chave secreta
             </label>
@@ -230,7 +231,7 @@ export const KeyVaultManager: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '4px' }}>
+        <div className={styles.formActions}>
           <Button type="submit"
             variant="primary"
             size="sm" disabled={saving}>
@@ -268,40 +269,33 @@ export const KeyVaultManager: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className={styles.keyList}>
             {keys.map((item) => (
               <article
                 key={item.key_id}
-                className="calmon-settings-subcard"
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '12px',
-                  flexWrap: 'wrap',
-                }}
+                className={`calmon-settings-subcard ${styles.keyCard}`}
               >
-                <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <strong style={{ color: 'var(--text-primary)', fontSize: '0.88rem' }}>
+                <div className={styles.keyInfo}>
+                  <div className={styles.keyTitleRow}>
+                    <strong className={styles.keyLabel}>
                       {item.label || humanizeLabel(item.key_id)}
                     </strong>
                     {item.is_default && (
-                      <span style={{ color: '#4ade80', fontSize: '0.72rem', fontWeight: 600 }}>
+                      <span className={styles.defaultBadge}>
                         Predefinida
                       </span>
                     )}
                   </div>
-                  <small style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>
-                    <span style={{ textTransform: 'uppercase', fontWeight: 600, color: 'var(--accent-light)' }}>
+                  <small className={styles.keyMeta}>
+                    <span className={styles.providerTag}>
                       {item.provider || item.provider_name}
                     </span>{' '}
-                    · <code style={{ fontFamily: 'var(--font-mono)' }}>{item.masked_key}</code> ·{' '}
+                    · <code className={styles.mono}>{item.masked_key}</code> ·{' '}
                     {item.owner_user_id ? 'Conta' : 'Global'}
                   </small>
                 </div>
 
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <div className={styles.keyActions}>
                   {item.owner_user_id && !item.is_default && (
                     <Button
                       variant="secondary"

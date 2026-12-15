@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AssistantHudView } from '../../../features/assistant/hud/AssistantHudView';
+import { registerCssModuleHook } from '../../../features/chat/cssModuleTestHook';
+
+registerCssModuleHook();
+const { AssistantHudView } = await import('../../../features/assistant/hud/AssistantHudView');
 
 function renderHud(): string {
   return renderToStaticMarkup(
