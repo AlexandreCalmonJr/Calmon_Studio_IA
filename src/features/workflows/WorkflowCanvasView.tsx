@@ -40,7 +40,9 @@ import type {
   WorkflowTemplateItem,
 } from '../../services/api/orchestration';
 import { validateCronSchedule } from '../../services/agents/multiOrchestrator';
-import { Button } from '../../components/ui';
+import { Button, IconButton } from '../../components/ui';
+import { FormField, Page, PageHeader, Section, Toolbar } from '../../components/ui/layout';
+import styles from './WorkflowCanvasView.module.css';
 
 export interface WorkflowNode {
   id: string;
@@ -98,6 +100,13 @@ const FALLBACK_CONNECTIONS: WorkflowConnection[] = [
   { id: 'conn-1', fromNodeId: 'node-trigger-1', toNodeId: 'node-agent-1' },
   { id: 'conn-2', fromNodeId: 'node-agent-1', toNodeId: 'node-action-1' },
 ];
+
+const NODE_STATUS_LABEL: Record<WorkflowNode['status'], string> = {
+  idle: '',
+  running: 'Executando…',
+  success: 'Concluído',
+  error: 'Erro',
+};
 
 export const WorkflowCanvasView: React.FC = () => {
   const [workflows, setWorkflows] = useState<SavedWorkflowRecord[]>([]);
@@ -461,300 +470,240 @@ export const WorkflowCanvasView: React.FC = () => {
   const renderIcon = (name: WorkflowNode['iconName']) => {
     switch (name) {
       case 'zap':
-        return <Zap size={15} color="#fbbf24" />;
+        return <Zap size={15} aria-hidden="true" />;
       case 'bot':
-        return <Bot size={15} color="var(--accent-light)" />;
+        return <Bot size={15} aria-hidden="true" />;
       case 'clock':
-        return <Clock size={15} color="var(--accent-light)" />;
+        return <Clock size={15} aria-hidden="true" />;
       case 'webhook':
-        return <Webhook size={15} color="#4ade80" />;
+        return <Webhook size={15} aria-hidden="true" />;
       case 'note':
-        return <StickyNote size={15} color="#fbbf24" />;
+        return <StickyNote size={15} aria-hidden="true" />;
       default:
-        return <Sparkles size={15} color="var(--accent-light)" />;
+        return <Sparkles size={15} aria-hidden="true" />;
     }
   };
 
   return (
-    <div
-      style={{
-        position: 'relative',
-        width: '100%',
-        height: '100%',
-        minHeight: 'calc(100vh - 60px)',
-        backgroundColor: 'var(--bg-primary)',
-        overflow: 'hidden',
-        display: 'flex',
-        flexDirection: 'column',
-      }}
-    >
-      {/* Top Header: Switcher, Cron Schedule & Primary Run CTA */}
-      <header
-        className="calmon-workflow-header"
-        style={{
-          margin: '10px 16px 0',
-          padding: '8px 16px',
-          background: 'var(--topbar-glass-bg, rgba(18,22,32,0.80))',
-          backdropFilter: 'blur(20px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-          border: '1px solid var(--topbar-glass-border, rgba(255,255,255,0.09))',
-          borderRadius: '16px',
-          boxShadow: 'var(--topbar-glass-shadow, 0 4px 20px rgba(0,0,0,0.22))',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          flexWrap: 'wrap',
-          zIndex: 30,
-          flexShrink: 0,
-          position: 'relative',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}>
-          <div style={{ position: 'relative' }}>
+    <Page width="fluid" className={styles.page}>
+      <PageHeader
+        icon={<Zap size={18} aria-hidden="true" />}
+        title={workflowTitle}
+        subtitle={
+          workflowDescription ||
+          'Monte o fluxo no canvas, conecte os passos, agende a rotina e acompanhe cada execução.'
+        }
+        meta={[
+          `${nodes.length} nós · ${connections.length} conexões`,
+          <span key="cron" className={isCronValid ? undefined : styles.metaDanger}>
+            {isCronValid ? `Cron ${scheduleCron}` : `Cron inválido: ${scheduleCron}`}
+          </span>,
+          scheduleEnabled ? 'Agendamento ativo' : 'Execução manual',
+          `${runs.length} execução(ões) registradas`,
+        ]}
+        actions={
+          <Toolbar label="Ações do fluxo" align="end">
             <Button
               type="button"
-              onClick={() => setTitleDropdownOpen((p) => !p)}
+              onClick={() => setShowTemplates((p) => !p)}
+              variant={showTemplates ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-expanded={showTemplates}
+              aria-controls={showTemplates ? 'workflow-templates' : undefined}
+            >
+              <LayoutTemplate size={14} aria-hidden="true" />
+              <span>Templates ({templates.length})</span>
+            </Button>
+
+            <Button
+              type="button"
+              onClick={() => setShowRunLog((p) => !p)}
+              variant={showRunLog ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-expanded={showRunLog}
+              aria-controls={showRunLog ? 'workflow-run-log' : undefined}
+            >
+              <History size={14} aria-hidden="true" />
+              <span>Execuções ({runs.length})</span>
+            </Button>
+
+            {selectedNodeId && (
+              <Button
+                type="button"
+                onClick={handleDeleteSelected}
+                variant="danger-ghost"
+                size="sm"
+                title="Excluir nó selecionado"
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                <span>Excluir Nó</span>
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              onClick={handleSaveWorkflow}
+              disabled={savingFlow}
               variant="secondary"
               size="sm"
             >
-              <span style={{ fontWeight: 600, maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {workflowTitle}
-              </span>
-              <ChevronDown size={14} color="var(--text-muted)" />
+              {savingFlow ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Save size={13} aria-hidden="true" />
+              )}
+              <span>Salvar</span>
             </Button>
 
-            {titleDropdownOpen && (
-              <div
-                className="calmon-popover"
-                style={{
-                  position: 'absolute',
-                  top: '38px',
-                  left: 0,
-                  width: '280px',
-                  zIndex: 60,
-                  maxHeight: '360px',
-                  overflowY: 'auto',
-                }}
-              >
-                <div className="calmon-popover__label">Fluxos salvos ({workflows.length})</div>
-                {workflows.map((wf) => (
-                  <Button
-                    key={wf.id}
-                    type="button"
-                    onClick={() => {
-                      applyWorkflowToCanvas(wf);
-                      setTitleDropdownOpen(false);
-                    }}
-                    variant="ghost"
-                    size="sm"
-                    block
-                    className={wf.id === activeWorkflowId ? 'ds-btn--start is-active' : 'ds-btn--start'}
-                    style={{ justifyContent: 'space-between' }}
-                  >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{wf.title}</span>
-                    <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                      {wf.nodes.length} nós
-                    </span>
-                  </Button>
-                ))}
-                <div style={{ height: '1px', background: 'var(--border-color)', margin: '6px 0' }} />
-
-                {isRenamingTitle ? (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const cleaned = renameDraft.trim();
-                      if (cleaned) setWorkflowTitle(cleaned);
-                      setIsRenamingTitle(false);
-                      setTitleDropdownOpen(false);
-                    }}
-                    style={{ display: 'flex', flexDirection: 'column', gap: '6px', padding: '4px' }}
-                  >
-                    <input
-                      type="text"
-                      value={renameDraft}
-                      onChange={(e) => setRenameDraft(e.target.value)}
-                      aria-label="Novo nome do fluxo"
-                      className="calmon-input"
-                      style={{ fontSize: '0.8rem', padding: '6px 9px' }}
-                    />
-                    <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-                      <Button type="button"
-                        variant="ghost"
-                        size="xs" onClick={() => setIsRenamingTitle(false)}>
-                        Cancelar
-                      </Button>
-                      <Button type="submit"
-                        variant="primary"
-                        size="xs">
-                        Aplicar
-                      </Button>
-                    </div>
-                  </form>
-                ) : (
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      setRenameDraft(workflowTitle);
-                      setIsRenamingTitle(true);
-                    }}
-                    variant="ghost"
-                    size="sm"
-                    block
-                    className="ds-btn--start"
-                  >
-                    Renomear fluxo atual
-                  </Button>
-                )}
-
-                {activeWorkflowId && (
-                  <Button
-                    type="button"
-                    onClick={handleDeleteWorkflow}
-                    variant="danger-ghost"
-                    size="sm"
-                    block
-                    className="ds-btn--start"
-                  >
-                    <Trash2 size={13} />
-                    <span>Excluir este fluxo</span>
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Cron Schedule Editor inline */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '3px 8px',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--bg-primary)',
-              border: `1px solid ${isCronValid ? 'var(--border-color)' : 'var(--danger-color)'}`,
-            }}
-          >
-            <Clock size={13} color={scheduleEnabled ? 'var(--accent-light)' : 'var(--text-muted)'} />
-            <input
-              type="text"
-              aria-label="Expressão Cron do fluxo"
-              value={scheduleCron}
-              onChange={(e) => setScheduleCron(e.target.value)}
-              style={{
-                width: '104px',
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-primary)',
-                fontFamily: 'var(--font-mono)',
-                fontSize: '0.75rem',
-                outline: 'none',
-              }}
-              title="Expressão Cron (min hora dia mês semana)"
-            />
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={scheduleEnabled}
-                onChange={(e) => setScheduleEnabled(e.target.checked)}
-                style={{ accentColor: '#f97316' }}
-              />
-              <span>{scheduleEnabled ? 'Agendado' : 'Manual'}</span>
-            </label>
-          </div>
-        </div>
-
-        {/* Centro: Orb de IA animado com a letra C */}
-        <div />
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <Button
-            type="button"
-            onClick={() => setShowTemplates((p) => !p)}
-            variant={showTemplates ? 'secondary' : 'ghost'}
-            size="sm"
-            className={showTemplates ? 'is-active' : undefined}
-          >
-            <LayoutTemplate size={14} />
-            <span>Templates ({templates.length})</span>
-          </Button>
-
-          <Button
-            type="button"
-            onClick={() => setShowRunLog((p) => !p)}
-            variant={showRunLog ? 'secondary' : 'ghost'}
-            size="sm"
-            className={showRunLog ? 'is-active' : undefined}
-          >
-            <History size={14} />
-            <span>Execuções ({runs.length})</span>
-          </Button>
-
-          {selectedNodeId && (
             <Button
               type="button"
-              onClick={handleDeleteSelected}
-              variant="danger-ghost"
+              data-testid="run-workflow-now-btn"
+              onClick={handleRunWorkflow}
+              disabled={runningFlow}
+              variant="primary"
               size="sm"
-              title="Excluir nó selecionado"
             >
-              <Trash2 size={14} />
-              <span>Excluir Nó</span>
+              {runningFlow ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Play size={13} fill="currentColor" aria-hidden="true" />
+              )}
+              <span>{runningFlow ? 'Executando...' : 'Executar Agora'}</span>
             </Button>
-          )}
+          </Toolbar>
+        }
+      />
 
+      <Toolbar label="Configuração do fluxo" align="between" className={styles.flowBar}>
+        <div className={styles.titleMenu}>
           <Button
             type="button"
-            onClick={handleSaveWorkflow}
-            disabled={savingFlow}
+            onClick={() => setTitleDropdownOpen((p) => !p)}
             variant="secondary"
             size="sm"
+            aria-expanded={titleDropdownOpen}
+            aria-controls={titleDropdownOpen ? 'workflow-switcher-menu' : undefined}
           >
-            {savingFlow ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-            <span>Salvar</span>
+            <span className={styles.titleText}>{workflowTitle}</span>
+            <ChevronDown size={14} className={styles.iconMuted} aria-hidden="true" />
           </Button>
 
-          <Button
-            type="button"
-            data-testid="run-workflow-now-btn"
-            onClick={handleRunWorkflow}
-            disabled={runningFlow}
-            variant="primary"
-            size="sm"
-          >
-            {runningFlow ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} fill="currentColor" />}
-            <span>{runningFlow ? 'Executando...' : 'Executar Agora'}</span>
-          </Button>
+          {titleDropdownOpen && (
+            <div id="workflow-switcher-menu" className={styles.menu}>
+              <div className={styles.menuLabel}>Fluxos salvos ({workflows.length})</div>
+              {workflows.map((wf) => (
+                <Button
+                  key={wf.id}
+                  type="button"
+                  onClick={() => {
+                    applyWorkflowToCanvas(wf);
+                    setTitleDropdownOpen(false);
+                  }}
+                  variant="ghost"
+                  size="sm"
+                  block
+                  aria-current={wf.id === activeWorkflowId ? 'true' : undefined}
+                  className={`ds-btn--start ${styles.menuItem}`}
+                >
+                  <span className={styles.menuItemText}>{wf.title}</span>
+                  <span className={styles.menuItemMeta}>{wf.nodes.length} nós</span>
+                </Button>
+              ))}
+              <div className={styles.menuDivider} />
+
+              {isRenamingTitle ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const cleaned = renameDraft.trim();
+                    if (cleaned) setWorkflowTitle(cleaned);
+                    setIsRenamingTitle(false);
+                    setTitleDropdownOpen(false);
+                  }}
+                  className={styles.renameForm}
+                >
+                  <input
+                    type="text"
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    aria-label="Novo nome do fluxo"
+                    className={styles.input}
+                  />
+                  <div className={styles.renameActions}>
+                    <Button type="button" variant="ghost" size="xs" onClick={() => setIsRenamingTitle(false)}>
+                      Cancelar
+                    </Button>
+                    <Button type="submit" variant="primary" size="xs">
+                      Aplicar
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setRenameDraft(workflowTitle);
+                    setIsRenamingTitle(true);
+                  }}
+                  variant="ghost"
+                  size="sm"
+                  block
+                  className={`ds-btn--start ${styles.menuItem}`}
+                >
+                  Renomear fluxo atual
+                </Button>
+              )}
+
+              {activeWorkflowId && (
+                <Button
+                  type="button"
+                  onClick={handleDeleteWorkflow}
+                  variant="danger-ghost"
+                  size="sm"
+                  block
+                  className={`ds-btn--start ${styles.menuItem}`}
+                >
+                  <Trash2 size={13} aria-hidden="true" />
+                  <span>Excluir este fluxo</span>
+                </Button>
+              )}
+            </div>
+          )}
         </div>
-      </header>
+
+        {/* Cron Schedule Editor inline */}
+        <div className={styles.scheduleEditor} data-invalid={!isCronValid} data-enabled={scheduleEnabled}>
+          <Clock size={13} className={styles.scheduleIcon} aria-hidden="true" />
+          <input
+            type="text"
+            aria-label="Expressão Cron do fluxo"
+            value={scheduleCron}
+            onChange={(e) => setScheduleCron(e.target.value)}
+            className={styles.cronInput}
+            title="Expressão Cron (min hora dia mês semana)"
+          />
+          <label className={styles.scheduleToggle}>
+            <input
+              type="checkbox"
+              checked={scheduleEnabled}
+              onChange={(e) => setScheduleEnabled(e.target.checked)}
+            />
+            <span>{scheduleEnabled ? 'Agendado' : 'Manual'}</span>
+          </label>
+        </div>
+      </Toolbar>
 
       {/* Flow Architect (Creation Flow) Natural-Language Prompt Bar */}
       <form
+        aria-label="Flow Architect"
         onSubmit={(e) => {
           e.preventDefault();
           void handleGenerateFromPrompt();
         }}
-        style={{
-          margin: '8px 16px 0',
-          padding: '8px 16px',
-          background: 'var(--topbar-glass-bg, rgba(18,22,32,0.80))',
-          backdropFilter: 'blur(20px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-          border: '1px solid var(--topbar-glass-border, rgba(255,255,255,0.09))',
-          borderRadius: '14px',
-          boxShadow: 'var(--topbar-glass-shadow, 0 4px 20px rgba(0,0,0,0.22))',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          flexWrap: 'wrap',
-          zIndex: 25,
-          flexShrink: 0,
-        }}
+        className={styles.architectBar}
       >
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--accent-light)', fontSize: '0.78rem', fontWeight: 700, flexShrink: 0 }}>
-          <Sparkles size={15} />
+        <div className={styles.architectTitle}>
+          <Sparkles size={15} aria-hidden="true" />
           <span>Flow Architect</span>
         </div>
         <input
@@ -764,8 +713,7 @@ export const WorkflowCanvasView: React.FC = () => {
           value={architectPrompt}
           onChange={(e) => setArchitectPrompt(e.target.value)}
           placeholder="Descreva a rotina em português: ex. Todo dia às 9h chama o Atlas para pesquisar tendências e o Dante para montar slides PowerPoint"
-          className="calmon-input"
-          style={{ flex: '1 1 320px', fontSize: '0.82rem', padding: '8px 12px' }}
+          className={styles.architectInput}
         />
         <Button
           type="submit"
@@ -774,94 +722,74 @@ export const WorkflowCanvasView: React.FC = () => {
           variant="primary"
           size="sm"
         >
-          {generatingFlow ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+          {generatingFlow ? (
+            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Sparkles size={14} aria-hidden="true" />
+          )}
           <span>{generatingFlow ? 'Montando fluxo...' : 'Gerar Fluxo'}</span>
         </Button>
       </form>
 
       {/* Galeria de Templates (1-Click) */}
       {showTemplates && (
-        <div
-          style={{
-            padding: '12px 18px',
-            backgroundColor: 'var(--bg-secondary)',
-            borderBottom: '1px solid var(--border-color)',
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-            gap: '10px',
-            flexShrink: 0,
-          }}
+        <Section
+          id="workflow-templates"
+          title="Templates de fluxo"
+          subtitle="Monte um fluxo completo em um clique e ajuste no canvas."
+          className={styles.templatesSection}
         >
-          {templates.map((tpl) => (
-            <button
-              key={tpl.id}
-              type="button"
-              onClick={() => void handleGenerateFromPrompt(tpl.prompt_seed)}
-              disabled={generatingFlow}
-              className="calmon-choice-card"
-              style={{ textAlign: 'left', padding: '10px 12px' }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '8px' }}>
-                <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>{tpl.name}</strong>
-                <span style={{ fontSize: '0.68rem', color: 'var(--accent-light)', fontFamily: 'var(--font-mono)' }}>
-                  {tpl.schedule_label}
-                </span>
-              </div>
-              <p style={{ margin: '4px 0 0', fontSize: '0.74rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                {tpl.description}
-              </p>
-            </button>
-          ))}
-        </div>
+          <div className={styles.templatesGrid}>
+            {templates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => void handleGenerateFromPrompt(tpl.prompt_seed)}
+                disabled={generatingFlow}
+                className={styles.templateCard}
+              >
+                <div className={styles.templateHead}>
+                  <strong className={styles.templateName}>{tpl.name}</strong>
+                  <span className={styles.templateSchedule}>{tpl.schedule_label}</span>
+                </div>
+                <p className={styles.templateDesc}>{tpl.description}</p>
+              </button>
+            ))}
+          </div>
+        </Section>
       )}
 
       {/* Main Split: Infinite Canvas + Optional Execution Log Drawer */}
-      <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative', overflow: 'hidden' }}>
+      <div className={styles.workspace} role="group" aria-label="Área de trabalho do fluxo">
         <div
           ref={canvasRef}
           role="presentation"
-          aria-label="Canvas de fluxos de trabalho"
           onMouseDown={handleCanvasMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           data-testid="workflow-canvas"
-          style={{
-            flex: 1,
-            position: 'relative',
-            cursor: activeTool === 'pan' || isPanning ? 'grab' : 'default',
-            backgroundImage: 'radial-gradient(circle, rgba(148, 163, 184, 0.16) 1.2px, transparent 1.2px)',
-            backgroundSize: '24px 24px',
-            backgroundColor: 'var(--bg-primary)',
-            overflow: 'hidden',
-          }}
+          data-tool={activeTool}
+          data-panning={isPanning}
+          className={styles.canvas}
         >
           {loadingHub && (
-            <div style={{ position: 'absolute', top: '14px', left: '16px', zIndex: 20, fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            <div className={styles.canvasStatus} role="status">
               Carregando fluxos salvos…
             </div>
           )}
 
           <div
-            style={{
-              position: 'absolute',
-              width: '100%',
-              height: '100%',
-              transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom / 100})`,
-              transformOrigin: '0 0',
-              transition: isPanning || draggingNodeId ? 'none' : 'transform 0.15s ease-out',
-            }}
+            className={styles.viewport}
+            data-instant={Boolean(isPanning || draggingNodeId)}
+            style={
+              {
+                '--pan-x': `${panOffset.x}px`,
+                '--pan-y': `${panOffset.y}px`,
+                '--zoom': zoom / 100,
+              } as React.CSSProperties
+            }
           >
-            <svg
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: '4000px',
-                height: '4000px',
-                pointerEvents: 'none',
-                zIndex: 1,
-              }}
-            >
+            <svg className={styles.connections} aria-hidden="true">
               {connections.map((conn) => {
                 const from = getNodeCenter(conn.fromNodeId);
                 const to = getNodeCenter(conn.toNodeId);
@@ -869,20 +797,19 @@ export const WorkflowCanvasView: React.FC = () => {
                 const controlOffset = Math.max(Math.abs(dx) * 0.45, 55);
                 const pathData = `M ${from.x} ${from.y} C ${from.x + controlOffset} ${from.y}, ${to.x - controlOffset} ${to.y}, ${to.x} ${to.y}`;
                 const fromNode = nodes.find((n) => n.id === conn.fromNodeId);
-                const strokeColor =
+                const state =
                   fromNode?.status === 'success'
-                    ? 'rgba(74, 222, 128, 0.65)'
+                    ? 'success'
                     : fromNode?.status === 'running'
-                      ? 'rgba(249, 115, 22, 0.85)'
-                      : 'rgba(255, 255, 255, 0.22)';
+                      ? 'running'
+                      : 'idle';
 
                 return (
                   <path
                     key={conn.id}
                     d={pathData}
-                    fill="none"
-                    stroke={strokeColor}
-                    strokeWidth="2.5"
+                    data-state={state}
+                    className={styles.connection}
                   />
                 );
               })}
@@ -890,9 +817,7 @@ export const WorkflowCanvasView: React.FC = () => {
 
             {nodes.map((node) => {
               const isSelected = selectedNodeId === node.id;
-              const isNodeRunning = node.status === 'running';
-              const isSuccess = node.status === 'success';
-              const isError = node.status === 'error';
+              const statusLabel = NODE_STATUS_LABEL[node.status];
 
               return (
                 <div
@@ -901,6 +826,7 @@ export const WorkflowCanvasView: React.FC = () => {
                   tabIndex={0}
                   data-testid="workflow-node"
                   data-node-status={node.status}
+                  data-selected={isSelected}
                   onMouseDown={(e) => handleNodeMouseDown(e, node.id)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -908,188 +834,117 @@ export const WorkflowCanvasView: React.FC = () => {
                       setSelectedNodeId(node.id);
                     }
                   }}
-                  style={{
-                    position: 'absolute',
-                    left: `${node.x}px`,
-                    top: `${node.y}px`,
-                    width: '260px',
-                    backgroundColor: isSelected ? 'var(--bg-tertiary)' : 'var(--bg-surface)',
-                    borderRadius: 'var(--radius-lg)',
-                    border: isSelected
-                      ? '2px solid var(--accent-color)'
-                      : isNodeRunning
-                        ? '2px solid #f97316'
-                        : isSuccess
-                          ? '1.5px solid #4ade80'
-                          : isError
-                            ? '1.5px solid #ef4444'
-                            : '1px solid var(--border-color)',
-                    padding: '14px 16px',
-                    zIndex: isSelected ? 10 : 2,
-                    cursor: activeTool === 'select' ? 'move' : 'pointer',
-                    userSelect: 'none',
-                  }}
+                  className={styles.node}
+                  style={
+                    {
+                      '--node-x': `${node.x}px`,
+                      '--node-y': `${node.y}px`,
+                    } as React.CSSProperties
+                  }
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div
-                        style={{
-                          width: '28px',
-                          height: '28px',
-                          borderRadius: 'var(--radius-md)',
-                          backgroundColor: 'var(--bg-tertiary)',
-                          border: '1px solid var(--border-subtle)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        {renderIcon(node.iconName)}
+                  <div className={styles.nodeHead}>
+                    <div className={styles.nodeIdentity}>
+                      <div className={styles.nodeIconBox}>
+                        <span className={styles.nodeIcon} data-icon={node.iconName}>
+                          {renderIcon(node.iconName)}
+                        </span>
                       </div>
-                      <span
-                        style={{
-                          fontSize: '0.67rem',
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.06em',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        {node.type}
-                      </span>
+                      <span className={styles.nodeType}>{node.type}</span>
                     </div>
 
-                    {isNodeRunning && <span style={{ fontSize: '0.7rem', color: '#fb923c', fontWeight: 700 }}>Executando…</span>}
-                    {isSuccess && <span style={{ fontSize: '0.7rem', color: '#4ade80', fontWeight: 700 }}>Concluído</span>}
-                    {isError && <span style={{ fontSize: '0.7rem', color: '#f87171', fontWeight: 700 }}>Erro</span>}
+                    {statusLabel && (
+                      <span className={styles.nodeStatus} data-status={node.status}>
+                        {statusLabel}
+                      </span>
+                    )}
                   </div>
 
-                  <div style={{ fontWeight: 600, fontSize: '0.86rem', color: 'var(--text-primary)', marginBottom: '4px' }}>
-                    {node.title}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    {node.subtitle}
-                  </div>
+                  <div className={styles.nodeTitle}>{node.title}</div>
+                  <div className={styles.nodeSubtitle}>{node.subtitle}</div>
 
-                  <div
-                    style={{
-                      position: 'absolute',
-                      right: '-6px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      width: '11px',
-                      height: '11px',
-                      borderRadius: '50%',
-                      backgroundColor: isSuccess ? '#4ade80' : isSelected ? 'var(--accent-light)' : 'var(--text-muted)',
-                      border: '2px solid var(--bg-primary)',
-                    }}
-                  />
-                  <div
-                    style={{
-                      position: 'absolute',
-                      left: '-6px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      width: '11px',
-                      height: '11px',
-                      borderRadius: '50%',
-                      backgroundColor: 'var(--text-muted)',
-                      border: '2px solid var(--bg-primary)',
-                    }}
-                  />
+                  <div className={`${styles.port} ${styles.portOut}`} data-state={node.status === 'success' ? 'success' : isSelected ? 'selected' : 'idle'} aria-hidden="true" />
+                  <div className={`${styles.port} ${styles.portIn}`} aria-hidden="true" />
                 </div>
               );
             })}
           </div>
 
           {/* Bottom Floating Controls */}
-          <div
-            style={{
-              position: 'absolute',
-              bottom: 'calc(18px + var(--calmon-dock-clearance, 0px))',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 40,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-color)',
-              borderRadius: 'var(--radius-lg)',
-              padding: '6px 12px',
-              userSelect: 'none',
-            }}
-          >
-            <Button type="button" onClick={handleZoomOut}
+          <div className={styles.canvasControls}>
+            <IconButton
+              type="button"
+              onClick={handleZoomOut}
               variant="ghost"
               size="xs"
-              className="ds-btn--icon" aria-label="Reduzir zoom">
-              <ZoomOut size={15} />
-            </Button>
-            <Button type="button" onClick={handleResetZoom}
+              aria-label="Reduzir zoom"
+              icon={<ZoomOut size={15} aria-hidden="true" />}
+            />
+            <Button
+              type="button"
+              onClick={handleResetZoom}
               variant="ghost"
               size="xs"
-              className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
+              className={styles.zoomValue}
+            >
               {zoom}%
             </Button>
-            <Button type="button" onClick={handleZoomIn}
+            <IconButton
+              type="button"
+              onClick={handleZoomIn}
               variant="ghost"
               size="xs"
-              className="ds-btn--icon" aria-label="Aumentar zoom">
-              <ZoomIn size={15} />
-            </Button>
+              aria-label="Aumentar zoom"
+              icon={<ZoomIn size={15} aria-hidden="true" />}
+            />
 
-            <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--border-color)' }} />
+            <div className={styles.controlDivider} />
 
-            <Button
+            <IconButton
               type="button"
               onClick={() => setActiveTool('select')}
               variant={activeTool === 'select' ? 'secondary' : 'ghost'}
               size="xs"
-              className={activeTool === 'select' ? 'ds-btn--icon is-active' : 'ds-btn--icon'}
               aria-label="Ferramenta Seleção"
-            >
-              <MousePointer2 size={15} />
-            </Button>
-            <Button
+              aria-pressed={activeTool === 'select'}
+              icon={<MousePointer2 size={15} aria-hidden="true" />}
+            />
+            <IconButton
               type="button"
               onClick={() => setActiveTool('pan')}
               variant={activeTool === 'pan' ? 'secondary' : 'ghost'}
               size="xs"
-              className={activeTool === 'pan' ? 'ds-btn--icon is-active' : 'ds-btn--icon'}
               aria-label="Ferramenta Arrastar Canvas"
-            >
-              <Hand size={15} />
-            </Button>
+              aria-pressed={activeTool === 'pan'}
+              icon={<Hand size={15} aria-hidden="true" />}
+            />
 
-            <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--border-color)' }} />
+            <div className={styles.controlDivider} />
 
-            <div style={{ position: 'relative' }}>
+            <div className={styles.addNodeWrap}>
               <Button
                 type="button"
                 onClick={() => setAddNodeMenuOpen((p) => !p)}
                 variant="secondary"
                 size="sm"
+                aria-expanded={addNodeMenuOpen}
+                aria-controls={addNodeMenuOpen ? 'workflow-add-node-menu' : undefined}
               >
-                <Plus size={14} />
+                <Plus size={14} aria-hidden="true" />
                 <span>Adicionar nó</span>
               </Button>
 
               {addNodeMenuOpen && (
-                <div
-                  className="calmon-popover"
-                  style={{ position: 'absolute', bottom: '44px', right: 0, width: '260px', maxHeight: '320px', overflowY: 'auto', zIndex: 60 }}
-                >
-                  <div className="calmon-popover__label">Adicionar ao fluxo</div>
+                <div id="workflow-add-node-menu" className={`${styles.menu} ${styles.addNodeMenu}`}>
+                  <div className={styles.menuLabel}>Adicionar ao fluxo</div>
                   <Button
                     type="button"
                     onClick={() => handleAddNode('trigger', 'Agendamento Automático', `Executa conforme agenda (${scheduleCron})`, 'clock')}
                     variant="ghost"
                     size="sm"
                     block
-                    className="ds-btn--start"
+                    className={`ds-btn--start ${styles.menuItem}`}
                   >
-                    <Clock size={14} color="var(--accent-light)" />
+                    <Clock size={14} className={styles.iconAccent} aria-hidden="true" />
                     <span>Gatilho: Agendamento</span>
                   </Button>
                   <Button
@@ -1098,21 +953,19 @@ export const WorkflowCanvasView: React.FC = () => {
                     variant="ghost"
                     size="sm"
                     block
-                    className="ds-btn--start"
+                    className={`ds-btn--start ${styles.menuItem}`}
                   >
-                    <Sparkles size={14} color="#fbbf24" />
+                    <Sparkles size={14} className={styles.iconWarning} aria-hidden="true" />
                     <span>Ação: Entregável + Notificação</span>
                   </Button>
-                  <div className="calmon-popover__label" style={{ marginTop: '6px' }}>
-                    Agentes instalados ({installedAgents.length})
-                  </div>
+                  <div className={styles.menuLabel}>Agentes instalados ({installedAgents.length})</div>
                   <input
-                    className="calmon-input"
+                    className={`${styles.input} ${styles.menuSearch}`}
                     type="search"
                     placeholder="Buscar agente…"
+                    aria-label="Buscar agente instalado"
                     value={agentSearch}
                     onChange={(e) => setAgentSearch(e.target.value)}
-                    style={{ marginBottom: '6px' }}
                   />
                   {(installedAgents.length > 0
                     ? installedAgents
@@ -1137,12 +990,10 @@ export const WorkflowCanvasView: React.FC = () => {
                       variant="ghost"
                       size="sm"
                       block
-                      className="ds-btn--start"
+                      className={`ds-btn--start ${styles.menuItem}`}
                     >
-                      <Bot size={14} color="var(--accent-light)" />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {ag.name || ag.role}
-                      </span>
+                      <Bot size={14} className={styles.iconAccent} aria-hidden="true" />
+                      <span className={styles.menuItemText}>{ag.name || ag.role}</span>
                     </Button>
                   ))}
                 </div>
@@ -1156,50 +1007,25 @@ export const WorkflowCanvasView: React.FC = () => {
           <aside
             data-testid="workflow-node-editor"
             aria-label="Editor do Passo Selecionado"
-            style={{
-              width: '340px',
-              maxWidth: '90vw',
-              backgroundColor: 'var(--bg-secondary)',
-              borderLeft: '1px solid var(--border-color)',
-              display: 'flex',
-              flexDirection: 'column',
-              overflowY: 'auto',
-              flexShrink: 0,
-            }}
+            className={styles.drawer}
           >
-            <div
-              style={{
-                padding: '12px 14px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>Editar Passo do Fluxo</strong>
-              <Button
+            <div className={styles.drawerHeader}>
+              <strong className={styles.drawerTitle}>Editar Passo do Fluxo</strong>
+              <IconButton
                 type="button"
                 onClick={() => setSelectedNodeId(null)}
                 variant="ghost"
                 size="xs"
-                className="ds-btn--icon"
                 aria-label="Fechar editor de passo"
-              >
-                <X size={15} />
-              </Button>
+                icon={<X size={15} aria-hidden="true" />}
+              />
             </div>
 
-            <div style={{ padding: '14px 14px calc(14px + var(--calmon-dock-clearance, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label
-                  htmlFor="wf-node-type"
-                  style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}
-                >
-                  Tipo de etapa
-                </label>
+            <div className={styles.drawerBody}>
+              <FormField id="wf-node-type" label="Tipo de etapa">
                 <select
                   id="wf-node-type"
-                  className="calmon-select"
+                  className={styles.select}
                   value={selectedNode.type}
                   onChange={(e) => {
                     const nextType = e.target.value as WorkflowNode['type'];
@@ -1219,19 +1045,16 @@ export const WorkflowCanvasView: React.FC = () => {
                   <option value="condition">Condição / Verificação</option>
                   <option value="note">Anotação</option>
                 </select>
-              </div>
+              </FormField>
 
               {selectedNode.type === 'agent' && (
-                <div>
-                  <label
-                    htmlFor="wf-node-agent"
-                    style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}
-                  >
-                    Agente responsável ({installedAgents.length} instalados)
-                  </label>
+                <FormField
+                  id="wf-node-agent"
+                  label={`Agente responsável (${installedAgents.length} instalados)`}
+                >
                   <select
                     id="wf-node-agent"
-                    className="calmon-select"
+                    className={styles.select}
                     value={selectedNode.agentRole || ''}
                     onChange={(e) => {
                       const role = e.target.value;
@@ -1249,52 +1072,40 @@ export const WorkflowCanvasView: React.FC = () => {
                       </option>
                     ))}
                   </select>
-                </div>
+                </FormField>
               )}
 
-              <div>
-                <label
-                  htmlFor="wf-node-title"
-                  style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}
-                >
-                  Nome do passo
-                </label>
+              <FormField id="wf-node-title" label="Nome do passo">
                 <input
                   id="wf-node-title"
                   type="text"
-                  className="calmon-input"
+                  className={styles.input}
                   value={selectedNode.title}
                   onChange={(e) => handleUpdateSelectedNode({ title: e.target.value })}
                 />
-              </div>
+              </FormField>
 
-              <div>
-                <label
-                  htmlFor="wf-node-subtitle"
-                  style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}
-                >
-                  O que este passo deve fazer?
-                </label>
+              <FormField id="wf-node-subtitle" label="O que este passo deve fazer?">
                 <textarea
                   id="wf-node-subtitle"
                   rows={4}
-                  className="calmon-textarea"
+                  className={styles.textarea}
                   value={selectedNode.subtitle}
                   onChange={(e) => handleUpdateSelectedNode({ subtitle: e.target.value })}
                   placeholder="Descreva a ação ou instrução desejada..."
                 />
-              </div>
+              </FormField>
 
-              <div style={{ display: 'flex', gap: '8px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
+              <div className={styles.drawerActions}>
                 <Button
                   type="button"
                   onClick={handleSaveWorkflow}
                   disabled={savingFlow}
                   variant="primary"
                   size="sm"
-                  style={{ flex: 1 }}
+                  className={styles.grow}
                 >
-                  <Save size={13} />
+                  <Save size={13} aria-hidden="true" />
                   <span>Salvar Fluxo</span>
                 </Button>
                 <Button
@@ -1304,7 +1115,7 @@ export const WorkflowCanvasView: React.FC = () => {
                   size="sm"
                   aria-label="Excluir passo selecionado"
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size={13} aria-hidden="true" />
                 </Button>
               </div>
             </div>
@@ -1314,47 +1125,38 @@ export const WorkflowCanvasView: React.FC = () => {
         {/* Right Execution Log Drawer */}
         {showRunLog && (
           <aside
+            id="workflow-run-log"
             data-testid="workflow-run-log"
             aria-label="Log de Execução do Fluxo"
-            style={{
-              width: '360px',
-              maxWidth: '90vw',
-              backgroundColor: 'var(--bg-secondary)',
-              borderLeft: '1px solid var(--border-color)',
-              display: 'flex',
-              flexDirection: 'column',
-              overflowY: 'auto',
-              flexShrink: 0,
-            }}
+            className={`${styles.drawer} ${styles.drawerLog}`}
           >
-            <div
-              style={{
-                padding: '12px 14px',
-                borderBottom: '1px solid var(--border-color)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>Log de Execução Real</strong>
-              <Button
+            <div className={styles.drawerHeader}>
+              <strong className={styles.drawerTitle}>Log de Execução Real</strong>
+              <IconButton
                 type="button"
                 onClick={() => setShowRunLog(false)}
                 variant="ghost"
                 size="xs"
-                className="ds-btn--icon"
                 aria-label="Fechar log de execução"
-              >
-                <X size={15} />
-              </Button>
+                icon={<X size={15} aria-hidden="true" />}
+              />
             </div>
 
-            <div style={{ padding: '14px 14px calc(14px + var(--calmon-dock-clearance, 0px))', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div className={styles.drawerBody}>
               {runningFlow && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--accent-light)' }}>
-                  <Loader2 size={15} className="animate-spin" />
+                <div className={styles.runLoading} role="status">
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
                   <span>Executando etapas do fluxo em sequência…</span>
-                  <Button type="button" variant="ghost" size="xs" onClick={() => { setRunningFlow(false); setNodes((prev) => prev.map((n) => ({ ...n, status: 'idle' }))); notify('Execução cancelada na interface. O backend pode continuar em segundo plano.', 'warning'); }}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => {
+                      setRunningFlow(false);
+                      setNodes((prev) => prev.map((n) => ({ ...n, status: 'idle' })));
+                      notify('Execução cancelada na interface. O backend pode continuar em segundo plano.', 'warning');
+                    }}
+                  >
                     Cancelar
                   </Button>
                 </div>
@@ -1362,89 +1164,57 @@ export const WorkflowCanvasView: React.FC = () => {
 
               {activeRun ? (
                 <>
-                  <div
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: 'var(--radius-md)',
-                      backgroundColor: 'var(--bg-primary)',
-                      border: '1px solid var(--border-color)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '4px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        {activeRun.workflow_title}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: '0.72rem',
-                          fontWeight: 700,
-                          color: activeRun.status === 'success' ? '#4ade80' : '#f87171',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                        }}
-                      >
-                        {activeRun.status === 'success' ? <CheckCircle2 size={12} /> : <AlertCircle size={12} />}
+                  <div className={styles.runCard}>
+                    <div className={styles.runHead}>
+                      <span className={styles.runTitle}>{activeRun.workflow_title}</span>
+                      <span className={styles.runStatus} data-status={activeRun.status === 'success' ? 'success' : 'error'}>
+                        {activeRun.status === 'success' ? (
+                          <CheckCircle2 size={12} aria-hidden="true" />
+                        ) : (
+                          <AlertCircle size={12} aria-hidden="true" />
+                        )}
                         {activeRun.status === 'success' ? 'Sucesso' : 'Falha'}
                       </span>
                     </div>
-                    <p style={{ margin: 0, fontSize: '0.76rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                      {activeRun.summary}
-                    </p>
+                    <p className={styles.runSummary}>{activeRun.summary}</p>
                   </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div className={styles.stepList}>
                     {activeRun.steps.map((step, idx) => {
                       const stepNode = nodes.find((n) => n.id === step.node_id);
                       const stepAgent = stepNode?.agentRole
                         ? installedAgents.find((a) => a.role === stepNode.agentRole)
                         : null;
                       return (
-                      <div
-                        key={`${step.node_id}-${idx}`}
-                        style={{
-                          padding: '9px 11px',
-                          borderRadius: 'var(--radius-md)',
-                          backgroundColor: 'var(--bg-primary)',
-                          border: '1px solid var(--border-subtle)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '4px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                          <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {idx + 1}. {step.title}
-                          </span>
-                          <span style={{ fontSize: '0.7rem', color: step.status === 'success' ? '#4ade80' : '#f87171' }}>
-                            {step.status === 'success' ? 'OK' : 'Erro'}
-                          </span>
+                        <div key={`${step.node_id}-${idx}`} className={styles.stepCard}>
+                          <div className={styles.stepHead}>
+                            <span className={styles.stepTitle}>
+                              {idx + 1}. {step.title}
+                            </span>
+                            <span className={styles.stepStatus} data-status={step.status === 'success' ? 'success' : 'error'}>
+                              {step.status === 'success' ? 'OK' : 'Erro'}
+                            </span>
+                          </div>
+                          {stepAgent && (
+                            <span className={styles.stepAgent}>
+                              Agente: {stepAgent.name || stepAgent.role}
+                            </span>
+                          )}
+                          <p className={styles.stepOutput}>{step.output}</p>
                         </div>
-                        {stepAgent && (
-                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                            Agente: {stepAgent.name || stepAgent.role}
-                          </span>
-                        )}
-                        <p style={{ margin: 0, fontSize: '0.74rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                          {step.output}
-                        </p>
-                      </div>
                       );
                     })}
                   </div>
                 </>
               ) : (
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                <div className={styles.runEmpty}>
                   Clique em <strong>Executar Agora</strong> para rodar cada etapa do fluxo e registrar o resultado no Segundo Cérebro.
                 </div>
               )}
 
               {runs.length > 1 && (
-                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)' }}>Histórico recente</span>
+                <div className={styles.runHistory}>
+                  <span className={styles.runHistoryLabel}>Histórico recente</span>
                   {runs.slice(0, 5).map((r) => (
                     <Button
                       key={r.id}
@@ -1452,13 +1222,11 @@ export const WorkflowCanvasView: React.FC = () => {
                       onClick={() => setActiveRun(r)}
                       variant="ghost"
                       size="xs"
-                      className={activeRun?.id === r.id ? 'ds-btn--start is-active' : 'ds-btn--start'}
-                      style={{ justifyContent: 'space-between', border: '1px solid var(--border-subtle)', padding: '6px 8px' }}
+                      aria-current={activeRun?.id === r.id ? 'true' : undefined}
+                      className={`ds-btn--start ${styles.runHistoryItem}`}
                     >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.workflow_title}</span>
-                      <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                        {r.steps.length} etapas
-                      </span>
+                      <span className={styles.menuItemText}>{r.workflow_title}</span>
+                      <span className={styles.runHistoryMeta}>{r.steps.length} etapas</span>
                     </Button>
                   ))}
                 </div>
@@ -1467,6 +1235,6 @@ export const WorkflowCanvasView: React.FC = () => {
           </aside>
         )}
       </div>
-    </div>
+    </Page>
   );
 };

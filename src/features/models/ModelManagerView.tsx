@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Activity,
   Award,
   Cpu,
   DownloadCloud,
@@ -23,7 +22,6 @@ import {
 } from '../../api';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { notify } from '../../shared/common/Toast';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { HuggingFaceHubSection } from './HuggingFaceHubSection';
 import { LocalModelsGrid } from './LocalModelsGrid';
 import { AgentRecommendationTable } from './AgentRecommendationTable';
@@ -33,7 +31,9 @@ import { ModelArenaPanel } from './ModelArenaPanel';
 import { HardwareAdvisorView } from '../hardware/HardwareAdvisorView';
 import { ProviderDiagnosticsPanel } from './ProviderDiagnosticsPanel';
 import { HybridGatewayPanel } from './HybridGatewayPanel';
-import { Button } from '../../components/ui';
+import { Alert, Badge, Button } from '../../components/ui';
+import { Grid, Page, PageHeader, Section, Toolbar } from '../../components/ui/layout';
+import styles from './ModelManagerView.module.css';
 
 type ModelsTabId = 'advisor' | 'hardware' | 'arena' | 'hub' | 'local' | 'quality' | 'recommendations' | 'gateway';
 type ModelsUiMode = 'simple' | 'advanced';
@@ -284,14 +284,86 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
   };
 
   const localModelsCount = data?.models?.length || 0;
+  const onlineModelsCount = Array.isArray(data?.online_models) ? data.online_models.length : 0;
+  const activeModelLabel = typeof data?.active_model === 'string' ? data.active_model : '';
+  const ollamaReachable =
+    typeof data?.ollama_reachable === 'boolean'
+      ? data.ollama_reachable
+      : advisor?.providers.ollama_connected;
   const activeProfile = advisor?.profiles.find((p) => p.id === advisor.active_profile_id);
   const hfConnected = advisor ? advisor.providers.huggingface_connected : true;
   const geminiConnected = advisor ? advisor.providers.gemini_connected : true;
 
+  const tabInfo: Record<ModelsTabId, { title: string; subtitle: string }> = {
+    advisor: {
+      title: uiMode === 'simple' ? 'Recomendados' : 'Consultor & Provedores',
+      subtitle: 'Hardware deste computador, modelos recomendados e provedores online configurados.',
+    },
+    hardware: {
+      title: 'Diagnóstico de Hardware',
+      subtitle: 'Perfis de máquina, GPU/VRAM e limites para rodar modelos.',
+    },
+    arena: {
+      title: 'Modo Arena (A/B)',
+      subtitle: 'Compare dois modelos no mesmo prompt antes de escolher.',
+    },
+    hub: {
+      title: 'Hugging Face Hub',
+      subtitle: 'Busque e instale modelos no runtime local do Ollama.',
+    },
+    local: {
+      title: 'Modelos locais (Ollama)',
+      subtitle: 'Inventário instalado neste computador. Disponível não significa carregado em memória.',
+    },
+    quality: {
+      title: 'Qualidade & Aprendizagem',
+      subtitle: 'Avaliação de respostas e evolução dos modelos.',
+    },
+    recommendations: {
+      title: 'Melhor Modelo por Agente',
+      subtitle: 'Sugestões por especialista com base no hardware detectado.',
+    },
+    gateway: {
+      title: 'Gateway Híbrido',
+      subtitle: 'Roteamento entre modelo local e provedores online.',
+    },
+  };
+
+  const localTabs: Array<{ id: ModelsTabId; label: string; icon: React.ReactNode; count?: number }> = [
+    {
+      id: 'local',
+      label: uiMode === 'simple' ? 'Instalados' : 'Modelos Locais',
+      icon: <Cpu size={14} aria-hidden="true" />,
+      count: localModelsCount,
+    },
+    {
+      id: 'hub',
+      label: uiMode === 'simple' ? 'Baixar Modelos' : 'Hugging Face Hub',
+      icon: <DownloadCloud size={14} aria-hidden="true" />,
+    },
+  ];
+
+  const onlineTabs: Array<{ id: ModelsTabId; label: string; icon: React.ReactNode }> = [
+    {
+      id: 'advisor',
+      label: uiMode === 'simple' ? 'Recomendados' : 'Consultor & Provedores',
+      icon: <Sliders size={14} aria-hidden="true" />,
+    },
+    ...(uiMode === 'advanced'
+      ? ([
+          { id: 'gateway', label: 'Gateway Híbrido', icon: <Network size={14} aria-hidden="true" /> },
+          { id: 'hardware', label: 'Diagnóstico de Hardware', icon: <HardDrive size={14} aria-hidden="true" /> },
+          { id: 'arena', label: 'Modo Arena (A/B)', icon: <Swords size={14} aria-hidden="true" /> },
+          { id: 'quality', label: 'Qualidade & Aprendizagem', icon: <Award size={14} aria-hidden="true" /> },
+          { id: 'recommendations', label: 'Melhor Modelo por Agente', icon: <Sparkles size={14} aria-hidden="true" /> },
+        ] as Array<{ id: ModelsTabId; label: string; icon: React.ReactNode }>)
+      : []),
+  ];
+
   const renderTabContent = () => (
     <>
       {activeTab === 'advisor' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
+        <div className={styles.stack}>
           <ProviderDiagnosticsPanel />
           <HardwareAdvisorPanel
             advisor={advisor}
@@ -336,7 +408,7 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
       )}
 
       {activeTab === 'recommendations' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
+        <div className={styles.stack}>
           <HardwareAdvisorPanel
             advisor={advisor}
             loading={loading}
@@ -359,45 +431,65 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
     </>
   );
 
-  if (embedded) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
-        <div
-          className="calmon-settings-card"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '12px',
-            padding: '14px 16px',
-          }}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-              Hardware Detectado: {activeProfile ? activeProfile.cpu : 'Carregando...'}
-            </div>
-            <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-              {activeProfile
-                ? `${activeProfile.ram_gb} GB RAM · ${activeProfile.gpu_name}${activeProfile.vram_gb > 0 ? ` (${activeProfile.vram_gb} GB VRAM)` : ' (Integrada)'} · ${localModelsCount} modelo(s) Ollama`
-                : 'Consultando hardware local...'}
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <div className="calmon-segmented" role="group" aria-label="Modo de exibição">
+  const renderTabButton = (tab: { id: ModelsTabId; label: string; icon: React.ReactNode; count?: number }) => (
+    <button
+      key={tab.id}
+      type="button"
+      role="tab"
+      aria-selected={activeTab === tab.id}
+      data-active={activeTab === tab.id}
+      onClick={() => setActiveTab(tab.id)}
+      className={styles.tab}
+    >
+      {tab.icon}
+      <span>{tab.label}</span>
+      {typeof tab.count === 'number' && <span className={styles.tabCount}>{tab.count}</span>}
+    </button>
+  );
+
+  return (
+    <Page width="wide" className={styles.page}>
+      <PageHeader
+        headingLevel={embedded ? 2 : 1}
+        icon={<Cpu size={18} aria-hidden="true" />}
+        title={uiMode === 'simple' ? 'Modelos para o seu Computador' : 'Modelos & Hardware'}
+        subtitle={
+          uiMode === 'simple'
+            ? 'Escolha e instale modelos compatíveis com o seu PC em poucos cliques, sem ajustes técnicos.'
+            : 'Hardware real deste computador, Ollama local, Hugging Face, Arena A/B e provedores na nuvem.'
+        }
+        meta={[
+          activeProfile
+            ? `${activeProfile.ram_gb} GB RAM · ${activeProfile.gpu_name}${
+                activeProfile.vram_gb > 0 ? ` (${activeProfile.vram_gb} GB VRAM)` : ''
+              }`
+            : `${localModelsCount} modelos locais`,
+          `Modelo ativo: ${activeModelLabel || 'auto'}`,
+          geminiConnected ? 'Motor Híbrido (Local + Nuvem)' : 'Modo 100% Local',
+          hfConnected ? 'Hugging Face ativo' : 'Hugging Face desconectado',
+        ]}
+        actions={
+          <Toolbar label="Modo e atualização de modelos" align="end">
+            <div className={styles.segmented} role="group" aria-label="Modo de exibição">
               <button
                 type="button"
                 onClick={() => handleChangeUiMode('simple')}
-                className={`calmon-segmented-btn ${uiMode === 'simple' ? 'is-active' : ''}`}
+                aria-pressed={uiMode === 'simple'}
+                data-active={uiMode === 'simple'}
+                className={styles.segment}
               >
-                Simples
+                <Sparkles size={13} aria-hidden="true" />
+                <span>Simples</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleChangeUiMode('advanced')}
-                className={`calmon-segmented-btn ${uiMode === 'advanced' ? 'is-active' : ''}`}
+                aria-pressed={uiMode === 'advanced'}
+                data-active={uiMode === 'advanced'}
+                className={styles.segment}
               >
-                Avançado
+                <Sliders size={13} aria-hidden="true" />
+                <span>Avançado</span>
               </button>
             </div>
             <Button
@@ -405,306 +497,118 @@ export const ModelManagerView: React.FC<ModelManagerViewProps> = ({ embedded = f
               onClick={() => void loadData()}
               disabled={loading}
               variant="secondary"
-              size="xs"
+              size="sm"
+              title="Recarregar status de modelos e hardware"
             >
-              <RefreshCw size={13} className={loading ? 'spin' : ''} />
+              <RefreshCw size={14} className={loading ? 'spin' : ''} aria-hidden="true" />
               <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
             </Button>
-          </div>
-        </div>
+          </Toolbar>
+        }
+      />
 
-        <div className="calmon-filter-bar">
-          <div role="tablist" aria-label="Seções da central de modelos" className="calmon-segmented" style={{ flexWrap: 'wrap' }}>
-            <button type="button" role="tab" aria-selected={activeTab === 'advisor'} onClick={() => setActiveTab('advisor')} className={`calmon-segmented-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}>
-              {uiMode === 'simple' ? 'Recomendados' : 'Consultor & Provedores'}
-            </button>
-            <button type="button" role="tab" aria-selected={activeTab === 'local'} onClick={() => setActiveTab('local')} className={`calmon-segmented-btn ${activeTab === 'local' ? 'is-active' : ''}`}>
-              Modelos Locais ({localModelsCount})
-            </button>
-            <button type="button" role="tab" aria-selected={activeTab === 'hub'} onClick={() => setActiveTab('hub')} className={`calmon-segmented-btn ${activeTab === 'hub' ? 'is-active' : ''}`}>
-              {uiMode === 'simple' ? 'Baixar Modelos' : 'Hugging Face Hub'}
-            </button>
+      {uiMode === 'simple' && (
+        <Alert tone="info" title="Guia rápido">
+          <span>
+            1) Veja o que cabe no seu PC em <strong>Recomendados</strong> · 2) Baixe em{' '}
+            <strong>Baixar Modelos</strong> · 3) Confira os prontos em <strong>Instalados</strong>.
+          </span>
+        </Alert>
+      )}
+
+      <Grid minItemWidth="panel" gap="md" className={styles.summaryGrid}>
+        <Section
+          panel
+          headingLevel={3}
+          icon={<Cpu size={15} aria-hidden="true" />}
+          title="Locais · Ollama"
+          subtitle="Executam neste computador"
+          actions={
+            <Badge tone={ollamaReachable === false ? 'warning' : ollamaReachable ? 'success' : 'neutral'}>
+              {ollamaReachable === false ? 'Runtime offline' : ollamaReachable ? 'Runtime conectado' : 'Verificando'}
+            </Badge>
+          }
+        >
+          <p className={styles.summaryText}>
+            {localModelsCount} modelo(s) instalados e disponíveis no inventário local.
+          </p>
+          <div className={styles.summaryActions}>
+            <Button type="button" variant="ghost" size="xs" onClick={() => setActiveTab('local')}>
+              Ver modelos locais
+            </Button>
+            <Button type="button" variant="ghost" size="xs" onClick={() => setActiveTab('hub')}>
+              Baixar modelos
+            </Button>
+          </div>
+        </Section>
+
+        <Section
+          panel
+          headingLevel={3}
+          icon={<Network size={15} aria-hidden="true" />}
+          title="Online · Provedores/API"
+          subtitle="Chaves e roteamento na nuvem"
+          actions={
+            <Badge tone={onlineModelsCount > 0 ? 'info' : 'neutral'}>
+              {onlineModelsCount} modelo(s)
+            </Badge>
+          }
+        >
+          <p className={styles.summaryText}>
+            Gemini {geminiConnected ? 'conectado' : 'desconectado'} · Hugging Face{' '}
+            {hfConnected ? 'conectado' : 'desconectado'}. Modelos online são opções de roteamento,
+            não modelos carregados em memória.
+          </p>
+          <div className={styles.summaryActions}>
+            <Button type="button" variant="ghost" size="xs" onClick={() => setActiveTab('advisor')}>
+              Abrir consultor
+            </Button>
             {uiMode === 'advanced' && (
-              <>
-                <button type="button" role="tab" aria-selected={activeTab === 'hardware'} onClick={() => setActiveTab('hardware')} className={`calmon-segmented-btn ${activeTab === 'hardware' ? 'is-active' : ''}`}>
-                  Diagnóstico de Hardware
-                </button>
-                <button type="button" role="tab" aria-selected={activeTab === 'arena'} onClick={() => setActiveTab('arena')} className={`calmon-segmented-btn ${activeTab === 'arena' ? 'is-active' : ''}`}>
-                  Modo Arena (A/B)
-                </button>
-                <button type="button" role="tab" aria-selected={activeTab === 'quality'} onClick={() => setActiveTab('quality')} className={`calmon-segmented-btn ${activeTab === 'quality' ? 'is-active' : ''}`}>
-                  Qualidade & Aprendizagem
-                </button>
-                <button type="button" role="tab" aria-selected={activeTab === 'recommendations'} onClick={() => setActiveTab('recommendations')} className={`calmon-segmented-btn ${activeTab === 'recommendations' ? 'is-active' : ''}`}>
-                  Melhor Modelo por Agente
-                </button>
-                <button type="button" role="tab" aria-selected={activeTab === 'gateway'} onClick={() => setActiveTab('gateway')} className={`jarvis-segmented-btn ${activeTab === 'gateway' ? 'is-active' : ''}`}>
-                  Gateway Híbrido
-                </button>
-              </>
+              <Button type="button" variant="ghost" size="xs" onClick={() => setActiveTab('gateway')}>
+                Gateway híbrido
+              </Button>
             )}
           </div>
-        </div>
+        </Section>
+      </Grid>
 
+      <Section
+        className={styles.contentSection}
+        title={tabInfo[activeTab].title}
+        subtitle={tabInfo[activeTab].subtitle}
+        aria-busy={loading}
+        actions={
+          <Toolbar label="Seções da central de modelos" className={styles.tabsToolbar}>
+            <div className={styles.tabGroup}>
+              <span className={styles.tabGroupLabel}>Locais · Ollama</span>
+              <div role="tablist" aria-label="Modelos locais (Ollama)" className={styles.tabs}>
+                {localTabs.map(renderTabButton)}
+              </div>
+            </div>
+            <div className={styles.tabGroup}>
+              <span className={styles.tabGroupLabel}>Online · Provedores/API</span>
+              <div role="tablist" aria-label="Modelos online e provedores de API" className={styles.tabs}>
+                {onlineTabs.map(renderTabButton)}
+              </div>
+            </div>
+          </Toolbar>
+        }
+      >
         {!roleLoaded ? (
-          <div role="status" className="calmon-callout calmon-callout--info">A carregar Central de Modelos…</div>
+          <p role="status" className={styles.status}>
+            A carregar Central de Modelos…
+          </p>
         ) : (
           <>
             {loadError && (
-              <div role="alert" className="calmon-error-banner">Algumas informações não puderam ser carregadas: {loadError}</div>
+              <Alert tone="danger" title="Algumas informações não puderam ser carregadas">
+                {loadError}
+              </Alert>
             )}
             {renderTabContent()}
           </>
         )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="calmon-settings-layout calmon-store-layout">
-      <aside className="calmon-settings-nav" aria-label="Submenus de Modelos e Hardware">
-        <div className="calmon-settings-nav__header">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <h2 className="calmon-settings-nav__title">Modelos &amp; Hardware</h2>
-          </div>
-
-          <div
-            className="calmon-segmented"
-            role="group"
-            aria-label="Modo da página Modelos e Hardware"
-            style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}
-          >
-            <button
-              type="button"
-              onClick={() => handleChangeUiMode('simple')}
-              className={`calmon-segmented-btn ${uiMode === 'simple' ? 'is-active' : ''}`}
-              style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '5px 8px' }}
-            >
-              <Sparkles size={13} />
-              <span>Simples</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleChangeUiMode('advanced')}
-              className={`calmon-segmented-btn ${uiMode === 'advanced' ? 'is-active' : ''}`}
-              style={{ justifyContent: 'center', fontSize: '0.76rem', padding: '5px 8px' }}
-            >
-              <Sliders size={13} />
-              <span>Avançado</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="calmon-settings-nav__list" role="tablist" aria-label="Seções de Modelos e Hardware">
-          {uiMode === 'simple' ? (
-            <div className="calmon-settings-nav__group">
-              <div className="calmon-settings-nav__group-title">Início Guiado</div>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'advisor'}
-                onClick={() => setActiveTab('advisor')}
-                className={`calmon-subnav-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}
-              >
-                <Sparkles size={15} />
-                <span>Recomendados</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'local'}
-                onClick={() => setActiveTab('local')}
-                className={`calmon-subnav-btn ${activeTab === 'local' ? 'is-active' : ''}`}
-              >
-                <Cpu size={15} />
-                <span style={{ flex: 1, textAlign: 'left' }}>Instalados</span>
-                <span className="calmon-store-nav-count">{localModelsCount}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'hub'}
-                onClick={() => setActiveTab('hub')}
-                className={`calmon-subnav-btn ${activeTab === 'hub' ? 'is-active' : ''}`}
-              >
-                <DownloadCloud size={15} />
-                <span>Baixar Modelos</span>
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="calmon-settings-nav__group">
-                <div className="calmon-settings-nav__group-title">Infraestrutura &amp; Motor</div>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'advisor'}
-                  onClick={() => setActiveTab('advisor')}
-                  className={`calmon-subnav-btn ${activeTab === 'advisor' ? 'is-active' : ''}`}
-                >
-                  <Sliders size={15} />
-                  <span>Consultor &amp; Provedores</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'hardware'}
-                  onClick={() => setActiveTab('hardware')}
-                  className={`calmon-subnav-btn ${activeTab === 'hardware' ? 'is-active' : ''}`}
-                >
-                  <HardDrive size={15} />
-                  <span>Diagnóstico de Hardware</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'gateway'}
-                  onClick={() => setActiveTab('gateway')}
-                  className={`jarvis-subnav-btn ${activeTab === 'gateway' ? 'is-active' : ''}`}
-                >
-                  <Network size={15} />
-                  <span>Gateway Híbrido</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'local'}
-                  onClick={() => setActiveTab('local')}
-                  className={`calmon-subnav-btn ${activeTab === 'local' ? 'is-active' : ''}`}
-                >
-                  <Cpu size={15} />
-                  <span style={{ flex: 1, textAlign: 'left' }}>Modelos Locais</span>
-                  <span className="calmon-store-nav-count">{localModelsCount}</span>
-                </button>
-              </div>
-
-              <div className="calmon-settings-nav__group">
-                <div className="calmon-settings-nav__group-title">Hub, Arena &amp; Qualidade</div>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'hub'}
-                  onClick={() => setActiveTab('hub')}
-                  className={`calmon-subnav-btn ${activeTab === 'hub' ? 'is-active' : ''}`}
-                >
-                  <DownloadCloud size={15} />
-                  <span>Hugging Face Hub</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'arena'}
-                  onClick={() => setActiveTab('arena')}
-                  className={`calmon-subnav-btn ${activeTab === 'arena' ? 'is-active' : ''}`}
-                >
-                  <Swords size={15} />
-                  <span>Modo Arena (A/B)</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'quality'}
-                  onClick={() => setActiveTab('quality')}
-                  className={`calmon-subnav-btn ${activeTab === 'quality' ? 'is-active' : ''}`}
-                >
-                  <Award size={15} />
-                  <span>Qualidade &amp; Aprendizagem</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'recommendations'}
-                  onClick={() => setActiveTab('recommendations')}
-                  className={`calmon-subnav-btn ${activeTab === 'recommendations' ? 'is-active' : ''}`}
-                >
-                  <Sparkles size={15} />
-                  <span>Melhor Modelo por Agente</span>
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="calmon-settings-nav__footer">
-          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', lineHeight: 1.45, padding: '2px 4px' }}>
-            {uiMode === 'simple'
-              ? 'Modo guiado: configura automaticamente conforme sua RAM/GPU.'
-              : 'Modo avançado: diagnóstico, arena A/B e telemetria detalhada.'}
-          </div>
-        </div>
-      </aside>
-
-      <div className="calmon-settings-content">
-        <div className="calmon-settings-container is-wide">
-          <PageHeader
-            variant="flat"
-            title={uiMode === 'simple' ? 'Modelos para o seu Computador' : 'Modelos & Hardware'}
-            subtitle={
-              uiMode === 'simple'
-                ? 'Escolha e instale modelos compatíveis com o seu PC em poucos cliques, sem ajustes técnicos.'
-                : 'Hardware real deste computador, Ollama local, Hugging Face, Arena A/B e provedores na nuvem.'
-            }
-            meta={[
-              <span key="hw-vram" className="calmon-tabular">
-                {activeProfile
-                  ? `${activeProfile.ram_gb} GB RAM · ${activeProfile.gpu_name}${activeProfile.vram_gb > 0 ? ` (${activeProfile.vram_gb} GB VRAM)` : ''}`
-                  : `${localModelsCount} modelos locais`}
-              </span>,
-              <span
-                key="hybrid-status"
-                style={{ color: geminiConnected ? 'var(--info-text)' : 'var(--success-text)', fontWeight: 600 }}
-              >
-                {geminiConnected ? 'Motor Híbrido (Local + Nuvem)' : 'Modo 100% Local'}
-              </span>,
-              <span
-                key="hf-status"
-                style={{ color: hfConnected ? 'var(--success-text)' : 'var(--warning-text)', fontWeight: 500 }}
-              >
-                {hfConnected ? 'Hugging Face ativo' : 'Hugging Face desconectado'}
-              </span>,
-            ]}
-            actions={
-              <Button
-                type="button"
-                onClick={() => void loadData()}
-                disabled={loading}
-                variant="secondary"
-                size="sm"
-                title="Recarregar status de modelos e hardware"
-              >
-                <RefreshCw size={14} className={loading ? 'spin' : ''} />
-                <span>{loading ? 'Atualizando…' : 'Atualizar'}</span>
-              </Button>
-            }
-          />
-
-          {uiMode === 'simple' && (
-            <div className="calmon-callout calmon-callout--info" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Activity size={16} style={{ flexShrink: 0 }} />
-              <span>
-                <strong>Guia rápido:</strong> 1) Veja o que cabe no seu PC em <strong>Recomendados</strong> · 2) Baixe em{' '}
-                <strong>Baixar Modelos</strong> · 3) Confira os prontos em <strong>Instalados</strong>.
-              </span>
-            </div>
-          )}
-
-          {!roleLoaded ? (
-            <div role="status" className="calmon-callout calmon-callout--info">
-              A carregar Central de Modelos…
-            </div>
-          ) : (
-            <>
-              {loadError && (
-                <div role="alert" className="calmon-error-banner">
-                  Algumas informações não puderam ser carregadas: {loadError}
-                </div>
-              )}
-              {renderTabContent()}
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+      </Section>
+    </Page>
   );
 };
-
