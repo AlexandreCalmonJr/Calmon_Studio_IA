@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { visualizer } from 'rollup-plugin-visualizer';
 
 // Permite apontar o frontend para um backend isolado (ex.: E2E em :8020).
@@ -107,6 +108,7 @@ export default defineConfig({
       },
     },
     react(),
+    tailwindcss(),
   ],
   server: {
     // Loopback apenas: o dev server não deve ficar exposto na rede local.

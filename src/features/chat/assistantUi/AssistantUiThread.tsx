@@ -10,6 +10,7 @@ import {
 } from '@assistant-ui/react';
 import type { MessagePartStatus } from '@assistant-ui/react';
 import { createCalmonChatModelAdapter } from '../../../services/assistantUi';
+import '../../../styles/tailwind.css';
 import styles from './AssistantUiThread.module.css';
 
 export interface AssistantUiThreadProps {
