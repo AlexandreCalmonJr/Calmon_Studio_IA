@@ -1,0 +1,68 @@
+# Frontend 4.0 — Plano master
+
+**Estratégia:** substituição incremental (strangler). O shell e o design system novos coexistem com as páginas antigas até a paridade de cada módulo. Nenhum big bang; nenhuma funcionalidade removida.
+
+## Base já pronta
+
+- Kit de layout v2 (`src/components/ui/layout/`), AppShell, tokens Dark Obsidian, CSS Modules.
+- Páginas principais migradas (Overview, AI Studio, Agents, Projects, Code Studio, Workflows, Models, Settings, Logs, Uso, Brain, Ops, Security, GitHub, Skills, Pack Store, Tasks, Architecture, Executive, Learning, Remote, Hardware, Notebooks, Approvals, Companion, Studios, Pack Studio Admin, Monitoring, Services, Storage, About).
+- 39 rotas com 0 violações axe; 156 checagens responsivas.
+- `@assistant-ui/react` instalado (POC de runtime do chat em andamento).
+- Inter no projeto.
+
+## Decisões de direção
+
+- Estilo Linear, densidade balanceada, monochrome com laranja só em destaque/estado ativo.
+- Single-user: sem organizações, times, convites, papéis multiusuário nem painel de usuários.
+- CSS Modules colocalizados + tokens.
+- Assistant-ui como runtime das superfícies de chat (adapter do nosso SSE), não como template visual.
+- Ideias aproveitadas: CoT visual e tool cards (LocalAgent-UI); tauri-specta/knip/jscpd/ast-grep (tauri-template); gestão de modelos (LLMLaunchpad); UX de MCP (tuui); `rig-core` como referência para IA em Rust (AIChatBot).
+
+## Fases
+
+### Fase 0 — Inventário e contratos
+- Mapear cada tela ao endpoint/estado que consome (`REDESIGN_IA_MAPEAMENTO.md`).
+- Congelar contratos de API tocados; nenhuma rota renomeada sem alias.
+- Gate: nenhuma tela sem dono ou contrato.
+
+### Fase 1 — Núcleo de design e shell
+- Tokens finais, primitivas, AppShell, navegação simplificada, Command Palette.
+- Gate: a11y + responsivo nas rotas existentes; nenhuma rota perdida.
+
+### Fase 2 — Superfícies de IA (assistant-ui)
+- Runtime do chat com adapter do nosso SSE; AI Studio e HUD.
+- Componentes de IA: Composer, Message, Reasoning, ToolCard, Sources, Approval, Branch, Presence, ContextMeter, ModelChip, Voice.
+- Gate: streaming, cancelamento, ferramentas, aprovações e histórico funcionando com paridade de contrato.
+
+### Fase 3 — Workspace e desenvolvimento
+- Projects, Code Studio, Workflows, Knowledge, Models, Agents com paridade funcional.
+
+### Fase 4 — Sistema e configurações
+- Monitoring, Services, Storage, About, Logs, Uso, Settings restantes.
+
+### Fase 5 — Limpeza e QA
+- Remover CSS global morto e páginas legadas sem consumidor.
+- Rodar a bateria Playwright completa, contraste, teclado e responsivo.
+- `knip`/`jscpd` para código morto e duplicação.
+
+## Portas de aprovação (cada fase)
+
+- [ ] Typecheck e build verdes.
+- [ ] Testes unitários e Playwright da rota verdes.
+- [ ] Nenhuma funcionalidade removida (checklist de paridade).
+- [ ] 0 violações axe critical/serious.
+- [ ] Rollback possível (página antiga preservada até o gate).
+
+## Riscos
+
+| Risco | Mitigação |
+|---|---|
+| Perder funcionalidade em telas grandes | Migração módulo a módulo + checklist de paridade |
+| UI sem cobertura de testes | Expandir specs Playwright por rota antes de remover a antiga |
+| Retrabalho de design | Fonte de verdade única (este plano + contrato do design system) |
+| Conflito com o backend em migração | Nenhum contrato de API alterado pelo frontend |
+
+## Estado
+
+- Fases 1–4 em grande parte executadas para as páginas existentes.
+- Pendente: finalizar a POC do assistant-ui, agregadores estruturais, remoção do CSS legado e QA final.
