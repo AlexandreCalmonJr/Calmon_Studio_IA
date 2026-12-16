@@ -48,6 +48,8 @@ import {
   sessions,
   userProfiles,
   users,
+  learningProgress,
+  isBootstrapRequestFromLoopback,
   requireAuth,
   realtimeClients,
   nowIso,
@@ -60,6 +62,7 @@ import {
   SessionRecord,
 } from './server/state/serverState.ts';
 import { SESSION_TTL_MS } from './server/state/authSessionManager.ts';
+import { getDeploymentMode } from './server/state/deploymentMode.ts';
 import { normalizePersistedAgentMemoryEntries } from './server/agents/agentOwnerScope.ts';
 import { recordRouteMetric, setRealtimeClientValidator } from './server/state/telemetryLogger.ts';
 import {
@@ -750,6 +753,96 @@ export async function startServer() {
     app.get('/api/v1/system/onboarding', proxyStateRoute('/api/v1/system/onboarding'));
     app.get('/api/v1/skills/ponytail', proxyStateRoute('/api/v1/skills/ponytail', skillsStateHeaders));
     app.get('/api/v1/skills', proxyStateRoute('/api/v1/skills', skillsStateHeaders));
+
+    // --- Domínio auth (Lote W): 6 leituras migradas ---
+    // `/auth/me` lê a sessão direto do SQLite; as demais recebem o estado em
+    // memória do Node por headers internos (o Node segue fonte da verdade).
+    // Mesmos tetos do Axum (`routes/auth.rs`); acima do teto o proxy OMITE
+    // (nunca trunca), o Axum responde 503 e o handler Express atende.
+    const MAX_AUTH_USERS_HEADER_BYTES = 8_192;
+    const MAX_AUTH_PROFILES_HEADER_BYTES = 8_192;
+    const MAX_USER_PROFILE_HEADER_BYTES = 8_192;
+    const MAX_LEARNING_PROGRESS_HEADER_BYTES = 4_096;
+
+    const authUsersState = () =>
+      Array.from(users.values()).map((user) => ({
+        username: user.username,
+        display_name: user.display_name,
+        role: user.role,
+        is_active: user.is_active,
+        created_at: user.created_at,
+      }));
+
+    const authProfilesState = () =>
+      Array.from(userProfiles.entries()).map(([username, profile]) => [
+        username,
+        {
+          displayName: profile?.displayName,
+          assistantName: profile?.assistantName,
+          experienceMode: profile?.experienceMode,
+          avatarIcon: profile?.avatarIcon,
+        },
+      ]);
+
+    const authUsersHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const json = boundedHeaderSafeJsonOrNull(authUsersState(), MAX_AUTH_USERS_HEADER_BYTES);
+      if (json) headers['X-Calmon-Auth-Users'] = json;
+      return headers;
+    };
+
+    const authProfilesHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const json = boundedHeaderSafeJsonOrNull(authProfilesState(), MAX_AUTH_PROFILES_HEADER_BYTES);
+      if (json) headers['X-Calmon-Auth-Profiles'] = json;
+      return headers;
+    };
+
+    const authUserProfileHeaders = (req: Request): Record<string, string> => {
+      const session = getSessionFromReq(req);
+      if (!session) return {};
+      const headers: Record<string, string> = {};
+      const json = boundedHeaderSafeJsonOrNull(
+        userProfiles.get(session.username) ?? null,
+        MAX_USER_PROFILE_HEADER_BYTES
+      );
+      if (json) headers['X-Calmon-User-Profile'] = json;
+      return headers;
+    };
+
+    const authLearningProgressHeaders = (req: Request): Record<string, string> => {
+      const session = getSessionFromReq(req);
+      if (!session) return {};
+      const headers: Record<string, string> = {};
+      const json = boundedHeaderSafeJsonOrNull(
+        learningProgress.get(session.username) ?? null,
+        MAX_LEARNING_PROGRESS_HEADER_BYTES
+      );
+      if (json) headers['X-Calmon-Learning-Progress'] = json;
+      return headers;
+    };
+
+    app.get(
+      '/api/v1/auth/mode',
+      proxyStateRoute('/api/v1/auth/mode', (req) => ({
+        'X-Calmon-Loopback': isBootstrapRequestFromLoopback(req) ? '1' : '0',
+        'X-Calmon-Deployment-Mode': getDeploymentMode(),
+      }))
+    );
+    app.get('/api/v1/auth/me', proxyStateRoute('/api/v1/auth/me', () => ({})));
+    app.get(
+      '/api/v1/auth/profiles',
+      proxyStateRoute('/api/v1/auth/profiles', () => ({
+        ...authUsersHeaders(),
+        ...authProfilesHeaders(),
+      }))
+    );
+    app.get('/api/v1/auth/users', proxyStateRoute('/api/v1/auth/users', authUsersHeaders));
+    app.get('/api/v1/user/profile', proxyStateRoute('/api/v1/user/profile', authUserProfileHeaders));
+    app.get(
+      '/api/v1/learning/progress',
+      proxyStateRoute('/api/v1/learning/progress', authLearningProgressHeaders)
+    );
 
     // --- Domínio brain (Lote T): 2 leituras migradas ---
     // `GET /brain/profiles` e `GET /brain/mcp/servers` leem só o SQLite;

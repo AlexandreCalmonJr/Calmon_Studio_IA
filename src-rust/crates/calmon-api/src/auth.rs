@@ -54,12 +54,15 @@ const PASSWORD_CHANGE_EXEMPT_PATHS: [&str; 4] = [
     "/auth/password/change",
 ];
 
-/// `expires_at` é INTEGER em milissegundos; o usuário precisa estar ativo.
+/// `expires_at` é INTEGER em milissegundos. O `LEFT JOIN` preserva a sessão
+/// mesmo quando o usuário sumiu/está inativo: `/auth/me` distingue "sem sessão"
+/// de "conta inativa", como o Express.
 const SESSION_QUERY: &str = "\
-SELECT s.session_id, s.username, s.role, u.display_name, u.must_change_password \
+SELECT s.session_id, s.username, s.role AS session_role, s.kind, \
+       u.role AS user_role, u.display_name, u.must_change_password, u.is_active \
 FROM auth_sessions s \
-JOIN auth_users u ON u.username = s.username \
-WHERE s.session_id = ?1 AND s.expires_at > ?2 AND u.is_active = 1 \
+LEFT JOIN auth_users u ON u.username = s.username \
+WHERE s.session_id = ?1 AND s.expires_at > ?2 \
 LIMIT 1";
 
 /// Papéis conhecidos (mesmos valores de `auth_users.role`/`auth_sessions.role`).
@@ -103,16 +106,35 @@ pub struct SessionUser {
     pub must_change_password: bool,
 }
 
-/// Middleware: exige sessão válida e injeta [`SessionUser`] nas extensões.
-pub async fn require_session(
-    State(state): State<AppState>,
-    mut request: Request,
-    next: Next,
-) -> Result<Response, ApiError> {
-    let token = session_token(request.headers()).ok_or_else(unauthorized)?;
-    let storage = state.storage.as_deref().ok_or_else(|| {
-        ApiError::service_unavailable("Storage SQLite não configurado para autenticação.")
-    })?;
+/// Sessão resolvida no SQLite com os campos observados pelas rotas de `auth`.
+///
+/// `user_active` é falso quando `auth_users` não tem a linha (usuário removido)
+/// ou quando `is_active = 0`; nesse caso `/auth/me` responde "Conta inativa." e o
+/// `requireAuth` equivalente responde 401.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionLookup {
+    pub session_id: String,
+    pub username: String,
+    /// Papel gravado na sessão (`auth_sessions.role`): o que o Express usa no
+    /// `requireRole`.
+    pub session_role: String,
+    /// Papel do usuário (`auth_users.role`): o que `/auth/me` devolve.
+    pub user_role: Option<String>,
+    pub kind: String,
+    pub display_name: Option<String>,
+    pub must_change_password: bool,
+    pub user_active: bool,
+}
+
+/// Resolve a credencial (header explícito → Bearer → cookie) em uma sessão
+/// válida do SQLite. `Ok(None)` = sem credencial ou sessão inexistente/expirada.
+pub async fn lookup_session(
+    storage: &calmon_storage::ReadOnlyDb,
+    headers: &HeaderMap,
+) -> Result<Option<SessionLookup>, ApiError> {
+    let Some(token) = session_token(headers) else {
+        return Ok(None);
+    };
 
     let row = storage
         .fetch_optional(SESSION_QUERY, &[Param::Text(token), Param::Int(now_ms())])
@@ -122,22 +144,60 @@ pub async fn require_session(
             ApiError::internal("Falha ao validar a sessão.")
         })?;
 
-    let row = row.ok_or_else(unauthorized)?;
-    let session_id: String = row.try_get("session_id").map_err(invalid_session_data)?;
-    let username: String = row.try_get("username").map_err(invalid_session_data)?;
-    let role_raw: String = row.try_get("role").map_err(invalid_session_data)?;
-    let display_name: String = row.try_get("display_name").map_err(invalid_session_data)?;
-    let must_change_password: i64 = row
-        .try_get("must_change_password")
-        .map_err(invalid_session_data)?;
-    let role = Role::from_db(&role_raw).ok_or_else(unauthorized)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let invalid = |err: sqlx::Error| invalid_session_data(err);
+    Ok(Some(SessionLookup {
+        session_id: row.try_get("session_id").map_err(invalid)?,
+        username: row.try_get("username").map_err(invalid)?,
+        session_role: row.try_get("session_role").map_err(invalid)?,
+        user_role: row.try_get("user_role").map_err(invalid)?,
+        kind: row.try_get("kind").map_err(invalid)?,
+        display_name: row.try_get("display_name").map_err(invalid)?,
+        must_change_password: row
+            .try_get::<Option<i64>, _>("must_change_password")
+            .map_err(invalid)?
+            .unwrap_or(0)
+            != 0,
+        user_active: row
+            .try_get::<Option<i64>, _>("is_active")
+            .map_err(invalid)?
+            == Some(1),
+    }))
+}
+
+/// Middleware: exige sessão válida e injeta [`SessionUser`] nas extensões.
+pub async fn require_session(
+    State(state): State<AppState>,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    // Sem credencial o 401 vem antes da checagem do banco (contrato atual do
+    // requireAuth); o storage só é exigido quando há o que validar.
+    if session_token(request.headers()).is_none() {
+        return Err(unauthorized());
+    }
+    let storage = state.storage.as_deref().ok_or_else(|| {
+        ApiError::service_unavailable("Storage SQLite não configurado para autenticação.")
+    })?;
+
+    let lookup = lookup_session(storage, request.headers())
+        .await?
+        .ok_or_else(unauthorized)?;
+    // O `requireAuth` do Express trata a conta inativa como 401 (mesmo detalhe
+    // genérico aqui, já documentado no contrato do domínio).
+    if !lookup.user_active {
+        return Err(unauthorized());
+    }
+    let role = Role::from_db(&lookup.session_role).ok_or_else(unauthorized)?;
 
     request.extensions_mut().insert(SessionUser {
-        session_id,
-        username,
+        session_id: lookup.session_id,
+        username: lookup.username,
         role,
-        display_name,
-        must_change_password: must_change_password != 0,
+        display_name: lookup.display_name.unwrap_or_default(),
+        must_change_password: lookup.must_change_password,
     });
 
     Ok(next.run(request).await)
@@ -472,6 +532,12 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
     explicit_header_token(headers)
         .or_else(|| bearer_token(headers))
         .or_else(|| cookie_token(headers))
+}
+
+/// Credencial de sessão presente na requisição (mesma precedência do Express),
+/// exposta para rotas que respondem 401 antes de exigir o banco (`/auth/me`).
+pub(crate) fn session_credential(headers: &HeaderMap) -> Option<String> {
+    session_token(headers)
 }
 
 fn explicit_header_token(headers: &HeaderMap) -> Option<String> {

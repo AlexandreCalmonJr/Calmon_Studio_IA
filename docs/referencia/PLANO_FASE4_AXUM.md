@@ -866,3 +866,42 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (450: 265 da API + 26 de contratos + 159 de storage), `npm.cmd run typecheck` verde e `contract:axum:control-plane` PASS (41 rotas: 8 migradas com 200/401/403/422/400/503 idênticos off/on/Axum; 33 adiadas com 401 off/on e Axum 404, 405 no POST /mcp; flag `control-plane` inerte com log de domínio desconhecido e sem `writer.lock`/epoch; sem aviso `[axum-proxy]`). Regressão com a flag desligada: `contract:axum:skills` e `contract:rust-writes:skills` PASS.
 - **Rollback:** `CALMON_USE_AXUM=0` (ou remover a variável) e reiniciar o Express; as 8 leituras voltam ao handler Express. Não há flag/lease nem dado a reconciliar (nenhuma escrita migrou).
 - **Pendências:** G10 e 72 h de monitoramento; o executor de capabilities/MCP, as aprovações, o live transport e as mutações de estado exigem contrato próprio (dono do estado no Axum ou Fase 5) antes de sair do Express.
+
+### 2026-12-16 — Lote W: domínio `auth` (24 rotas declaradas: 6 leituras migradas, 0 escritas, 18 adiadas)
+
+- **Rotas** (`server/routes/authRouter.ts`, montadas em `/api/v1`; o briefing fala em 23, a contagem real é 24 e a documentação de domínios também registra 24):
+  | # | Rota | Auth / rate limit | Estado / banco | Situação |
+  |---|---|---|---|---|
+  | 1 | `GET /auth/mode` | pública | `CALMON_DEPLOYMENT_MODE` + origem loopback | **migrada** |
+  | 2 | `GET /auth/me` | lê a sessão (sem `requireAuth`) | `auth_sessions`/`auth_users` + `permissionsForRole` | **migrada** |
+  | 3 | `POST /auth/password-login` | rate limit login | scrypt `verifyPassword` + emite sessão | adiada (credencial) |
+  | 4 | `POST /auth/login` | rate limit login | token de admin + emite sessão | adiada (credencial/token) |
+  | 5 | `POST /auth/bootstrap/exchange` | rate limit bootstrap | token inicial de uso único + emite sessão | adiada (credencial/token) |
+  | 6 | `POST /auth/local` | rate limit + loopback | emite sessão; `localSecurity` | adiada (emite sessão) |
+  | 7 | `GET /auth/profiles` | pública | `users`/`userProfiles` (memória) | **migrada** |
+  | 8 | `POST /auth/register-personal` | rate limit registro | cria conta (scrypt) + persiste | adiada (credencial) |
+  | 9 | `POST /auth/firebase-session` | pública | 501 estático (verificação Firebase) | adiada (fronteira Firebase) |
+  | 10 | `POST /auth/logout` | lê a sessão | apaga sessão + `Set-Cookie` | adiada (muta sessão) |
+  | 11 | `POST /auth/change-password` | `requireAuth` | scrypt + invalida sessões | adiada (credencial) |
+  | 12 | `GET /auth/users` | `requireAuth` + admin | `users` (memória) | **migrada** |
+  | 13 | `POST /auth/users` | `requireAuth` + admin | cria conta (scrypt) + persiste | adiada (credencial) |
+  | 14 | `PUT /auth/users/:username/password` | `requireAuth` + admin | scrypt + invalida sessões | adiada (credencial) |
+  | 15 | `PATCH /auth/users/:username/status` | `requireAuth` + admin | `auth_users.is_active` + persiste | adiada (escrita) |
+  | 16 | `POST /mobile/pair` | `requireAuth` | gera token de dispositivo | adiada (geração de token) |
+  | 17 | `GET /auth/local-security` | pública + loopback | `serverState.localSecurity` (hash/PIN) | adiada (cofre local) |
+  | 18 | `GET /auth/local-security/challenge` | pública + loopback | muta `challenge` + random | adiada (cofre local) |
+  | 19 | `POST /auth/local-security/setup` | `requireAuth` + admin | hash de PIN/chave WebAuthn | adiada (credencial) |
+  | 20 | `POST /auth/local-security/unlock` | rate limit + loopback | `verifyPassword`/challenge + emite sessão | adiada (credencial) |
+  | 21 | `GET /user/profile` | `requireAuth` | `userProfiles` (memória) | **migrada** |
+  | 22 | `POST /user/profile` | `requireAuth` | muta perfil + `persistAllUsersAndProfiles` | adiada (escrita) |
+  | 23 | `GET /learning/progress` | `requireAuth` | `learningProgress` (memória) | **migrada** |
+  | 24 | `POST /learning/progress` | `requireAuth` | muta progresso + `persistAllUsersAndProfiles` | adiada (escrita) |
+- **Fronteira declarada:** nada de credencial foi reimplementado. Hashing de senha (scrypt), geração de token, criptografia/cofre local (PIN/WebAuthn) e verificação Firebase continuam exclusivamente no Express. Todas as escritas do router terminam em `persistAllUsersAndProfiles`, que reescreve `auth_users` inteiro (inclusive `salt`/`password_hash`) a partir da memória do Node; sem um contrato de credenciais nenhuma escrita migra nesta fatia e `auth` **não** entra em `CALMON_RUST_WRITES` (a flag é ignorada com log de domínio desconhecido; nenhum lease/epoch do domínio existe). `PATCH /auth/users/:username/status` é a única candidata não-criptográfica, mas o mesmo persist reescreve credenciais e a memória viva de `users`/`userProfiles`/`learningProgress` do Node precisaria de recarga própria após 2xx.
+- **src-rust:** `routes/auth.rs` monta as 6 leituras. `/auth/mode` e `/auth/profiles` são públicas; `/auth/users`, `/user/profile` e `/learning/progress` usam a cadeia completa do `requireAuth` (sessão → CSRF/Origin → senha); `/auth/me` fica fora da cadeia porque o Express não aplica `requireAuth` nele e responde 401 com mensagens próprias ("Não autenticado."/"Conta inativa."). `auth.rs` ganhou `lookup_session` compartilhado (`LEFT JOIN auth_users`, `s.kind`, papel da sessão × papel do usuário) usado pelo `require_session` e por `/auth/me`. `permissionsForRole` foi portada literalmente.
+- **Estado via headers internos:** `X-Calmon-Loopback` (`0|1`) e `X-Calmon-Deployment-Mode` (`local|server`) em `/auth/mode` (sem eles, o Axum decide pela própria conexão/env); `X-Calmon-Auth-Users` (8.192 B) e `X-Calmon-Auth-Profiles` (8.192 B) em `/auth/profiles`; `X-Calmon-Auth-Users` em `/auth/users`; `X-Calmon-User-Profile` (8.192 B) em `/user/profile`; `X-Calmon-Learning-Progress` (4.096 B) em `/learning/progress` (JSON `null` = sem entrada na Map). Ausente → **503**; inválido/acima do teto → **400**; o proxy OMITE (nunca trunca) e o Express atende.
+- **Envelopes:** 401 `{detail, code}`; 403 de papel `{detail, code:"forbidden"}` (corpo literal do wrapper: "Apenas administradores podem gerir contas."); 400/404 de handler `{detail, code}`; header interno `{detail, error, code}`.
+- **Normalizações declaradas:** `/auth/me` compara `created_at`/`must_change_password` do SQLite com a memória do Node (a memória é a fonte; o persist é síncrono nas escritas existentes); `display_name` de `/auth/me` vem de `auth_users`; `kind` é `human` nas sessões atuais. O 401 de conta inativa nas rotas com `requireAuth` mantém o detalhe genérico do middleware compartilhado (o Express responde "Conta inativa ou sessão revogada.") — divergência de texto herdada, coberta só por código/status. O `/auth/me` proxiado não executa o efeito colateral `sessions.delete` do Express para conta inativa: a sessão permanece na memória do Node (inutilizável enquanto o usuário estiver inativo) e voltaria a valer se a conta fosse reativada; o Axum nunca escreve no banco.
+- **Como rodar:** `npm run contract:axum:auth` (`scripts/contract/axum-auth.mjs`).
+- **Resultado:** `cargo test --workspace` verde (471: 286 da API + 26 de contratos + 159 de storage), `npm.cmd run typecheck` verde e `contract:axum:auth` PASS (24 rotas: 6 migradas com 200/401/403/400/503 idênticos off/on/Axum; 18 adiadas com Express on/off idênticos e Axum 404, 405 nos POST dos caminhos GET). Regressão com a flag desligada: `contract:axum:system:session` e `contract:axum:skills` PASS.
+- **Rollback:** `CALMON_USE_AXUM=0` (ou remover a variável) e reiniciar o Express; as 6 leituras voltam ao handler Express. Não há flag/lease nem dado a reconciliar (nenhuma escrita migrou).
+- **Pendências:** G10 e 72 h de monitoramento; login/registro/troca de senha/OAuth-Firebase/cofre local/escritas de perfil e progresso exigem o contrato de credenciais e a Fase 5 (dono do estado de sessão) antes de sair do Express.

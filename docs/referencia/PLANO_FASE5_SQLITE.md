@@ -2260,3 +2260,23 @@ opera��o).
   (8 migradas × 3 backends; 33 adiadas com 401 off/on e Axum 404/405).
 - **Rollback:** `CALMON_USE_AXUM=0` e reiniciar o Express; não há lease nem
   dado a reconciliar.
+
+## Lote W (domínio `auth`, 2026-12-16)
+
+- **Nenhuma escrita migrada:** as 24 rotas do `authRouter` têm 18 rotas de
+  credencial/sessão/cofre e 6 leituras. Toda escrita do router termina em
+  `persistAllUsersAndProfiles`, que reescreve `auth_users` inteiro (inclusive
+  `salt`/`password_hash`) a partir da memória viva do Node; `PATCH
+  /auth/users/:username/status` é a única mutação não-criptográfica, mas o
+  mesmo persist toca credenciais e exige recarga da memória de
+  `users`/`userProfiles`/`learningProgress`. Sem contrato de credenciais,
+  `auth` não entra em `CALMON_RUST_WRITES` (flag ignorada com log) e o Node
+  segue único escritor.
+- **Leituras migradas (6):** `GET /auth/mode`, `/auth/me`, `/auth/profiles`,
+  `/auth/users`, `/user/profile` e `/learning/progress`, com a cadeia
+  sessão → CSRF → senha onde o Express a aplica (e fora dela em `/auth/me`),
+  estado em memória por headers internos e omissão acima do teto.
+- **Contrato (`contract:axum:auth`):** PASS (24 rotas; 6 migradas × 3
+  backends; 18 adiadas com Express off/on idênticos e Axum 404/405).
+- **Rollback:** `CALMON_USE_AXUM=0` e reiniciar o Express; não há lease nem
+  dado a reconciliar.

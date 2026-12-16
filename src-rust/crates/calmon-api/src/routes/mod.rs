@@ -2,6 +2,7 @@ pub mod intelligence;
 pub mod integrations;
 pub mod agents;
 pub mod assistant;
+pub mod auth;
 pub mod brain;
 pub mod chat;
 pub mod control_plane;
