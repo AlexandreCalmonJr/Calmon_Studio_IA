@@ -77,4 +77,8 @@ Reabriria a fase:
 - falha na validação empacotada da 4b ou no monitoramento de 72 h com as flags ligadas;
 - antecipar a G10 (remoção do caminho Node).
 
+## Reabertura parcial: ponte WebSocket (2026-12-16)
+
+Uma rota do grupo "ponte WebSocket" foi migrada sem duplicar estado: `POST /api/v1/remote/notification` (domínio `remote-control`) agora roda no Axum sob `CALMON_RUST_WRITES` contendo `remote-control` **e** a ponte de eventos configurada. Os clientes WS continuam só no Express (`realtimeClients`); o Axum envia `{type, payload, target?}` para o endpoint interno `POST /internal/realtime/broadcast` (loopback + `CALMON_INTERNAL_EVENT_TOKEN` + corpo ≤ 16 KB), que executa o mesmo `broadcastRealtimeEvent`. Na 4b o caminho interno é 404 local do Axum (nunca proxiado). Contrato: `contract:axum:ws-bridge`. As demais rotas do grupo (`/remote/ring`, `/remote/battery`, `/companion/commands`, roundtable, `/push/test`, `/sync/delta`, `/security/sentinel/scan`) seguem adiadas. Detalhes no PLANO_FASE4_AXUM.md.
+
 **Referências:** PLANO_FASE4_AXUM.md, PLANO_FASE5_SQLITE.md, ADR-008, ADR-014, ADR-015, ADR-016, MAPA_ROTAS_DECISAO.md, RELATORIO_VALIDACAO_BACKEND.md, FASE4_PROXIMOS_DOMINIOS.md.

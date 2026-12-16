@@ -13,7 +13,7 @@
 //! | 4 | `GET /remote/clipboard` | executa PowerShell (`Get-Clipboard`) + cache do módulo | `{text, updated_at}` | adiada (execução no SO + estado do Node) |
 //! | 5 | `POST /remote/clipboard` | PowerShell (`Set-Clipboard`) + cache + WS `clipboard_sync` | `{ok, updated_at}` | adiada (SO + WS + estado do Node) |
 //! | 6 | `POST /remote/system-action` | PowerShell + `serverState.approvals` (SQLite) + WS + rate limit | `{ok, action, tier, ...}`; 202/400/403 | adiada (SO + aprovações + WS) |
-//! | 7 | `POST /remote/notification` | só memória (WS `mobile_notification`) | `{ok:true}` | adiada (WebSocket) |
+//! | 7 | `POST /remote/notification` | só memória (WS `mobile_notification`) | `{ok:true}` | **migrada sob a flag + ponte de eventos** |
 //! | 8 | `POST /remote/upload` | grava arquivo em `~/Downloads/CalmonReceive/<actor>` + WS | `{ok, filename, size_bytes, path}`; 201/400/500 | adiada (binário/upload + disco + WS) |
 //! | 9 | `GET /remote/screen-peek` | captura de tela (PowerShell) + rate limit | `{ok, mime_type, image_base64}`; 500 | adiada (binário + execução no SO) |
 //! | 10 | `POST /remote/slides` | executa PowerShell (`SendKeys`) | `{ok, action}`; 400 | adiada (execução no SO) |
@@ -23,12 +23,12 @@
 //!
 //! ## Fronteira declarada
 //!
-//! As 12 adiadas dependem de ao menos um dos itens do escopo: execução de
-//! comandos no SO (PowerShell/entrada/captura de tela), WebSocket (o efeito da
-//! rota é o evento), upload/binário (arquivo em disco, tela em base64) ou
-//! estado insubstituível do Node (cache de clipboard em variável privada do
-//! router, aprovações em `serverState`). Nenhuma delas grava estado do domínio
-//! no SQLite de forma que o Axum possa assumir como dono nesta fase.
+//! As 11 restantes dependem de ao menos um dos itens do escopo: execução de
+//! comandos no SO (PowerShell/entrada/captura de tela), upload/binário
+//! (arquivo em disco, tela em base64) ou estado insubstituível do Node (cache
+//! de clipboard em variável privada do router, aprovações em `serverState`).
+//! Nenhuma delas grava estado do domínio no SQLite de forma que o Axum possa
+//! assumir como dono nesta fase.
 //!
 //! A rota 11 (`wol`) é o único POST sem estado do Node: o Express monta o
 //! magic packet com `dgram` e o Axum faz o mesmo com `std::net::UdpSocket`.
@@ -36,11 +36,18 @@
 //! dono Rust durante a migração (um escritor por domínio, ADR-008) e o
 //! segundo escritor precisa ser recusado enquanto o lease estiver ocupado.
 //!
+//! A rota 7 (`notification`) não tem estado: o efeito é o evento WS. O Axum
+//! não abre um segundo servidor WebSocket nem duplica `realtimeClients`; ele
+//! envia `{type, payload}` pela ponte interna (`event_bridge`) ao Express, que
+//! executa o mesmo `broadcastRealtimeEvent`. A rota só existe aqui quando a
+//! flag do domínio E a ponte estão configuradas; senão o Express atende.
+//!
 //! ## Escrita
 //!
-//! Só com `CALMON_RUST_WRITES` contendo `remote-control`: lease → epoch →
-//! envio do pacote → libera. Sem a flag a rota não existe aqui e o Express
-//! atende como hoje. Não há transação SQLite porque não há estado no banco.
+//! `wol` só com `CALMON_RUST_WRITES` contendo `remote-control`: lease → epoch
+//! → envio do pacote → libera. `notification` exige a mesma flag (posse do
+//! domínio) mas não adquire lease: não há escrita no SQLite, só o evento na
+//! ponte. Sem a flag as rotas não existem aqui e o Express atende como hoje.
 
 use std::net::UdpSocket;
 use std::path::Path;
@@ -52,13 +59,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use calmon_contracts::DetailCodeError;
-use calmon_storage::{js_string, js_truthy, StorageError};
-use serde_json::{Map, Value};
+use calmon_storage::{js_slice, js_string, js_truthy, StorageError};
+use serde_json::{json, Map, Value};
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
 use crate::error::ApiError;
+use crate::event_bridge::RealtimeEvent;
 use crate::state::AppState;
 
 /// `requireRole('admin')` do Express: só o perfil `admin` acessa `/remote/*`.
@@ -68,15 +76,20 @@ pub const ADMIN_ONLY: &[Role] = &[Role::Admin];
 pub const INVALID_MAC_DETAIL: &str = "MAC Address inválido (esperado AA:BB:CC:DD:EE:FF).";
 
 pub fn router(state: AppState) -> Router<AppState> {
-    // A única escrita do domínio só existe com o escritor habilitado
+    // As escritas do domínio só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `remote-control`).
     if state.remote_control_writer.is_none() {
         return Router::new();
     }
+    let mut routes = Router::new().route("/api/v1/remote/wol", post(wake_on_lan));
+    // `notification` só existe quando a ponte de eventos está configurada: sem
+    // ela o Express continua atendendo a rota (a flag sozinha não basta).
+    if state.event_bridge.is_some() {
+        routes = routes.route("/api/v1/remote/notification", post(mobile_notification));
+    }
     // Ordem do requireAuth do Express: sessão → CSRF/Origin → senha → papel.
     // No axum o ÚLTIMO route_layer aplicado é o mais externo.
-    let routes = Router::new()
-        .route("/api/v1/remote/wol", post(wake_on_lan))
+    let routes = routes
         .route_layer(middleware::from_fn(require_admin))
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
@@ -250,15 +263,61 @@ async fn wake_on_lan(
     }
 }
 
+/// 7. `POST /remote/notification` (flag do domínio + ponte de eventos).
+///
+/// Mesmo corpo observável do Express: `title` (120), `body` (500) e
+/// `app_name` (60) são `String(...).slice(...)` em unidades UTF-16 e o evento
+/// `mobile_notification` carrega `received_at` ISO. O envio é feito pela
+/// ponte; uma falha dela vira 502 (nunca 200 sem o evento).
+async fn mobile_notification(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, RemoteError> {
+    let body = body_value(body);
+    let title = js_slice(&string_or(body.get("title"), "Notificação Mobile"), 120);
+    let message = js_slice(&string_or(body.get("body"), ""), 500);
+    let app_name = js_slice(&string_or(body.get("app_name"), "Android"), 60);
+    let bridge = state.event_bridge.clone().ok_or_else(|| {
+        ApiError::service_unavailable("Ponte de eventos não configurada no Axum.")
+    })?;
+    let event = RealtimeEvent::broadcast(
+        "mobile_notification",
+        json!({
+            "title": title,
+            "body": message,
+            "app_name": app_name,
+            "received_at": crate::routes::auth::now_iso(),
+        }),
+    );
+    bridge.send(&event).await.map_err(|err| {
+        tracing::warn!(
+            error = %err,
+            "ponte de eventos indisponível em POST /remote/notification"
+        );
+        RemoteError::Api(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "bad_gateway",
+            "Ponte de eventos indisponível.",
+        ))
+    })?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
     use tower::ServiceExt;
 
     use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::event_bridge::{EventBridge, InternalToken};
     use crate::{build_app, state::AppState};
 
     const ADMIN: &str = "sess-ana";
@@ -318,7 +377,64 @@ mod tests {
         (std::sync::Arc::new(writer), lease_dir)
     }
 
+    /// "Express" mínimo da ponte: captura a requisição crua e responde `status`.
+    async fn fake_event_endpoint(status: u16) -> (u16, tokio::task::JoinHandle<Vec<u8>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0_u8; 1024];
+            let head_len = loop {
+                let read = socket.read(&mut buf).await.unwrap();
+                if read == 0 {
+                    break raw.len();
+                }
+                raw.extend_from_slice(&buf[..read]);
+                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            };
+            let head = String::from_utf8_lossy(&raw[..head_len]).to_ascii_lowercase();
+            let declared = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            while raw.len() - head_len < declared {
+                let read = socket.read(&mut buf).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..read]);
+            }
+            let reason = if status == 200 { "OK" } else { "Error" };
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.flush().await.unwrap();
+            raw
+        });
+        (port, handle)
+    }
+
+    fn bridge_to(port: u16) -> Arc<EventBridge> {
+        Arc::new(EventBridge::new(
+            "127.0.0.1",
+            port,
+            InternalToken::new("unit-token").unwrap(),
+            Duration::from_millis(500),
+        ))
+    }
+
     const WOL: &str = "/api/v1/remote/wol";
+    const NOTIFICATION: &str = "/api/v1/remote/notification";
 
     #[tokio::test]
     async fn wol_sem_sessao_responde_401() {
@@ -496,6 +612,121 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
+    }
+
+    #[tokio::test]
+    async fn notification_sem_ponte_continua_404_mesmo_com_a_flag() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let response = send(
+            state,
+            Method::POST,
+            NOTIFICATION,
+            &[("x-calmon-session", ADMIN)],
+            Some(r#"{"title":"t"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn notification_sem_sessao_responde_401() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, _captured) = fake_event_endpoint(200).await;
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let response = send(state, Method::POST, NOTIFICATION, &[], Some("{}")).await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(response.json["code"], "unauthorized");
+    }
+
+    #[tokio::test]
+    async fn notification_papel_nao_admin_responde_403() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, _captured) = fake_event_endpoint(200).await;
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let response = send(
+            state,
+            Method::POST,
+            NOTIFICATION,
+            &[("x-calmon-session", AUDITOR)],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            response.json,
+            json!({
+                "detail": "Permissão insuficiente. Esta ação requer perfil: admin.",
+                "code": "forbidden",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn notification_admin_emite_o_evento_na_ponte() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, captured) = fake_event_endpoint(200).await;
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let response = send(
+            state,
+            Method::POST,
+            NOTIFICATION,
+            &[("x-calmon-session", ADMIN)],
+            Some(r#"{"title":"Nova mensagem","body":"corpo","app_name":"WhatsApp"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.json);
+        assert_eq!(response.json, json!({"ok": true}));
+
+        let raw = captured.await.unwrap();
+        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
+        assert!(head.contains("x-calmon-internal-token: unit-token"), "{head}");
+        let event: Value = serde_json::from_slice(&raw[split..]).unwrap();
+        assert_eq!(event["type"], "mobile_notification");
+        assert_eq!(event["payload"]["title"], "Nova mensagem");
+        assert_eq!(event["payload"]["body"], "corpo");
+        assert_eq!(event["payload"]["app_name"], "WhatsApp");
+        assert!(
+            event["payload"]["received_at"]
+                .as_str()
+                .unwrap()
+                .ends_with('Z'),
+            "{event}"
+        );
+        assert!(event.get("target").is_none());
+    }
+
+    #[tokio::test]
+    async fn notification_com_ponte_indisponivel_responde_502() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let response = send(
+            state,
+            Method::POST,
+            NOTIFICATION,
+            &[("x-calmon-session", ADMIN)],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_GATEWAY);
+        assert_eq!(response.json["code"], "bad_gateway");
     }
 
     #[test]

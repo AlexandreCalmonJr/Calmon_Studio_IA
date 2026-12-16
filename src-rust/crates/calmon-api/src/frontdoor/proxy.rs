@@ -101,6 +101,12 @@ pub(crate) async fn dispatch(State(state): State<AppState>, req: Request, next: 
     response
 }
 
+/// Caminho interno da ponte de eventos Axum → Express: na porta pública
+/// responde 404 local, nunca atravessa o proxy.
+pub(crate) async fn block_internal_endpoint() -> Response {
+    crate::error::not_found().await.into_response()
+}
+
 /// Handler do fallback do roteador: qualquer requisição sem rota local.
 pub(crate) async fn fallback(State(state): State<AppState>, req: Request) -> Response {
     let Some(config) = state.frontdoor.clone() else {

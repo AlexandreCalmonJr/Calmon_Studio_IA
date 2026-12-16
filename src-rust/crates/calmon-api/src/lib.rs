@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod error;
+pub mod event_bridge;
 pub mod frontdoor;
 pub mod routes;
 pub mod state;
@@ -45,7 +46,13 @@ pub fn build_app(state: AppState) -> Router {
 
     // Fase 4b: frontdoor desligado = comportamento da Fase 4 (fallback 404).
     let app = if state.frontdoor.is_some() {
-        app.route("/ws", any(frontdoor::ws::proxy_ws))
+        // O endpoint interno da ponte de eventos existe só no Express: na
+        // porta pública ele é 404 local (nunca proxiado).
+        app.route(
+            event_bridge::INTERNAL_EVENT_PATH,
+            any(frontdoor::proxy::block_internal_endpoint),
+        )
+        .route("/ws", any(frontdoor::ws::proxy_ws))
             .fallback(frontdoor::proxy::fallback)
             .method_not_allowed_fallback(frontdoor::proxy::fallback)
             .layer(middleware::from_fn_with_state(

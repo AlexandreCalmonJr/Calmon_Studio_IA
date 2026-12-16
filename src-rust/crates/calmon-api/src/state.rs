@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use calmon_contracts::PonytailState;
 use calmon_storage::ReadOnlyDb;
 
+use crate::event_bridge::EventBridge;
 use crate::frontdoor::FrontdoorConfig;
 use crate::writer::DomainWriter;
 
@@ -73,6 +74,10 @@ pub struct AppState {
     /// Fase 4b: presente só com `CALMON_AXUM_FRONTDOOR=1` e um Express interno
     /// configurado. `None` mantém a topologia da Fase 4 (Express na frente).
     pub frontdoor: Option<Arc<FrontdoorConfig>>,
+    /// Ponte de eventos Axum → Express (clientes WS vivem no Express).
+    /// Presente só com `CALMON_INTERNAL_EVENT_TOKEN` e uma URL loopback
+    /// (`CALMON_EVENT_BRIDGE_URL` ou `CALMON_EXPRESS_INTERNAL_URL`).
+    pub event_bridge: Option<Arc<EventBridge>>,
 }
 
 impl AppState {
@@ -99,6 +104,7 @@ impl AppState {
             integrations_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
             frontdoor: None,
+            event_bridge: None,
         }
     }
 
@@ -210,6 +216,13 @@ impl AppState {
         self
     }
 
+    /// Anexa a ponte de eventos Axum → Express (habilita rotas cujo efeito é
+    /// emitir eventos WS, como `POST /remote/notification`).
+    pub fn with_event_bridge(mut self, bridge: Arc<EventBridge>) -> Self {
+        self.event_bridge = Some(bridge);
+        self
+    }
+
     /// Lê `CALMON_APP_VERSION` com o mesmo fallback do Express (`3.9.0`).
     pub fn from_env() -> Self {
         let app_version = std::env::var("CALMON_APP_VERSION")
@@ -218,6 +231,7 @@ impl AppState {
             .unwrap_or_else(|| "3.9.0".to_owned());
         let mut state = Self::new(app_version);
         state.frontdoor = FrontdoorConfig::from_env().map(Arc::new);
+        state.event_bridge = EventBridge::from_env().map(Arc::new);
         // Um único coordenador por processo: epoch compartilhado entre os
         // domínios ligados pela flag.
         let coordinator = DomainWriter::coordinator_from_env();

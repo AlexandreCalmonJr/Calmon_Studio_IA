@@ -64,7 +64,11 @@ import {
 import { SESSION_TTL_MS } from './server/state/authSessionManager.ts';
 import { getDeploymentMode } from './server/state/deploymentMode.ts';
 import { normalizePersistedAgentMemoryEntries } from './server/agents/agentOwnerScope.ts';
-import { recordRouteMetric, setRealtimeClientValidator } from './server/state/telemetryLogger.ts';
+import {
+  recordRouteMetric,
+  sendRealtimeEventToTarget,
+  setRealtimeClientValidator,
+} from './server/state/telemetryLogger.ts';
 import {
   createAuthRouter,
   createSystemRouter,
@@ -615,6 +619,78 @@ export async function startServer() {
       res.status(503).json({ status: 'degraded', database: 'check_failed' });
     }
   });
+
+  // Ponte de eventos Axum → Express: os clientes WebSocket vivem neste processo
+  // (`realtimeClients`), então o Axum envia `{type, payload, target?}` para cá
+  // em vez de manter um segundo estado. Superfície mínima: só loopback, token
+  // interno obrigatório (`CALMON_INTERNAL_EVENT_TOKEN`) e corpo ≤ 16 KB. Com a
+  // 4b ativa o Axum responde 404 nesse caminho na porta pública (nunca proxiado).
+  const internalEventToken = String(process.env.CALMON_INTERNAL_EVENT_TOKEN || '').trim();
+  if (internalEventToken) {
+    const isLoopbackAddress = (address: string | undefined): boolean => {
+      const normalized = String(address || '').toLowerCase();
+      return (
+        normalized === '127.0.0.1' ||
+        normalized === '::1' ||
+        normalized === '::ffff:127.0.0.1'
+      );
+    };
+    const internalTokenMatches = (provided: string): boolean => {
+      const expected = Buffer.from(internalEventToken, 'utf8');
+      const actual = Buffer.from(provided, 'utf8');
+      return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+    };
+    const internalEvents = express.Router();
+    internalEvents.use(express.json({ limit: '16kb' }));
+    internalEvents.post('/', (req: Request, res: Response) => {
+      if (!isLoopbackAddress(req.socket.remoteAddress)) {
+        res
+          .status(403)
+          .json({ detail: 'Endpoint interno acessível apenas por loopback.', code: 'forbidden' });
+        return;
+      }
+      if (!internalTokenMatches(String(req.headers['x-calmon-internal-token'] || ''))) {
+        res.status(401).json({ detail: 'Token interno inválido.', code: 'unauthorized' });
+        return;
+      }
+      const body = req.body as
+        | { type?: unknown; payload?: unknown; target?: { sessionId?: unknown; username?: unknown } }
+        | undefined;
+      const type = typeof body?.type === 'string' ? body.type.trim() : '';
+      if (!type || type.length > 64 || !/^[A-Za-z0-9_.:-]+$/.test(type)) {
+        res.status(400).json({
+          detail: 'Campo type inválido (1-64 caracteres [A-Za-z0-9_.:-]).',
+          code: 'api_error',
+        });
+        return;
+      }
+      let target: { sessionId?: string; username?: string } | undefined;
+      const rawTarget = body?.target;
+      if (rawTarget !== undefined) {
+        if (!rawTarget || typeof rawTarget !== 'object' || Array.isArray(rawTarget)) {
+          res.status(400).json({ detail: 'Campo target inválido.', code: 'api_error' });
+          return;
+        }
+        const sessionId = typeof rawTarget.sessionId === 'string' ? rawTarget.sessionId : '';
+        const username = typeof rawTarget.username === 'string' ? rawTarget.username : '';
+        if (!sessionId && !username) {
+          res.status(400).json({ detail: 'target exige sessionId ou username.', code: 'api_error' });
+          return;
+        }
+        target = { ...(sessionId ? { sessionId } : {}), ...(username ? { username } : {}) };
+      }
+      const payload = body?.payload ?? null;
+      if (Buffer.byteLength(JSON.stringify({ type, payload, target }), 'utf8') > 16 * 1024) {
+        res.status(413).json({ detail: 'Evento excede o limite de 16 KB.', code: 'payload_too_large' });
+        return;
+      }
+      if (target) sendRealtimeEventToTarget(target, type, payload);
+      else broadcastRealtimeEvent(type, payload);
+      res.json({ ok: true });
+    });
+    internalEvents.use(payloadErrorHandler);
+    app.use('/internal/realtime/broadcast', internalEvents);
+  }
 
   // Helpers compartilhados pelos proxies do Axum (leitura da Fase 4 e escrita
   // do domínio skills na porta G9).
@@ -2840,6 +2916,11 @@ export async function startServer() {
     };
 
     app.post('/api/v1/remote/wol', proxyRemoteControlWrite);
+    // `notification` só é proxiada quando a ponte de eventos está configurada
+    // (o Axum só registra a rota nesse caso); sem token o Express atende.
+    if (internalEventToken) {
+      app.post('/api/v1/remote/notification', proxyRemoteControlWrite);
+    }
   }
 
   // Fase 5 (Lote L): CALMON_RUST_WRITES contendo `studios` delega ao Axum as 5
