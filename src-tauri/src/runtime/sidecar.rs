@@ -19,6 +19,13 @@
 //! A flag é lida do ambiente do processo Tauri: no app empacotado é preciso
 //! defini-la antes de abrir o app. O modo `tauri dev` reutiliza o backend do
 //! `beforeDevCommand`, então a flag só vale para o caminho de produção.
+//!
+//! ## Python (ADR-007)
+//!
+//! No spawn do Node, `CALMON_PYTHON_HOME` aponta para o runtime empacotado em
+//! `resource_dir()/python` **quando** o usuário não definiu
+//! `CALMON_PYTHON_HOME`/`PYTHON_BIN` (ver `runtime::python`). Dependências não
+//! são instaladas aqui: o perfil core vem de `npm run sidecar:install`.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -33,6 +40,7 @@ use tokio::process::{Child, Command};
 
 use crate::runtime::health::{wait_for_readiness, READY_TIMEOUT_TOTAL};
 use crate::runtime::ports::{find_free_port, pick_distinct_port};
+use crate::runtime::python::{bundled_python_home, resolve, PYTHON_BIN_ENV, PYTHON_HOME_ENV};
 
 pub const DEV_DEFAULT_URL: &str = "http://127.0.0.1:3000";
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
@@ -641,10 +649,30 @@ pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, Si
         log_path: options.log_path.clone(),
     };
 
-    let node_pairs = match express_internal_port {
+    let mut node_pairs = match express_internal_port {
         Some(internal) => options.env.to_pairs_frontdoor(internal),
         None => options.env.to_pairs(),
     };
+    // ADR-007: em produção o runtime Python empacotado fica em
+    // `resource_dir()/python` (o `server.mjs` mora na raiz de resources).
+    // Só injetamos `CALMON_PYTHON_HOME` quando o usuário não definiu
+    // `CALMON_PYTHON_HOME`/`PYTHON_BIN`: o env do usuário continua na frente.
+    let bundled_python = options
+        .server_script
+        .parent()
+        .and_then(bundled_python_home);
+    let python_runtime = resolve(
+        std::env::var(PYTHON_HOME_ENV).ok().as_deref(),
+        std::env::var(PYTHON_BIN_ENV).ok().as_deref(),
+        bundled_python.as_deref(),
+    );
+    if python_runtime.is_bundled() {
+        log::info!(
+            "Runtime Python empacotado: {PYTHON_HOME_ENV}={}",
+            bundled_python.as_deref().unwrap_or(Path::new("")).display()
+        );
+    }
+    node_pairs.extend(python_runtime.env_pairs());
     let node_args = vec![options.server_script.clone().into_os_string()];
     let node = spawn_managed(
         &options.node_binary,

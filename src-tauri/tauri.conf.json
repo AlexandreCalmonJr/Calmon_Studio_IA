@@ -34,7 +34,8 @@
       "binaries/calmon-api"
     ],
     "resources": {
-      "resources/server.mjs": "server.mjs"
+      "resources/server.mjs": "server.mjs",
+      "resources/python": "python"
     },
     "icon": [
       "icons/32x32.png",

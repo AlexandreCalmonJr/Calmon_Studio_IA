@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Prepara os artefatos do sidecar Node para o bundle Tauri 2.
+ * Prepara os artefatos do sidecar Node + runtime Python para o bundle Tauri 2.
  *
  * - Copia o `node` atual para `src-tauri/binaries/calmon-node-<target-triple>[.exe]`
  *   (externalBin: o Tauri instala o binário ao lado do executável do app).
@@ -8,17 +8,61 @@
  *   `src-tauri/binaries/calmon-api-<target-triple>[.exe]` (externalBin da Fase 4b).
  * - Copia o servidor standalone para `src-tauri/resources/server.mjs`
  *   (resources: o Tauri instala em `resource_dir()`).
+ * - Baixa o Python standalone 3.12 (python-build-standalone, Windows x64) para
+ *   `src-tauri/resources/python/` (gitignored, empacotado como recurso).
  *
- * Não baixa nada e é idempotente: arquivos já atualizados são ignorados.
+ * Idempotente: arquivos já atualizados são ignorados e o runtime Python só é
+ * baixado/extraído quando o marcador não confere (tamanho + sha256 pinados).
  * Gere o servidor antes com `npm run build:server:standalone` e o Axum com
  * `cargo build --release -p calmon-api --manifest-path src-rust/Cargo.toml`.
+ *
+ * Runtime Python: `CALMON_SKIP_PYTHON_RUNTIME=1` pula o passo;
+ * `CALMON_PYTHON_RUNTIME_ARCHIVE` usa um .tar.gz local; `CALMON_PYTHON_RUNTIME_URL`
+ * e `CALMON_PYTHON_RUNTIME_SHA256`/`_SIZE` sobrescrevem o pin (espelhos/offline).
  */
-import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  copyFileSync,
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { get as httpGet } from 'node:http';
+import { get as httpsGet } from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const tauriDir = path.join(repoRoot, 'src-tauri');
+
+/**
+ * Runtime Python núcleo (ADR-007): python-build-standalone 3.12 para Windows x64.
+ * Pin de versão + tamanho + sha256; atualize os quatro campos juntos (a
+ * release `20261215` do repositório astral-sh/python-build-standalone é a
+ * origem do asset `cpython-3.12.16+20261215-x86_64-pc-windows-msvc-install_only.tar.gz`).
+ */
+const PYTHON_RUNTIME = {
+  version: '3.12.16',
+  release: '20261215',
+  asset: 'cpython-3.12.16+20261215-x86_64-pc-windows-msvc-install_only.tar.gz',
+  size: 47572318,
+  sha256: 'b5bd28026facbca690b9bd546d98e638a1fa9351298de0896f0d31073c4e7a81',
+  url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz',
+};
+
+const resourcesDir = path.join(tauriDir, 'resources');
+const pythonDestination = path.join(resourcesDir, 'python');
+const pythonCacheDir = path.join(tauriDir, 'target', 'python-runtime-cache');
+const pythonMarker = path.join(pythonCacheDir, 'installed.json');
+// Fica fora de `resources/python` para nunca ser empacotado.
+const pythonStaging = path.join(resourcesDir, '.python-staging');
 
 const HOST_TRIPLES = {
   'win32-x64': 'x86_64-pc-windows-msvc',
@@ -59,6 +103,194 @@ function copyIfChanged(source, destination, label) {
   copyFileSync(source, destination);
   console.log(`[prepare-sidecar] ${label}: ${source} -> ${destination}`);
   return true;
+}
+
+/** Deixa um README quando o runtime não foi empacotado (build segue degradando). */
+function ensurePythonPlaceholder(reason) {
+  if (existsSync(path.join(pythonDestination, 'python.exe'))) return;
+  mkdirSync(pythonDestination, { recursive: true });
+  writeFileSync(
+    path.join(pythonDestination, 'README.md'),
+    [
+      '# Runtime Python gerado',
+      '',
+      'Este diretório é preenchido por `npm run desktop:tauri:prepare-sidecar`',
+      '(python-build-standalone 3.12, ADR-007) e nunca é versionado.',
+      '',
+      `Motivo atual: ${reason}`,
+      '',
+      'Sem o runtime, o app funciona com degradação graciosa: o supervisor Node',
+      'cai para `CALMON_PYTHON_HOME`/`PYTHON_BIN`/`.venv`/`PATH` do usuário.',
+      '',
+    ].join('\n')
+  );
+  console.warn(`[prepare-sidecar] runtime Python não empacotado: ${reason}`);
+}
+
+/** GET com redirects (GitHub → objects.githubusercontent.com) gravando em arquivo. */
+function downloadFile(url, destination, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    const client = url.startsWith('https:') ? httpsGet : httpGet;
+    const request = client(url, (response) => {
+      const status = response.statusCode ?? 0;
+      if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
+        response.resume();
+        if (redirectsLeft <= 0) {
+          reject(new Error(`excesso de redirecionamentos ao baixar ${url}`));
+          return;
+        }
+        const next = new URL(response.headers.location, url).toString();
+        resolve(downloadFile(next, destination, redirectsLeft - 1));
+        return;
+      }
+      if (status !== 200) {
+        response.resume();
+        reject(new Error(`HTTP ${status} ao baixar ${url}`));
+        return;
+      }
+      let received = 0;
+      response.on('data', (chunk) => {
+        received += chunk.length;
+      });
+      response.on('error', reject);
+      const file = createWriteStream(destination);
+      file.on('error', reject);
+      file.on('finish', () => file.close(() => resolve({ bytes: received })));
+      response.pipe(file);
+    });
+    request.on('error', reject);
+    request.setTimeout(120000, () => request.destroy(new Error('timeout ao baixar o runtime Python')));
+  });
+}
+
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    const stream = createReadStream(file);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+    stream.on('error', reject);
+  });
+}
+
+function readPythonMarker() {
+  try {
+    return JSON.parse(readFileSync(pythonMarker, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+async function preparePythonRuntime() {
+  const skip = ['1', 'true', 'yes'].includes(
+    (process.env.CALMON_SKIP_PYTHON_RUNTIME || '').trim().toLowerCase()
+  );
+  if (skip) {
+    ensurePythonPlaceholder('CALMON_SKIP_PYTHON_RUNTIME definido');
+    return;
+  }
+  if (process.platform !== 'win32' || process.arch !== 'x64') {
+    ensurePythonPlaceholder(
+      `runtime 3.12 pinado só para Windows x64 (plataforma atual: ${process.platform}-${process.arch})`
+    );
+    return;
+  }
+
+  const url = (process.env.CALMON_PYTHON_RUNTIME_URL || '').trim() || PYTHON_RUNTIME.url;
+  const expectedSha = (
+    (process.env.CALMON_PYTHON_RUNTIME_SHA256 || '').trim() || PYTHON_RUNTIME.sha256
+  ).toLowerCase();
+  const expectedSize =
+    Number((process.env.CALMON_PYTHON_RUNTIME_SIZE || '').trim()) || PYTHON_RUNTIME.size;
+  const localArchive = (process.env.CALMON_PYTHON_RUNTIME_ARCHIVE || '').trim();
+
+  const installed = readPythonMarker();
+  if (
+    installed?.sha256 === expectedSha &&
+    existsSync(path.join(pythonDestination, 'python.exe'))
+  ) {
+    console.log(
+      `[prepare-sidecar] runtime Python ${installed.version}+${installed.release}: já instalado (${path.relative(repoRoot, pythonDestination)})`
+    );
+    return;
+  }
+
+  mkdirSync(pythonCacheDir, { recursive: true });
+  const archivePath = localArchive
+    ? path.resolve(localArchive)
+    : path.join(
+        pythonCacheDir,
+        decodeURIComponent(path.basename(new URL(url).pathname)) || PYTHON_RUNTIME.asset
+      );
+
+  if (localArchive) {
+    if (!existsSync(archivePath)) {
+      throw new Error(`arquivo local do runtime Python não encontrado: ${archivePath}`);
+    }
+    console.log(`[prepare-sidecar] usando arquivo local do runtime Python: ${archivePath}`);
+  } else if (!existsSync(archivePath) || statSync(archivePath).size !== expectedSize) {
+    rmSync(archivePath, { force: true });
+    console.log(
+      `[prepare-sidecar] baixando Python ${PYTHON_RUNTIME.version} standalone ` +
+        `(${(expectedSize / 1024 / 1024).toFixed(1)} MB): ${url}`
+    );
+    const { bytes } = await downloadFile(url, archivePath);
+    if (expectedSize && bytes !== expectedSize) {
+      rmSync(archivePath, { force: true });
+      throw new Error(`tamanho inesperado do runtime Python: ${bytes} bytes (esperado ${expectedSize})`);
+    }
+  } else {
+    console.log(`[prepare-sidecar] runtime Python em cache: ${archivePath}`);
+  }
+
+  if (!expectedSize || statSync(archivePath).size !== expectedSize) {
+    throw new Error(
+      `tamanho do runtime Python não confere: ${statSync(archivePath).size} bytes (esperado ${expectedSize})`
+    );
+  }
+  const actualSha = await sha256File(archivePath);
+  if (expectedSha && actualSha !== expectedSha) {
+    // Só descarta o cache que nós baixamos; arquivo local do usuário fica intacto.
+    if (!localArchive) rmSync(archivePath, { force: true });
+    throw new Error(`sha256 do runtime Python não confere: obtido ${actualSha}, esperado ${expectedSha}`);
+  }
+
+  rmSync(pythonStaging, { recursive: true, force: true });
+  mkdirSync(pythonStaging, { recursive: true });
+  const tar = spawnSync('tar', ['-xzf', archivePath, '-C', pythonStaging], { stdio: 'inherit' });
+  if (tar.error || tar.status !== 0) {
+    throw new Error(
+      `falha ao extrair ${archivePath} com tar: ${tar.error?.message ?? `status ${tar.status}`}`
+    );
+  }
+  const extracted = path.join(pythonStaging, 'python');
+  if (!existsSync(path.join(extracted, 'python.exe'))) {
+    throw new Error(`arquivo extraído sem python.exe em ${extracted}`);
+  }
+
+  // Troca atômica: staging e destino ficam no mesmo volume.
+  rmSync(pythonDestination, { recursive: true, force: true });
+  renameSync(extracted, pythonDestination);
+  rmSync(pythonStaging, { recursive: true, force: true });
+
+  writeFileSync(
+    pythonMarker,
+    `${JSON.stringify(
+      {
+        version: PYTHON_RUNTIME.version,
+        release: PYTHON_RUNTIME.release,
+        sha256: actualSha,
+        archiveBytes: expectedSize,
+        source: localArchive ? 'local-archive' : url,
+        installedAt: new Date().toISOString(),
+      },
+      null,
+      2
+    )}\n`
+  );
+  console.log(
+    `[prepare-sidecar] runtime Python ${PYTHON_RUNTIME.version}+${PYTHON_RUNTIME.release} instalado em ${path.relative(repoRoot, pythonDestination)} (sha256 ${actualSha.slice(0, 12)}…)`
+  );
 }
 
 const triple = hostTriple();
@@ -110,8 +342,24 @@ if (!copyIfChanged(serverSource, serverDestination, 'servidor standalone')) {
   process.exit(1);
 }
 
+// Por último: os outros artefatos já estão prontos mesmo se o download falhar.
+let pythonReady = true;
+try {
+  await preparePythonRuntime();
+} catch (error) {
+  pythonReady = false;
+  ensurePythonPlaceholder(error.message);
+  console.error(`[prepare-sidecar] FALHA ao preparar o runtime Python: ${error.message}`);
+  console.error(
+    '[prepare-sidecar] os demais artefatos foram preparados; corrija a rede/arquivo e rode de novo ' +
+      '(ou defina CALMON_SKIP_PYTHON_RUNTIME=1 para empacotar sem runtime Python).'
+  );
+}
+
 console.log(
   `[prepare-sidecar] pronto para ${triple}: ` +
     `externalBin=${path.relative(repoRoot, nodeDestination)} + ${path.relative(repoRoot, axumDestination)} ` +
-    `resource=${path.relative(repoRoot, serverDestination)}`
+    `resource=${path.relative(repoRoot, serverDestination)} + ${path.relative(repoRoot, pythonDestination)}`
 );
+
+if (!pythonReady) process.exitCode = 1;
