@@ -10,6 +10,7 @@
 import type { Request } from 'express';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type { ChatHistoryTurn } from '../agents/agentRuntime.ts';
+import { buildTurnContext } from '../agents/turnContext.ts';
 import { runHybridInference } from '../providers/hybridAiEngine.ts';
 import { isGeminiApiConfigured } from '../providers/hybridAiEngine.ts';
 import { getActiveHardwareProfile, serverState } from '../state/serverState.ts';
@@ -172,19 +173,58 @@ export async function generateAssistantReply(input: {
     ? AbortSignal.any([input.signal, timeoutSignal])
     : timeoutSignal;
 
-  const history = normalizeAssistantHistory(input.history);
   // F6-A/F6-B: o provedor que vai atender decide se há ferramentas. Gemini é
   // nativo; externos exigem a flag `ASSISTANT_EXTERNAL_TOOLS`; Ollama é texto.
-  let externalProvider: ReturnType<typeof resolveExternalCredentialForRequest> = null;
-  try {
-    externalProvider = resolveExternalCredentialForRequest(input.req, input.store, input.userId);
-  } catch {
-    externalProvider = null;
-  }
   const geminiReady =
     providerSupportsTools('gemini') &&
     isGeminiApiConfigured() &&
     serverState.providerConnectivity.gemini_connected !== false;
+  let defaultExternalProvider: ReturnType<typeof resolveExternalCredentialForRequest> = null;
+  try {
+    defaultExternalProvider = resolveExternalCredentialForRequest(input.req, input.store, input.userId);
+  } catch {
+    defaultExternalProvider = null;
+  }
+
+  // Contexto unificado (HUD = Chat): mesma montagem e mesmos limites de
+  // AGENT_CONTEXT_LIMITS via buildAgentRuntimeContext. O agente ativo vem do
+  // plano multi-agente; sem especialista o Maestro responde com o mesmo pacote.
+  let turnContext: ReturnType<typeof buildTurnContext> | null = null;
+  try {
+    turnContext = buildTurnContext({
+      store: input.store,
+      ownerUserId: input.userId,
+      prompt,
+      agentRole: input.orchestration?.invoked_agents?.[0]?.role,
+      historyMessages: Array.isArray(input.history)
+        ? (input.history as Array<{ role?: string; content?: string }>)
+        : [],
+      systemDefaultModel: geminiReady
+        ? serverState.hybridConfig.default_model
+        : defaultExternalProvider?.model,
+      geminiReady,
+    });
+  } catch (err) {
+    // Contexto do agente é enriquecimento: falha volta ao HUD anterior.
+    console.warn(
+      JSON.stringify({
+        event: 'assistant.context_fallback',
+        reason: redactSecrets(err instanceof Error ? err.message : String(err || ''))
+          .replace(/\s+/g, ' ')
+          .slice(0, 180),
+      })
+    );
+  }
+  const history = turnContext?.runtime.history ?? normalizeAssistantHistory(input.history);
+  const targetModel = turnContext?.runtime.resolvedModel.requestedModel;
+  let externalProvider = defaultExternalProvider;
+  try {
+    externalProvider =
+      resolveExternalCredentialForRequest(input.req, input.store, input.userId, targetModel) ||
+      defaultExternalProvider;
+  } catch {
+    externalProvider = defaultExternalProvider;
+  }
   const plannedProvider = geminiReady ? 'gemini' : externalProvider ? externalProvider.provider : 'ollama';
   const allowExternalTools = externalToolsEnabled();
   const toolsRequested = Boolean(input.toolContext) && input.enableTools !== false;
@@ -215,10 +255,16 @@ export async function generateAssistantReply(input: {
     toolsEnabled,
     orchestration: input.orchestration || null,
   });
+  // Pacote do agente por último: é o mesmo texto (e o mesmo orçamento) que o
+  // /chat/stream envia ao modelo para este especialista.
+  const agentInstruction = String(turnContext?.runtime.systemInstruction || '').trim();
+  const hudInstruction = agentInstruction
+    ? `${baseInstruction}\n\n${agentInstruction}`
+    : baseInstruction;
   const memory = String(input.memorySummary || '').trim();
   const systemInstruction = memory
-    ? `${baseInstruction}\n\nMemória durável desta sessão (use para continuidade, sem repetir literalmente):\n${memory.slice(0, 1_200)}`
-    : baseInstruction;
+    ? `${hudInstruction}\n\nMemória durável desta sessão (use para continuidade, sem repetir literalmente):\n${memory.slice(0, 1_200)}`
+    : hudInstruction;
 
   // Alguns provedores só entregam o texto via callback de stream; acumulamos
   // para que a resposta final nunca dependa de `result.text` estar preenchido.
@@ -237,6 +283,8 @@ export async function generateAssistantReply(input: {
       systemInstruction,
       systemPromptExtra: String(input.systemPromptExtra || '').slice(0, 2_400),
       history,
+      requestedModel: targetModel,
+      fallbackModel: turnContext?.runtime.resolvedModel.fallbackModel,
       routingPolicy: 'auto_hybrid',
       ollamaBaseUrl: getActiveHardwareProfile().ollama_url,
       ollamaConnected: Boolean(serverState.providerConnectivity.ollama_connected),
