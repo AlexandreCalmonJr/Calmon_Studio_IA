@@ -6,8 +6,8 @@
 //! |---|---|---|---|---|
 //! | 1 | `GET /knowledge/documents` | `requireAuth` | lê `knowledge_docs` | **migrada** |
 //! | 2 | `POST /knowledge/index-text` | `requireAuth` | grava `knowledge_docs` + espelho | **migrada sob flag** |
-//! | 3 | `POST /knowledge/upload` | `requireAuth` | multipart/binário (5 MB) + grava | adiada (multipart) |
-//! | 4 | `POST /knowledge/index-folder` | `requireAuth` | disco do processo + path guard + grava | adiada (disco do Node) |
+//! | 3 | `POST /knowledge/upload` | `requireAuth` | multipart/JSON (5 MB / 2 MB) + grava | **migrada sob flag** |
+//! | 4 | `POST /knowledge/index-folder` | `requireAuth` | disco do processo + path guard + grava | **migrada sob flag** |
 //! | 5 | `POST /knowledge/search` | `requireAuth` | só lê `knowledge_docs` | **migrada** |
 //! | 6 | `DELETE /knowledge/documents/:name` | `requireAuth` | grava `knowledge_docs` + espelho | **migrada sob flag** |
 //! | 7 | `GET /brain/memories` | `requireAuth` | lê `brain_memories` + `security_flags` | **migrada** |
@@ -29,19 +29,24 @@
 //! conexão gravável, executa em `BEGIN IMMEDIATE`, fecha e libera. Sem a flag,
 //! o Express atende como hoje e o Axum não expõe as rotas.
 
-use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use std::path::{Component, Path as FsPath, PathBuf};
+
+use axum::body::to_bytes;
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Path, Query, Request, State};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
+
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use calmon_contracts::{BrainMemoriesResponse, BrainMemoryCounts, BrainSettingsResponse, FederationResponse};
 use calmon_storage::{
-    js_number, js_string, js_truthy, parse_namespace_array, search_brain_memories,
-    KnowledgeRepository, MemoryOwner, MemorySearchOptions, Param, ReadOnlyDb, StorageError,
-    BRAIN_MEMORIES_NAMESPACE, LOAD_STATE_SQL, SECURITY_FLAGS_NAMESPACE,
+    js_len, js_number, js_slice, js_string, js_trim, js_truthy, parse_namespace_array,
+    search_brain_memories, KnowledgeRepository, MemoryOwner, MemorySearchOptions, Param,
+    ReadOnlyDb, StorageError, BRAIN_MEMORIES_NAMESPACE, LOAD_STATE_SQL, SECURITY_FLAGS_NAMESPACE,
 };
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use sqlx::Row;
 
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
@@ -65,8 +70,8 @@ pub const MAX_USER_PROFILES_HEADER_BYTES: usize = 8_192;
 pub const MAX_SECURITY_FLAGS_HEADER_BYTES: usize = 4_096;
 
 pub fn router(state: AppState) -> Router<AppState> {
-    // As 7 rotas de escrita só existem com o escritor habilitado
-    // (`CALMON_RUST_WRITES` contendo `knowledge`).
+    // As escritas (7 de dados + upload/index-folder) só existem com o
+    // escritor habilitado (`CALMON_RUST_WRITES` contendo `knowledge`).
     let writes_enabled = state.knowledge_writer.is_some();
     let mut session_routes = Router::new()
         .route("/api/v1/knowledge/documents", get(list_documents))
@@ -76,6 +81,8 @@ pub fn router(state: AppState) -> Router<AppState> {
     if writes_enabled {
         session_routes = session_routes
             .route("/api/v1/knowledge/index-text", post(index_text))
+            .route("/api/v1/knowledge/upload", post(upload_document))
+            .route("/api/v1/knowledge/index-folder", post(index_folder))
             .route("/api/v1/knowledge/documents/{name}", delete(delete_document))
             .route("/api/v1/brain/memories", post(create_memory))
             .route("/api/v1/brain/distill", post(distill_memory))
@@ -96,12 +103,24 @@ pub fn router(state: AppState) -> Router<AppState> {
 /// Erro local: as rotas `knowledge` do Express respondem `{detail, code}` sem
 /// `error` nos 400/404 de handler; o envelope padrão [`ApiError`] cobre 401,
 /// 403 e as falhas internas de header/lease/SQLite.
+#[derive(Debug)]
 enum KnowledgeError {
     Api(ApiError),
     Custom {
         status: StatusCode,
         detail: String,
         code: &'static str,
+    },
+    /// `{detail}` literal do handler; o wrapper da API Express acrescenta
+    /// `code` pelo status (o proxy do Axum responde o objeto já final).
+    Detail {
+        status: StatusCode,
+        detail: String,
+    },
+    /// Corpo JSON final (erros do parser de corpo, com `error`/`status`).
+    Raw {
+        status: StatusCode,
+        body: Value,
     },
 }
 
@@ -112,6 +131,51 @@ impl KnowledgeError {
             detail: detail.into(),
             code,
         }
+    }
+
+    fn detail(status: StatusCode, detail: impl Into<String>) -> Self {
+        Self::Detail {
+            status,
+            detail: detail.into(),
+        }
+    }
+
+    fn raw(status: StatusCode, body: Value) -> Self {
+        Self::Raw { status, body }
+    }
+
+    /// `payloadErrorHandler` para `entity.too.large`.
+    fn payload_too_large() -> Self {
+        Self::raw(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!({
+                "error": "Payload Too Large",
+                "detail": "Corpo da requisição excede o limite desta rota.",
+                "code": "payload_too_large",
+                "status": 413,
+            }),
+        )
+    }
+
+    /// `payloadErrorHandler` para `entity.parse.failed`.
+    fn invalid_json() -> Self {
+        Self::raw(
+            StatusCode::BAD_REQUEST,
+            json!({
+                "error": "Bad Request",
+                "detail": "JSON inválido no corpo da requisição.",
+                "code": "invalid_json",
+                "status": 400,
+            }),
+        )
+    }
+
+    /// 413 do parser manual de multipart (5 MB).
+    fn upload_too_large() -> Self {
+        Self::detail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Arquivo excede o limite máximo de 5 MB.",
+        )
     }
 }
 
@@ -137,6 +201,25 @@ impl axum::response::IntoResponse for KnowledgeError {
                 }),
             )
                 .into_response(),
+            Self::Detail { status, detail } => {
+                let code = match status.as_u16() {
+                    401 => "unauthorized",
+                    403 => "forbidden",
+                    404 => "not_found",
+                    429 => "rate_limited",
+                    code if code >= 500 => "internal_error",
+                    _ => "api_error",
+                };
+                (
+                    status,
+                    Json(calmon_contracts::DetailCodeError {
+                        detail,
+                        code: code.to_owned(),
+                    }),
+                )
+                    .into_response()
+            }
+            Self::Raw { status, body } => (status, Json(body)).into_response(),
         }
     }
 }
@@ -606,6 +689,471 @@ async fn delete_memory(
 
 fn memory_not_found() -> KnowledgeError {
     KnowledgeError::custom(StatusCode::NOT_FOUND, "Memória não encontrada.", "not_found")
+}
+
+// ------------------------------------------------- upload / index-folder (disco)
+
+/// Teto do corpo multipart de `POST /knowledge/upload` (mesmo 5 MB do Express).
+pub const MAX_UPLOAD_BODY_BYTES: usize = 5 * 1024 * 1024;
+/// Teto do JSON da API (`DEFAULT_JSON_LIMIT = '2mb'` em bodyLimits.ts).
+pub const MAX_JSON_BODY_BYTES: usize = 2 * 1024 * 1024;
+/// `POST /knowledge/upload` persiste no máximo 120 000 unidades do conteúdo.
+pub const MAX_UPLOAD_CONTENT_UNITS: usize = 120_000;
+/// `index-folder` lê no máximo 25 entradas.
+pub const MAX_FOLDER_ENTRIES: usize = 25;
+/// `index-folder` pula arquivos maiores que 150 000 bytes.
+pub const MAX_FOLDER_FILE_BYTES: u64 = 150_000;
+/// Extensões aceitas por `index-folder` (o Express compara com o ponto).
+pub const FOLDER_ALLOWED_EXTENSIONS: [&str; 8] =
+    [".md", ".txt", ".ts", ".tsx", ".js", ".json", ".py", ".sql"];
+
+fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0)
+}
+
+/// `String(value || fallback)`.
+fn string_or(value: Option<&Value>, fallback: &str) -> String {
+    match value {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// `path.basename` (no Windows `/` e `\` são separadores, como no Node).
+pub fn js_basename(text: &str) -> String {
+    let cut = text
+        .char_indices()
+        .filter(|(_, ch)| *ch == '/' || (cfg!(windows) && *ch == '\\'))
+        .map(|(index, _)| index)
+        .last();
+    match cut {
+        Some(index) => text[index + 1..].to_owned(),
+        None => text.to_owned(),
+    }
+}
+
+/// `path.extname` para os nomes de arquivo das rotas (algoritmo do Node).
+pub fn js_extname(text: &str) -> String {
+    let base = js_basename(text);
+    match base.rfind('.') {
+        Some(0) | None => String::new(),
+        Some(index) => base[index..].to_owned(),
+    }
+}
+
+fn is_length_limit(err: &axum::Error) -> bool {
+    use std::error::Error as StdError;
+    err.source()
+        .and_then(|source| source.downcast_ref::<http_body_util::LengthLimitError>())
+        .is_some()
+}
+
+/// Lê o corpo até `limit`, traduzindo o estouro no erro da rota.
+async fn read_body(
+    request: Request,
+    limit: usize,
+    too_large: fn() -> KnowledgeError,
+) -> Result<axum::body::Bytes, KnowledgeError> {
+    match to_bytes(request.into_body(), limit).await {
+        Ok(bytes) => Ok(bytes),
+        Err(err) if is_length_limit(&err) => Err(too_large()),
+        Err(_) => Err(KnowledgeError::detail(
+            StatusCode::BAD_REQUEST,
+            "Falha ao ler o corpo da requisição.",
+        )),
+    }
+}
+
+/// `boundary=([^\s;]+)` do Content-Type, com as quotes externas removidas.
+pub fn multipart_boundary(content_type: &str) -> Option<String> {
+    let lower = content_type.to_ascii_lowercase();
+    let index = lower.find("boundary=")?;
+    let rest = &content_type[index + "boundary=".len()..];
+    let raw: String = rest
+        .chars()
+        .take_while(|ch| !ch.is_whitespace() && *ch != ';')
+        .collect();
+    let value = raw.trim_matches('"');
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if needle.is_empty() || from > haystack.len() {
+        return None;
+    }
+    haystack[from..]
+        .windows(needle.len())
+        .position(|window| window == needle)
+        .map(|position| position + from)
+}
+
+fn remove_one_trailing_newline(mut text: String) -> String {
+    if text.ends_with("\r\n") {
+        text.truncate(text.len() - 2);
+    } else if text.ends_with('\n') {
+        text.truncate(text.len() - 1);
+    }
+    text
+}
+
+/// Parsing multipart do `knowledgeRouter.ts` (naive, igual ao do Express):
+/// delimita por `--boundary`, aceita a última parte com `filename="..."` como
+/// arquivo e `name="category"` como categoria. Os bytes da parte perdem um
+/// CRLF/LF final, como `replace(/\r?\n$/, '')`.
+pub fn parse_multipart_body(
+    raw: &[u8],
+    boundary: &str,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let delimiter = format!("--{boundary}").into_bytes();
+    let mut filename: Option<String> = None;
+    let mut category: Option<String> = None;
+    let mut content: Option<String> = None;
+
+    let mut offset = find_bytes(raw, &delimiter, 0);
+    while let Some(start) = offset {
+        let after = start + delimiter.len();
+        let Some(next) = find_bytes(raw, &delimiter, after) else {
+            break;
+        };
+        let part = &raw[after..next];
+        if let Some(header_end) = find_bytes(part, b"\r\n\r\n", 0) {
+            let header_text = String::from_utf8_lossy(&part[..header_end]);
+            let body = String::from_utf8_lossy(&part[header_end + 4..]).into_owned();
+            let trimmed = remove_one_trailing_newline(body);
+            let lower = header_text.to_ascii_lowercase();
+            if let Some(index) = lower.find("filename=\"") {
+                let start = index + "filename=\"".len();
+                let value = &header_text[start..];
+                if let Some(end) = value.find('"') {
+                    filename = Some(js_basename(&value[..end]));
+                    content = Some(trimmed);
+                }
+            } else if lower.contains("name=\"category\"") {
+                category = Some(js_slice(js_trim(&trimmed), 60));
+            }
+        }
+        offset = Some(next);
+    }
+    (filename, category, content)
+}
+
+/// Documento de `POST /knowledge/upload` (mesmos defaults, trims e cortes).
+pub fn build_upload_document(
+    file_name: &str,
+    category: &str,
+    content: &str,
+    now: &str,
+) -> Value {
+    let extension = {
+        let raw = js_extname(file_name);
+        let stripped = raw.strip_prefix('.').unwrap_or(&raw).to_lowercase();
+        if stripped.is_empty() {
+            "txt".to_owned()
+        } else {
+            stripped
+        }
+    };
+    let mut map = Map::new();
+    map.insert("name".to_owned(), Value::String(js_slice(file_name, 140)));
+    map.insert(
+        "category".to_owned(),
+        Value::String(if category.is_empty() {
+            "geral".to_owned()
+        } else {
+            category.to_owned()
+        }),
+    );
+    map.insert(
+        "chunks".to_owned(),
+        Value::from((js_len(content) as f64 / 650.0).ceil().max(1.0) as i64),
+    );
+    map.insert("size_bytes".to_owned(), Value::from(content.len() as i64));
+    map.insert("file_type".to_owned(), Value::String(extension));
+    map.insert("indexed_at".to_owned(), Value::String(now.to_owned()));
+    map.insert(
+        "content".to_owned(),
+        Value::String(js_slice(content, MAX_UPLOAD_CONTENT_UNITS)),
+    );
+    Value::Object(map)
+}
+
+/// Resposta 201 de `POST /knowledge/upload`: `{status, document, ...doc}`.
+pub fn upload_response(doc: &Value) -> Value {
+    let mut out = Map::new();
+    out.insert("status".to_owned(), Value::String("indexed".to_owned()));
+    out.insert("document".to_owned(), doc.clone());
+    if let Some(object) = doc.as_object() {
+        for (key, value) in object {
+            out.insert(key.clone(), value.clone());
+        }
+    }
+    Value::Object(out)
+}
+
+/// Entrada de `index-folder` já lida do disco (sem tocar no SQLite).
+#[derive(Debug, Clone)]
+pub struct FolderFile {
+    pub rel_name: String,
+    pub category: String,
+    pub content: String,
+    pub size_bytes: i64,
+    pub file_type: String,
+}
+
+/// `path.resolve` lexical do Node (normaliza `.`/`..` sem tocar no disco).
+pub fn normalize_path(path: &FsPath) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(prefix) => out.push(prefix.as_os_str()),
+            Component::RootDir => out.push(std::path::MAIN_SEPARATOR.to_string()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Normal(part) => out.push(part),
+        }
+    }
+    out
+}
+
+/// `resolveSafeProjectFilePath` de `server/security/serverHardening.ts`.
+pub fn resolve_safe_project_path(base_dir: &FsPath, relative: &str) -> Result<PathBuf, String> {
+    let cleaned = relative.replace('\\', "/");
+    let cleaned = cleaned.trim_start_matches('/');
+    let cleaned = js_trim(&cleaned);
+    if cleaned.is_empty() || cleaned.contains('\0') {
+        return Err("Caminho de arquivo inválido.".to_owned());
+    }
+    let lower = cleaned.to_ascii_lowercase();
+    if lower.split('/').any(|segment| segment == ".git") {
+        return Err("Acesso direto ao diretório interno .git não é permitido.".to_owned());
+    }
+    let base = normalize_path(base_dir);
+    let raw = FsPath::new(cleaned);
+    let target = if raw.is_absolute() {
+        normalize_path(raw)
+    } else {
+        normalize_path(&base.join(raw))
+    };
+    if target != base && !target.starts_with(&base) {
+        return Err("Caminho fora do diretório permitido do projeto.".to_owned());
+    }
+    Ok(target)
+}
+
+/// Lê a pasta segura e monta as entradas que o Express indexaria.
+fn scan_knowledge_folder(
+    base_dir: &FsPath,
+    raw_folder: &str,
+    category: &str,
+) -> Result<Vec<FolderFile>, KnowledgeError> {
+    let target = resolve_safe_project_path(base_dir, raw_folder)
+        .map_err(|message| KnowledgeError::detail(StatusCode::BAD_REQUEST, message))?;
+    let metadata = std::fs::metadata(&target).map_err(|_| {
+        KnowledgeError::detail(
+            StatusCode::NOT_FOUND,
+            "Pasta não encontrada dentro do workspace.",
+        )
+    })?;
+    if !metadata.is_dir() {
+        return Err(KnowledgeError::detail(
+            StatusCode::NOT_FOUND,
+            "Pasta não encontrada dentro do workspace.",
+        ));
+    }
+    let entries = std::fs::read_dir(&target).map_err(|_| {
+        ApiError::internal("Falha ao ler a pasta do workspace.")
+    })?;
+    let mut files = Vec::new();
+    for entry in entries.take(MAX_FOLDER_ENTRIES) {
+        let Ok(entry) = entry else { continue };
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let extension = js_extname(&name).to_lowercase();
+        if !FOLDER_ALLOWED_EXTENSIONS.contains(&extension.as_str()) {
+            continue;
+        }
+        let full = entry.path();
+        let Ok(stat) = std::fs::metadata(&full) else {
+            continue;
+        };
+        if stat.len() > MAX_FOLDER_FILE_BYTES {
+            continue;
+        }
+        let bytes = std::fs::read(&full)
+            .map_err(|_| ApiError::internal("Falha ao ler arquivo da pasta do workspace."))?;
+        files.push(FolderFile {
+            rel_name: format!("{}/{}", raw_folder.trim_end_matches('/'), name),
+            category: category.to_owned(),
+            content: String::from_utf8_lossy(&bytes).into_owned(),
+            size_bytes: stat.len() as i64,
+            file_type: extension[1..].to_owned(),
+        });
+    }
+    Ok(files)
+}
+
+/// Documento de uma entrada de `index-folder` (sem corte do conteúdo).
+pub fn build_folder_document(file: &FolderFile, now: &str) -> Value {
+    let mut map = Map::new();
+    map.insert("name".to_owned(), Value::String(js_slice(&file.rel_name, 140)));
+    map.insert("category".to_owned(), Value::String(file.category.clone()));
+    map.insert(
+        "chunks".to_owned(),
+        Value::from((js_len(&file.content) as f64 / 650.0).ceil().max(1.0) as i64),
+    );
+    map.insert("size_bytes".to_owned(), Value::from(file.size_bytes));
+    map.insert("file_type".to_owned(), Value::String(file.file_type.clone()));
+    map.insert("indexed_at".to_owned(), Value::String(now.to_owned()));
+    map.insert("content".to_owned(), Value::String(file.content.clone()));
+    Value::Object(map)
+}
+
+/// Corpo JSON da API: `MissingJsonContentType` vira corpo vazio (o Express não
+/// parseia e o handler usa os defaults); estouro de limite e sintaxe viram os
+/// envelopes do `payloadErrorHandler`.
+fn json_body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, KnowledgeError> {
+    match body {
+        Ok(Json(value)) => Ok(value),
+        Err(JsonRejection::MissingJsonContentType(_)) => Ok(Value::Null),
+        Err(JsonRejection::JsonSyntaxError(_)) | Err(JsonRejection::JsonDataError(_)) => {
+            Err(KnowledgeError::invalid_json())
+        }
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            Err(KnowledgeError::payload_too_large())
+        }
+        Err(rejection) => Err(KnowledgeError::detail(
+            rejection.status(),
+            rejection.body_text(),
+        )),
+    }
+}
+
+/// 3. `POST /knowledge/upload` sob lease (multipart 5 MB ou JSON 2 MB).
+async fn upload_document(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<(StatusCode, Json<Value>), KnowledgeError> {
+    let content_type = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_owned();
+    let is_multipart = content_type.to_lowercase().contains("multipart/form-data");
+    let mime = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    let is_json = mime == "application/json" || mime.ends_with("+json");
+
+    let mut file_name = format!("documento-{}.txt", now_ms());
+    let mut category = "geral".to_owned();
+    let mut content = String::new();
+
+    if is_multipart {
+        // O boundary é validado ANTES de ler o corpo, como no Express.
+        let boundary = multipart_boundary(&content_type).ok_or_else(|| {
+            KnowledgeError::detail(StatusCode::BAD_REQUEST, "Boundary multipart ausente.")
+        })?;
+        let bytes = read_body(request, MAX_UPLOAD_BODY_BYTES, KnowledgeError::upload_too_large).await?;
+        let (name, cat, body) = parse_multipart_body(&bytes, &boundary);
+        if let Some(name) = name {
+            file_name = name;
+        }
+        if let Some(cat) = cat {
+            category = cat;
+        }
+        if let Some(body) = body {
+            content = body;
+        }
+    } else if is_json {
+        let bytes = read_body(request, MAX_JSON_BODY_BYTES, KnowledgeError::payload_too_large).await?;
+        let body: Value = if bytes.is_empty() {
+            Value::Object(Map::new())
+        } else {
+            serde_json::from_slice(&bytes).map_err(|_| KnowledgeError::invalid_json())?
+        };
+        let name = body
+            .get("name")
+            .filter(|value| js_truthy(value))
+            .or_else(|| body.get("doc_name").filter(|value| js_truthy(value)));
+        if let Some(name) = name {
+            file_name = js_trim(&js_string(name)).to_owned();
+        }
+        category = js_slice(&js_trim(&string_or(body.get("category"), "geral")), 60);
+        if let Some(Value::String(value)) = body.get("content") {
+            content = value.clone();
+        }
+    }
+
+    if js_trim(&content).is_empty() {
+        return Err(KnowledgeError::detail(
+            StatusCode::BAD_REQUEST,
+            "Arquivo vazio ou formato de texto não legível para indexação.",
+        ));
+    }
+
+    let created = run_knowledge_write(&state, move |repo| {
+        let now = repo.now_iso()?;
+        let doc = build_upload_document(&file_name, &category, &content, &now);
+        repo.index_document(&doc, &now)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(upload_response(&created))))
+}
+
+/// 4. `POST /knowledge/index-folder` sob lease (disco + path guard).
+async fn index_folder(
+    State(state): State<AppState>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<Json<Value>, KnowledgeError> {
+    let body = json_body(body)?;
+    let raw_folder = js_trim(&string_or(body.get("folder_path"), "")).to_owned();
+    let category = js_slice(&js_trim(&string_or(body.get("category"), "projeto")), 60);
+    if raw_folder.is_empty() {
+        return Err(KnowledgeError::detail(
+            StatusCode::BAD_REQUEST,
+            "Informe o caminho relativo da pasta dentro do workspace.",
+        ));
+    }
+    let base = std::env::current_dir().map_err(|_| {
+        ApiError::internal("Falha ao resolver o diretório do workspace.")
+    })?;
+    // Leitura de disco é bloqueante: fora do runtime assíncrono.
+    let scan_folder = raw_folder.clone();
+    let scan_category = category.clone();
+    let files = tokio::task::spawn_blocking(move || {
+        scan_knowledge_folder(&base, &scan_folder, &scan_category)
+    })
+    .await
+    .map_err(|_| ApiError::internal("Tarefa de leitura da pasta falhou."))??;
+    let indexed_count = files.len();
+    run_knowledge_write(&state, move |repo| {
+        let now = repo.now_iso()?;
+        let docs: Vec<Value> = files
+            .iter()
+            .map(|file| build_folder_document(file, &now))
+            .collect();
+        repo.replace_documents(&docs, &now)
+    })
+    .await?;
+    Ok(Json(json!({
+        "status": "indexed",
+        "folder": raw_folder,
+        "indexed_count": indexed_count,
+    })))
 }
 
 /// 12. `PUT /brain/settings` sob lease (flags do Node via header interno).
@@ -1110,5 +1658,253 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
+    }
+
+    async fn send_raw(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> Response {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = builder
+            .header(header::CONTENT_TYPE, content_type)
+            .body(Body::from(body))
+            .unwrap();
+        let response = build_app(state).oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body = String::from_utf8_lossy(&body).into_owned();
+        let json = serde_json::from_str(&body).unwrap_or(Value::Null);
+        Response { status, json }
+    }
+
+    #[test]
+    fn basename_e_extensao_seguem_o_algoritmo_do_node() {
+        assert_eq!(super::js_basename(r"C:\pasta\arquivo.md"), "arquivo.md");
+        assert_eq!(super::js_basename("a/b/c.tar.gz"), "c.tar.gz");
+        assert_eq!(super::js_extname("a/b/c.tar.gz"), ".gz");
+        assert_eq!(super::js_extname(".bashrc"), "");
+        assert_eq!(super::js_extname("arquivo."), ".");
+        assert_eq!(super::js_extname("sem_extensao"), "");
+    }
+
+    #[test]
+    fn boundary_multipart_e_o_mesmo_do_express() {
+        assert_eq!(
+            super::multipart_boundary("multipart/form-data; boundary=----abc123"),
+            Some("----abc123".to_owned())
+        );
+        assert_eq!(
+            super::multipart_boundary("multipart/form-data; boundary=\"quoted\"; charset=utf-8"),
+            Some("quoted".to_owned())
+        );
+        assert_eq!(super::multipart_boundary("multipart/form-data"), None);
+    }
+
+    #[test]
+    fn parse_multipart_pega_ultimo_arquivo_e_categoria() {
+        let raw = concat!(
+            "--b\r\n",
+            "Content-Disposition: form-data; name=\"category\"\r\n\r\n",
+            " projeto \r\n",
+            "--b\r\n",
+            "Content-Disposition: form-data; name=\"file\"; filename=\"dir/nota.md\"\r\n",
+            "Content-Type: text/markdown\r\n\r\n",
+            "conteúdo do arquivo\r\n",
+            "--b\r\n",
+            "Content-Disposition: form-data; name=\"file\"; filename=\"outro.txt\"\r\n\r\n",
+            "último vence\r\n",
+            "--b--\r\n"
+        );
+        let (name, category, content) = super::parse_multipart_body(raw.as_bytes(), "b");
+        assert_eq!(name.as_deref(), Some("outro.txt"));
+        assert_eq!(category.as_deref(), Some("projeto"));
+        assert_eq!(content.as_deref(), Some("último vence"));
+    }
+
+    #[test]
+    fn path_guard_aceita_dentro_e_recusa_fora_git_e_nul() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let inside = super::resolve_safe_project_path(base, "sub/pasta").unwrap();
+        assert!(inside.starts_with(base));
+        assert!(super::resolve_safe_project_path(base, "../fora").is_err());
+        assert!(super::resolve_safe_project_path(base, "a/.git/config").is_err());
+        assert!(super::resolve_safe_project_path(base, "a\0b").is_err());
+        assert!(super::resolve_safe_project_path(base, "  ").is_err());
+        #[cfg(windows)]
+        assert!(super::resolve_safe_project_path(base, "C:/Windows").is_err());
+    }
+
+    #[test]
+    fn scan_folder_filtra_extensao_e_tamanho_como_o_express() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("docs");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.md"), "primeiro").unwrap();
+        std::fs::write(folder.join("b.json"), "{\"x\":1}").unwrap();
+        std::fs::write(folder.join("ignorado.bin"), "nope").unwrap();
+        std::fs::write(folder.join("grande.txt"), vec![b'x'; 150_001]).unwrap();
+        let files = super::scan_knowledge_folder(dir.path(), "docs", "projeto").unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].rel_name, "docs/a.md");
+        assert_eq!(files[0].file_type, "md");
+        assert_eq!(files[0].size_bytes, 8);
+        assert_eq!(files[1].rel_name, "docs/b.json");
+        assert!(super::scan_knowledge_folder(dir.path(), "nao-existe", "x").is_err());
+        assert!(super::scan_knowledge_folder(dir.path(), "../fora", "x").is_err());
+    }
+
+    #[tokio::test]
+    async fn upload_multipart_grava_sob_lease() {
+        let (state, fixture) = knowledge_app().await;
+        let (writer, _lease_dir) = knowledge_writer(fixture.db.path(), 500);
+        let state = state.with_knowledge_writer(writer);
+        let raw = concat!(
+            "--b\r\n",
+            "Content-Disposition: form-data; name=\"category\"\r\n\r\n",
+            "projeto\r\n",
+            "--b\r\n",
+            "Content-Disposition: form-data; name=\"file\"; filename=\"guia/nota.md\"\r\n\r\n",
+            "linha ção\r\n",
+            "--b--\r\n"
+        );
+        let response = send_raw(
+            state,
+            Method::POST,
+            "/api/v1/knowledge/upload",
+            &[("x-calmon-session", SESSION)],
+            "multipart/form-data; boundary=b",
+            raw.as_bytes().to_vec(),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::CREATED, "{:?}", response.json);
+        assert_eq!(response.json["status"], "indexed");
+        assert_eq!(response.json["name"], "nota.md");
+        assert_eq!(response.json["category"], "projeto");
+        assert_eq!(response.json["content"], "linha ção");
+        assert_eq!(response.json["size_bytes"], "linha ção".len());
+        let repo = calmon_storage::KnowledgeRepository::writable(fixture.db.path()).unwrap();
+        let docs = repo.load_knowledge_docs().unwrap();
+        assert_eq!(docs[0]["name"], "nota.md");
+    }
+
+    #[tokio::test]
+    async fn upload_json_e_400_vazio_e_413_acima_de_5mb() {
+        let (state, fixture) = knowledge_app().await;
+        let (writer, _lease_dir) = knowledge_writer(fixture.db.path(), 500);
+        let state = state.with_knowledge_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let json = send_raw(
+            state.clone(),
+            Method::POST,
+            "/api/v1/knowledge/upload",
+            &auth,
+            "application/json",
+            br#"{"name":"  nota.txt  ","content":"abc"}"#.to_vec(),
+        )
+        .await;
+        assert_eq!(json.status, StatusCode::CREATED);
+        assert_eq!(json.json["name"], "nota.txt");
+        assert_eq!(json.json["file_type"], "txt");
+
+        let empty = send_raw(
+            state.clone(),
+            Method::POST,
+            "/api/v1/knowledge/upload",
+            &auth,
+            "multipart/form-data; boundary=b",
+            b"--b\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n\r\n--b--\r\n".to_vec(),
+        )
+        .await;
+        assert_eq!(empty.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            empty.json,
+            json!({
+                "detail": "Arquivo vazio ou formato de texto não legível para indexação.",
+                "code": "api_error",
+            })
+        );
+
+        let mut oversized = Vec::from(&b"--b\r\n\r\n"[..]);
+        oversized.extend(vec![b'x'; 5 * 1024 * 1024]);
+        let too_large = send_raw(
+            state,
+            Method::POST,
+            "/api/v1/knowledge/upload",
+            &auth,
+            "multipart/form-data; boundary=b",
+            oversized,
+        )
+        .await;
+        assert_eq!(too_large.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            too_large.json,
+            json!({
+                "detail": "Arquivo excede o limite máximo de 5 MB.",
+                "code": "api_error",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn upload_e_index_folder_sem_sessao_respondem_401() {
+        let (state, fixture) = knowledge_app().await;
+        let (writer, _lease_dir) = knowledge_writer(fixture.db.path(), 500);
+        let state = state.with_knowledge_writer(writer);
+        for (method, uri) in [
+            (Method::POST, "/api/v1/knowledge/upload"),
+            (Method::POST, "/api/v1/knowledge/index-folder"),
+        ] {
+            let response = send(state.clone(), method.clone(), uri, &[], Some("{}")).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn index_folder_valida_caminho_e_corpo_json() {
+        let (state, fixture) = knowledge_app().await;
+        let (writer, _lease_dir) = knowledge_writer(fixture.db.path(), 500);
+        let state = state.with_knowledge_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let empty = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/knowledge/index-folder",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(empty.status, StatusCode::BAD_REQUEST);
+        assert_eq!(empty.json["code"], "api_error");
+
+        let escape = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/knowledge/index-folder",
+            &auth,
+            Some(r#"{"folder_path":"../fora"}"#),
+        )
+        .await;
+        assert_eq!(escape.status, StatusCode::BAD_REQUEST);
+
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/knowledge/index-folder",
+            &auth,
+            Some(r#"{"folder_path":"nao-existe-contrato"}"#),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(missing.json["code"], "not_found");
     }
 }

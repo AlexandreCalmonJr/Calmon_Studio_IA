@@ -87,6 +87,7 @@
     "contract:rust-writes:workspace": "node scripts/contract/rust-writes-workspace.mjs",
     "contract:axum:intelligence": "node scripts/contract/axum-intelligence-deferred.mjs",
     "contract:axum:knowledge": "node scripts/contract/axum-knowledge.mjs",
+    "contract:axum:binaries": "node scripts/contract/axum-binaries.mjs",
     "contract:sqlite:knowledge": "tsx scripts/contract/sqlite-knowledge-equivalence.mjs",
     "contract:rust-writes:knowledge": "node scripts/contract/rust-writes-knowledge.mjs",
     "contract:axum:packs": "node scripts/contract/axum-packs.mjs",

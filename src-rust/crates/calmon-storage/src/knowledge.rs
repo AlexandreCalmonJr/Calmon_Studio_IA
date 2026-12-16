@@ -6,6 +6,7 @@
 //! | Operação Rust | Rota Express |
 //! |---|---|
 //! | [`KnowledgeRepository::index_document`] | `POST /knowledge/index-text` |
+//! | [`KnowledgeRepository::replace_documents`] | `POST /knowledge/index-folder` |
 //! | [`KnowledgeRepository::delete_document`] | `DELETE /knowledge/documents/:name` |
 //! | [`KnowledgeRepository::build_manual_memory`] + `create_memory` | `POST /brain/memories` |
 //! | [`KnowledgeRepository::build_distilled_memory`] + `create_memory` | `POST /brain/distill` |
@@ -263,6 +264,22 @@ impl KnowledgeRepository {
         self.persist_knowledge(&docs, now)?;
         tx.commit()?;
         Ok(doc.clone())
+    }
+
+    /// `POST /knowledge/index-folder`: insere cada documento no início
+    /// (substituindo o mesmo `name`, na ordem recebida) e persiste uma única vez
+    /// o snapshot + espelho, como o `persistKnowledge()` do Express.
+    pub fn replace_documents(&self, incoming: &[Value], now: &str) -> Result<(), StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let mut docs = self.load_knowledge_docs()?;
+        for doc in incoming {
+            let name = doc.get("name").cloned().unwrap_or(Value::Null);
+            docs.retain(|existing| existing.get("name") != Some(&name));
+            docs.insert(0, doc.clone());
+        }
+        self.persist_knowledge(&docs, now)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// `DELETE /knowledge/documents/:name`: remove do snapshot e re-espelha os
@@ -1330,6 +1347,35 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
             .unwrap();
         assert_eq!(total, 2);
         let _ = db;
+    }
+
+    #[tokio::test]
+    async fn replace_documents_persiste_em_lote_na_ordem_do_express() {
+        let (_dir, _db, repo) = test_db().await;
+        repo.index_document(
+            &doc("existente.md", "x", "2026-01-01T00:00:00.000Z"),
+            "2026-01-01T00:00:00.000Z",
+        )
+        .unwrap();
+        let incoming = vec![
+            doc("a.md", "conteúdo a", "2026-01-02T00:00:00.000Z"),
+            doc("b.md", "conteúdo b", "2026-01-02T00:00:00.000Z"),
+        ];
+        repo.replace_documents(&incoming, "2026-01-02T00:00:00.000Z")
+            .unwrap();
+        let names: Vec<String> = repo
+            .load_knowledge_docs()
+            .unwrap()
+            .into_iter()
+            .map(|doc| doc["name"].as_str().unwrap().to_owned())
+            .collect();
+        // Cada documento entra no início: o último lido fica primeiro.
+        assert_eq!(names, vec!["b.md", "a.md", "existente.md"]);
+        let total: i64 = repo
+            .connection()
+            .query_row("SELECT COUNT(*) FROM knowledge_documents", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(total, 3);
     }
 
     #[tokio::test]

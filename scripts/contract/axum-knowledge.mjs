@@ -7,9 +7,10 @@
  *   POST /api/v1/knowledge/search         (SQLite read-only)
  *   GET  /api/v1/brain/memories           (SQLite read-only)
  *   GET  /api/v1/assistants/federation    (estado do Node via headers)
- * Adiadas (multipart, disco do Node e estado em memória dos assistentes):
- *   POST   /knowledge/upload
- *   POST   /knowledge/index-folder
+ * Adiadas (estado em memória dos assistentes) e escritas cobertas por outros
+ * contratos quando a flag está ligada:
+ *   POST   /knowledge/upload          (migrada; contrato: axum-binaries.mjs)
+ *   POST   /knowledge/index-folder    (migrada; contrato: axum-binaries.mjs)
  *   PUT    /assistants/peers/:id
  *   POST   /assistants/relay
  *   POST   /assistants/share-asset
@@ -487,8 +488,8 @@ async function main() {
 
     // --- Rotas adiadas: fronteira 401/403/Axum ---
     const deferred = [
-      { label: 'POST /knowledge/upload', method: 'POST', route: '/api/v1/knowledge/upload', body: { name: 'x.txt', content: 'x' }, axum: 404 },
-      { label: 'POST /knowledge/index-folder', method: 'POST', route: '/api/v1/knowledge/index-folder', body: { folder_path: 'docs' }, axum: 404 },
+      { label: 'POST /knowledge/upload (sem flag)', method: 'POST', route: '/api/v1/knowledge/upload', body: { name: 'x.txt', content: 'x' }, axum: 404 },
+      { label: 'POST /knowledge/index-folder (sem flag)', method: 'POST', route: '/api/v1/knowledge/index-folder', body: { folder_path: 'docs' }, axum: 404 },
       { label: 'PUT /assistants/peers/:id', method: 'PUT', route: '/api/v1/assistants/peers/peer-casa-maria', body: { shared_memory_enabled: false }, axum: 404 },
       { label: 'POST /assistants/relay', method: 'POST', route: '/api/v1/assistants/relay', body: { content: 'oi' }, axum: 404 },
       { label: 'POST /assistants/share-asset', method: 'POST', route: '/api/v1/assistants/share-asset', body: { asset_name: 'x' }, axum: 404 },
@@ -532,7 +533,7 @@ async function main() {
       expectStatus(off403, 403, `${entry.label} cookie sem CSRF (Express)`);
       assert.deepEqual(on403.json, off403.json, `${entry.label}: 403 divergente (proxy × Express)`);
 
-      log(`PASS ${entry.label} → 401 Express (proxy on/off idênticos) · Axum ${entry.axum} (adiada)`);
+      log(`PASS ${entry.label} → 401 Express (proxy on/off idênticos) · Axum ${entry.axum} (sem flag/adiada)`);
     }
 
     // Prova de que as chamadas com proxy foram atendidas pelo Axum.
@@ -540,7 +541,7 @@ async function main() {
     const fallbackWarnings = expressOnEntry.lines.filter((line) => line.includes('[axum-proxy]'));
     assert.deepEqual(fallbackWarnings, [], 'o proxy caiu no fallback Express durante o contrato');
 
-    log('PASS domínio knowledge completo (17 rotas: 4 leituras migradas, 6 adiadas, 7 escritas sob flag)');
+    log('PASS domínio knowledge completo (17 rotas: 4 leituras migradas, 4 adiadas, 9 escritas sob flag)');
   } finally {
     await stopAll();
     fs.rmSync(dataDirOff, { recursive: true, force: true });

@@ -14,7 +14,7 @@
 //! | 5 | `POST /remote/clipboard` | PowerShell (`Set-Clipboard`) + cache + WS `clipboard_sync` | `{ok, updated_at}` | adiada (SO + WS + estado do Node) |
 //! | 6 | `POST /remote/system-action` | PowerShell + `serverState.approvals` (SQLite) + WS + rate limit | `{ok, action, tier, ...}`; 202/400/403 | adiada (SO + aprovações + WS) |
 //! | 7 | `POST /remote/notification` | só memória (WS `mobile_notification`) | `{ok:true}` | **migrada sob a flag + ponte de eventos** |
-//! | 8 | `POST /remote/upload` | grava arquivo em `~/Downloads/CalmonReceive/<actor>` + WS | `{ok, filename, size_bytes, path}`; 201/400/500 | adiada (binário/upload + disco + WS) |
+//! | 8 | `POST /remote/upload` | grava arquivo em `~/Downloads/CalmonReceive/<actor>` + WS | `{ok, filename, size_bytes, path}`; 201/400/429/500 | **migrada sob a flag + ponte de eventos** |
 //! | 9 | `GET /remote/screen-peek` | captura de tela (PowerShell) + rate limit | `{ok, mime_type, image_base64}`; 500 | adiada (binário + execução no SO) |
 //! | 10 | `POST /remote/slides` | executa PowerShell (`SendKeys`) | `{ok, action}`; 400 | adiada (execução no SO) |
 //! | 11 | `POST /remote/wol` | nenhum estado do Node; socket UDP | `{ok, mac}`; 400/500 | **migrada sob a flag `remote-control`** |
@@ -23,12 +23,12 @@
 //!
 //! ## Fronteira declarada
 //!
-//! As 11 restantes dependem de ao menos um dos itens do escopo: execução de
-//! comandos no SO (PowerShell/entrada/captura de tela), upload/binário
-//! (arquivo em disco, tela em base64) ou estado insubstituível do Node (cache
-//! de clipboard em variável privada do router, aprovações em `serverState`).
-//! Nenhuma delas grava estado do domínio no SQLite de forma que o Axum possa
-//! assumir como dono nesta fase.
+//! As 10 restantes dependem de ao menos um dos itens do escopo: execução de
+//! comandos no SO (PowerShell/entrada/captura de tela), binário em memória
+//! (tela em base64) ou estado insubstituível do Node (cache de clipboard em
+//! variável privada do router, aprovações em `serverState`). Nenhuma delas
+//! grava estado do domínio no SQLite de forma que o Axum possa assumir como
+//! dono nesta fase.
 //!
 //! A rota 11 (`wol`) é o único POST sem estado do Node: o Express monta o
 //! magic packet com `dgram` e o Axum faz o mesmo com `std::net::UdpSocket`.
@@ -42,31 +42,41 @@
 //! executa o mesmo `broadcastRealtimeEvent`. A rota só existe aqui quando a
 //! flag do domínio E a ponte estão configuradas; senão o Express atende.
 //!
+//! A rota 8 (`upload`) recebe JSON base64 e grava em disco (não no SQLite).
+//! O corpo é limitado pelo mesmo parser JSON do Express (2 MB efetivos), o
+//! arquivo é escrito com `create_new` no diretório do dono e o evento
+//! `mobile_file_received` sai pela ponte com `target.username`. O rate limit
+//! de 20/min por sessão roda no Axum quando a rota está migrada.
+//!
 //! ## Escrita
 //!
-//! `wol` só com `CALMON_RUST_WRITES` contendo `remote-control`: lease → epoch
-//! → envio do pacote → libera. `notification` exige a mesma flag (posse do
-//! domínio) mas não adquire lease: não há escrita no SQLite, só o evento na
-//! ponte. Sem a flag as rotas não existem aqui e o Express atende como hoje.
+//! `wol` e `upload` só com `CALMON_RUST_WRITES` contendo `remote-control`:
+//! lease → epoch → efeito → libera. `notification` e `upload` exigem a mesma
+//! flag (posse do domínio); `notification` não adquire lease (só evento) e
+//! `upload` adquire o lease para a gravação em disco. Sem a flag as rotas não
+//! existem aqui e o Express atende como hoje.
 
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::net::UdpSocket;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use axum::extract::{Request, State};
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Extension, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use calmon_contracts::DetailCodeError;
-use calmon_storage::{js_slice, js_string, js_truthy, StorageError};
+use calmon_storage::{js_len, js_slice, js_string, js_trim, js_truthy, StorageError};
 use serde_json::{json, Map, Value};
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
 use crate::error::ApiError;
-use crate::event_bridge::RealtimeEvent;
+use crate::event_bridge::{RealtimeEvent, RealtimeTarget};
 use crate::state::AppState;
 
 /// `requireRole('admin')` do Express: só o perfil `admin` acessa `/remote/*`.
@@ -85,7 +95,9 @@ pub fn router(state: AppState) -> Router<AppState> {
     // `notification` só existe quando a ponte de eventos está configurada: sem
     // ela o Express continua atendendo a rota (a flag sozinha não basta).
     if state.event_bridge.is_some() {
-        routes = routes.route("/api/v1/remote/notification", post(mobile_notification));
+        routes = routes
+            .route("/api/v1/remote/notification", post(mobile_notification))
+            .route("/api/v1/remote/upload", post(remote_upload));
     }
     // Ordem do requireAuth do Express: sessão → CSRF/Origin → senha → papel.
     // No axum o ÚLTIMO route_layer aplicado é o mais externo.
@@ -137,6 +149,11 @@ enum RemoteError {
         detail: String,
         code: &'static str,
     },
+    /// Corpo JSON final dos erros do parser de corpo.
+    Raw {
+        status: StatusCode,
+        body: Value,
+    },
 }
 
 impl From<ApiError> for RemoteError {
@@ -161,7 +178,44 @@ impl IntoResponse for RemoteError {
                 }),
             )
                 .into_response(),
+            Self::Raw { status, body } => (status, Json(body)).into_response(),
         }
+    }
+}
+
+/// Corpo JSON da API: sem Content-Type vira vazio (o Express não parseia);
+/// sintaxe/limite viram os envelopes do `payloadErrorHandler`.
+fn json_body(body: Result<Json<Value>, JsonRejection>) -> Result<Value, RemoteError> {
+    match body {
+        Ok(Json(value)) => Ok(value),
+        Err(JsonRejection::MissingJsonContentType(_)) => Ok(Value::Null),
+        Err(JsonRejection::JsonSyntaxError(_)) | Err(JsonRejection::JsonDataError(_)) => {
+            Err(RemoteError::Raw {
+                status: StatusCode::BAD_REQUEST,
+                body: json!({
+                    "error": "Bad Request",
+                    "detail": "JSON inválido no corpo da requisição.",
+                    "code": "invalid_json",
+                    "status": 400,
+                }),
+            })
+        }
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            Err(RemoteError::Raw {
+                status: StatusCode::PAYLOAD_TOO_LARGE,
+                body: json!({
+                    "error": "Payload Too Large",
+                    "detail": "Corpo da requisição excede o limite desta rota.",
+                    "code": "payload_too_large",
+                    "status": 413,
+                }),
+            })
+        }
+        Err(rejection) => Err(RemoteError::Express {
+            status: rejection.status(),
+            detail: rejection.body_text(),
+            code: "api_error",
+        }),
     }
 }
 
@@ -301,6 +355,284 @@ async fn mobile_notification(
         ))
     })?;
     Ok(Json(json!({ "ok": true })))
+}
+
+// ------------------------------------------------------ upload remoto (disco)
+
+/// Teto de `content_base64` aceito pelo handler (10 MB de caracteres).
+pub const MAX_REMOTE_BASE64_CHARS: usize = 10 * 1024 * 1024;
+/// Limite de `POST /remote/upload` por sessão/janela (`expressRateLimit`).
+pub const REMOTE_UPLOAD_LIMIT: u32 = 20;
+/// Janela do rate limit em milissegundos.
+pub const REMOTE_UPLOAD_WINDOW_MS: u64 = 60_000;
+
+fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0)
+}
+
+/// Quatro dígitos hex aleatórios (o `crypto.randomBytes(2)` do Express).
+pub fn random_hex_4() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(now_ms());
+    format!("{:04x}", (hasher.finish() & 0xffff) as u16)
+}
+
+/// `Buffer.from(raw, 'base64')` do Node: ignora caracteres fora do alfabeto,
+/// para em `=` e aceita grupos finais parciais.
+pub fn node_base64_decode(raw: &str) -> Vec<u8> {
+    let mut sextets: Vec<u8> = Vec::new();
+    for byte in raw.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            _ => continue,
+        };
+        sextets.push(value);
+    }
+    let mut out = Vec::with_capacity(sextets.len() / 4 * 3);
+    for chunk in sextets.chunks(4) {
+        match chunk.len() {
+            4 => {
+                out.push((chunk[0] << 2) | (chunk[1] >> 4));
+                out.push((chunk[1] << 4) | (chunk[2] >> 2));
+                out.push((chunk[2] << 6) | chunk[3]);
+            }
+            3 => {
+                out.push((chunk[0] << 2) | (chunk[1] >> 4));
+                out.push((chunk[1] << 4) | (chunk[2] >> 2));
+            }
+            2 => out.push((chunk[0] << 2) | (chunk[1] >> 4)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `home` do processo: `os.homedir()` (USERPROFILE → HOMEDRIVE+HOMEPATH no
+/// Windows; HOME no restante).
+pub fn home_dir() -> Option<PathBuf> {
+    let non_empty = |value: Option<std::ffi::OsString>| {
+        value.filter(|raw| !raw.is_empty()).map(PathBuf::from)
+    };
+    if cfg!(windows) {
+        non_empty(std::env::var_os("USERPROFILE"))
+            .or_else(|| match (std::env::var_os("HOMEDRIVE"), std::env::var_os("HOMEPATH")) {
+                (Some(drive), Some(path)) if !drive.is_empty() && !path.is_empty() => {
+                    Some(PathBuf::from(drive).join(path))
+                }
+                _ => None,
+            })
+            .or_else(|| non_empty(std::env::var_os("HOME")))
+    } else {
+        non_empty(std::env::var_os("HOME"))
+    }
+}
+
+/// `String.replace(/[^a-zA-Z0-9._-]/g, '_')` por código de caractere.
+pub fn sanitize_component(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// `path.basename` do Node (Windows separa por `/` e `\`).
+pub fn js_basename(text: &str) -> String {
+    let cut = text
+        .char_indices()
+        .filter(|(_, ch)| *ch == '/' || (cfg!(windows) && *ch == '\\'))
+        .map(|(index, _)| index)
+        .last();
+    match cut {
+        Some(index) => text[index + 1..].to_owned(),
+        None => text.to_owned(),
+    }
+}
+
+/// `path.extname` (algoritmo do Node).
+pub fn js_extname(text: &str) -> String {
+    let base = js_basename(text);
+    match base.rfind('.') {
+        Some(0) | None => String::new(),
+        Some(index) => base[index..].to_owned(),
+    }
+}
+
+/// Arquivo já gravado no disco.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceivedFile {
+    pub filename: String,
+    pub size_bytes: usize,
+    pub path: PathBuf,
+}
+
+/// Grava `bytes` em `<home>/Downloads/CalmonReceive/<actor>` como o Express:
+/// nome saneado, renomeio com timestamp + 4 hex se já existir, `wx` (sem
+/// sobrescrever) e `mkdir -p` do diretório.
+pub fn write_received_file(
+    home: &Path,
+    actor: &str,
+    requested_name: &str,
+    bytes: &[u8],
+) -> std::io::Result<ReceivedFile> {
+    let receive_dir = home.join("Downloads").join("CalmonReceive").join(actor);
+    std::fs::create_dir_all(&receive_dir)?;
+
+    let safe_base = sanitize_component(&js_basename(requested_name));
+    let extension = js_extname(&safe_base);
+    let stem = {
+        let sliced = &safe_base[..safe_base.len().saturating_sub(extension.len())];
+        if sliced.is_empty() {
+            "arquivo".to_owned()
+        } else {
+            sliced.to_owned()
+        }
+    };
+    let mut filename = safe_base;
+    let mut target = receive_dir.join(&filename);
+    if target.exists() {
+        filename = format!("{stem}_{}_{}{}", now_ms(), random_hex_4(), extension);
+        target = receive_dir.join(&filename);
+    }
+    // Guarda de caminho: o nome final nunca sai do diretório do ator.
+    if target.parent() != Some(receive_dir.as_path()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "nome de arquivo fora do diretório de recebimento",
+        ));
+    }
+
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&target)?;
+    file.write_all(bytes)?;
+    file.flush()?;
+    Ok(ReceivedFile {
+        filename,
+        size_bytes: bytes.len(),
+        path: target,
+    })
+}
+
+/// 8. `POST /remote/upload`: JSON base64 → arquivo no disco + evento WS.
+///
+/// O rate limit (20/min por sessão) roda no Axum quando a rota está migrada,
+/// com o mesmo bucket/janela do Express. A escrita do arquivo acontece sob o
+/// lease do domínio (posse), e o evento `mobile_file_received` sai pela ponte
+/// com o mesmo alvo por usuário do `sendRealtimeEventToTarget`.
+async fn remote_upload(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), RemoteError> {
+    let decision = state.rate_limiter.check(
+        "remote/upload",
+        &session.session_id,
+        REMOTE_UPLOAD_LIMIT,
+        REMOTE_UPLOAD_WINDOW_MS,
+    );
+    if !decision.allowed {
+        let seconds = ((decision.retry_after_ms as f64) / 1000.0).ceil() as u64;
+        return Err(RemoteError::Express {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            detail: format!(
+                "Limite de requisições atingido em remote/upload. Tente novamente em {seconds}s."
+            ),
+            code: "rate_limited",
+        });
+    }
+
+    let body = json_body(body)?;
+    let requested_name = match body.get("filename") {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => format!("arquivo_{}.bin", now_ms()),
+    };
+    let raw_base64 = js_trim(&string_or(body.get("content_base64"), "")).to_owned();
+    if raw_base64.is_empty() || js_len(&raw_base64) > MAX_REMOTE_BASE64_CHARS {
+        return Err(RemoteError::Express {
+            status: StatusCode::BAD_REQUEST,
+            detail: "Arquivo ausente ou maior que o limite permitido (10 MB base64).".to_owned(),
+            code: "api_error",
+        });
+    }
+    let bytes = node_base64_decode(&raw_base64);
+    // `String(calmonUser?.username || 'admin')` do Express.
+    let raw_actor = if session.username.is_empty() {
+        "admin"
+    } else {
+        session.username.as_str()
+    };
+    let actor = sanitize_component(raw_actor);
+    let home = home_dir().ok_or_else(|| RemoteError::Express {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        detail: "Falha ao salvar arquivo recebido.".to_owned(),
+        code: "internal_error",
+    })?;
+
+    let requested = requested_name.clone();
+    let actor_for_write = actor.clone();
+    // `Ok(io::Result<_>)` separa falha do lease (503/409) de falha do disco (500).
+    let outcome = run_write(&state, move |_db_path| {
+        Ok(write_received_file(
+            &home,
+            &actor_for_write,
+            &requested,
+            &bytes,
+        ))
+    })
+    .await?;
+    let received = match outcome {
+        Ok(received) => received,
+        Err(err) => {
+            tracing::warn!(error = %err, "falha ao gravar upload remoto");
+            return Err(RemoteError::Express {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                detail: "Falha ao salvar arquivo recebido.".to_owned(),
+                code: "internal_error",
+            });
+        }
+    };
+
+    if let Some(bridge) = state.event_bridge.clone() {
+        let event = RealtimeEvent::targeted(
+            "mobile_file_received",
+            json!({
+                "filename": received.filename,
+                "size_bytes": received.size_bytes,
+                "path": received.path.to_string_lossy(),
+            }),
+            RealtimeTarget::user(actor),
+        );
+        if let Err(err) = bridge.send(&event).await {
+            // O arquivo já foi gravado: o evento é best-effort, como no Node.
+            tracing::warn!(error = %err, "ponte de eventos indisponível em POST /remote/upload");
+        }
+    }
+
+    let mut out = Map::new();
+    out.insert("ok".to_owned(), Value::Bool(true));
+    out.insert("filename".to_owned(), Value::String(received.filename));
+    out.insert("size_bytes".to_owned(), Value::from(received.size_bytes));
+    out.insert(
+        "path".to_owned(),
+        Value::String(received.path.to_string_lossy().into_owned()),
+    );
+    Ok((StatusCode::CREATED, Json(Value::Object(out))))
 }
 
 #[cfg(test)]
@@ -496,7 +828,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sem_a_flag_a_rota_nao_existe_e_as_adiadas_continuam_404() {
+    async fn sem_a_flag_as_escritas_nao_existem_e_as_adiadas_continuam_404() {
         let (state, _fixture) = remote_app().await;
         let auth = [("x-calmon-session", ADMIN)];
         let deferred = [
@@ -741,5 +1073,168 @@ mod tests {
         assert_eq!(super::parse_mac("aabbccddeeff"), Some(mac));
         assert_eq!(super::parse_mac("aabbccddee"), None);
         assert_eq!(super::parse_mac("aabbccddeefg"), None);
+    }
+
+    #[test]
+    fn base64_do_node_ignora_invalidos_e_aceita_grupos_parciais() {
+        assert_eq!(super::node_base64_decode("QUJD"), b"ABC");
+        assert_eq!(super::node_base64_decode("QQ=="), b"A");
+        assert_eq!(super::node_base64_decode("QUI="), b"AB");
+        assert_eq!(super::node_base64_decode("QU JD\n"), b"ABC");
+        assert_eq!(super::node_base64_decode("@@@"), b"");
+        assert_eq!(super::node_base64_decode(""), b"");
+    }
+
+    #[test]
+    fn nomes_de_arquivo_sao_saneados_e_renomeados_sem_sobrescrever() {
+        let home = tempfile::tempdir().unwrap();
+        let first = super::write_received_file(
+            home.path(),
+            "admin",
+            r"C:\caminho\relatório final.PDF",
+            b"abc",
+        )
+        .unwrap();
+        assert_eq!(first.filename, "relat_rio_final.PDF");
+        assert_eq!(first.size_bytes, 3);
+        assert_eq!(std::fs::read(&first.path).unwrap(), b"abc");
+        assert!(first.path.starts_with(home.path().join("Downloads").join("CalmonReceive").join("admin")));
+
+        let second =
+            super::write_received_file(home.path(), "admin", "relatório final.PDF", b"def")
+                .unwrap();
+        assert_ne!(second.filename, first.filename);
+        assert!(second.filename.starts_with("relat_rio_final_"));
+        assert!(second.filename.ends_with(".PDF"));
+        assert_eq!(std::fs::read(&second.path).unwrap(), b"def");
+    }
+
+    #[tokio::test]
+    async fn upload_sem_ponte_continua_404_mesmo_com_a_flag() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/remote/upload",
+            &[("x-calmon-session", ADMIN)],
+            Some(r#"{"filename":"a.bin","content_base64":"QUJD"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn upload_com_ponte_sem_sessao_401_e_nao_admin_403() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, _captured) = fake_event_endpoint(200).await;
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let no_session = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/remote/upload",
+            &[],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(no_session.status, StatusCode::UNAUTHORIZED);
+        let forbidden = send(
+            state,
+            Method::POST,
+            "/api/v1/remote/upload",
+            &[("x-calmon-session", AUDITOR)],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+        assert_eq!(forbidden.json["code"], "forbidden");
+    }
+
+    #[tokio::test]
+    async fn upload_400_do_handler_e_413_do_parser() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, _captured) = fake_event_endpoint(200).await;
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let auth = [("x-calmon-session", ADMIN)];
+
+        let no_content = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/remote/upload",
+            &auth,
+            Some(r#"{"filename":"a.bin"}"#),
+        )
+        .await;
+        assert_eq!(no_content.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            no_content.json,
+            json!({
+                "detail": "Arquivo ausente ou maior que o limite permitido (10 MB base64).",
+                "code": "api_error",
+            })
+        );
+
+        let oversized = format!(r#"{{"content_base64":"{}"}}"#, "A".repeat(3 * 1024 * 1024));
+        let too_large = send(
+            state,
+            Method::POST,
+            "/api/v1/remote/upload",
+            &auth,
+            Some(&oversized),
+        )
+        .await;
+        assert_eq!(too_large.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            too_large.json,
+            json!({
+                "error": "Payload Too Large",
+                "detail": "Corpo da requisição excede o limite desta rota.",
+                "code": "payload_too_large",
+                "status": 413,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn upload_rate_limit_de_20_por_minuto_por_sessao() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, _captured) = fake_event_endpoint(200).await;
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let auth = [("x-calmon-session", ADMIN)];
+        for attempt in 0..20 {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/remote/upload",
+                &auth,
+                Some("{}"),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "tentativa {attempt}");
+        }
+        let refused = send(
+            state,
+            Method::POST,
+            "/api/v1/remote/upload",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.json["code"], "rate_limited");
+        assert!(refused.json["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Limite de requisições atingido em remote/upload."));
     }
 }

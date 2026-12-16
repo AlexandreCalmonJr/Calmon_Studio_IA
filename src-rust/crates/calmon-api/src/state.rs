@@ -5,6 +5,7 @@ use calmon_storage::ReadOnlyDb;
 
 use crate::event_bridge::EventBridge;
 use crate::frontdoor::FrontdoorConfig;
+use crate::rate_limit::RateLimiter;
 use crate::writer::DomainWriter;
 
 /// Estado inicial do "ponytail" (mesmo objeto de `serverState.ts`).
@@ -41,8 +42,8 @@ pub struct AppState {
     /// Escritor do domínio `maestro`: mesma regra, com `maestro` na flag.
     pub maestro_writer: Option<Arc<DomainWriter>>,
     /// Escritor do domínio `remote-control`: mesma regra, com
-    /// `remote-control` na flag (a única escrita migrada é `POST /remote/wol`,
-    /// que não grava no SQLite; o lease é a posse do domínio).
+    /// `remote-control` na flag (`POST /remote/wol` e `POST /remote/upload`;
+    /// nenhuma grava no SQLite, o lease é a posse do domínio).
     pub remote_control_writer: Option<Arc<DomainWriter>>,
     /// Escritor do domínio `studios`: mesma regra, com `studios` na flag.
     pub studios_writer: Option<Arc<DomainWriter>>,
@@ -78,6 +79,8 @@ pub struct AppState {
     /// Presente só com `CALMON_INTERNAL_EVENT_TOKEN` e uma URL loopback
     /// (`CALMON_EVENT_BRIDGE_URL` ou `CALMON_EXPRESS_INTERNAL_URL`).
     pub event_bridge: Option<Arc<EventBridge>>,
+    /// Buckets do rate limit das rotas migradas (janela fixa por sessão).
+    pub rate_limiter: Arc<RateLimiter>,
 }
 
 impl AppState {
@@ -105,6 +108,7 @@ impl AppState {
             ponytail: Arc::new(Mutex::new(default_ponytail())),
             frontdoor: None,
             event_bridge: None,
+            rate_limiter: Arc::new(RateLimiter::new()),
         }
     }
 

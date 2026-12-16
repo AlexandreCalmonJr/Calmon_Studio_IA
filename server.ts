@@ -2502,9 +2502,9 @@ export async function startServer() {
   }
 
   // Fase 5 (Lote G): CALMON_RUST_WRITES contendo `knowledge` delega as 7
-  // escritas de dados do domínio ao Axum, SEM fallback para o Express. As
-  // rotas adiadas (multipart, disco e estado em memória dos assistentes) não
-  // são interceptadas.
+  // escritas de dados do domínio + o upload multipart/JSON (5/2 MB) e o
+  // index-folder (disco + path guard) ao Axum, SEM fallback para o Express.
+  // As rotas de estado em memória dos assistentes continuam no Express.
   if (rustWriteDomains.has('knowledge')) {
     const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
     const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
@@ -2632,8 +2632,11 @@ export async function startServer() {
       }
     };
 
-    // As 7 escritas de dados do domínio knowledge.
+    // As 7 escritas de dados do domínio knowledge + o subconjunto binário/
+    // multipart migrado (upload 5 MB e index-folder no disco com path guard).
     app.post('/api/v1/knowledge/index-text', proxyKnowledgeWrite);
+    app.post('/api/v1/knowledge/upload', proxyKnowledgeWrite);
+    app.post('/api/v1/knowledge/index-folder', proxyKnowledgeWrite);
     app.delete('/api/v1/knowledge/documents/:name', proxyKnowledgeWrite);
     app.post('/api/v1/brain/memories', proxyKnowledgeWrite);
     app.post('/api/v1/brain/distill', proxyKnowledgeWrite);
@@ -2920,6 +2923,9 @@ export async function startServer() {
     // (o Axum só registra a rota nesse caso); sem token o Express atende.
     if (internalEventToken) {
       app.post('/api/v1/remote/notification', proxyRemoteControlWrite);
+      // `upload` grava arquivo em disco e emite o evento pela ponte: só é
+      // proxiada quando a ponte existe (o Axum só registra a rota nesse caso).
+      app.post('/api/v1/remote/upload', proxyRemoteControlWrite);
     }
   }
 
