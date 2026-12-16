@@ -30,7 +30,8 @@
     "active": true,
     "targets": "all",
     "externalBin": [
-      "binaries/calmon-node"
+      "binaries/calmon-node",
+      "binaries/calmon-api"
     ],
     "resources": {
       "resources/server.mjs": "server.mjs"

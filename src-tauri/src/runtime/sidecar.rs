@@ -1,5 +1,26 @@
-//! Ciclo de vida do sidecar Node: ambiente, segredos, logs e encerramento.
+//! Ciclo de vida do backend local: Node/Express e, na Fase 4b, Axum.
+//!
+//! ## Topologia
+//!
+//! - **Flag desligada** (`CALMON_AXUM_FRONTDOOR` ausente ou diferente de `1`):
+//!   só o Node escuta a porta pública `127.0.0.1:<pública>` (comportamento
+//!   anterior, sem processo Axum).
+//! - **Flag ligada**: o Axum (`calmon-api`, externalBin) escuta a porta
+//!   pública (`CALMON_AXUM_PORT`) e o Node escuta `127.0.0.1` na porta interna
+//!   (`CALMON_EXPRESS_INTERNAL_PORT`). O Axum é a porta de entrada e proxia o
+//!   que ainda não migrou para o Express.
+//!
+//! O Node também recebe `CALMON_AXUM_FRONTDOOR=1` junto da porta interna: é o
+//! `server.ts` que troca o `listen` para a porta interna. Nesse modo o próprio
+//! `server.ts` força `CALMON_USE_AXUM` e `CALMON_RUST_WRITES` vazios no processo
+//! Express (evita proxiar de volta ao Axum); o shell já envia esses dois valores
+//! vazios e as escritas sob flag pertencem somente ao processo Axum.
+//!
+//! A flag é lida do ambiente do processo Tauri: no app empacotado é preciso
+//! defini-la antes de abrir o app. O modo `tauri dev` reutiliza o backend do
+//! `beforeDevCommand`, então a flag só vale para o caminho de produção.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::Write;
@@ -11,12 +32,25 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 
 use crate::runtime::health::{wait_for_readiness, READY_TIMEOUT_TOTAL};
+use crate::runtime::ports::{find_free_port, pick_distinct_port};
 
 pub const DEV_DEFAULT_URL: &str = "http://127.0.0.1:3000";
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 
+/// Flag da Fase 4b lida do ambiente do shell Tauri.
+pub const FRONTDOOR_ENV: &str = "CALMON_AXUM_FRONTDOOR";
+/// Porta pública do Axum (e `PORT` do Node, que referencia a pública).
+pub const AXUM_PORT_ENV: &str = "CALMON_AXUM_PORT";
+/// Porta interna loopback do Express no modo frontdoor.
+pub const EXPRESS_INTERNAL_PORT_ENV: &str = "CALMON_EXPRESS_INTERNAL_PORT";
+/// Endpoint interno do Express (o Axum lê esta antes da porta).
+pub const EXPRESS_INTERNAL_URL_ENV: &str = "CALMON_EXPRESS_INTERNAL_URL";
+/// Nome do externalBin do Axum (ao lado do `calmon-node`).
+pub const AXUM_BINARY_NAME: &str = "calmon-api";
+
 const SECRETS_FILE_NAME: &str = "runtime-secrets.json";
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+const AXUM_LOG_FILE_NAME: &str = "axum.log";
 
 /// Em dev o Express já é iniciado pelo `beforeDevCommand` (`npm run dev`).
 /// `cfg!(debug_assertions)` cobre `tauri dev`; `CALMON_TAURI_DEV_URL` permite
@@ -36,6 +70,16 @@ pub fn normalize_endpoint(raw: Option<&str>) -> String {
         .unwrap_or(DEV_DEFAULT_URL)
         .trim_end_matches('/')
         .to_string()
+}
+
+/// `CALMON_AXUM_FRONTDOOR=1` (comparação exata, com trim) liga a topologia 4b.
+pub fn flag_enabled(raw: Option<&str>) -> bool {
+    raw.map(str::trim) == Some("1")
+}
+
+/// Lê a flag do ambiente do processo Tauri.
+pub fn frontdoor_requested() -> bool {
+    flag_enabled(std::env::var(FRONTDOOR_ENV).ok().as_deref())
 }
 
 /// Segredos de runtime gerados/persistidos no Rust. Nunca são logados.
@@ -85,7 +129,7 @@ pub fn generate_secret() -> Result<String, SidecarError> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Ambiente passado ao processo Node.
+/// Ambiente passado aos processos do backend (Node e, na 4b, Axum).
 #[derive(Clone)]
 pub struct SidecarEnv {
     pub host: String,
@@ -115,7 +159,7 @@ impl SidecarEnv {
         format!("http://{}:{}", self.host, self.port)
     }
 
-    pub fn to_pairs(&self) -> Vec<(String, String)> {
+    fn base_pairs(&self) -> Vec<(String, String)> {
         vec![
             ("HOST".to_string(), self.host.clone()),
             ("PORT".to_string(), self.port.to_string()),
@@ -128,6 +172,57 @@ impl SidecarEnv {
             (
                 "KEYVAULT_MASTER_KEY".to_string(),
                 self.keyvault_master_key.clone(),
+            ),
+        ]
+    }
+
+    /// Ambiente do Node na topologia antiga (só Express na porta pública).
+    pub fn to_pairs(&self) -> Vec<(String, String)> {
+        self.base_pairs()
+    }
+
+    /// Ambiente do Node no modo frontdoor: escuta a porta interna, mantém
+    /// `PORT` na pública (origem/beacon do `server.ts`) e não proxiar de volta
+    /// ao Axum (`CALMON_USE_AXUM=0`, sem escritas no Express).
+    pub fn to_pairs_frontdoor(&self, express_internal_port: u16) -> Vec<(String, String)> {
+        let mut pairs = self.base_pairs();
+        pairs.push((FRONTDOOR_ENV.to_string(), "1".to_string()));
+        pairs.push((
+            EXPRESS_INTERNAL_PORT_ENV.to_string(),
+            express_internal_port.to_string(),
+        ));
+        pairs.push((AXUM_PORT_ENV.to_string(), self.port.to_string()));
+        pairs.push(("CALMON_USE_AXUM".to_string(), "0".to_string()));
+        pairs.push(("CALMON_RUST_WRITES".to_string(), String::new()));
+        pairs
+    }
+
+    /// Ambiente do Axum no modo frontdoor. Sem segredos: o Axum autentica pela
+    /// sessão no SQLite e não usa `JWT_SECRET`/`KEYVAULT_MASTER_KEY`.
+    pub fn axum_pairs(
+        &self,
+        express_internal_port: u16,
+        rust_writes: Option<&str>,
+    ) -> Vec<(String, String)> {
+        vec![
+            (FRONTDOOR_ENV.to_string(), "1".to_string()),
+            (AXUM_PORT_ENV.to_string(), self.port.to_string()),
+            (
+                EXPRESS_INTERNAL_PORT_ENV.to_string(),
+                express_internal_port.to_string(),
+            ),
+            (
+                EXPRESS_INTERNAL_URL_ENV.to_string(),
+                format!("http://127.0.0.1:{express_internal_port}"),
+            ),
+            (
+                "SQLITE_DATA_DIR".to_string(),
+                self.sqlite_data_dir.to_string_lossy().into_owned(),
+            ),
+            ("NODE_ENV".to_string(), "production".to_string()),
+            (
+                "CALMON_RUST_WRITES".to_string(),
+                rust_writes.unwrap_or_default().to_string(),
             ),
         ]
     }
@@ -145,11 +240,14 @@ impl fmt::Debug for SidecarEnv {
     }
 }
 
-/// Erros do sidecar com mensagens acionáveis e sem segredos.
+/// Erros do backend local com mensagens acionáveis e sem segredos.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SidecarError {
     NodeNotFound {
         resource_dir: PathBuf,
+        tried: Vec<String>,
+    },
+    AxumNotFound {
         tried: Vec<String>,
     },
     ScriptNotFound {
@@ -158,6 +256,7 @@ pub enum SidecarError {
     },
     Secrets(String),
     Log(String),
+    Ports(String),
     Spawn(String),
     Readiness(String),
 }
@@ -171,6 +270,11 @@ impl fmt::Display for SidecarError {
                 resource_dir.display(),
                 tried.join(", ")
             ),
+            Self::AxumNotFound { tried } => write!(
+                f,
+                "binário Axum (`{AXUM_BINARY_NAME}`) não encontrado (procurei: {}). Gere com `cargo build --release -p calmon-api --manifest-path src-rust/Cargo.toml` e rode `npm run desktop:tauri:prepare-sidecar` (`calmon-api` como externalBin).",
+                tried.join(", ")
+            ),
             Self::ScriptNotFound { resource_dir, tried } => write!(
                 f,
                 "bundle do servidor Node não encontrado em {} (procurei: {}). Gere com `npm run build:server:standalone` e empacote como recurso.",
@@ -178,9 +282,10 @@ impl fmt::Display for SidecarError {
                 tried.join(", ")
             ),
             Self::Secrets(msg) => write!(f, "falha ao preparar segredos de runtime: {msg}"),
-            Self::Log(msg) => write!(f, "falha ao preparar log do sidecar: {msg}"),
-            Self::Spawn(msg) => write!(f, "falha ao iniciar o sidecar Node: {msg}"),
-            Self::Readiness(msg) => write!(f, "sidecar Node não ficou pronto: {msg}"),
+            Self::Log(msg) => write!(f, "falha ao preparar log do backend: {msg}"),
+            Self::Ports(msg) => write!(f, "falha ao reservar portas loopback: {msg}"),
+            Self::Spawn(msg) => write!(f, "falha ao iniciar o backend local: {msg}"),
+            Self::Readiness(msg) => write!(f, "backend local não ficou pronto: {msg}"),
         }
     }
 }
@@ -193,9 +298,7 @@ impl std::error::Error for SidecarError {}
 /// `resources` (o `server.mjs`) vai para `resource_dir()`. A assinatura é
 /// mantida para `commands::backend`; `resolve_production_paths_from` é a
 /// variante testável.
-pub fn resolve_production_paths(
-    resource_dir: &Path,
-) -> Result<(PathBuf, PathBuf), SidecarError> {
+pub fn resolve_production_paths(resource_dir: &Path) -> Result<(PathBuf, PathBuf), SidecarError> {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf));
@@ -239,6 +342,31 @@ pub fn resolve_production_paths_from(
         resource_dir: resource_dir.to_path_buf(),
         tried: tried_scripts,
     })
+}
+
+/// Localiza o externalBin do Axum ao lado do Node (primeiro) ou do bundle do
+/// servidor. Só é chamado no modo frontdoor: sem o binário, a topologia 4b não
+/// pode ser montada e o erro é explícito (nunca cai silenciosamente para Node).
+pub fn resolve_axum_binary_from(
+    node_binary: &Path,
+    server_script: &Path,
+) -> Result<PathBuf, SidecarError> {
+    let mut tried = Vec::new();
+    for dir in node_binary
+        .parent()
+        .into_iter()
+        .chain(server_script.parent())
+    {
+        if let Some(found) = first_existing(dir, AXUM_BINARY_NAME, &mut tried) {
+            return Ok(simplify_windows_path(found));
+        }
+    }
+    Err(SidecarError::AxumNotFound { tried })
+}
+
+/// Log do Axum ao lado do log do Node (`sidecar.log` → `axum.log`).
+pub fn axum_log_path(node_log: &Path) -> PathBuf {
+    node_log.with_file_name(AXUM_LOG_FILE_NAME)
 }
 
 /// Remove o prefixo verbatim do Win32 (`\\?\C:\...`) quando o restante é um
@@ -304,33 +432,42 @@ pub struct SidecarOptions {
     pub log_path: PathBuf,
 }
 
-/// Processo Node em execução, com endpoint e caminho do log.
-pub struct SidecarRuntime {
-    child: Option<Child>,
-    pub endpoint: String,
-    pub log_path: PathBuf,
+/// Alvo de encerramento: permite testar a ordem Node → Axum com fakes.
+trait ShutdownTarget {
+    fn shutdown_blocking(&mut self, grace: Duration);
 }
 
-impl SidecarRuntime {
-    /// Encerra o filho de forma síncrona (usado no `RunEvent` de saída):
-    /// sinaliza término, espera até `grace` e força se necessário.
-    pub fn shutdown_blocking(&mut self, grace: Duration) {
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        let pid = child.id();
+/// Encerra os alvos na ordem recebida (cada um com espera e hard-stop).
+fn shutdown_in_order(targets: &mut [&mut dyn ShutdownTarget], grace: Duration) {
+    for target in targets.iter_mut() {
+        target.shutdown_blocking(grace);
+    }
+}
+
+/// Um processo do backend com log próprio.
+struct ManagedChild {
+    name: &'static str,
+    child: Child,
+    log_path: PathBuf,
+}
+
+impl ShutdownTarget for ManagedChild {
+    /// Sinaliza término, espera até `grace` e força (hard-stop) se necessário.
+    fn shutdown_blocking(&mut self, grace: Duration) {
+        let pid = self.child.id();
         log::info!(
-            "Encerrando sidecar Node (pid {pid:?}); log em {}.",
+            "Encerrando {} (pid {pid:?}); log em {}.",
+            self.name,
             self.log_path.display()
         );
-        if let Err(err) = child.start_kill() {
-            log::warn!("Falha ao sinalizar o sidecar Node: {err}");
+        if let Err(err) = self.child.start_kill() {
+            log::warn!("Falha ao sinalizar {}: {err}", self.name);
         }
         let started = std::time::Instant::now();
         loop {
-            match child.try_wait() {
+            match self.child.try_wait() {
                 Ok(Some(status)) => {
-                    log::info!("Sidecar Node encerrado ({status}).");
+                    log::info!("{} encerrado ({status}).", self.name);
                     return;
                 }
                 Ok(None) if started.elapsed() < grace => {
@@ -339,15 +476,42 @@ impl SidecarRuntime {
                 _ => break,
             }
         }
-        log::warn!("Sidecar Node não encerrou em {grace:?}; forçando término.");
-        let _ = child.start_kill();
+        log::warn!("{} não encerrou em {grace:?}; forçando término.", self.name);
+        let _ = self.child.start_kill();
         for _ in 0..20 {
-            match child.try_wait() {
+            match self.child.try_wait() {
                 Ok(Some(_)) => return,
                 _ => std::thread::sleep(Duration::from_millis(100)),
             }
         }
-        log::error!("Sidecar Node pode continuar em execução após o encerramento forçado.");
+        log::error!("{} pode continuar em execução após o encerramento forçado.", self.name);
+    }
+}
+
+/// Backend local em execução: Node/Express e, no modo frontdoor, Axum.
+///
+/// O encerramento é sempre Node → Axum: o Axum é a porta pública e não deve
+/// sobreviver sem o upstream. `kill_on_drop` + hard-stop impedem órfãos.
+pub struct SidecarRuntime {
+    node: Option<ManagedChild>,
+    axum: Option<ManagedChild>,
+    pub endpoint: String,
+    pub log_path: PathBuf,
+}
+
+impl SidecarRuntime {
+    /// Encerra os filhos de forma síncrona (usado no `RunEvent` de saída).
+    pub fn shutdown_blocking(&mut self, grace: Duration) {
+        let mut targets: Vec<&mut dyn ShutdownTarget> = Vec::new();
+        if let Some(node) = self.node.as_mut() {
+            targets.push(node);
+        }
+        if let Some(axum) = self.axum.as_mut() {
+            targets.push(axum);
+        }
+        shutdown_in_order(&mut targets, grace);
+        self.node = None;
+        self.axum = None;
     }
 }
 
@@ -365,7 +529,7 @@ pub fn prepare_log_file(path: &Path) -> std::io::Result<()> {
         let _ = fs::rename(path, &rotated);
     }
     let mut file = fs::OpenOptions::new().create(true).append(true).open(path)?;
-    writeln!(file, "\n=== sidecar iniciado em unix {} ===", unix_timestamp())?;
+    writeln!(file, "\n=== backend iniciado em unix {} ===", unix_timestamp())?;
     Ok(())
 }
 
@@ -390,7 +554,7 @@ where
         {
             Ok(file) => Some(file),
             Err(err) => {
-                log::warn!("Falha ao abrir o log do sidecar: {err}");
+                log::warn!("Falha ao abrir o log do backend: {err}");
                 None
             }
         };
@@ -405,13 +569,20 @@ where
     });
 }
 
-/// Inicia o Node, captura stdout/stderr para o log e aguarda readiness.
-pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, SidecarError> {
-    prepare_log_file(&options.log_path).map_err(|err| SidecarError::Log(err.to_string()))?;
+/// Spawna um processo já resolvido (sem shell), com stdio capturado para o log
+/// próprio e `kill_on_drop` para não deixar órfãos.
+fn spawn_managed(
+    binary: &Path,
+    args: &[OsString],
+    env_pairs: Vec<(String, String)>,
+    log_path: PathBuf,
+    name: &'static str,
+) -> Result<ManagedChild, SidecarError> {
+    prepare_log_file(&log_path).map_err(|err| SidecarError::Log(err.to_string()))?;
 
-    let mut command = std::process::Command::new(&options.node_binary);
-    command.arg(&options.server_script);
-    for (key, value) in options.env.to_pairs() {
+    let mut command = std::process::Command::new(binary);
+    command.args(args);
+    for (key, value) in env_pairs {
         command.env(key, value);
     }
     command
@@ -429,34 +600,116 @@ pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, Si
     let mut command = Command::from(command);
     command.kill_on_drop(true);
     let mut child = command.spawn().map_err(|err| {
-        SidecarError::Spawn(format!(
-            "não foi possível executar {}: {err}",
-            options.node_binary.display()
-        ))
+        SidecarError::Spawn(format!("não foi possível executar {}: {err}", binary.display()))
     })?;
 
     if let Some(stdout) = child.stdout.take() {
-        spawn_log_pump(stdout, options.log_path.clone(), "stdout");
+        spawn_log_pump(stdout, log_path.clone(), "stdout");
     }
     if let Some(stderr) = child.stderr.take() {
-        spawn_log_pump(stderr, options.log_path.clone(), "stderr");
+        spawn_log_pump(stderr, log_path.clone(), "stderr");
     }
+    log::info!("{name} iniciado (pid {:?}).", child.id());
+    Ok(ManagedChild {
+        name,
+        child,
+        log_path,
+    })
+}
 
-    let endpoint = options.env.endpoint();
-    log::info!("Sidecar Node iniciado em {endpoint} (pid {:?}).", child.id());
-    let mut runtime = SidecarRuntime {
-        child: Some(child),
-        endpoint: endpoint.clone(),
-        log_path: options.log_path,
+/// Inicia o backend e aguarda readiness na porta pública.
+///
+/// Flag desligada: um processo Node na porta pública. Flag ligada: Node na
+/// porta interna e Axum na pública; o probe `GET /readyz` na pública atravessa
+/// o Axum até o Express, provando a topologia inteira.
+pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, SidecarError> {
+    let frontdoor = frontdoor_requested();
+    let express_internal_port = if frontdoor {
+        Some(
+            pick_distinct_port(options.env.port, find_free_port)
+                .map_err(|err| SidecarError::Ports(err.to_string()))?,
+        )
+    } else {
+        None
     };
 
-    match wait_for_readiness(&endpoint, READY_TIMEOUT_TOTAL).await {
+    let endpoint = options.env.endpoint();
+    let mut runtime = SidecarRuntime {
+        node: None,
+        axum: None,
+        endpoint: endpoint.clone(),
+        log_path: options.log_path.clone(),
+    };
+
+    let node_pairs = match express_internal_port {
+        Some(internal) => options.env.to_pairs_frontdoor(internal),
+        None => options.env.to_pairs(),
+    };
+    let node_args = vec![options.server_script.clone().into_os_string()];
+    let node = spawn_managed(
+        &options.node_binary,
+        &node_args,
+        node_pairs,
+        options.log_path.clone(),
+        "Node/Express",
+    )?;
+    runtime.node = Some(node);
+
+    if let Some(internal) = express_internal_port {
+        // O Axum abre o SQLite read-only UMA vez no boot: esperar o Express
+        // interno ficar pronto garante que o Node já criou/migrou o banco antes
+        // (senão o Axum ficaria sem storage até reiniciar).
+        let internal_endpoint = format!("http://127.0.0.1:{internal}");
+        if let Err(err) = wait_for_readiness(&internal_endpoint, READY_TIMEOUT_TOTAL).await {
+            log::error!("Express interno não ficou pronto em {internal_endpoint}: {err}");
+            runtime.shutdown_blocking(SHUTDOWN_GRACE);
+            return Err(SidecarError::Readiness(format!(
+                "Express interno não respondeu em {internal_endpoint}: {err}"
+            )));
+        }
+
+        let axum_binary = match resolve_axum_binary_from(&options.node_binary, &options.server_script)
+        {
+            Ok(binary) => binary,
+            Err(err) => {
+                runtime.shutdown_blocking(SHUTDOWN_GRACE);
+                return Err(err);
+            }
+        };
+        let rust_writes = std::env::var("CALMON_RUST_WRITES").ok();
+        let axum = match spawn_managed(
+            &axum_binary,
+            &[],
+            options.env.axum_pairs(internal, rust_writes.as_deref()),
+            axum_log_path(&options.log_path),
+            "Axum/calmon-api",
+        ) {
+            Ok(axum) => axum,
+            Err(err) => {
+                runtime.shutdown_blocking(SHUTDOWN_GRACE);
+                return Err(err);
+            }
+        };
+        runtime.axum = Some(axum);
+        log::info!(
+            "Frontdoor ligado: Axum na porta pública {endpoint} e Express interno em 127.0.0.1:{internal}."
+        );
+    }
+
+    match wait_for_readiness(&runtime.endpoint, READY_TIMEOUT_TOTAL).await {
         Ok(()) => {
             log::info!("Backend pronto em {endpoint}.");
+            if runtime.axum.is_some() {
+                log::info!(
+                    "Logs do backend: Node em {}; Axum em {}.",
+                    runtime.log_path.display(),
+                    axum_log_path(&runtime.log_path).display()
+                );
+            }
             Ok(runtime)
         }
         Err(err) => {
-            log::error!("Sidecar Node não ficou pronto em {endpoint}: {err}");
+            log::error!("Backend não ficou pronto em {endpoint}: {err}");
             runtime.shutdown_blocking(SHUTDOWN_GRACE);
             Err(SidecarError::Readiness(format!(
                 "backend não respondeu em {endpoint}: {err}"
@@ -469,6 +722,7 @@ pub async fn start_sidecar(options: SidecarOptions) -> Result<SidecarRuntime, Si
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
 
     static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -483,32 +737,102 @@ mod tests {
         dir
     }
 
-    #[test]
-    fn env_pairs_are_loopback_and_debug_redacts_secrets() {
-        let env = SidecarEnv::new(
+    fn find<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
+        pairs
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
+    }
+
+    fn test_env() -> SidecarEnv {
+        SidecarEnv::new(
             43210,
             PathBuf::from("C:/data/brain"),
             "a".repeat(64),
             "b".repeat(64),
-        );
+        )
+    }
+
+    #[test]
+    fn env_pairs_are_loopback_and_debug_redacts_secrets() {
+        let env = test_env();
         let pairs = env.to_pairs();
-        let get = |key: &str| {
-            pairs
-                .iter()
-                .find(|(name, _)| name == key)
-                .map(|(_, value)| value.as_str())
-        };
-        assert_eq!(get("HOST"), Some("127.0.0.1"));
-        assert_eq!(get("PORT"), Some("43210"));
-        assert_eq!(get("SQLITE_DATA_DIR"), Some("C:/data/brain"));
-        assert_eq!(get("JWT_SECRET").map(str::len), Some(64));
-        assert_eq!(get("KEYVAULT_MASTER_KEY").map(str::len), Some(64));
+        assert_eq!(find(&pairs, "HOST"), Some("127.0.0.1"));
+        assert_eq!(find(&pairs, "PORT"), Some("43210"));
+        assert_eq!(find(&pairs, "SQLITE_DATA_DIR"), Some("C:/data/brain"));
+        assert_eq!(find(&pairs, "JWT_SECRET").map(str::len), Some(64));
+        assert_eq!(find(&pairs, "KEYVAULT_MASTER_KEY").map(str::len), Some(64));
+        assert_eq!(find(&pairs, FRONTDOOR_ENV), None);
+        assert_eq!(find(&pairs, EXPRESS_INTERNAL_PORT_ENV), None);
         assert_eq!(env.endpoint(), "http://127.0.0.1:43210");
 
         let debug = format!("{env:?}");
         assert!(!debug.contains(&env.jwt_secret));
         assert!(!debug.contains(&env.keyvault_master_key));
         assert!(debug.contains("<redacted>"));
+    }
+
+    #[test]
+    fn frontdoor_flag_is_exactly_one() {
+        assert!(flag_enabled(Some("1")));
+        assert!(flag_enabled(Some(" 1 ")));
+        for raw in [None, Some(""), Some("0"), Some("true"), Some("2")] {
+            assert!(!flag_enabled(raw), "flag inesperada: {raw:?}");
+        }
+    }
+
+    #[test]
+    fn frontdoor_node_env_pins_both_ports_and_disables_axum_proxy() {
+        let env = test_env();
+        let pairs = env.to_pairs_frontdoor(43211);
+        assert_eq!(find(&pairs, "HOST"), Some("127.0.0.1"));
+        // PORT continua a porta pública (origem, beacon); o listen é a interna.
+        assert_eq!(find(&pairs, "PORT"), Some("43210"));
+        assert_eq!(find(&pairs, FRONTDOOR_ENV), Some("1"));
+        assert_eq!(find(&pairs, EXPRESS_INTERNAL_PORT_ENV), Some("43211"));
+        assert_eq!(find(&pairs, AXUM_PORT_ENV), Some("43210"));
+        assert_eq!(find(&pairs, "CALMON_USE_AXUM"), Some("0"));
+        assert_eq!(find(&pairs, "CALMON_RUST_WRITES"), Some(""));
+        assert_eq!(find(&pairs, "JWT_SECRET").map(str::len), Some(64));
+
+        // Nenhuma chave duplicada (env do processo é um mapa).
+        let mut keys: Vec<&str> = pairs.iter().map(|(key, _)| key.as_str()).collect();
+        keys.sort_unstable();
+        let before = keys.len();
+        keys.dedup();
+        assert_eq!(keys.len(), before);
+    }
+
+    #[test]
+    fn axum_env_has_frontdoor_ports_and_no_secrets() {
+        let env = test_env();
+        let pairs = env.axum_pairs(43211, Some("skills, notebooks"));
+        assert_eq!(find(&pairs, FRONTDOOR_ENV), Some("1"));
+        assert_eq!(find(&pairs, AXUM_PORT_ENV), Some("43210"));
+        assert_eq!(find(&pairs, EXPRESS_INTERNAL_PORT_ENV), Some("43211"));
+        assert_eq!(
+            find(&pairs, EXPRESS_INTERNAL_URL_ENV),
+            Some("http://127.0.0.1:43211")
+        );
+        assert_eq!(find(&pairs, "SQLITE_DATA_DIR"), Some("C:/data/brain"));
+        assert_eq!(find(&pairs, "NODE_ENV"), Some("production"));
+        assert_eq!(find(&pairs, "CALMON_RUST_WRITES"), Some("skills, notebooks"));
+        // Segredos do Node nunca chegam ao Axum.
+        assert_eq!(find(&pairs, "JWT_SECRET"), None);
+        assert_eq!(find(&pairs, "KEYVAULT_MASTER_KEY"), None);
+        assert_eq!(find(&pairs, "PORT"), None);
+
+        let without_writes = env.axum_pairs(43211, None);
+        assert_eq!(find(&without_writes, "CALMON_RUST_WRITES"), Some(""));
+    }
+
+    #[test]
+    fn axum_log_is_a_sibling_of_the_node_log() {
+        let log = PathBuf::from("C:/data/logs/sidecar.log");
+        assert_eq!(
+            axum_log_path(&log),
+            PathBuf::from("C:/data/logs/axum.log")
+        );
     }
 
     #[test]
@@ -570,6 +894,37 @@ mod tests {
     }
 
     #[test]
+    fn resolves_axum_beside_node_and_reports_when_missing() {
+        let exe_dir = temp_dir("axum-exe");
+        let resources = temp_dir("axum-resources");
+        let node_name = if cfg!(windows) {
+            "calmon-node.exe"
+        } else {
+            "calmon-node"
+        };
+        let axum_name = if cfg!(windows) {
+            "calmon-api.exe"
+        } else {
+            "calmon-api"
+        };
+        let node = exe_dir.join(node_name);
+        let script = resources.join("server.mjs");
+        fs::write(&node, b"fake").unwrap();
+        fs::write(&script, b"// fake").unwrap();
+
+        let error = resolve_axum_binary_from(&node, &script).unwrap_err();
+        assert!(matches!(error, SidecarError::AxumNotFound { .. }));
+        assert!(error.to_string().contains("calmon-api"));
+
+        fs::write(exe_dir.join(axum_name), b"fake axum").unwrap();
+        let found = resolve_axum_binary_from(&node, &script).unwrap();
+        assert!(found.ends_with(axum_name));
+
+        fs::remove_dir_all(exe_dir).unwrap();
+        fs::remove_dir_all(resources).unwrap();
+    }
+
+    #[test]
     fn creates_and_reuses_runtime_secrets() {
         let dir = temp_dir("secrets");
         let first = load_or_create_secrets(&dir).unwrap();
@@ -583,5 +938,43 @@ mod tests {
         let raw = fs::read_to_string(dir.join(SECRETS_FILE_NAME)).unwrap();
         assert!(raw.contains("jwtSecret"));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[derive(Default)]
+    struct FakeTarget {
+        name: &'static str,
+        log: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    impl ShutdownTarget for FakeTarget {
+        fn shutdown_blocking(&mut self, _grace: Duration) {
+            self.log.lock().unwrap().push(self.name);
+        }
+    }
+
+    #[test]
+    fn shutdown_runs_node_before_axum() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut node = FakeTarget {
+            name: "node",
+            log: log.clone(),
+        };
+        let mut axum = FakeTarget {
+            name: "axum",
+            log: log.clone(),
+        };
+        shutdown_in_order(&mut [&mut node, &mut axum], Duration::from_millis(1));
+        assert_eq!(*log.lock().unwrap(), vec!["node", "axum"]);
+    }
+
+    #[test]
+    fn shutdown_keeps_going_when_node_is_absent() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut axum = FakeTarget {
+            name: "axum",
+            log: log.clone(),
+        };
+        shutdown_in_order(&mut [&mut axum], Duration::from_millis(1));
+        assert_eq!(*log.lock().unwrap(), vec!["axum"]);
     }
 }

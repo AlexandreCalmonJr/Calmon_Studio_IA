@@ -1,7 +1,9 @@
-//! Runtime local do backend Node embarcado no shell Tauri.
+//! Runtime local do backend embarcado no shell Tauri.
 //!
-//! - `ports`: escolha de porta loopback livre (nunca porta fixa sem checagem).
-//! - `sidecar`: ciclo de vida do processo Node, ambiente e logs.
+//! - `ports`: escolha de portas loopback livres (nunca porta fixa sem checagem)
+//!   e porta interna do frontdoor distinta da pública.
+//! - `sidecar`: ciclo de vida dos processos (Node/Express e, com
+//!   `CALMON_AXUM_FRONTDOOR=1`, Axum na porta pública), ambiente e logs.
 //! - `health`: probe HTTP de readiness (`GET /readyz`) com backoff.
 
 pub mod health;
