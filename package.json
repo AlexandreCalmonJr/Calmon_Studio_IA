@@ -122,7 +122,10 @@
     "contract:rust-writes:voice": "node scripts/contract/rust-writes-voice.mjs",
     "contract:axum:assistant": "node scripts/contract/axum-assistant.mjs",
     "contract:sqlite:assistant": "tsx scripts/contract/sqlite-assistant-equivalence.mjs",
-    "contract:rust-writes:assistant": "node scripts/contract/rust-writes-assistant.mjs"
+    "contract:rust-writes:assistant": "node scripts/contract/rust-writes-assistant.mjs",
+    "contract:axum:brain": "node scripts/contract/axum-brain.mjs",
+    "contract:sqlite:brain": "tsx scripts/contract/sqlite-brain-equivalence.mjs",
+    "contract:rust-writes:brain": "node scripts/contract/rust-writes-brain.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

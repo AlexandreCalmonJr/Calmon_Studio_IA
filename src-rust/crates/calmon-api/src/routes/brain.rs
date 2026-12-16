@@ -1,0 +1,729 @@
+//! Domínio `brain` (`server/brain/brainRouter.ts`) — Lote T da Fase 4.
+//!
+//! ## Enumeração das 51 rotas (método + caminho, montadas em `/api/v1/brain`)
+//!
+//! | # | Rota | Auth | Estado / dependência | Situação |
+//! |---|---|---|---|---|
+//! | 1 | `GET /health` | pública | store (perfil ativo, saúde, workspace, uptime) + Gemini | adiada (estado do processo) |
+//! | 2 | `GET /info` | sessão | store + adaptadores de infraestrutura + contadores vivos | adiada (estado do processo) |
+//! | 3 | `PATCH /identity` | sessão | grava `brain_identity` + auditoria | **migrada sob flag** |
+//! | 4 | `GET /schema` | sessão | saúde do banco + estatísticas de tabelas | adiada (PRAGMA/estado do store) |
+//! | 5 | `GET /profiles` | sessão | lê `brain_profiles` | **migrada** |
+//! | 6 | `POST /profiles` | sessão | grava `brain_profiles` + auditoria | **migrada sob flag** |
+//! | 7 | `POST /profiles/:id/activate` | sessão | grava perfil ativo + callback no estado do Node | adiada (estado do Node) |
+//! | 8 | `POST /profiles/:id/ping` | sessão | probe HTTP externo + grava saúde | adiada (rede externa) |
+//! | 9 | `DELETE /profiles/:id` | sessão | grava `brain_profiles` + auditoria | **migrada sob flag** |
+//! | 10 | `GET /workspaces` | sessão | lê `agent_workspaces` + índices do workspace ativo | adiada (estado do workspace ativo) |
+//! | 11 | `POST /workspaces` | sessão | cria diretório + `state.db` próprio | adiada (SO/disco) |
+//! | 12 | `POST /workspaces/:slug/activate` | sessão | muta o workspace ativo | adiada (estado do Node) |
+//! | 13 | `GET /memory/markdown` | sessão | lê o `WorkspaceMemoryStore` ativo | adiada (estado do workspace ativo) |
+//! | 14 | `PUT /memory/markdown/:filename` | sessão | worker Python + fila serial + grava | adiada (worker Python) |
+//! | 15 | `GET /memory/entries` | sessão | lê o workspace ativo | adiada (estado do workspace ativo) |
+//! | 16 | `POST /memory/entries` | sessão | worker Python + fila + grava | adiada (worker Python) |
+//! | 17 | `DELETE /memory/entries/:id` | sessão | fila serial + grava | adiada (fila do Node) |
+//! | 18 | `POST /memory/search` | sessão | worker Python (busca híbrida) | adiada (worker Python) |
+//! | 19 | `GET /python/status` | sessão | worker Python + filas | adiada (worker Python) |
+//! | 20 | `POST /python/reindex` | sessão | worker Python + fila + grava | adiada (worker Python) |
+//! | 21 | `POST /python/extract-facts` | sessão | worker Python + fila + grava | adiada (worker Python) |
+//! | 22 | `GET /lanes` | sessão | snapshot da fila em memória + `session_lane_jobs` | adiada (estado da fila) |
+//! | 23 | `GET /mcp/servers` | sessão | lê `mcp_servers` + `mcp_tool_logs` | **migrada** |
+//! | 24 | `POST /mcp/servers` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
+//! | 25 | `PATCH /mcp/servers/:id/approval` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
+//! | 26 | `POST /mcp/servers/:id/discover` | sessão + admin | runtime MCP stdio/HTTP + grava | adiada (runtime MCP) |
+//! | 27 | `POST /mcp/servers/:id/invoke` | sessão + admin | runtime MCP + worker Python + grava logs | adiada (runtime MCP/IA) |
+//! | 28 | `DELETE /mcp/servers/:id` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
+//! | 29 | `POST /export` | sessão | snapshot do runtime + empacota `calmon-pack` | adiada (estado do Node) |
+//! | 30 | `POST /import` | sessão | fila serial + grava pacote + callbacks | adiada (estado do Node) |
+//! | 31 | `GET /backups` | sessão | diretório de backups do Node (disco) | adiada (disco) |
+//! | 32 | `POST /backup` | sessão | `VACUUM INTO` assíncrono + fila | adiada (binário/fila) |
+//! | 33 | `POST /bundle/preview` | sessão | gera bundle duplo em memória | adiada (ZIP) |
+//! | 34 | `POST /bundle.zip` | sessão | download ZIP binário | adiada (ZIP binário) |
+//! | 35 | `GET /infra/diagnostics` | sessão | adaptadores Postgres/Redis/storage/sandbox/MCP | adiada (infra do Node) |
+//! | 36 | `POST /infra/postgres/migrate` | sessão | DDL no PostgreSQL | adiada (Postgres) |
+//! | 37 | `GET /sandbox/sessions` | sessão | diagnóstico do sandbox + `sandbox_sessions` | adiada (estado do sandbox) |
+//! | 38 | `POST /sandbox/exec` | sessão + admin | executa comando no SO | adiada (SO/sandbox) |
+//! | 39 | `GET /mcp/runtime` | sessão | supervisor MCP | adiada (runtime MCP) |
+//! | 40 | `GET /scheduler/status` | sessão | daemon em memória | adiada (estado do Node) |
+//! | 41 | `POST /scheduler/tick` | sessão | executa jobs (IA/MCP) + grava runs | adiada (executor) |
+//! | 42 | `POST /scheduler/toggle` | sessão | liga/desliga o daemon | adiada (estado do Node) |
+//! | 43 | `GET /scheduler/jobs` | sessão | lê `scheduled_jobs` + daemon | adiada (estado do daemon) |
+//! | 44 | `POST /scheduler/jobs` | sessão | grava `scheduled_jobs` (validação cron) | adiada (daemon relê a memória) |
+//! | 45 | `POST /scheduler/jobs/:id/run` | sessão | executa job (IA/MCP) + grava runs | adiada (executor) |
+//! | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` | adiada (daemon relê a memória) |
+//! | 47 | `GET /channels/bindings` | sessão | lê `channel_bindings` + prontidão de envio | adiada (estado do gateway) |
+//! | 48 | `POST /channels/bindings` | sessão | grava `channel_bindings` (valida provider) | adiada (estado do gateway) |
+//! | 49 | `POST /channels/bindings/:id/test-reply` | sessão | envio externo real | adiada (rede externa) |
+//! | 50 | `DELETE /channels/bindings/:id` | sessão | grava `channel_bindings` | adiada (estado do gateway) |
+//! | 51 | `POST /channels/webhook/:provider` | segredo do canal | agente executor (IA) + roteia mensagem | adiada (IA/estado do Node) |
+//!
+//! ## Fronteira declarada
+//!
+//! As 43 adiadas dependem do worker Python (memória/fila/reindexação), do
+//! runtime MCP stdio/HTTP (discover/invoke), do daemon do agendador e do
+//! gateway de canais (estado em memória + envio externo), do sandbox do SO,
+//! de ZIP/binário (bundle/backup), do pacote `calmon-pack` ou do estado
+//! insubstituível do Node (workspace ativo, perfis ativos, infraestrutura).
+//! Nada disso foi reimplementado: o Axum só assume as bordas SQLite.
+//!
+//! ## Escrita
+//!
+//! Só com `CALMON_RUST_WRITES` contendo `brain`: lease → epoch → conexão
+//! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
+//! rotas de escrita não existem aqui e o Express atende como hoje.
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::middleware;
+use axum::response::IntoResponse;
+use axum::routing::{delete, get, patch, post};
+use axum::{Extension, Json, Router};
+use calmon_contracts::DetailCodeError;
+use calmon_storage::{js_truthy, BrainError, BrainRepository, StorageError};
+use serde_json::{json, Map, Value};
+
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::error::ApiError;
+use crate::state::AppState;
+
+pub fn router(state: AppState) -> Router<AppState> {
+    // As 6 rotas de escrita só existem com o escritor habilitado
+    // (`CALMON_RUST_WRITES` contendo `brain`).
+    let writes_enabled = state.brain_writer.is_some();
+    let mut routes = Router::new()
+        .route("/api/v1/brain/profiles", get(list_profiles))
+        .route("/api/v1/brain/mcp/servers", get(list_mcp_servers));
+    if writes_enabled {
+        routes = routes
+            .route("/api/v1/brain/identity", patch(update_identity))
+            .route("/api/v1/brain/profiles", post(create_profile))
+            .route("/api/v1/brain/profiles/{id}", delete(delete_profile))
+            .route("/api/v1/brain/mcp/servers", post(create_mcp_server))
+            .route(
+                "/api/v1/brain/mcp/servers/{id}/approval",
+                patch(approve_mcp_server),
+            )
+            .route("/api/v1/brain/mcp/servers/{id}", delete(delete_mcp_server));
+    }
+    let routes = routes
+        // Ordem de execução (de fora para dentro): sessão → CSRF/Origin →
+        // senha pendente, como o `requireAuth`; o papel é checado no handler
+        // das 3 rotas MCP de escrita (mesma ordem do `requireRole`).
+        .route_layer(middleware::from_fn(require_password_change_cleared))
+        .route_layer(middleware::from_fn(csrf_origin_guard))
+        .route_layer(middleware::from_fn_with_state(state, require_session));
+    Router::new().merge(routes)
+}
+
+/// `requireRole('admin')` do Express: 403 `{detail, code}` (o wrapper da API
+/// acrescenta o `code`), executado depois da sessão/CSRF/senha.
+fn require_admin(session: &SessionUser) -> Result<(), BrainRouteError> {
+    if session.role == Role::Admin {
+        return Ok(());
+    }
+    Err(BrainRouteError::Detail {
+        status: StatusCode::FORBIDDEN,
+        detail: "Permissão insuficiente. Esta ação requer perfil: admin.".to_owned(),
+        code: "forbidden",
+    })
+}
+
+/// Erro local do domínio.
+///
+/// `brainRouter.ts` responde os erros de handler como `{error}`; o wrapper da
+/// API acrescenta `code` (`api_error`/`not_found`). [`ApiError`] cobre
+/// 401/403/409/503/500 e os envelopes já padronizados.
+enum BrainRouteError {
+    Api(ApiError),
+    Detail {
+        status: StatusCode,
+        detail: String,
+        code: &'static str,
+    },
+    /// `{error, code}` sem `detail` (formato literal das rotas do Cérebro).
+    ErrorBody {
+        status: StatusCode,
+        error: String,
+        code: &'static str,
+    },
+}
+
+impl From<ApiError> for BrainRouteError {
+    fn from(value: ApiError) -> Self {
+        Self::Api(value)
+    }
+}
+
+impl IntoResponse for BrainRouteError {
+    fn into_response(self) -> axum::response::Response {
+        match self {
+            Self::Api(error) => error.into_response(),
+            Self::Detail {
+                status,
+                detail,
+                code,
+            } => (
+                status,
+                Json(DetailCodeError {
+                    detail,
+                    code: code.to_owned(),
+                }),
+            )
+                .into_response(),
+            Self::ErrorBody {
+                status,
+                error,
+                code,
+            } => (
+                status,
+                Json(json!({ "error": error, "code": code })),
+            )
+                .into_response(),
+        }
+    }
+}
+fn storage_path(state: &AppState) -> Result<std::path::PathBuf, BrainRouteError> {
+    state
+        .storage
+        .as_deref()
+        .map(|storage| storage.path().to_path_buf())
+        .ok_or_else(|| {
+            ApiError::service_unavailable("Storage SQLite não configurado para brain.").into()
+        })
+}
+
+fn storage_error(err: StorageError) -> BrainRouteError {
+    tracing::warn!(error = %err, "falha ao consultar brain no SQLite");
+    ApiError::internal("Falha ao consultar os dados do Cérebro.").into()
+}
+
+/// Executa uma leitura no pool READ-ONLY via `spawn_blocking` (rusqlite é
+/// síncrono e não pode bloquear o runtime).
+async fn run_read<T, F>(state: &AppState, op: F) -> Result<T, BrainRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&BrainRepository) -> Result<T, StorageError> + Send + 'static,
+{
+    let path = storage_path(state)?;
+    tokio::task::spawn_blocking(move || {
+        let repo = BrainRepository::read_only(path)?;
+        op(&repo)
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de leitura de brain falhou: {err}")))?
+    .map_err(storage_error)
+}
+
+/// Executa uma escrita sob lease. O `Err` externo cobre lease/join (503/409);
+/// o `Err` interno é o erro de regra de negócio do handler.
+async fn run_write<T, F>(
+    state: &AppState,
+    op: F,
+) -> Result<Result<T, BrainError>, BrainRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&BrainRepository) -> Result<T, BrainError> + Send + 'static,
+{
+    let writer = state.brain_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de brain não configurado (CALMON_RUST_WRITES=brain).",
+        )
+    })?;
+    let domain = writer.domain();
+    tokio::task::spawn_blocking(move || {
+        writer.with_lease(|db_path| {
+            let repo = BrainRepository::writable(db_path)?;
+            Ok(op(&repo))
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de brain falhou: {err}")))?
+    .map_err(|err| BrainRouteError::Api(err.into_api_error(domain)))
+}
+
+/// Converte o erro interno da operação no formato do Express.
+fn operation_error(err: BrainError, status: StatusCode) -> BrainRouteError {
+    let code = if status == StatusCode::NOT_FOUND {
+        "not_found"
+    } else {
+        "api_error"
+    };
+    match err {
+        BrainError::Message(message) => BrainRouteError::ErrorBody {
+            status,
+            error: message,
+            code,
+        },
+        BrainError::Storage(err) => {
+            tracing::warn!(error = %err, "falha de SQLite na escrita de brain");
+            BrainRouteError::ErrorBody {
+                status,
+                error: "Falha ao gravar no banco do Cérebro.".to_owned(),
+                code,
+            }
+        }
+    }
+}
+
+fn body_value(body: Option<Json<Value>>) -> Value {
+    body.map(|Json(value)| value).unwrap_or(Value::Null)
+}
+
+// ==================== LEITURAS ====================
+
+/// 5. `GET /profiles`.
+async fn list_profiles(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
+    let value = run_read(&state, |repo| repo.list_brain_profiles()).await?;
+    Ok(Json(value))
+}
+
+/// 23. `GET /mcp/servers`.
+async fn list_mcp_servers(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
+    let value = run_read(&state, |repo| repo.list_mcp_servers()).await?;
+    Ok(Json(value))
+}
+
+// ==================== ESCRITAS ====================
+
+/// 3. `PATCH /identity`.
+async fn update_identity(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let patch = body_value(body);
+    let identity = run_write(&state, move |repo| repo.update_identity(&patch))
+        .await?
+        .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
+    let mut out = Map::new();
+    out.insert("identity".to_owned(), identity);
+    Ok(Json(Value::Object(out)))
+}
+
+/// 6. `POST /profiles` (201).
+async fn create_profile(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), BrainRouteError> {
+    let input = body_value(body);
+    let payload = run_write(&state, move |repo| repo.add_brain_profile(&input))
+        .await?
+        .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
+    Ok((StatusCode::CREATED, Json(payload)))
+}
+
+/// 9. `DELETE /profiles/:id`.
+async fn delete_profile(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let listed = run_write(&state, move |repo| repo.delete_brain_profile(&id))
+        .await?
+        .map_err(|err| {
+            let status = match &err {
+                BrainError::Message(message) if message.contains("não encontrado") => {
+                    StatusCode::NOT_FOUND
+                }
+                _ => StatusCode::BAD_REQUEST,
+            };
+            operation_error(err, status)
+        })?;
+    Ok(Json(listed))
+}
+
+/// 24. `POST /mcp/servers` (201, admin).
+async fn create_mcp_server(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), BrainRouteError> {
+    require_admin(&session)?;
+    let input = body_value(body);
+    let created = run_write(&state, move |repo| repo.add_mcp_server(&input))
+        .await?
+        .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
+    let servers = run_read(&state, |repo| {
+        repo.list_mcp_servers().map(|value| value["servers"].clone())
+    })
+    .await?;
+    let mut out = Map::new();
+    out.insert("created".to_owned(), created);
+    out.insert("servers".to_owned(), servers);
+    Ok((StatusCode::CREATED, Json(Value::Object(out))))
+}
+
+/// 25. `PATCH /mcp/servers/:id/approval` (admin).
+async fn approve_mcp_server(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    require_admin(&session)?;
+    let body = body_value(body);
+    let approved = body.get("is_approved").map(js_truthy).unwrap_or(false);
+    let server = run_write(&state, move |repo| {
+        repo.toggle_mcp_server_approval(&id, approved)
+    })
+    .await?
+    .map_err(|err| operation_error(err, StatusCode::NOT_FOUND))?;
+    let servers = run_read(&state, |repo| {
+        repo.list_mcp_servers().map(|value| value["servers"].clone())
+    })
+    .await?;
+    let mut out = Map::new();
+    out.insert("server".to_owned(), server);
+    out.insert("servers".to_owned(), servers);
+    Ok(Json(Value::Object(out)))
+}
+
+/// 28. `DELETE /mcp/servers/:id` (admin).
+async fn delete_mcp_server(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, BrainRouteError> {
+    require_admin(&session)?;
+    run_write(&state, move |repo| repo.delete_mcp_server(&id))
+        .await?
+        .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
+    let value = run_read(&state, |repo| repo.list_mcp_servers()).await?;
+    Ok(Json(value))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{header, Method, Request, StatusCode};
+    use http_body_util::BodyExt;
+    use serde_json::{json, Value};
+    use tower::ServiceExt;
+
+    use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::{build_app, state::AppState};
+
+    const SESSION: &str = "sess-ana";
+
+    const BASE_DDL: &[&str] = &[
+        "CREATE TABLE brain_identity (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL,
+            mode TEXT NOT NULL DEFAULT 'local_sqlite',
+            schema_version TEXT NOT NULL DEFAULT '2.3.0',
+            database_engine TEXT NOT NULL DEFAULT 'SQLite WAL + FTS5 + Vetores',
+            assistant_name TEXT NOT NULL DEFAULT 'calmon',
+            mdns_service TEXT NOT NULL DEFAULT '_calmon-brain._tcp.local',
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )",
+        "CREATE TABLE brain_profiles (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, base_url TEXT NOT NULL,
+            mode TEXT NOT NULL DEFAULT 'local_sqlite', database_engine TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0,
+            is_local_current INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'offline', latency_ms INTEGER, last_checked_at TEXT,
+            capabilities_json TEXT NOT NULL DEFAULT '[]', version TEXT NOT NULL DEFAULT '3.9.0',
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )",
+        "CREATE TABLE mcp_servers (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL,
+            transport TEXT NOT NULL CHECK(transport IN ('stdio', 'http')),
+            endpoint TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            is_approved INTEGER NOT NULL DEFAULT 0, is_builtin INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'standby', tools_json TEXT NOT NULL DEFAULT '[]',
+            last_checked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )",
+        "CREATE TABLE mcp_tool_logs (
+            id TEXT PRIMARY KEY,
+            server_id TEXT NOT NULL REFERENCES mcp_servers(id) ON DELETE CASCADE,
+            server_name TEXT NOT NULL, tool_name TEXT NOT NULL,
+            arguments_json TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'success',
+            output_summary TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL DEFAULT 0,
+            actor TEXT NOT NULL DEFAULT 'admin', created_at TEXT NOT NULL
+        )",
+        "CREATE TABLE audit_logs (
+            id TEXT PRIMARY KEY, action TEXT NOT NULL, actor TEXT NOT NULL DEFAULT 'system',
+            resource TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+        )",
+    ];
+
+    struct Response {
+        status: StatusCode,
+        json: Value,
+    }
+
+    async fn send(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> Response {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let request = match body {
+            Some(raw) => builder
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(raw.to_owned()))
+                .unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        };
+        let response = build_app(state).oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        let json = serde_json::from_str(&body).unwrap_or(Value::Null);
+        Response { status, json }
+    }
+
+    async fn brain_app() -> (AppState, Fixture) {
+        let builder = FixtureBuilder::new().await;
+        for statement in BASE_DDL {
+            sqlx::query(statement).execute(builder.pool()).await.unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO brain_identity (id, name, assistant_name, created_at, updated_at)
+             VALUES ('brain_local', 'Cérebro Local', 'calmon', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        )
+        .execute(builder.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO brain_profiles (id, name, base_url, database_engine, is_local_current, is_active, created_at, updated_at)
+             VALUES ('brain_local_primary', 'Local', 'http://localhost:3000', 'SQLite', 1, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        )
+        .execute(builder.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO mcp_servers (id, name, transport, endpoint, is_builtin, created_at, updated_at)
+             VALUES ('mcp_builtin', 'MCP Nativo', 'stdio', 'builtin://memory', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+        )
+        .execute(builder.pool())
+        .await
+        .unwrap();
+        let fixture = builder.finish().await;
+        (AppState::new("4.3.0").with_storage(fixture.db.clone()), fixture)
+    }
+
+    fn brain_writer(
+        db: &std::path::Path,
+        timeout_ms: u64,
+    ) -> (std::sync::Arc<crate::writer::DomainWriter>, tempfile::TempDir) {
+        let lease_dir = tempfile::tempdir().unwrap();
+        let writer = crate::writer::DomainWriter::new(
+            "brain",
+            db,
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path())),
+            std::time::Duration::from_millis(timeout_ms),
+        );
+        (std::sync::Arc::new(writer), lease_dir)
+    }
+
+    #[tokio::test]
+    async fn leituras_sem_sessao_respondem_401() {
+        let (state, _fixture) = brain_app().await;
+        for uri in ["/api/v1/brain/profiles", "/api/v1/brain/mcp/servers"] {
+            let response = send(state.clone(), Method::GET, uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized");
+            assert!(response.json.get("error").is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn leituras_devolvem_perfis_e_mcp() {
+        let (state, _fixture) = brain_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        let profiles = send(state.clone(), Method::GET, "/api/v1/brain/profiles", &auth, None).await;
+        assert_eq!(profiles.status, StatusCode::OK);
+        assert_eq!(profiles.json["activeProfileId"], "brain_local_primary");
+        assert_eq!(profiles.json["profiles"][0]["isLocalCurrent"], true);
+
+        let mcp = send(state, Method::GET, "/api/v1/brain/mcp/servers", &auth, None).await;
+        assert_eq!(mcp.status, StatusCode::OK);
+        assert_eq!(mcp.json["servers"][0]["id"], "mcp_builtin");
+        assert_eq!(mcp.json["servers"][0]["is_builtin"], true);
+        assert_eq!(mcp.json["logs"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn escritas_nao_sao_expostas_sem_a_flag() {
+        let (state, _fixture) = brain_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+        let identity = send(
+            state.clone(),
+            Method::PATCH,
+            "/api/v1/brain/identity",
+            &auth,
+            Some(r#"{"name":"X"}"#),
+        )
+        .await;
+        assert_eq!(identity.status, StatusCode::NOT_FOUND);
+        let create = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/profiles",
+            &auth,
+            Some(r#"{"name":"Novo","baseUrl":"http://localhost:4444"}"#),
+        )
+        .await;
+        assert_eq!(create.status, StatusCode::METHOD_NOT_ALLOWED);
+        let mcp = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/mcp/servers",
+            &auth,
+            Some(r#"{"name":"MCP","endpoint":"node x.js"}"#),
+        )
+        .await;
+        assert_eq!(mcp.status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[tokio::test]
+    async fn mcp_de_escrita_exige_papel_admin() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/mcp/servers",
+            &[("x-calmon-session", "sess-carla")],
+            Some(r#"{"name":"MCP","endpoint":"node x.js"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            response.json,
+            json!({
+                "detail": "Permissão insuficiente. Esta ação requer perfil: admin.",
+                "code": "forbidden",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn crud_sob_lease_quando_o_escritor_existe() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let identity = send(
+            state.clone(),
+            Method::PATCH,
+            "/api/v1/brain/identity",
+            &auth,
+            Some(r#"{"name":"  Cérebro Novo  ","assistant_name":"Axum"}"#),
+        )
+        .await;
+        assert_eq!(identity.status, StatusCode::OK);
+        assert_eq!(identity.json["identity"]["name"], "Cérebro Novo");
+        assert_eq!(identity.json["identity"]["assistant_name"], "Axum");
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/profiles",
+            &auth,
+            Some(r#"{"name":"Remoto","baseUrl":"http://localhost:4444/","mode":"cloud"}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        assert_eq!(created.json["created"]["baseUrl"], "http://localhost:4444");
+        assert_eq!(created.json["created"]["mode"], "cloud");
+        let id = created.json["created"]["id"].as_str().unwrap().to_owned();
+
+        let deleted = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/profiles/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status, StatusCode::OK);
+        let missing = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/profiles/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(missing.json["error"], "Cérebro não encontrado.");
+        assert_eq!(missing.json["code"], "not_found");
+
+        let mcp = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/mcp/servers",
+            &auth,
+            Some(r#"{"name":"MCP Teste","transport":"http","endpoint":"http://localhost:5555/"}"#),
+        )
+        .await;
+        assert_eq!(mcp.status, StatusCode::CREATED);
+        let mcp_id = mcp.json["created"]["id"].as_str().unwrap().to_owned();
+        let approved = send(
+            state.clone(),
+            Method::PATCH,
+            &format!("/api/v1/brain/mcp/servers/{mcp_id}/approval"),
+            &auth,
+            Some(r#"{"is_approved":true}"#),
+        )
+        .await;
+        assert_eq!(approved.status, StatusCode::OK);
+        assert_eq!(approved.json["server"]["is_approved"], true);
+        let removed = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/mcp/servers/{mcp_id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(removed.status, StatusCode::OK);
+        let builtin = send(
+            state,
+            Method::DELETE,
+            "/api/v1/brain/mcp/servers/mcp_builtin",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(builtin.status, StatusCode::BAD_REQUEST);
+        assert!(builtin.json["error"]
+            .as_str()
+            .unwrap()
+            .contains("nativos"));
+    }
+
+    #[tokio::test]
+    async fn segundo_escritor_e_recusado_pelo_lease() {
+        let (state, fixture) = brain_app().await;
+        let lease_dir = tempfile::tempdir().unwrap();
+        let writer = crate::writer::DomainWriter::new(
+            "brain",
+            fixture.db.path(),
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path())),
+            std::time::Duration::from_millis(150),
+        );
+        let state = state.with_brain_writer(std::sync::Arc::new(writer));
+        let held = calmon_storage::WriterCoordinator::new(lease_dir.path())
+            .acquire(calmon_storage::WriterMode::Rust)
+            .unwrap();
+        let response = send(
+            state,
+            Method::PATCH,
+            "/api/v1/brain/identity",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"name":"Bloqueado"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "writer_busy");
+        held.release().unwrap();
+    }
+}

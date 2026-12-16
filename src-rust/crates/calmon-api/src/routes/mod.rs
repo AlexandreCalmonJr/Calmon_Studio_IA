@@ -1,6 +1,7 @@
 pub mod intelligence;
 pub mod agents;
 pub mod assistant;
+pub mod brain;
 pub mod chat;
 pub mod knowledge;
 pub mod maestro;

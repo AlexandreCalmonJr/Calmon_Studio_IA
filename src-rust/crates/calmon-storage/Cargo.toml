@@ -112,6 +112,10 @@ required-features = ["test-writable"]
 name = "assistant-equivalence"
 required-features = ["test-writable"]
 
+[[example]]
+name = "brain-equivalence"
+required-features = ["test-writable"]
+
 # Segundo escritor de teste (porta G9): adquire o lease e o mantém por N ms
 # para provar que outra instância é recusada. Não abre o banco.
 [[example]]

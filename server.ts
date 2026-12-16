@@ -101,7 +101,7 @@ import { generateCompanionBridgeScript } from './src/services/voice/voiceCompani
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'voice', 'assistant']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'voice', 'assistant', 'brain']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -695,6 +695,12 @@ export async function startServer() {
     app.get('/api/v1/system/onboarding', proxyStateRoute('/api/v1/system/onboarding'));
     app.get('/api/v1/skills/ponytail', proxyStateRoute('/api/v1/skills/ponytail', skillsStateHeaders));
     app.get('/api/v1/skills', proxyStateRoute('/api/v1/skills', skillsStateHeaders));
+
+    // --- Domínio brain (Lote T): 2 leituras migradas ---
+    // `GET /brain/profiles` e `GET /brain/mcp/servers` leem só o SQLite;
+    // nenhum estado do Node é injetado.
+    app.get('/api/v1/brain/profiles', proxyStateRoute('/api/v1/brain/profiles', () => ({})));
+    app.get('/api/v1/brain/mcp/servers', proxyStateRoute('/api/v1/brain/mcp/servers', () => ({})));
 
     // --- Domínio packs (Lote H): 1 leitura migrada ---
     // `GET /admin/packs` só lê `custom_packs` no Axum; o catálogo oficial é
@@ -3019,6 +3025,62 @@ export async function startServer() {
     app.post('/api/v1/assistant/notifications/ack-all', proxyAssistantWrite);
     app.post('/api/v1/assistant/automations/outbox/:id/ack', proxyAssistantWrite);
     app.post('/api/v1/assistant/automations/decide', proxyAssistantWrite);
+  }
+
+  // Fase 5 (Lote T): CALMON_RUST_WRITES contendo `brain` delega as 6 escritas
+  // de configuração do Cérebro (identidade, perfis e registro MCP) ao Axum,
+  // SEM fallback para o Express. As rotas que dependem do worker Python,
+  // runtime MCP, agendador/canais em memória, ZIP/binário, sandbox ou cofre
+  // seguem no Express e não são interceptadas.
+  if (rustWriteDomains.has('brain')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    const proxyBrainWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de brain indisponível.',
+          error: 'Escritor Rust de brain indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    // As 6 escritas SQLite do domínio (as MCP exigem papel admin no Axum).
+    app.patch('/api/v1/brain/identity', proxyBrainWrite);
+    app.post('/api/v1/brain/profiles', proxyBrainWrite);
+    app.delete('/api/v1/brain/profiles/:id', proxyBrainWrite);
+    app.post('/api/v1/brain/mcp/servers', proxyBrainWrite);
+    app.patch('/api/v1/brain/mcp/servers/:id/approval', proxyBrainWrite);
+    app.delete('/api/v1/brain/mcp/servers/:id', proxyBrainWrite);
   }
 
   app.use(

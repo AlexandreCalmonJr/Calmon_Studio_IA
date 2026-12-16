@@ -60,6 +60,9 @@ pub struct AppState {
     /// Escritor do domínio `assistant`: mesma regra, com `assistant` na flag
     /// (sessões, governança, memórias, fila offline, notificações e automações).
     pub assistant_writer: Option<Arc<DomainWriter>>,
+    /// Escritor do domínio `brain`: mesma regra, com `brain` na flag
+    /// (identidade, perfis e registro MCP).
+    pub brain_writer: Option<Arc<DomainWriter>>,
     /// Estado em memória de `POST/GET /skills/ponytail` (o Node também não
     /// persiste isso no SQLite).
     pub ponytail: Arc<Mutex<PonytailState>>,
@@ -85,6 +88,7 @@ impl AppState {
             security_writer: None,
             voice_writer: None,
             assistant_writer: None,
+            brain_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
         }
     }
@@ -185,6 +189,12 @@ impl AppState {
         self
     }
 
+    /// Anexa o escritor do domínio `brain` (habilita as 6 escritas).
+    pub fn with_brain_writer(mut self, writer: Arc<DomainWriter>) -> Self {
+        self.brain_writer = Some(writer);
+        self
+    }
+
     /// Lê `CALMON_APP_VERSION` com o mesmo fallback do Express (`3.9.0`).
     pub fn from_env() -> Self {
         let app_version = std::env::var("CALMON_APP_VERSION")
@@ -237,8 +247,11 @@ impl AppState {
         if let Some(writer) = DomainWriter::from_env("voice", coordinator.clone()) {
             state = state.with_voice_writer(Arc::new(writer));
         }
-        if let Some(writer) = DomainWriter::from_env("assistant", coordinator) {
+        if let Some(writer) = DomainWriter::from_env("assistant", coordinator.clone()) {
             state = state.with_assistant_writer(Arc::new(writer));
+        }
+        if let Some(writer) = DomainWriter::from_env("brain", coordinator) {
+            state = state.with_brain_writer(Arc::new(writer));
         }
         state
     }

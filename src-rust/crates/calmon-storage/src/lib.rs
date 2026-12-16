@@ -12,6 +12,7 @@
 
 mod agents;
 mod assistant;
+mod brain;
 mod chat;
 mod error;
 mod knowledge;
@@ -50,6 +51,7 @@ pub use agents::{
     AGENT_ROUTES_NAMESPACE, AGENT_VERSIONS_NAMESPACE, AGENT_HISTORY_LIMIT,
     LEGACY_OWNER_USER_ID, MAX_REFERENCES_PER_AGENT, MAX_REFERENCE_BYTES,
 };
+pub use brain::{validate_brain_profile_url, BrainError, BrainRepository};
 pub use assistant::{
     clamp_limit, normalize_session_id, AssistantRepository, RestoreOutcome,
     DEFAULT_MESSAGE_LIMIT, DEFAULT_NOTIFICATIONS_LIMIT, DEFAULT_OFFLINE_QUEUE_LIMIT,

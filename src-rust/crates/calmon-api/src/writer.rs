@@ -55,6 +55,7 @@ pub const KNOWN_WRITE_DOMAINS: &[&str] = &[
     "security",
     "voice",
     "assistant",
+    "brain",
 ];
 
 /// Lista validada de `CALMON_RUST_WRITES`.
