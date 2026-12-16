@@ -25,16 +25,20 @@
 //! | 19 | `POST /settings/provider-keys/:provider/default` | sessão | grava cofre + sela cookie | adiada (cofre/criptografia) |
 //! | 20 | `DELETE /settings/provider-keys/:provider` | sessão | apaga cofre + sela cookie | adiada (cofre/criptografia) |
 //! | 21 | `GET /models/vault` | sessão | `SELECT` de METADADOS em `provider_vault_keys` | **migrada** |
-//! | 22 | `POST /models/vault` | sessão | cifra chave, grava cofre, sela cookie | adiada (cofre/criptografia) |
-//! | 23 | `DELETE /models/vault/:keyId` | sessão | apaga cofre + sela cookie | adiada (cofre/criptografia) |
+//! | 22 | `POST /models/vault` | sessão | cifra chave, grava cofre, sela cookie | **migrada sob flag** (`models`, lease) |
+//! | 23 | `DELETE /models/vault/:keyId` | sessão | apaga cofre + sela cookie | **migrada sob flag** (`models`, lease) |
 //! | 24 | `POST /models/vault/:keyId/default` | sessão | grava cofre + sela cookie | adiada (cofre/criptografia) |
 //! | 25 | `POST /models/vault/:keyId/test` | sessão | decifra chave + probe HTTP + grava cofre | adiada (cofre + rede) |
 //! | 26 | `POST /models/calmon-ia/provision` | sessão + admin | cria modelo no Ollama (rede) | adiada (rede/download) |
 //!
 //! ## Fronteira
 //!
-//! Nada de criptografia do cofre (AES-256-GCM, derivação de chave, cookie
-//! selado) foi portado: as rotas 8/9/15–20/22–25 continuam no Express. A rota
+//! A criptografia do cofre foi portada em `calmon-storage/src/vault_crypto.rs`
+//! (paridade com o Node provada por `contract:vault-crypto`). `POST
+//! /models/vault` e `DELETE /models/vault/:keyId` existem só com
+//! `CALMON_RUST_WRITES=models` (lease/epoch do `DomainWriter`); as demais rotas
+//! que cifram/decifram/selam continuam no Express, porque dependem de
+//! `serverState` (hybrid-config), cotas, probes HTTP ou do PIN do cofre. A rota
 //! 21 só faz `SELECT` de metadados (a coluna `encrypted_api_key` nem é lida).
 //! As rotas 1/2/4–7/10/12/13/26 dependem de rede, IA, SSE, worker Python ou do
 //! estado mutável do Node.
@@ -50,30 +54,40 @@
 //! Header ausente → 503 (o proxy cai no Express); inválido/acima do teto → 400.
 //! O estado grande é OMITIDO, nunca truncado.
 //!
-//! ## Sem escrita neste lote
+//! ## Escrita sob flag
 //!
-//! Nenhuma das 26 rotas pôde migrar como escrita: todas as mutações dependem
-//! do cofre cifrado/cookie, de rede/download, de IA ou do estado em memória do
-//! Node. `models` não entra em `CALMON_RUST_WRITES`; o lease/epoch continua
-//! sendo o do `writer.rs` para quando o contrato do cofre fechar.
+//! `CALMON_RUST_WRITES=models` liga `POST /models/vault` e `DELETE
+//! /models/vault/:keyId`: lease → epoch → conexão gravável → `BEGIN IMMEDIATE`,
+//! com a mesma validação de provedor/URL, a mesma máscara, o mesmo envelope
+//! selado no cookie e a mesma auditoria do Express. Sem a chave mestre
+//! (`KEYVAULT_MASTER_KEY`/`JWT_SECRET`) a rota responde 503; o Node cairia num
+//! seed efêmero. A fiação do proxy Express dessas duas rotas em `server.ts`
+//! permanece pendente.
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Extension, Json, State};
-use axum::http::HeaderMap;
+use axum::extract::{Extension, Json, Path, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::Router;
 use calmon_contracts::{
     AgentRecommendationSummary, CuratedHfModel, DetectProviderResponse, JsNumber,
     ProviderVaultKeyItem, ProviderVaultKeysResponse,
 };
-use calmon_storage::{external_provider_name, js_string, js_truthy, ModelsRepository, StorageError};
+use calmon_storage::{
+    build_secure_vault_cookie_header, decrypt_provider_secret, encrypt_provider_secret,
+    external_provider, external_provider_name, js_slice_range, js_string, js_trim, js_truthy,
+    mask_api_key, normalize_provider_id, seal_vault_cookie_envelope, validate_provider_base_url,
+    vault_key_from_env, CookieVaultEntry, CookieVaultEnvelope, ModelsRepository, StorageError,
+    UpsertProviderVaultKeyInput, VaultRepoError, VaultRepository, VAULT_COOKIE_MAX_AGE_SECONDS,
+};
 use serde_json::{Map, Value};
 
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
 use crate::error::ApiError;
 use crate::state::AppState;
+use crate::writer::DomainWriteError;
 
 /// `serverState.providerConnectivity.huggingface_connected` (`0|1`).
 pub const HF_CONNECTED_HEADER: &str = "x-calmon-hf-connected";
@@ -88,6 +102,20 @@ pub const MAX_HARDWARE_PROFILE_HEADER_BYTES: usize = 2_048;
 pub const MAX_AGENT_RECOMMENDATIONS_HEADER_BYTES: usize = 12_288;
 
 pub fn router(state: AppState) -> Router<AppState> {
+    // `GET /models/vault` é leitura migrada; `POST /models/vault` e
+    // `DELETE /models/vault/:keyId` só existem com o escritor do domínio
+    // `models` (CALMON_RUST_WRITES=models).
+    let vault_routes = if state.models_writer.is_some() {
+        Router::new()
+            .route(
+                "/api/v1/models/vault",
+                get(list_vault_keys).post(create_vault_key),
+            )
+            .route("/api/v1/models/vault/{keyId}", delete(delete_vault_key))
+    } else {
+        Router::new().route("/api/v1/models/vault", get(list_vault_keys))
+    };
+
     let session_routes = Router::new()
         .route("/api/v1/models/detect-provider", post(detect_provider))
         .route(
@@ -98,7 +126,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             "/api/v1/models/agent-recommendations",
             get(agent_recommendations),
         )
-        .route("/api/v1/models/vault", get(list_vault_keys))
+        .merge(vault_routes)
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
@@ -111,6 +139,8 @@ pub fn router(state: AppState) -> Router<AppState> {
 enum ModelsError {
     Api(ApiError),
     InvalidJson,
+    /// Rotas do cofre respondem só `{detail}` em validações (sem code).
+    Detail(StatusCode, String),
 }
 
 impl From<ApiError> for ModelsError {
@@ -133,6 +163,9 @@ impl IntoResponse for ModelsError {
                 })),
             )
                 .into_response(),
+            Self::Detail(status, detail) => {
+                (status, Json(serde_json::json!({ "detail": detail }))).into_response()
+            }
         }
     }
 }
@@ -309,6 +342,303 @@ async fn list_vault_keys(
         .collect();
 
     Ok(Json(ProviderVaultKeysResponse { keys }))
+}
+
+// ---------------------------------------------------------------------------
+// Escrita do cofre (CALMON_RUST_WRITES=models): POST /models/vault e
+// DELETE /models/vault/:keyId. O Node continua dono das rotas de settings,
+// hybrid-config e testes de provedor (estado do Node/rede).
+// ---------------------------------------------------------------------------
+
+/// `String(body?.[field] || '')` do Express.
+fn body_string(body: &Value, field: &str) -> String {
+    match body.get(field) {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => String::new(),
+    }
+}
+
+/// `req.secure || req.headers['x-forwarded-proto'].includes('https')`.
+fn is_https_request(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.to_ascii_lowercase().contains("https"))
+        .unwrap_or(false)
+}
+
+/// `syncVaultHttpOnlyCookie`: decifra os registros ativos do dono, monta o
+/// envelope (ordem de inserção do objeto JS), sela e devolve o `Set-Cookie`.
+fn sync_vault_cookie(
+    repo: &VaultRepository,
+    owner_user_id: &str,
+    key: &[u8; 32],
+    is_https: bool,
+) -> Result<String, VaultRepoError> {
+    let records = repo.list_all_encrypted_provider_vault_records(owner_user_id)?;
+    let mut entries = Map::new();
+    for record in records {
+        let Some(provider) = normalize_provider_id(&record.provider) else {
+            continue;
+        };
+        // Registro cifrado com outra chave (rotação) é ignorado, como o
+        // try/catch do Node.
+        let Ok(plain_key) = decrypt_provider_secret(&record.encrypted_api_key, key) else {
+            continue;
+        };
+        let meta = external_provider(provider);
+        let entry = CookieVaultEntry {
+            provider: provider.to_owned(),
+            api_key: plain_key,
+            base_url: if record.base_url.is_empty() {
+                meta.map(|meta| meta.default_base_url).unwrap_or("").to_owned()
+            } else {
+                record.base_url
+            },
+            default_model: if record.default_model.is_empty() {
+                meta.map(|meta| meta.default_model).unwrap_or("").to_owned()
+            } else {
+                record.default_model
+            },
+            is_default: record.is_default,
+            label: Some(record.label),
+        };
+        entries.insert(provider.to_owned(), serde_json::to_value(entry)?);
+    }
+
+    if entries.is_empty() {
+        return Ok(build_secure_vault_cookie_header("", is_https, 0));
+    }
+
+    let envelope = CookieVaultEnvelope {
+        owner_user_id: owner_user_id.to_owned(),
+        updated_at: repo.now_iso()?,
+        entries,
+    };
+    let json = serde_json::to_string(&envelope)?;
+    let sealed = seal_vault_cookie_envelope(&json, key)?;
+    Ok(build_secure_vault_cookie_header(
+        &sealed,
+        is_https,
+        VAULT_COOKIE_MAX_AGE_SECONDS,
+    ))
+}
+
+fn vault_write_error(err: VaultRepoError) -> ModelsError {
+    match err {
+        VaultRepoError::MissingSecret => ModelsError::Detail(
+            StatusCode::BAD_REQUEST,
+            "Informe a chave de API para salvar este provedor no cofre da sessão.".to_owned(),
+        ),
+        VaultRepoError::Crypto(err) => ModelsError::Api(ApiError::service_unavailable(format!(
+            "Criptografia do cofre indisponível: {err}"
+        ))),
+        VaultRepoError::Storage(err) => {
+            ModelsError::Api(ApiError::internal(format!("Falha ao gravar no cofre: {err}")))
+        }
+        VaultRepoError::MissingRecord => ModelsError::Api(ApiError::internal(
+            "Credencial não encontrada no cofre após a escrita.",
+        )),
+    }
+}
+
+fn json_with_cookie(status: StatusCode, payload: Value, cookie: &str) -> Response {
+    let mut response = (status, Json(payload)).into_response();
+    if let Ok(value) = HeaderValue::from_str(cookie) {
+        response.headers_mut().append(header::SET_COOKIE, value);
+    }
+    response
+}
+
+/// `POST /api/v1/models/vault` (só com `CALMON_RUST_WRITES=models`).
+async fn create_vault_key(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<Response, ModelsError> {
+    let Json(body) = body.map_err(|_| ModelsError::InvalidJson)?;
+    let writer = state.models_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de models não configurado (CALMON_RUST_WRITES=models).",
+        )
+    })?;
+
+    let provider = normalize_provider_id(&body_string(&body, "provider")).ok_or_else(|| {
+        ModelsError::Detail(
+            StatusCode::BAD_REQUEST,
+            "Provedor inválido. Use anthropic, openai, deepseek, groq, openrouter, xai ou custom (Gemini é gerenciado no servidor).".to_owned(),
+        )
+    })?;
+    let meta = external_provider(provider).expect("provedor normalizado tem metadados");
+
+    let raw_key = js_trim(&body_string(&body, "api_key")).to_owned();
+    if raw_key.is_empty() {
+        return Err(ModelsError::Detail(
+            StatusCode::BAD_REQUEST,
+            "Informe uma chave de API válida.".to_owned(),
+        ));
+    }
+
+    let base_url = validate_provider_base_url(provider, &body_string(&body, "base_url"))
+        .map_err(|detail| ModelsError::Detail(StatusCode::BAD_REQUEST, detail.to_owned()))?;
+
+    // `String(body?.key_id || 'session_<provider>').trim().toLowerCase()
+    //  .replace(/[^a-z0-9_-]/g, '_').slice(0, 48)` (fallback quando vazio).
+    let raw_key_id = match body.get("key_id") {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => format!("session_{provider}"),
+    };
+    let lowered = js_trim(&raw_key_id).to_lowercase();
+    let sanitized: String = lowered
+        .chars()
+        .map(|character| {
+            if character.is_ascii_lowercase()
+                || character.is_ascii_digit()
+                || character == '-'
+                || character == '_'
+            {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let key_id = {
+        let sliced = js_slice_range(&sanitized, 0, 48);
+        if sliced.is_empty() {
+            format!("session_{provider}")
+        } else {
+            sliced
+        }
+    };
+
+    let default_model = {
+        let raw = match body.get("default_model") {
+            Some(value) if js_truthy(value) => js_string(value),
+            _ => meta.default_model.to_owned(),
+        };
+        js_trim(&raw).to_owned()
+    };
+    let label = {
+        let raw = match body.get("label") {
+            Some(value) if js_truthy(value) => js_string(value),
+            _ => meta.name.to_owned(),
+        };
+        // O Express não repõe o nome quando o corte deixa vazio (só o PUT de
+        // settings faz isso): `String(label || meta.name).trim().slice(0, 64)`.
+        js_slice_range(js_trim(&raw), 0, 64)
+    };
+    let is_active = !matches!(body.get("is_active"), Some(Value::Bool(false)));
+    let is_default = body.get("is_default").map(js_truthy).unwrap_or(false);
+
+    let key = vault_key_from_env().map_err(|_| {
+        ApiError::service_unavailable(
+            "Cofre sem segredo mestre: defina KEYVAULT_MASTER_KEY (ou JWT_SECRET) com 16+ caracteres.",
+        )
+    })?;
+    let encrypted = encrypt_provider_secret(&raw_key, &key)
+        .map_err(|err| ApiError::internal(err.to_string()))?;
+    let masked = mask_api_key(&raw_key);
+    let owner = session.username.clone();
+    let is_https = is_https_request(&headers);
+
+    let input = UpsertProviderVaultKeyInput {
+        key_id,
+        owner_user_id: owner.clone(),
+        provider: provider.to_owned(),
+        label,
+        encrypted_api_key: Some(encrypted),
+        masked_key: Some(masked),
+        base_url,
+        default_model: default_model.clone(),
+        detected_models: None,
+        enabled_models: None,
+        is_active,
+        is_default,
+    };
+
+    let owner_for_write = owner.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(|db_path| {
+            let repo = VaultRepository::writable(db_path)?;
+            let saved = repo.upsert_provider_vault_key(&input)?;
+            let cookie = sync_vault_cookie(&repo, &owner_for_write, &key, is_https)?;
+            Ok::<_, VaultRepoError>((saved, cookie))
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de models falhou: {err}")))?;
+
+    let (saved, cookie) = match outcome {
+        Ok(value) => value,
+        Err(DomainWriteError::Write(err)) => {
+            return Err(ModelsError::Api(err.into_api_error("models")))
+        }
+        Err(DomainWriteError::Domain(err)) => return Err(vault_write_error(err)),
+    };
+
+    // `{...saved, provider_name, preferred_model}` na ordem do Express.
+    let mut payload =
+        serde_json::to_value(&saved).map_err(|err| ApiError::internal(err.to_string()))?;
+    if let Some(map) = payload.as_object_mut() {
+        map.insert(
+            "provider_name".to_owned(),
+            Value::String(meta.name.to_owned()),
+        );
+        map.insert(
+            "preferred_model".to_owned(),
+            Value::String(default_model),
+        );
+    }
+    Ok(json_with_cookie(StatusCode::CREATED, payload, &cookie))
+}
+
+/// `DELETE /api/v1/models/vault/:keyId` (só com `CALMON_RUST_WRITES=models`).
+async fn delete_vault_key(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(key_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ModelsError> {
+    let writer = state.models_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de models não configurado (CALMON_RUST_WRITES=models).",
+        )
+    })?;
+    let key = vault_key_from_env().map_err(|_| {
+        ApiError::service_unavailable(
+            "Cofre sem segredo mestre: defina KEYVAULT_MASTER_KEY (ou JWT_SECRET) com 16+ caracteres.",
+        )
+    })?;
+    let owner = session.username.clone();
+    let is_https = is_https_request(&headers);
+
+    let owner_for_write = owner.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(|db_path| {
+            let repo = VaultRepository::writable(db_path)?;
+            let deleted = repo.delete_provider_vault_key(&owner_for_write, &key_id)?;
+            let cookie = sync_vault_cookie(&repo, &owner_for_write, &key, is_https)?;
+            Ok::<_, VaultRepoError>((deleted, cookie))
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita de models falhou: {err}")))?;
+
+    let (deleted, cookie) = match outcome {
+        Ok(value) => value,
+        Err(DomainWriteError::Write(err)) => {
+            return Err(ModelsError::Api(err.into_api_error("models")))
+        }
+        Err(DomainWriteError::Domain(err)) => return Err(vault_write_error(err)),
+    };
+
+    Ok(json_with_cookie(
+        StatusCode::OK,
+        serde_json::json!({ "deleted": deleted }),
+        &cookie,
+    ))
 }
 
 fn storage_error(err: StorageError) -> ApiError {
@@ -678,21 +1008,49 @@ fn to_fixed_1(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
-    use axum::http::{Method, Request, StatusCode};
+    use axum::http::{header, HeaderMap, Method, Request, StatusCode};
     use http_body_util::BodyExt;
+    use std::sync::Arc;
+    use std::time::Duration;
     use tower::ServiceExt;
 
     use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
+    use calmon_storage::{
+        decrypt_provider_secret, mask_api_key, unseal_vault_cookie_envelope, vault_key_from_env,
+        VaultRepository, WriterCoordinator, WriterMode,
+    };
 
     const SESSION: &str = "sess-ana";
     const CURATED: &str = "/api/v1/models/huggingface/curated";
     const RECOMMENDATIONS: &str = "/api/v1/models/agent-recommendations";
     const DETECT: &str = "/api/v1/models/detect-provider";
     const VAULT: &str = "/api/v1/models/vault";
+    const VAULT_KEY_ID: &str = "/api/v1/models/vault/session_openai";
+
+    /// O segredo mestre é global do processo; os testes que escrevem no cofre
+    /// fixam uma chave sintética uma única vez (nenhum outro teste a lê).
+    fn init_vault_key_env() {
+        use std::sync::Once;
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            std::env::set_var("KEYVAULT_MASTER_KEY", "test-master-key-0123456789");
+        });
+    }
+
+    fn writer_for(fixture: &Fixture) -> Arc<DomainWriter> {
+        Arc::new(DomainWriter::new(
+            "models",
+            fixture.db.path().to_path_buf(),
+            Arc::new(WriterCoordinator::new(fixture._dir.path())),
+            Duration::from_millis(500),
+        ))
+    }
 
     struct Response {
         status: StatusCode,
+        headers: HeaderMap,
         body: String,
         json: serde_json::Value,
     }
@@ -713,10 +1071,16 @@ mod tests {
             .await
             .unwrap();
         let status = response.status();
+        let headers = response.headers().clone();
         let body = response.into_body().collect().await.unwrap().to_bytes();
         let body = String::from_utf8(body.to_vec()).unwrap();
         let json = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
-        Response { status, body, json }
+        Response {
+            status,
+            headers,
+            body,
+            json,
+        }
     }
 
     fn json_headers<'a>(extra: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, &'a str)> {
@@ -741,13 +1105,25 @@ mod tests {
                 masked_key TEXT NOT NULL,
                 base_url TEXT NOT NULL DEFAULT '',
                 default_model TEXT NOT NULL DEFAULT '',
+                detected_models_json TEXT NOT NULL DEFAULT '[]',
+                enabled_models_json TEXT NOT NULL DEFAULT '[]',
                 is_active INTEGER NOT NULL DEFAULT 1,
                 is_default INTEGER NOT NULL DEFAULT 0,
                 last_tested_at TEXT,
                 last_test_status TEXT,
                 last_test_message TEXT,
+                last_latency_ms REAL,
+                last_status_code REAL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
+            );
+            CREATE TABLE audit_logs (
+                id TEXT PRIMARY KEY,
+                action TEXT NOT NULL,
+                actor TEXT,
+                resource TEXT NOT NULL,
+                detail TEXT,
+                created_at TEXT NOT NULL
             )",
         )
         .execute(pool)
@@ -1168,5 +1544,166 @@ mod tests {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
             assert_eq!(response.json["code"], "not_found", "{uri}");
         }
+    }
+
+    #[tokio::test]
+    async fn vault_post_grava_sela_cookie_e_delete_remove() {
+        init_vault_key_env();
+        let fixture = fixture().await;
+        let state = AppState::new("4.2.1")
+            .with_storage(fixture.db.clone())
+            .with_models_writer(writer_for(&fixture));
+
+        let response = send(
+            state.clone(),
+            Method::POST,
+            VAULT,
+            &json_headers(vec![]),
+            r#"{"provider":"openai","api_key":" sk-sintetica-abc ","base_url":"https://api.openai.com/v1","default_model":"gpt-4o-mini","is_default":true}"#,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::CREATED, "{}", response.body);
+        assert_eq!(response.json["key_id"], "session_openai");
+        assert_eq!(response.json["provider"], "openai");
+        assert_eq!(response.json["provider_name"], "OpenAI (GPT)");
+        assert_eq!(response.json["preferred_model"], "gpt-4o-mini");
+        assert_eq!(response.json["masked_key"], mask_api_key("sk-sintetica-abc"));
+        assert_eq!(response.json["owner_user_id"], "ana");
+        assert!(response.json["last_tested_at"].is_null());
+        assert!(
+            !response.body.contains("sk-sintetica-abc"),
+            "a chave em claro não pode vazar na resposta"
+        );
+        assert!(
+            !response.body.contains("encrypted_api_key"),
+            "a chave cifrada não pode vazar na resposta"
+        );
+
+        let key = vault_key_from_env().unwrap();
+        let set_cookie = response
+            .headers
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(set_cookie.starts_with("calmon_provider_vault="));
+        assert!(set_cookie.contains("Path=/api/v1"));
+        assert!(set_cookie.contains("HttpOnly"));
+        assert!(set_cookie.contains("SameSite=Lax"));
+        assert!(!set_cookie.contains("Secure"), "HTTP local não leva Secure");
+        let cookie_value = set_cookie.split(';').next().unwrap().split('=').nth(1).unwrap();
+        let envelope = unseal_vault_cookie_envelope(Some(cookie_value), "ana", &key).unwrap();
+        assert_eq!(envelope["entries"]["openai"]["apiKey"], "sk-sintetica-abc");
+
+        let repo = VaultRepository::writable(fixture.db.path()).unwrap();
+        let record = repo
+            .get_encrypted_provider_vault_record("ana", "session_openai")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            decrypt_provider_secret(&record.encrypted_api_key, &key).unwrap(),
+            "sk-sintetica-abc"
+        );
+
+        let deleted = send(
+            state,
+            Method::DELETE,
+            VAULT_KEY_ID,
+            &[("x-calmon-session", SESSION)],
+            "",
+        )
+        .await;
+        assert_eq!(deleted.status, StatusCode::OK, "{}", deleted.body);
+        assert_eq!(deleted.json["deleted"], true);
+        assert!(repo
+            .get_encrypted_provider_vault_record("ana", "session_openai")
+            .unwrap()
+            .is_none());
+        // Sem credenciais decifráveis restantes, o cookie é esvaziado.
+        let cookie_after = deleted
+            .headers
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(cookie_after.contains("Max-Age=0"));
+    }
+
+    #[tokio::test]
+    async fn vault_post_valida_provedor_chave_e_url_como_o_express() {
+        init_vault_key_env();
+        let fixture = fixture().await;
+        let state = AppState::new("4.2.1")
+            .with_storage(fixture.db.clone())
+            .with_models_writer(writer_for(&fixture));
+
+        for (body, expected) in [
+            (
+                r#"{"provider":"desconhecido","api_key":"x"}"#,
+                "Provedor inválido.",
+            ),
+            (
+                r#"{"provider":"openai","api_key":"   "}"#,
+                "Informe uma chave de API válida.",
+            ),
+            (
+                r#"{"provider":"openai","api_key":"x","base_url":"http://api.openai.com/v1"}"#,
+                "devem usar HTTPS",
+            ),
+            (
+                r#"{"provider":"openai","api_key":"x","base_url":"https://127.0.0.1/v1"}"#,
+                "não são permitidos",
+            ),
+            (
+                r#"{"provider":"custom","api_key":"x"}"#,
+                "Informe uma URL HTTPS válida",
+            ),
+        ] {
+            let response =
+                send(state.clone(), Method::POST, VAULT, &json_headers(vec![]), body).await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
+            assert!(
+                response.json["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains(expected),
+                "{}",
+                response.body
+            );
+            assert!(
+                response.json.get("code").is_none(),
+                "o cofre responde só {{detail}}: {}",
+                response.body
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn vault_post_recusa_quando_outra_instancia_tem_o_lease() {
+        init_vault_key_env();
+        let fixture = fixture().await;
+        let coordinator = Arc::new(WriterCoordinator::new(fixture._dir.path()));
+        let held = coordinator.acquire(WriterMode::Rust).unwrap();
+        let writer = Arc::new(DomainWriter::new(
+            "models",
+            fixture.db.path().to_path_buf(),
+            coordinator,
+            Duration::from_millis(150),
+        ));
+        let state = AppState::new("4.2.1")
+            .with_storage(fixture.db.clone())
+            .with_models_writer(writer);
+
+        let response = send(
+            state,
+            Method::POST,
+            VAULT,
+            &json_headers(vec![]),
+            r#"{"provider":"openai","api_key":"sk-sintetica"}"#,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "writer_busy");
+        held.release().unwrap();
     }
 }

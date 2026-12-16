@@ -663,6 +663,22 @@ Passos por domínio:
 - **Rollback:** `CALMON_USE_AXUM=0` (ou remover a variável) e reiniciar o Express; as 4 leituras voltam ao handler Express. Não há flag/lease nem dado a reconciliar (nenhuma escrita migrou).
 - **Pendências:** as 22 adiadas exigem o contrato de segurança do cofre (cifra/cookie/PIN), probes de rede, SSE/download, IA, worker Python e dono do estado do Node; quando os metadados do cofre forem além da listagem, a rota volta junto do contrato do cofre. `models` só entra em `CALMON_RUST_WRITES` quando existir escrita migrável.
 
+### 2026-12-16 — Reabertura parcial: criptografia do cofre (`models`)
+
+- **Esquema descoberto** (`server/providers/providerEngine.ts:186-260`):
+  - chave = `SHA-256("calmon-provider-vault-v1:" + segredo.trim())` com `KEYVAULT_MASTER_KEY` e depois `JWT_SECRET`; segredo com menos de 16 unidades UTF-16 cai num seed efêmero por processo no Node (dados ilegíveis após reiniciar);
+  - AES-256-GCM, IV de 12 bytes, tag de 16 bytes, envelope `v1:<iv b64>:<tag b64>:<ciphertext b64>` em base64 padrão com padding;
+  - cookie `calmon_provider_vault`: base64url sem padding do envelope selado; JSON `{ownerUserId, updatedAt, entries}`; ao abrir exige o dono esperado e `entries` com `typeof 'object'`; atributos `Path=/api/v1; HttpOnly; Max-Age=2592000; SameSite=Lax` (ou `None; Secure` em HTTPS);
+  - escopo por dono em duas camadas: `owner_user_id` nas linhas de `provider_vault_keys` e `ownerUserId` dentro do cookie selado.
+- **src-rust:** `calmon-storage/src/vault_crypto.rs` porta derivação, cifra/decifra, selagem/abertura do cookie, header `Set-Cookie` e `maskApiKey` (semântica UTF-16), com a decodificação base64 tolerante do `Buffer.from`; `calmon-storage/src/vault.rs` (`VaultRepository`) porta upsert/delete/leitura do `vaultRepo.ts` (transação `BEGIN IMMEDIATE`, preservação de chave, sanitização de modelos e auditoria); `calmon-api/src/routes/models.rs` migra **`POST /models/vault`** e **`DELETE /models/vault/:keyId`** sob `CALMON_RUST_WRITES=models` (lease/epoch do `DomainWriter`, `Set-Cookie` selado). `models` entra em `KNOWN_WRITE_DOMAINS`.
+- **Diferenças declaradas:** sem segredo mestre válido o Rust responde 503 em vez do seed efêmero do Node; a decodificação base64 do Rust recusa IV ≠ 12 bytes/tag ≠ 16 bytes que o Node aceitaria em envelopes construídos à mão; o `POST /models/vault` exige `api_key` nos dois lados.
+- **Contratos:**
+  - `npm run contract:vault-crypto` (`scripts/contract/vault-crypto-parity.mjs`, via exemplo `vault-crypto-parity` do calmon-storage): derivação idêntica; Node sela → Rust dessela e Rust sela → Node dessela (ASCII, unicode, 100 KB, espaços, JSON); IV fixo com envelope byte a byte igual; tamper de tag/IV/ciphertext, chave errada e plaintext vazio recusados dos dois lados; cookie selado com dono certo/errado, `entries` inválido e cookie adulterado.
+  - `npm run contract:rust-writes:models-vault` (`scripts/contract/rust-writes-models-vault.mjs`): Express (flag off) × Axum (`CALMON_RUST_WRITES=models`) sobre cópias do mesmo banco temporário — POST 201 com corpo, linha do cofre (chave decifrada), cookie e auditoria equivalentes; segundo POST; DELETE `{deleted:true}`; lease ocupado → 503 `writer_busy` sem escrita; flag off → 405; `quick_check` final.
+- **Resultado:** `cargo test --workspace` verde (563: 359 da API + 26 de contratos + 178 de storage), `npm.cmd run typecheck` verde, `contract:vault-crypto` PASS, `contract:rust-writes:models-vault` PASS e `contract:axum:models` segue PASS.
+- **Rollback:** remover `models` de `CALMON_RUST_WRITES` e reiniciar o Axum; as duas rotas deixam de existir no Axum (405) e o Express volta a ser o único dono. Nada a reconciliar: mesmo schema e as mesmas chaves cifradas.
+- **Pendências:** a fiação do proxy dessas duas rotas em `server.ts` não foi feita (fora do escopo de arquivos desta tarefa); no modo frontdoor o Axum já as atende direto. `PUT /settings/provider-keys/:provider`, `:keyId/default`, `:keyId/test`, `hybrid-config` e o PIN da Sentinela seguem no Express (probes de rede, cotas, `serverState` e lockout).
+
 ### 2026-12-15 — Lote R: domínio `voice` (22 rotas: 7 leituras, 2 escritas sob flag, 13 adiadas)
 
 - **Rotas** (`server/routes/voiceCompanionRouter.ts`, montadas em `/api/v1`; 21 com `requireAuth`, `POST /companion/heartbeat` com auth própria por sessão, código de pareamento ou token de dispositivo):

@@ -3,10 +3,11 @@
 //! ## Fronteira
 //!
 //! O cofre de credenciais (`provider_vault_keys`) é cifrado pelo Node com
-//! AES-256-GCM e um cookie selado; **nada disso é reimplementado aqui**. A
-//! única leitura migrada é `GET /api/v1/models/vault`, que lista METADADOS
-//! (rótulo, provedor, chave mascarada, URL, modelo) sem nunca decifrar a chave.
-//! `encrypted_api_key` não é selecionada.
+//! AES-256-GCM e um cookie selado; o porte dessa criptografia está em
+//! [`crate::vault_crypto`] e o repositório de escrita em [`crate::vault`]. A
+//! única leitura migrada aqui é `GET /api/v1/models/vault`, que lista
+//! METADADOS (rótulo, provedor, chave mascarada, URL, modelo) sem nunca
+//! decifrar a chave; `encrypted_api_key` não é selecionada.
 //!
 //! Toda operação que cifra/decifra, sela o cookie, sonda provedores, baixa
 //! modelos, usa IA ou muta o estado do Node continua no Express.
@@ -61,13 +62,238 @@ pub fn external_provider_name(provider: &str) -> &str {
     }
 }
 
+/// Metadados de um provedor externo (`EXTERNAL_PROVIDERS` do providerEngine).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExternalProviderMeta {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub short_label: &'static str,
+    pub tier: &'static str,
+    pub default_base_url: &'static str,
+    pub default_model: &'static str,
+    pub env_var: &'static str,
+    pub key_prefix_hint: &'static str,
+    pub protocol: &'static str,
+}
+
+/// Ordem de `EXTERNAL_PROVIDER_IDS` (usada pelo payload de settings).
+pub const EXTERNAL_PROVIDER_IDS: [&str; 8] = [
+    "anthropic",
+    "openai",
+    "deepseek",
+    "nvidia",
+    "groq",
+    "openrouter",
+    "xai",
+    "custom",
+];
+
+const EXTERNAL_PROVIDERS: [ExternalProviderMeta; 8] = [
+    ExternalProviderMeta {
+        id: "anthropic",
+        name: "Anthropic (Claude)",
+        short_label: "Anthropic",
+        tier: "primary",
+        default_base_url: "https://api.anthropic.com",
+        default_model: "claude-sonnet-4-20250514",
+        env_var: "ANTHROPIC_API_KEY",
+        key_prefix_hint: "sk-ant-...",
+        protocol: "anthropic",
+    },
+    ExternalProviderMeta {
+        id: "openai",
+        name: "OpenAI (GPT)",
+        short_label: "OpenAI",
+        tier: "primary",
+        default_base_url: "https://api.openai.com/v1",
+        default_model: "gpt-4o-mini",
+        env_var: "OPENAI_API_KEY",
+        key_prefix_hint: "sk-proj-... ou sk-...",
+        protocol: "openai_compatible",
+    },
+    ExternalProviderMeta {
+        id: "deepseek",
+        name: "DeepSeek",
+        short_label: "DeepSeek",
+        tier: "primary",
+        default_base_url: "https://api.deepseek.com/v1",
+        default_model: "deepseek-chat",
+        env_var: "DEEPSEEK_API_KEY",
+        key_prefix_hint: "sk-...",
+        protocol: "openai_compatible",
+    },
+    ExternalProviderMeta {
+        id: "nvidia",
+        name: "NVIDIA NIM",
+        short_label: "NVIDIA",
+        tier: "primary",
+        default_base_url: "https://integrate.api.nvidia.com/v1",
+        default_model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+        env_var: "NVIDIA_API_KEY",
+        key_prefix_hint: "nvapi-...",
+        protocol: "openai_compatible",
+    },
+    ExternalProviderMeta {
+        id: "groq",
+        name: "Groq Cloud",
+        short_label: "Groq",
+        tier: "secondary",
+        default_base_url: "https://api.groq.com/openai/v1",
+        default_model: "llama-3.3-70b-versatile",
+        env_var: "GROQ_API_KEY",
+        key_prefix_hint: "gsk_...",
+        protocol: "openai_compatible",
+    },
+    ExternalProviderMeta {
+        id: "openrouter",
+        name: "OpenRouter",
+        short_label: "OpenRouter",
+        tier: "secondary",
+        default_base_url: "https://openrouter.ai/api/v1",
+        default_model: "anthropic/claude-3.5-sonnet",
+        env_var: "OPENROUTER_API_KEY",
+        key_prefix_hint: "sk-or-v1-...",
+        protocol: "openai_compatible",
+    },
+    ExternalProviderMeta {
+        id: "xai",
+        name: "xAI (Grok)",
+        short_label: "xAI Grok",
+        tier: "secondary",
+        default_base_url: "https://api.x.ai/v1",
+        default_model: "grok-2-latest",
+        env_var: "XAI_API_KEY",
+        key_prefix_hint: "xai-...",
+        protocol: "openai_compatible",
+    },
+    ExternalProviderMeta {
+        id: "custom",
+        name: "Endpoint Compatível OpenAI",
+        short_label: "Custom API",
+        tier: "secondary",
+        default_base_url: "",
+        default_model: "gpt-4o-mini",
+        env_var: "CUSTOM_LLM_API_KEY",
+        key_prefix_hint: "sk-...",
+        protocol: "openai_compatible",
+    },
+];
+
+/// `EXTERNAL_PROVIDERS[id]` pela chave exata.
+pub fn external_provider(id: &str) -> Option<&'static ExternalProviderMeta> {
+    EXTERNAL_PROVIDERS.iter().find(|meta| meta.id == id)
+}
+
+/// `normalizeProviderId(value)`: trim + minúsculas, aliases e ids conhecidos.
+pub fn normalize_provider_id(value: &str) -> Option<&'static str> {
+    let clean = crate::chat::js_trim(value).to_lowercase();
+    if let Some(meta) = external_provider(&clean) {
+        return Some(meta.id);
+    }
+    match clean.as_str() {
+        "claude" => Some("anthropic"),
+        "grok" => Some("xai"),
+        "nim" | "nvidia-nim" => Some("nvidia"),
+        _ => None,
+    }
+}
+
+/// `isBlockedPrivateIp(host)` do providerEngine: locais, privados e metadados.
+fn is_blocked_private_ip(host: &str) -> bool {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    let normalized = host
+        .trim_matches(|character| character == '[' || character == ']')
+        .to_lowercase();
+    if normalized == "localhost"
+        || normalized == "metadata.google.internal"
+        || normalized == "metadata"
+        || normalized.ends_with(".local")
+        || normalized.ends_with(".internal")
+    {
+        return true;
+    }
+
+    if let Ok(ip) = normalized.parse::<Ipv4Addr>() {
+        let octets = ip.octets();
+        let (a, b) = (octets[0], octets[1]);
+        if a == 0 || a == 10 || a == 127 {
+            return true;
+        }
+        if a == 169 && b == 254 {
+            return true;
+        }
+        if a == 172 && (16..=31).contains(&b) {
+            return true;
+        }
+        if a == 192 && b == 168 {
+            return true;
+        }
+        if a == 100 && (64..=127).contains(&b) {
+            return true;
+        }
+        return false;
+    }
+
+    if normalized.parse::<Ipv6Addr>().is_ok() {
+        if normalized == "::1"
+            || normalized == "::"
+            || normalized.starts_with("fc")
+            || normalized.starts_with("fd")
+            || normalized.starts_with("fe80")
+            || normalized.starts_with("::ffff:127.")
+            || normalized.starts_with("::ffff:10.")
+            || normalized.starts_with("::ffff:169.254.")
+            || normalized.starts_with("::ffff:192.168.")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// `validateProviderBaseUrl(provider, rawUrl)`: normaliza ou devolve a
+/// mensagem de erro exata do Express.
+pub fn validate_provider_base_url(provider: &str, raw_url: &str) -> Result<String, &'static str> {
+    let meta = external_provider(provider);
+    let candidate = {
+        let trimmed = crate::chat::js_trim(raw_url);
+        if trimmed.is_empty() {
+            meta.map(|meta| meta.default_base_url).unwrap_or("")
+        } else {
+            trimmed
+        }
+    };
+    if candidate.is_empty() {
+        return Err("Informe uma URL HTTPS válida para o endpoint personalizado.");
+    }
+
+    let parsed = url::Url::parse(candidate).map_err(|_| {
+        "URL de endpoint inválida. Utilize o formato https://api.exemplo.com/v1."
+    })?;
+    if parsed.scheme() != "https" {
+        return Err("Por segurança, endpoints de provedores externos devem usar HTTPS.");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Não inclua credenciais embutidas na URL do provedor.");
+    }
+    if let Some(host) = parsed.host_str() {
+        if is_blocked_private_ip(host) {
+            return Err(
+                "Endereços locais, privados ou de metadados de nuvem não são permitidos como provedor externo.",
+            );
+        }
+    }
+
+    // `parsed.toString().replace(/\/+$/, '')`.
+    Ok(parsed.as_str().trim_end_matches('/').to_owned())
+}
+
 /// Repositório read-only do domínio `models`.
 #[derive(Debug)]
 pub struct ModelsRepository {
     conn: Connection,
-}
-
-impl ModelsRepository {
+}impl ModelsRepository {
     /// Abre a cópia do banco em modo READ-ONLY (mesma postura do runtime).
     pub fn read_only(path: impl AsRef<Path>) -> Result<Self, StorageError> {
         let conn = Connection::open_with_flags(

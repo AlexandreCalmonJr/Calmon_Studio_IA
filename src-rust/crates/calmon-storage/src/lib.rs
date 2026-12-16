@@ -31,6 +31,8 @@ mod studios;
 mod sync;
 #[cfg(any(test, feature = "test-writable"))]
 pub mod test_support;
+mod vault;
+mod vault_crypto;
 mod voice;
 mod workflows;
 mod workspace;
@@ -105,8 +107,9 @@ pub use maestro::{
     SEMANTIC_CACHE_STOPWORDS,
 };
 pub use models::{
-    external_provider_name, ModelsRepository, ProviderVaultKeyRow,
-    LIST_PROVIDER_VAULT_KEYS_SQL,
+    external_provider, external_provider_name, normalize_provider_id,
+    validate_provider_base_url, ExternalProviderMeta, ModelsRepository, ProviderVaultKeyRow,
+    EXTERNAL_PROVIDER_IDS, LIST_PROVIDER_VAULT_KEYS_SQL,
 };
 pub use skills::{
     AgentState, CreateSkillInput, Skill, SkillLink, SkillState, SkillSummary, SkillUpsert,
@@ -125,6 +128,19 @@ pub use studio_extensions::{
     PGVECTOR_SCHEMA_VERSION,
 };
 pub use sync::{SyncChatSession, SyncRepository};
+pub use vault::{
+    sanitize_model_list, CookieVaultEntry, CookieVaultEnvelope, EncryptedVaultRecord,
+    ProviderVaultKeyRecord, UpsertProviderVaultKeyInput, VaultRepoError, VaultRepository,
+};
+pub use vault_crypto::{
+    build_secure_vault_cookie_header, decrypt_provider_secret, derive_vault_key,
+    encrypt_provider_secret, encrypt_provider_secret_with_iv, js_encode_uri_component,
+    mask_api_key, seal_vault_cookie_envelope, seal_vault_cookie_envelope_with_iv,
+    unseal_vault_cookie_envelope, vault_key_from_env, vault_master_secret_from_env,
+    vault_secret_is_usable, VaultCryptoError, VAULT_COOKIE_MAX_AGE_SECONDS, VAULT_COOKIE_NAME,
+    VAULT_COOKIE_PATH, VAULT_IV_LEN, VAULT_KEY_DERIVATION_PREFIX, VAULT_KEY_MIN_SECRET_LEN,
+    VAULT_SEALED_VERSION, VAULT_TAG_LEN,
+};
 pub use voice::{
     build_push_config_payload, mask_secret, merge_push_config, validate_safe_external_url,
     VoiceConfigError, VoiceRepository, MAX_RECENT_PUSH_NOTIFICATIONS,

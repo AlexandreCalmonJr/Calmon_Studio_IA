@@ -91,4 +91,14 @@ O subconjunto viável de `remote-control` que executa no host migrou para o Axum
 
 Segue no Express `POST /remote/system-action` (aprovações em `serverState`, auditoria e WS), além de `POST /remote/ring|battery` (dono do WebSocket). Contrato: `contract:axum:remote-control-os` (401/403/400, status 200, clipboard 200 somente leitura, Axum morto 503/200); os contratos `contract:axum:remote-control` e `contract:rust-writes:remote-control` continuam verdes. Rollback: remover o domínio de `CALMON_RUST_WRITES` e reiniciar; o cache de clipboard é em memória e não há dado a reconciliar. Riscos: a flag governa leitura e escrita do grupo; a leitura nativa do clipboard é UTF-16 fiel enquanto o PowerShell do Express é lossy para não-ASCII; `system-action` e ring/battery dependem de estado/WS do Node. Detalhes no PLANO_FASE4_AXUM.md.
 
+## Reabertura parcial: criptografia de cofre (2026-12-16)
+
+O esquema do cofre foi descoberto e portado ao Rust com paridade bidirecional comprovada: chave = `SHA-256("calmon-provider-vault-v1:" + segredo.trim())` sobre `KEYVAULT_MASTER_KEY` → `JWT_SECRET` (mínimo 16 unidades UTF-16), AES-256-GCM com IV de 12 bytes, envelope `v1:<iv b64>:<tag b64>:<ciphertext b64>` e cookie `calmon_provider_vault` em base64url do envelope selado (JSON `{ownerUserId, updatedAt, entries}` conferido contra o dono esperado). Módulo: `calmon-storage/src/vault_crypto.rs`; repositório de escrita: `calmon-storage/src/vault.rs`.
+
+Duas rotas do grupo migraram no Axum sob `CALMON_RUST_WRITES=models` com lease/epoch: `POST /models/vault` e `DELETE /models/vault/:keyId` (auditoria, máscara, validação de URL do provedor e `Set-Cookie` selado iguais ao Express). As demais rotas do cofre (`hybrid-config`, `settings/provider-keys`, `:keyId/default`, `:keyId/test`, PIN da Sentinela) seguem no Express porque dependem de `serverState`, cotas, probes HTTP e do lockout do PIN. A fiação do proxy Express dessas duas rotas em `server.ts` permanece pendente; no modo frontdoor o Axum atende direto.
+
+Contratos: `contract:vault-crypto` (Node → Rust e Rust → Node; IV fixo byte a byte; tamper de tag/IV/ciphertext; chave errada; unicode, 100 KB; cookie com dono certo/errado/adulterado) e `contract:rust-writes:models-vault` (Express flag off × Axum flag on: POST 201, segundo POST, DELETE, lease ocupado 503 `writer_busy`, flag off 405, `quick_check`). `cargo test --workspace` (563) e `npm run typecheck` verdes.
+
+Rollback: remover `models` de `CALMON_RUST_WRITES` e reiniciar o Axum; o Express volta a ser o único dono das rotas do cofre e nada precisa ser reconciliado (mesmo schema, mesmas chaves cifradas). Diferença declarada: sem chave mestre válida o Rust responde 503 em vez do seed efêmero do Node.
+
 **Referências:** PLANO_FASE4_AXUM.md, PLANO_FASE5_SQLITE.md, ADR-008, ADR-014, ADR-015, ADR-016, ADR-017, MAPA_ROTAS_DECISAO.md, RELATORIO_VALIDACAO_BACKEND.md, FASE4_PROXIMOS_DOMINIOS.md.
