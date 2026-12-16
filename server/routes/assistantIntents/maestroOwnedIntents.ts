@@ -1,4 +1,4 @@
-import { detectIntent } from '../../../src/services/assistant/intents/intentDetector.ts';
+import { resolveAssistantIntent } from './intentResolution.ts';
 
 /**
  * Intenções cujo Maestro já resolve melhor quando escolheu uma rota de ação
@@ -25,6 +25,6 @@ export const MAESTRO_OWNED_INTENTS = new Set([
 
 /** `true` quando o prompt casa uma intenção que pertence ao Maestro. */
 export function isMaestroOwnedIntent(prompt: string): boolean {
-  const detected = detectIntent(prompt);
+  const detected = resolveAssistantIntent(prompt);
   return Boolean(detected && MAESTRO_OWNED_INTENTS.has(detected.name));
 }

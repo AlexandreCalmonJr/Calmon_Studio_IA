@@ -9,7 +9,7 @@
  * O módulo é puro: recebe o conteúdo já carregado e devolve seções prontas.
  */
 
-import { estimateTokens } from './contextBudget.ts';
+import { AGENT_CONTEXT_LIMITS, estimateTokens, truncateSection } from './contextBudget.ts';
 import { extractSkillSections, parseSkillPackage } from './skillPackage.ts';
 import {
   activateSkills,
@@ -42,22 +42,24 @@ export interface AgentPackagePromptResult {
   tokensEstimated: number;
 }
 
+/**
+ * Visão do pacote sobre a fonte única `AGENT_CONTEXT_LIMITS`. Mantida como
+ * alias nomeado para os consumidores históricos; não redefine valores.
+ */
 export const AGENT_PACKAGE_LIMITS = {
-  soulChars: 1_800,
-  memoryChars: 1_200,
-  skillIndexChars: 600,
-  skillEssentialsChars: 1_200,
-  skillBodyChars: 4_000,
-  referencesIndexChars: 600,
+  soulChars: AGENT_CONTEXT_LIMITS.soulChars,
+  memoryChars: AGENT_CONTEXT_LIMITS.memoryChars,
+  skillIndexChars: AGENT_CONTEXT_LIMITS.skillIndexChars,
+  skillEssentialsChars: AGENT_CONTEXT_LIMITS.skillEssentialsChars,
+  skillBodyChars: AGENT_CONTEXT_LIMITS.skillBodyChars,
+  referencesIndexChars: AGENT_CONTEXT_LIMITS.referencesIndexChars,
   maxActiveSkills: DEFAULT_MAX_ACTIVE_SKILLS,
 } as const;
 
 const MEMORY_PRIORITY = ['fatos duraveis', 'preferencias'];
 
-function truncate(text: string, maxChars: number, note = '…[trecho truncado]'): string {
-  const clean = String(text || '').trim();
-  if (clean.length <= maxChars) return clean;
-  return `${clean.slice(0, maxChars).trimEnd()}\n${note}`;
+function truncate(text: string, maxChars: number, note?: string): string {
+  return truncateSection(text, maxChars, note);
 }
 
 function memorySections(memory: string): Array<{ title: string; body: string }> {
@@ -76,6 +78,9 @@ export function selectMemoryForPrompt(memory: string, maxChars = AGENT_PACKAGE_L
   const clean = String(memory || '').trim();
   if (!clean) return '';
   if (clean.length <= maxChars) return clean;
+  // Sem seções `##` não há o que priorizar: corta o texto como veio, sem
+  // inventar um título que o runtime avulso não teria.
+  if (!/^##\s+/m.test(clean)) return truncate(clean, maxChars);
 
   const blocks = memorySections(clean);
   if (blocks.length === 0) return truncate(clean, maxChars);

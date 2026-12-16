@@ -1,6 +1,14 @@
 import type { IntentContext, IntentHandler, IntentResult } from './types.ts';
 import { card, ok } from './types.ts';
-import { insertRow, listRows, newId, nowIso, pushUndo, updateRow } from './dbHelpers.ts';
+import {
+  deleteRow,
+  insertRow,
+  listRows,
+  newId,
+  nowIso,
+  pushUndo,
+  updateRow,
+} from './dbHelpers.ts';
 import {
   capitalize,
   cleanTaskText,
@@ -159,8 +167,14 @@ export const manageCalendar: IntentHandler = (ctx: IntentContext): IntentResult 
   return ok(reply, { card: card('agenda', 'Evento agendado', 'Agenda', reply, 'Assistente pessoal') });
 };
 
-function taskListName(ctx: IntentContext, fallback = 'Geral'): string {
-  const normalized = normalizeIntentText(ctx.prompt);
+/**
+ * Fonte única das listas de tarefas: `tasks` (tabela `assistant_intent_tasks`).
+ * `manage_tasks` e `todo_list` leem, inserem e removem daqui — nunca de uma
+ * tabela paralela.
+ */
+const TASK_SOURCE = 'tasks' as const;
+
+function taskListName(ctx: IntentContext, fallback = 'Geral'): string {  const normalized = normalizeIntentText(ctx.prompt);
   if (/\blista de compras\b/.test(normalized)) return 'Compras';
   if (/\blista de pendencias\b/.test(normalized)) return 'Pendências';
   const explicit = /\blista\s+(?:de\s+)?([a-z ]{3,30})/.exec(normalized);
@@ -191,7 +205,7 @@ export const manageTasks: IntentHandler = (ctx: IntentContext): IntentResult => 
   const wantsRemove = /\b(remover?|apagar?|excluir?|deletar?)\b/.test(normalized);
 
   if (wantsList) {
-    const rows = listRows(ctx.db, 'tasks', ctx.userId, {
+    const rows = listRows(ctx.db, TASK_SOURCE, ctx.userId, {
       where: "status = 'pending'",
       orderBy: 'created_at DESC',
       limit: 30,
@@ -208,25 +222,24 @@ export const manageTasks: IntentHandler = (ctx: IntentContext): IntentResult => 
       cleanTaskText(ctx.prompt)
         .replace(/\b(concluir?|concluida|feita|finalizar?|done|marcar como|remover?|apagar?|excluir?|deletar?|a|o)\b/gi, ' ')
     ).trim();
-    const rows = listRows(ctx.db, 'tasks', ctx.userId, {
+    const rows = listRows(ctx.db, TASK_SOURCE, ctx.userId, {
       where: 'title LIKE ?',
       params: [`%${title.slice(0, 40)}%`],
       orderBy: 'created_at DESC',
       limit: 1,
     });
-    const target = rows[0] || listRows(ctx.db, 'tasks', ctx.userId, {
+    const target = rows[0] || listRows(ctx.db, TASK_SOURCE, ctx.userId, {
       where: "status = 'pending'",
       orderBy: 'created_at DESC',
       limit: 1,
     })[0];
     if (!target) return ok('Não encontrei essa tarefa.');
     if (wantsRemove) {
-      ctx.db
-        .prepare('DELETE FROM assistant_intent_tasks WHERE id = ? AND user_id = ?')
-        .run(String(target.id), ctx.userId);
+      deleteRow(ctx.db, TASK_SOURCE, ctx.userId, String(target.id));
+      pushUndo(ctx.db, ctx.userId, TASK_SOURCE, 'delete', String(target.id), target);
       return ok(`Tarefa "${target.title}" removida.`);
     }
-    updateRow(ctx.db, 'tasks', ctx.userId, String(target.id), {
+    updateRow(ctx.db, TASK_SOURCE, ctx.userId, String(target.id), {
       status: 'done',
       updated_at: nowIso(),
     });
@@ -259,8 +272,8 @@ export const manageTasks: IntentHandler = (ctx: IntentContext): IntentResult => 
     created_at: nowIso(),
     updated_at: nowIso(),
   };
-  insertRow(ctx.db, 'tasks', row);
-  pushUndo(ctx.db, ctx.userId, 'tasks', 'insert', String(row.id), null);
+  insertRow(ctx.db, TASK_SOURCE, row);
+  pushUndo(ctx.db, ctx.userId, TASK_SOURCE, 'insert', String(row.id), null);
   const reply = `Tarefa "${title}" criada${dueAt ? ` para ${humanizeDate(dueAt)}` : ''} na lista ${listName}.`;
   return ok(reply, { card: card('observacoes', 'Tarefa criada', 'Produtividade', reply, 'Assistente pessoal') });
 };
@@ -270,7 +283,7 @@ export const todoList: IntentHandler = (ctx: IntentContext): IntentResult => {
   const normalized = normalizeIntentText(ctx.prompt);
   const wantsList = /\b(listar?|quais|ver|mostrar?)\b/.test(normalized) && !/\b(adicionar?|incluir?|colocar?|tirar?)\b/.test(normalized);
   if (wantsList) {
-    const rows = listRows(ctx.db, 'tasks', ctx.userId, {
+    const rows = listRows(ctx.db, TASK_SOURCE, ctx.userId, {
       where: 'list_name = ? AND status = ?',
       params: [listName, 'pending'],
       orderBy: 'created_at DESC',
@@ -282,17 +295,32 @@ export const todoList: IntentHandler = (ctx: IntentContext): IntentResult => {
     });
   }
   const wantsRemove = /\b(tirar?|remover?|apagar?|excluir?)\b/.test(normalized);
-  const item = extractAfter(ctx.prompt, ['\\bcomprar\\b', '\\bcompras?\\b', '\\blista\\b', '\\bda lista\\b', '\\badicionar?\\b', '\\bcolocar?\\b', '\\btirar?\\b', '\\bremover?\\b'])
+  // Remove o complemento "… lista de X" antes de extrair o item, senão
+  // "adiciona leite à lista de compras" capturaria "de compras".
+  const withoutListSuffix = String(ctx.prompt)
+    .replace(/\b(?:na|da|à|a|no|para a|para o)\s+lista(?:\s+de\s+[\wÀ-ÿ]+)?\s*$/i, '')
+    .replace(/\blista(?:\s+de\s+[\wÀ-ÿ]+)?\s*$/i, '')
+    .trim();
+  const item = extractAfter(withoutListSuffix, ['\\bcomprar\\b', '\\bcompras?\\b', '\\blista\\b', '\\bda lista\\b', '\\badicionar?\\b', '\\bcolocar?\\b', '\\btirar?\\b', '\\bremover?\\b'])
     .replace(/\b(na|da|a|o|de)\s+lista.*$/i, '')
     .trim();
   if (!item) return ok(`O que devo ${wantsRemove ? 'tirar' : 'adicionar'} à lista ${listName}?`);
   if (wantsRemove) {
-    ctx.db
-      .prepare('DELETE FROM assistant_intent_tasks WHERE user_id = ? AND list_name = ? AND title LIKE ?')
-      .run(ctx.userId, listName, `%${item}%`);
+    // Mesma fonte da listagem e da inserção: sem isso "removi" seria falso.
+    const rows = listRows(ctx.db, TASK_SOURCE, ctx.userId, {
+      where: 'list_name = ? AND title LIKE ?',
+      params: [listName, `%${item}%`],
+      orderBy: 'created_at DESC',
+      limit: 50,
+    });
+    if (rows.length === 0) return ok(`Não encontrei "${item}" na lista ${listName}.`);
+    for (const row of rows) {
+      deleteRow(ctx.db, TASK_SOURCE, ctx.userId, String(row.id));
+      pushUndo(ctx.db, ctx.userId, TASK_SOURCE, 'delete', String(row.id), row);
+    }
     return ok(`"${item}" removido da lista ${listName}.`);
   }
-  insertRow(ctx.db, 'tasks', {
+  const row = {
     id: newId('task'),
     user_id: ctx.userId,
     title: item,
@@ -302,7 +330,9 @@ export const todoList: IntentHandler = (ctx: IntentContext): IntentResult => {
     due_at: null,
     created_at: nowIso(),
     updated_at: nowIso(),
-  });
+  };
+  insertRow(ctx.db, TASK_SOURCE, row);
+  pushUndo(ctx.db, ctx.userId, TASK_SOURCE, 'insert', String(row.id), null);
   return ok(`"${item}" adicionado à lista ${listName}.`);
 };
 
@@ -424,7 +454,7 @@ export const manageProjectTask: IntentHandler = (ctx: IntentContext): IntentResu
   const wantsDone = /\b(concluir?|concluida|feita|finalizar?)\b/.test(normalized);
 
   if (wantsList && !/\b(criar?|adicionar?)\b/.test(normalized)) {
-    const rows = listRows(ctx.db, 'tasks', ctx.userId, {
+    const rows = listRows(ctx.db, TASK_SOURCE, ctx.userId, {
       where: 'list_name LIKE ?',
       params: [`%${project}%`],
       orderBy: 'created_at DESC',
@@ -441,20 +471,20 @@ export const manageProjectTask: IntentHandler = (ctx: IntentContext): IntentResu
     const title = stripSchedule(
       cleanTaskText(ctx.prompt).replace(/\b(concluir?|concluida|feita|finalizar?|tarefa|do|no|projeto)\b/gi, ' ')
     ).trim();
-    const rows = listRows(ctx.db, 'tasks', ctx.userId, {
+    const rows = listRows(ctx.db, TASK_SOURCE, ctx.userId, {
       where: 'list_name LIKE ? AND title LIKE ?',
       params: [`%${project}%`, `%${title.slice(0, 40)}%`],
       orderBy: 'created_at DESC',
       limit: 1,
     });
-    const target = rows[0] || listRows(ctx.db, 'tasks', ctx.userId, {
+    const target = rows[0] || listRows(ctx.db, TASK_SOURCE, ctx.userId, {
       where: 'list_name LIKE ?',
       params: [`%${project}%`],
       orderBy: 'created_at DESC',
       limit: 1,
     })[0];
     if (!target) return ok(`Não encontrei essa tarefa no projeto ${project}.`);
-    updateRow(ctx.db, 'tasks', ctx.userId, String(target.id), { status: 'done', updated_at: nowIso() });
+    updateRow(ctx.db, TASK_SOURCE, ctx.userId, String(target.id), { status: 'done', updated_at: nowIso() });
     return ok(`Tarefa "${target.title}" do projeto ${project} concluída.`);
   }
 
@@ -465,7 +495,7 @@ export const manageProjectTask: IntentHandler = (ctx: IntentContext): IntentResu
     ).trim() ||
     'Nova tarefa';
   const dueAt = resolveDateTime(ctx.prompt, { defaultHour: 18, defaultMinute: 0, forReminder: true });
-  insertRow(ctx.db, 'tasks', {
+  insertRow(ctx.db, TASK_SOURCE, {
     id: newId('task'),
     user_id: ctx.userId,
     title,

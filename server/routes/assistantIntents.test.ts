@@ -139,7 +139,7 @@ test('manage_tasks cria tarefa persistida', async () => {
     store,
     offlineBrain,
     userId: 'tester',
-    prompt: 'Adiciona rever o código à lista de tarefas.',
+    prompt: 'Cria uma tarefa para rever o código.',
     routeActionKind: 'chat',
   });
   assert.equal(execution.handled, true);

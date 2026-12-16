@@ -433,7 +433,9 @@ export async function runChatStream(params: {
       agentPolicy: primaryToolPolicy,
       hooks: {
         preToolUse: (action) => {
-          if (!iterationBudget.consume(1)) {
+          // `false` de consume/consumeTokens = orçamento esgotado: sem novas
+          // ferramentas (a resposta final continua permitida).
+          if (!iterationBudget.consume(1) || iterationBudget.tokensExhausted) {
             flushBudgetWarningsToClient();
             return false;
           }
@@ -673,10 +675,19 @@ export async function runChatStream(params: {
       (total, turn) => total + String(turn?.content || '').length,
       0,
     );
-    iterationBudget.consumeTokens(
+    const contextWithinTokenBudget = iterationBudget.consumeTokens(
       Math.ceil((prompt.length + finalRuntimeCtx.systemInstruction.length + historyChars) / 4),
     );
     flushBudgetWarningsToClient();
+    if (!contextWithinTokenBudget) {
+      // Estimativa (~4 chars/token): o teto bloqueia novas ferramentas e
+      // delegações, não a resposta final deste turno.
+      sendEvent({
+        type: 'status',
+        message:
+          'Teto estimado de tokens do turno atingido: vou concluir com o contexto já carregado, sem abrir novas ferramentas ou delegações.',
+      });
+    }
 
     // Última barreira antes de chamar o provedor: o switch pode ter sido
     // ativado durante o Sandbox/MCP ou os handoffs acima.

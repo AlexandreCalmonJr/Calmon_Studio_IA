@@ -39,6 +39,160 @@ export function estimateTokens(text: string | null | undefined): number {
   return Math.ceil(String(text || '').length / 4);
 }
 
+/**
+ * Fonte única dos limites de contexto (caracteres).
+ *
+ * Tokens são ESTIMADOS (~4 caracteres/token): o provedor não informa o total
+ * antes da chamada. `maxTurnChars` é o teto agregado por turno e cobre o
+ * `systemInstruction` (persona + pacote SOUL/MEMORY/SKILL + skills ativas +
+ * memórias) somado ao histórico. O prompt atual e a resposta entram no
+ * orçamento de execução do stream (`IterationBudget`), não neste teto.
+ *
+ * `agentPackagePrompt` e `agentRuntime` importam daqui: o mesmo artefato tem
+ * o mesmo limite em qualquer caminho (chat, agentes, playground).
+ */
+const MAX_TURN_TOKENS = 9_000;
+
+export const AGENT_CONTEXT_LIMITS = {
+  /** Teto agregado por turno (systemInstruction + histórico), em tokens estimados. */
+  maxTurnTokens: MAX_TURN_TOKENS,
+  /** Mesmo teto em caracteres (a estimativa é a única medida disponível). */
+  maxTurnChars: MAX_TURN_TOKENS * 4,
+  historyMaxTurns: 12,
+  historyMaxChars: 9_000,
+  systemPromptChars: 4_000,
+  missionChars: 1_000,
+  soulChars: 1_800,
+  memoryChars: 1_200,
+  skillIndexChars: 600,
+  skillEssentialsChars: 1_200,
+  skillBodyChars: 4_000,
+  referencesIndexChars: 600,
+  directivesChars: 900,
+  projectRulesChars: 1_400,
+  activeSkillChars: 600,
+  agentMemoryChars: 260,
+  agentMemoriesMax: 6,
+  brainMemoryChars: 280,
+  brainMemoriesMax: 6,
+  contextSetChars: 320,
+  contextSetsMax: 2,
+  projectDescriptionChars: 500,
+  projectMemoryChars: 400,
+  projectMemoriesMax: 4,
+  noteChars: 600,
+} as const;
+
+export interface BudgetedSection {
+  id: string;
+  content: string;
+  /** Maior = mais importante. Seções de menor prioridade são cortadas primeiro. */
+  priority: number;
+  /** Mínimo preservado ao truncar; 0 permite remover a seção. */
+  minChars?: number;
+}
+
+export interface ContextBudgetResult {
+  sections: BudgetedSection[];
+  /** Tamanho real do texto final (`sections.join('\n\n')`). */
+  totalChars: number;
+  dropped: string[];
+  truncated: string[];
+}
+
+const SECTION_SEPARATOR_CHARS = 2;
+const TRUNCATION_NOTE = '\n…[seção truncada pelo orçamento de contexto]';
+const MIN_USEFUL_FRAGMENT = 80;
+
+/** Marcador único de corte de seção, compartilhado por pacote e runtime. */
+export const CONTEXT_TRUNCATION_NOTE = '…[trecho truncado pelo orçamento de contexto]';
+
+/** Corte determinístico: reserva o marcador dentro do próprio limite. */
+export function truncateSection(
+  text: string,
+  maxChars: number,
+  note = CONTEXT_TRUNCATION_NOTE
+): string {
+  const clean = String(text || '').trim();
+  if (maxChars <= 0 || clean.length <= maxChars) return clean;
+  return `${clean.slice(0, Math.max(0, maxChars - note.length)).trimEnd()}${note}`;
+}
+
+/**
+ * Ajusta seções a um teto de caracteres de forma determinística:
+ *
+ *  1. menor `priority` primeiro; empate resolve pela seção mais ao final;
+ *  2. trunca até o `minChars` da seção (com marcador) ou remove quando o
+ *     restante útil for menor que 80 caracteres;
+ *  3. repete até caber ou até nenhuma seção poder encolher.
+ *
+ * A ordem relativa das seções que sobram é preservada.
+ */
+export function fitSectionsToBudget(
+  input: BudgetedSection[],
+  maxChars: number
+): ContextBudgetResult {
+  const max = Math.max(0, Math.floor(Number(maxChars) || 0));
+  const items = (Array.isArray(input) ? input : []).map((section, index) => ({
+    id: String(section?.id || `section_${index}`),
+    content: String(section?.content || ''),
+    priority: Number(section?.priority ?? 0),
+    minChars: Math.max(0, Math.floor(Number(section?.minChars ?? 0))),
+    index,
+  }));
+  const dropped = new Set<string>();
+  const truncated = new Set<string>();
+  const effectiveLength = () =>
+    items.reduce(
+      (total, item) =>
+        total + (item.content ? item.content.length + SECTION_SEPARATOR_CHARS : 0),
+      0
+    );
+
+  let used = effectiveLength();
+  while (used > max) {
+    const candidates = items
+      .filter((item) => item.content.length > item.minChars)
+      .sort((a, b) => a.priority - b.priority || b.index - a.index);
+    if (candidates.length === 0) break;
+
+    const target = candidates[0];
+    const overflow = used - max;
+    const floor = target.minChars;
+    const desired = Math.max(floor, target.content.length - overflow);
+
+    if (desired <= 0 || (floor === 0 && desired < MIN_USEFUL_FRAGMENT)) {
+      target.content = '';
+      dropped.add(target.id);
+    } else if (desired < target.content.length) {
+      const note = desired > TRUNCATION_NOTE.length ? TRUNCATION_NOTE : '';
+      const body = target.content.slice(0, Math.max(0, desired - note.length)).trimEnd();
+      target.content = `${body}${note}`;
+      truncated.add(target.id);
+    } else {
+      // Nada mais a reduzir sem violar o mínimo: evita laço infinito.
+      target.minChars = target.content.length;
+      continue;
+    }
+    used = effectiveLength();
+  }
+
+  const sections = items
+    .filter((item) => item.content)
+    .map((item) => ({
+      id: item.id,
+      content: item.content,
+      priority: item.priority,
+      minChars: item.minChars,
+    }));
+  return {
+    sections,
+    totalChars: sections.map((section) => section.content).join('\n\n').length,
+    dropped: items.filter((item) => dropped.has(item.id)).map((item) => item.id),
+    truncated: items.filter((item) => truncated.has(item.id)).map((item) => item.id),
+  };
+}
+
 export function estimateHistoryTokens(history: ContextTurn[] | null | undefined): number {
   if (!Array.isArray(history)) return 0;
   return history.reduce((acc, turn) => acc + estimateTokens(turn?.content || ''), 0);

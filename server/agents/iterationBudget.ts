@@ -10,7 +10,12 @@
 export interface IterationBudgetOptions {
   maxSteps?: number;
   maxDelegationDepth?: number;
-  /** Teto de tokens estimados por execução. 0/ausente desativa o teto. */
+  /**
+   * Teto de tokens ESTIMADOS por execução (~4 caracteres/token). 0/ausente
+   * desativa. É uma estimativa: o provedor não informa o total antes da
+   * chamada. Quando esgotado, bloqueia novas ferramentas/delegações, mas
+   * nunca a resposta final já em andamento.
+   */
   maxTokens?: number;
   warnAt?: number[];
 }
@@ -88,7 +93,11 @@ export class IterationBudget {
     return this.maxTokens > 0 ? Math.min(1, this.tokensUsed / this.maxTokens) : 0;
   }
 
-  /** Consome tokens estimados; retorna false se o teto foi atingido. */
+  /**
+   * Consome tokens estimados; retorna false se o teto foi atingido.
+   * `false` significa "orçamento esgotado": não abra novas ferramentas nem
+   * delegações; a resposta final continua permitida.
+   */
   public consumeTokens(count: number): boolean {
     if (this.maxTokens <= 0) return true;
     const amount = Math.max(0, Math.floor(Number(count) || 0));
@@ -102,7 +111,7 @@ export class IterationBudget {
 
   /** Confirma que um handoff ainda é permitido e incrementa a profundidade. */
   public enterDelegation(): boolean {
-    if (this.exhausted || this.depth >= this.maxDelegationDepth) return false;
+    if (this.exhausted || this.tokensExhausted || this.depth >= this.maxDelegationDepth) return false;
     if (!this.consume(1)) return false;
     this.depth += 1;
     return true;

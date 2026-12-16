@@ -3,10 +3,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { LocalSqliteBrainStore } from '../../brain/sqliteBrainStore.ts';
 import type { OfflineBrainEngine } from '../../brain/offlineBrainEngine.ts';
 import {
-  detectIntent,
   normalizeIntentText,
   type DetectedIntent,
 } from '../../../src/services/assistant/intents/intentDetector.ts';
+import { isLikelyQuestion } from './parsing.ts';
+import { resolveAssistantIntent } from './intentResolution.ts';
 import { generateAssistantReply } from '../../maestro/assistantLlm.ts';
 import { FINANCE_HANDLERS } from './finance.ts';
 import { HEALTH_HANDLERS } from './health.ts';
@@ -50,8 +51,12 @@ export const ASSISTANT_INTENT_HANDLERS: Record<string, IntentHandler> = HANDLERS
 /**
  * `greeting` e `farewell` são determinísticos (plano F1): respondem mesmo em
  * air-gapped, sem depender de LLM. Conversa livre continua fora daqui.
+ *
+ * `small_talk`, `fallback` e `unknown` são conversacionais: no modo híbrido o
+ * LLM é dono da resposta (o handler só existe para o modo local); em
+ * air-gapped eles respondem localmente, para nenhum handler ficar inalcançável.
  */
-const NON_INTERCEPTED_INTENTS = new Set(['small_talk', 'unknown', 'fallback']);
+const CONVERSATIONAL_INTENTS = new Set(['small_talk', 'unknown', 'fallback']);
 
 /** Saudação/despedida só é interceptada quando o texto é basicamente isso. */
 const GREETING_LEAD =
@@ -114,6 +119,9 @@ export const NETWORK_FREE_INTENTS = new Set([
   // Meta
   'greeting',
   'farewell',
+  'small_talk',
+  'fallback',
+  'unknown',
   // `toggle_privacy_mode` é local, mas desligar o air-gapped por voz é
   // recusado dentro do próprio handler (mudança só pela UI de governança).
   'toggle_privacy_mode',
@@ -164,9 +172,35 @@ export interface AssistantIntentExecution {
 export async function tryExecuteAssistantIntent(
   input: AssistantIntentInput
 ): Promise<AssistantIntentExecution> {
-  const detected = detectIntent(input.prompt);
-  if (!detected) return { handled: false };
-  if (NON_INTERCEPTED_INTENTS.has(detected.name)) return { handled: false };
+  const privacyMode =
+    input.privacyMode ?? input.offlineBrain.getGovernancePrefs(input.userId).privacyMode;
+  const isAirGapped = privacyMode === 'air_gapped';
+
+  let detected = resolveAssistantIntent(input.prompt);
+
+  // Sem intenção no modo local: responde deterministicamente em vez de deixar
+  // `fallback`/`unknown` mortos. No modo híbrido o LLM continua dono do turno.
+  if (!detected) {
+    if (!isAirGapped) return { handled: false };
+    detected = {
+      name: isLikelyQuestion(input.prompt) ? 'unknown' : 'fallback',
+      confidence: 0.3,
+      matchedBy: 'air-gapped-local-fallback',
+    };
+  }
+
+  if (CONVERSATIONAL_INTENTS.has(detected.name)) {
+    console.log(
+      JSON.stringify({
+        event: 'assistant.intent_conversational',
+        intent: detected.name,
+        privacyMode,
+        owner: isAirGapped ? 'local-handler' : 'llm',
+      })
+    );
+    if (!isAirGapped) return { handled: false };
+  }
+
   // "oi, organiza minha agenda" não é saudação: segue para o LLM/Maestro.
   if (
     (detected.name === 'greeting' || detected.name === 'farewell') &&
@@ -184,9 +218,7 @@ export async function tryExecuteAssistantIntent(
 
   const handler = HANDLERS[detected.name];
   if (!handler) return { handled: false };
-  const privacyMode =
-    input.privacyMode ?? input.offlineBrain.getGovernancePrefs(input.userId).privacyMode;
-  if (privacyMode === 'air_gapped' && !NETWORK_FREE_INTENTS.has(detected.name)) {
+  if (isAirGapped && !NETWORK_FREE_INTENTS.has(detected.name)) {
     return { handled: false };
   }
   if (SENSITIVE_LOCAL_INTENTS.has(detected.name)) {
