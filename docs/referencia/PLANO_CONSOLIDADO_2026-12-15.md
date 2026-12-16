@@ -33,7 +33,7 @@ Tauri 2 (shell Rust) ──► API Axum (src-rust)  ──► SQLite local (dono
 | 1 Baseline | ✅ Electron e Tauri (debug/release) |
 | 2 Shell Tauri | ✅ essencial; validação visual e driver de UI pendentes |
 | 3 Rust core | ✅ comandos nativos, guards, capabilities |
-| 4 Axum | 🟡 10 domínios com contrato; migração contínua |
+| 4 Axum | 🟢 encerrada com adiamentos documentados |
 | 5 SQLite/SQLx | 🟡 G1–G9 aprovadas; G10 (72 h + remoção do Node) pendente |
 | 6 Python | 🟡 lazy loading + 56 testes; perfil completo não validado |
 | 7 Frontend | 🟡 otimizações feitas; redesign não iniciado |
