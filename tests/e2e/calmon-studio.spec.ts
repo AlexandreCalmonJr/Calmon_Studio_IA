@@ -40,12 +40,12 @@ test.describe('Calmon Studio — Fluxos Críticos de Produção', () => {
     await expect(page.getByTestId('team-quotas-section')).toBeVisible({ timeout: 10_000 });
     const dailyInput = page.getByLabel(/Limite diário de requisições/i);
     await dailyInput.fill('320');
-    const budgetInput = page.getByLabel(/Orçamento mensal/i);
+    const budgetInput = page.getByLabel('Orçamento mensal (US$)');
     await budgetInput.fill('45');
     await page.getByRole('button', { name: /Salvar cota/i }).click();
     await page.reload();
     await expect(page.getByLabel(/Limite diário de requisições/i)).toHaveValue('320');
-    await expect(page.getByLabel(/Orçamento mensal/i)).toHaveValue('45');
+    await expect(page.getByLabel('Orçamento mensal (US$)')).toHaveValue('45');
 
     // 4) Pilar 4 — Hub de Estúdios: Favoritos + Modo Foco
     await page.goto('/studios');
