@@ -1,4 +1,4 @@
-/* POC assistant-ui no AI Studio — markup próprio sobre tokens Calmon. */
+/* Thread AI-native (assistant-ui) no AI Studio — markup próprio sobre tokens Calmon. */
 
 .launcher {
   display: flex;
@@ -36,6 +36,9 @@
 
 .panelTitle h2 {
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--letter-spacing-tight);
@@ -72,6 +75,24 @@
   background: var(--bg-hover);
   border-color: var(--border-hover);
   color: var(--text-primary);
+}
+
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.threadList {
+  width: 15rem;
+  flex: 0 0 auto;
+}
+
+.threadPane {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 .thread {
@@ -140,6 +161,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -158,32 +180,6 @@
 
 .assistantMessage .bubble {
   border-bottom-left-radius: var(--radius-sm);
-}
-
-.text {
-  white-space: pre-wrap;
-}
-
-.reasoning {
-  border: 1px dashed var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-2) var(--space-3);
-  color: var(--text-secondary);
-  font-size: var(--font-size-xs);
-}
-
-.reasoning summary {
-  cursor: pointer;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-2xs);
-  letter-spacing: var(--letter-spacing-wide);
-  text-transform: uppercase;
-}
-
-.reasoning p {
-  margin: var(--space-2) 0 0;
-  white-space: pre-wrap;
 }
 
 .typing {
@@ -237,8 +233,18 @@
   font-size: var(--font-size-xs);
 }
 
+.historyError {
+  margin: 0 var(--space-4) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--danger-color);
+  border-radius: var(--radius-md);
+  color: var(--danger-text);
+  font-size: var(--font-size-xs);
+}
+
 .composer {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
@@ -246,8 +252,52 @@
   background: var(--bg-primary);
 }
 
+.attachmentsRow {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.attachmentsRow:empty {
+  display: none;
+}
+
+.attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+}
+
+.attachmentName {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachmentRemove {
+  padding: 0 var(--space-1);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.attachmentRemove:hover {
+  color: var(--text-primary);
+}
+
 .input {
   flex: 1 1 auto;
+  min-width: 12rem;
   min-height: 40px;
   max-height: 160px;
   padding: var(--space-2) var(--space-3);
@@ -271,13 +321,23 @@
   box-shadow: var(--focus-ring-subtle);
 }
 
+.streamingStatus {
+  align-self: center;
+  color: var(--accent-light);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  letter-spacing: var(--letter-spacing-wide);
+  text-transform: uppercase;
+}
+
 .composerActions {
   display: flex;
   gap: var(--space-2);
 }
 
 .sendButton,
-.cancelButton {
+.cancelButton,
+.addAttachmentButton {
   min-height: 40px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
@@ -302,29 +362,49 @@
   border-color: var(--accent-hover);
 }
 
-.cancelButton {
+.cancelButton,
+.addAttachmentButton {
   border: 1px solid var(--border-color);
   background: transparent;
   color: var(--text-secondary);
 }
 
-.cancelButton:hover:not(:disabled) {
+.cancelButton:hover:not(:disabled),
+.addAttachmentButton:hover:not(:disabled) {
   background: var(--bg-hover);
   border-color: var(--border-hover);
   color: var(--text-primary);
 }
 
 .sendButton:disabled,
-.cancelButton:disabled {
+.cancelButton:disabled,
+.addAttachmentButton:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
 .sendButton:focus-visible,
 .cancelButton:focus-visible,
+.addAttachmentButton:focus-visible,
 .closeButton:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring-accent);
+}
+
+.editComposer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 100%;
+  padding: var(--space-3);
+  border: 1px dashed var(--border-accent);
+  border-radius: var(--radius-lg);
+  background: var(--bg-secondary);
+}
+
+.editComposer .input {
+  width: 100%;
 }
 
 .srOnly {
@@ -339,15 +419,24 @@
   border: 0;
 }
 
+@media (max-width: 860px) {
+  .body {
+    flex-direction: column;
+  }
+
+  .threadList {
+    width: auto;
+    max-height: 11rem;
+    border-right: none;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+}
+
 @media (max-width: 720px) {
   .panel {
     margin: 0;
     border-radius: 0;
     border-inline: none;
-  }
-
-  .composer {
-    flex-wrap: wrap;
   }
 
   .composerActions {

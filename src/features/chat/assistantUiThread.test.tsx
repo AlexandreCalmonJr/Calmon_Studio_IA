@@ -18,10 +18,13 @@ test('AssistantUiThread renderiza no SSR com a11y básica e sem estilos inline',
 
   assert.match(html, /Nova thread/);
   assert.match(html, /beta · assistant-ui/);
-  assert.match(html, /aria-label="Nova thread beta com assistant-ui"/);
-  assert.match(html, /aria-label="Mensagens da nova thread"/);
+  assert.match(html, /aria-label="Thread AI-native do Calmon Studio"/);
+  assert.match(html, /aria-label="Histórico de conversas"/);
+  assert.match(html, /aria-label="Nova conversa"/);
+  assert.match(html, /aria-label="Mensagens da thread"/);
   assert.match(html, /aria-label="Mensagem para o assistente"/);
   assert.match(html, /placeholder="Escreva sua mensagem…"/);
+  assert.match(html, /Anexar/);
   assert.match(html, /Enviar/);
   assert.match(html, /Parar/);
   assert.match(html, /aria-label="Fechar nova thread beta"/);
