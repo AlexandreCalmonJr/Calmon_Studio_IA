@@ -241,9 +241,9 @@ const FULLSCREEN_TABS = new Set(['assistant', 'chat', 'workflows', 'settings', '
 const NO_HEADER_TABS = new Set(['assistant', 'chat', 'workflows']);
 
 const TAB_LABELS: Record<string, { section: string; title: string }> = {
-  assistant: { section: 'Principal', title: 'Modo Assistente' },
+  assistant: { section: 'Estúdio', title: 'Assistente' },
   overview: { section: 'Principal', title: 'Visão Geral' },
-  chat: { section: 'Principal', title: 'Chat e Conversas' },
+  chat: { section: 'Estúdio', title: 'AI Studio' },
   tasks: { section: 'Produtividade', title: 'Tarefas' },
   workflows: { section: 'Produtividade', title: 'Monitor de Fluxo de Tarefas' },
   workspace: { section: 'Principal', title: 'Projetos & Biblioteca' },
@@ -710,14 +710,16 @@ const DashboardApp: React.FC = () => {
   const launchpadModules = useMemo(
     () =>
       resolveVisibleNavModules({
-        isSimpleMode,
+        // O modo simples compacta o rail; o Launchpad continua sendo a porta
+        // de entrada para todos os módulos que o usuário pode acessar.
+        isSimpleMode: false,
         installedPackIds,
         customPacks,
         canManagePacks,
         canAccessTab,
         includeLaunchpadOnly: true,
       }),
-    [isSimpleMode, installedPackIds, customPacks, canManagePacks, authPermissions, authRole, authKind]
+    [installedPackIds, customPacks, canManagePacks, authPermissions, authRole, authKind]
   );
 
   const dockFavoriteItems = useMemo(

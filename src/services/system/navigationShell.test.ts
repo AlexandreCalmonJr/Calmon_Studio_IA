@@ -150,8 +150,10 @@ test('resolveVisibleNavModules & resolveDockFavoriteItems respect simple mode, p
     canManagePacks: false,
     includeLaunchpadOnly: true,
   });
-  assert.ok(simple.some((m) => m.id === 'chat'));
-  assert.ok(simple.some((m) => m.id === 'store'));
+  assert.deepEqual(
+    simple.map((m) => m.id),
+    ['chat', 'assistant', 'overview', 'workflows', 'agents', 'workspace', 'settings']
+  );
   assert.ok(!simple.some((m) => m.id === 'coding'));
   assert.ok(!simple.some((m) => m.id === 'pack_studio'));
 
@@ -173,7 +175,7 @@ test('resolveVisibleNavModules & resolveDockFavoriteItems respect simple mode, p
   });
   assert.deepEqual(
     favsSimple.map((f) => f.id),
-    ['overview', 'chat', 'store']
+    ['overview', 'chat']
   );
 });
 
@@ -211,11 +213,41 @@ test('PrimaryRail, AgentDock, and LaunchpadOverlay render cleanly via SSR across
   assert.ok(railHtml.includes('Ocultar barra lateral'));
   assert.ok(!railHtml.includes('>Tarefas<'));
   assert.ok(!railHtml.includes('<main'));
-  // Agregadores do redesign ficam no grupo Sistema da sidebar.
-  assert.ok(railHtml.includes('Monitoramento'));
-  assert.ok(railHtml.includes('Serviços'));
-  assert.ok(railHtml.includes('Armazenamento &amp; Backup'));
-  assert.ok(railHtml.includes('Sobre o Calmon Studio'));
+  // O estúdio é a primeira entrada; agregadores ficam em grupos recolhidos.
+  assert.ok(railHtml.includes('AI Studio'));
+  assert.ok(railHtml.includes('Assistente'));
+  assert.ok(railHtml.includes('Sistema'));
+  assert.ok(!railHtml.includes('Monitoramento'));
+
+  // Com os grupos expandidos, os agregadores continuam acessíveis no rail.
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    writable: true,
+    value: {
+      getItem: (key: string) =>
+        key === 'calmon_sidebar_expanded_groups'
+          ? JSON.stringify({ Sistema: true, 'Estúdios & Extensões': true })
+          : null,
+      setItem: () => {},
+    },
+  });
+  try {
+    const expandedRailHtml = renderToStaticMarkup(
+      React.createElement(PrimaryRail, { activeTab: 'overview', onNavigate: () => {} })
+    );
+    assert.ok(expandedRailHtml.includes('Monitoramento'));
+    assert.ok(expandedRailHtml.includes('Serviços'));
+    assert.ok(expandedRailHtml.includes('Armazenamento &amp; Backup'));
+    assert.ok(expandedRailHtml.includes('Sobre o Calmon Studio'));
+    assert.ok(expandedRailHtml.includes('Hub de Estúdios'));
+  } finally {
+    if (prevStorageDesc) {
+      Object.defineProperty(globalThis, 'localStorage', prevStorageDesc);
+    } else {
+      delete (globalThis as any).localStorage;
+    }
+  }
 
   const hiddenRailHtml = renderToStaticMarkup(
     React.createElement(PrimaryRail, {
@@ -292,8 +324,47 @@ test('PrimaryRail, AgentDock, and LaunchpadOverlay render cleanly via SSR across
   );
   assert.ok(openLaunchpadHtml.includes('calmon-launchpad-overlay'));
   assert.ok(openLaunchpadHtml.includes('Mostrar Sidebar'));
-  assert.ok(openLaunchpadHtml.includes('Remover Chat e Conversas dos favoritos do Dock'));
+  assert.ok(openLaunchpadHtml.includes('Remover AI Studio dos favoritos do Dock'));
   assert.ok(!openLaunchpadHtml.includes('<main'));
+});
+
+test('modo simples mantém o rail compacto com AI Studio e Assistente em destaque', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(PrimaryRail, {
+      activeTab: 'chat',
+      onNavigate: () => {},
+      experienceMode: 'simple',
+    })
+  );
+
+  assert.ok(html.includes('AI Studio'));
+  assert.ok(html.includes('Assistente'));
+  assert.ok(html.includes('Agentes'));
+  assert.ok(html.includes('Projetos'));
+  assert.ok(html.includes('Fluxos'));
+  assert.ok(html.includes('is-studio-entry'));
+  assert.ok(!html.includes('Hub de Estúdios'));
+  assert.ok(!html.includes('Conhecimento'));
+  assert.ok(!html.includes('Tarefas'));
+  assert.ok(!html.includes('Loja Unificada'));
+
+  // O que saiu do rail continua no catálogo, acessível pelo Launchpad.
+  const launchpad = resolveVisibleNavModules({ includeLaunchpadOnly: true });
+  for (const id of ['studios_hub', 'knowledge', 'tasks', 'store', 'coding']) {
+    assert.ok(launchpad.some((m) => m.id === id), `${id} deve seguir no Launchpad`);
+  }
+});
+
+test('AI Studio e Assistente são as entradas principais do catálogo', () => {
+  const chat = NAV_MODULES_CATALOG.find((item) => item.id === 'chat');
+  assert.equal(chat?.label, 'AI Studio');
+  assert.equal(chat?.isSimpleCore, true);
+
+  const assistant = NAV_MODULES_CATALOG.find((item) => item.id === 'assistant');
+  assert.ok(assistant, 'assistant deve existir no catálogo');
+  assert.equal(assistant.groupId, 'principal');
+  assert.equal(assistant.iconKey, 'assistant');
+  assert.equal(assistant.isSimpleCore, true);
 });
 
 test('Central de Operações aparece no catálogo e respeita a permissão system:read', () => {

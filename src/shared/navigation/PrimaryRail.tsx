@@ -40,6 +40,7 @@ import {
   GitBranch,
   EyeOff,
   Layers,
+  Sparkles,
 } from 'lucide-react';
 import {
   type WorkspaceExperienceMode,
@@ -79,11 +80,14 @@ interface PrimaryRailProps {
 
 interface NavGroup {
   title: string;
+  showTitle?: boolean;
   items: {
     id: string;
     label: string;
     icon: React.ComponentType<{ size?: number; color?: string; className?: string }>;
     badge?: number;
+    /** Entrada de estúdio: recebe destaque visual sem virar item ativo. */
+    emphasis?: boolean;
   }[];
 }
 
@@ -126,6 +130,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
   const DEFAULT_PINNED: Record<string, boolean> = {
     overview: true,
     chat: true,
+    assistant: true,
     tasks: true,
     workflows: true,
     workspace: true,
@@ -240,33 +245,41 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
     });
   };
 
-  // 4 pilares limpos: Principal, Inteligência, Estúdios & Extensões (Hub + atalhos), Sistema (rodapé)
+  // O estúdio vem primeiro; o resto fica em grupos curtos ou sob demanda.
   const navGroups: (NavGroup & { collapsible?: boolean })[] = [
     {
-      title: 'Principal',
+      title: 'Estúdio de IA',
+      showTitle: false,
+      collapsible: false,
+      items: [
+        { id: 'chat', label: 'AI Studio', icon: MessageSquare, emphasis: true },
+        { id: 'assistant', label: 'Assistente', icon: Sparkles, emphasis: true },
+      ],
+    },
+    {
+      title: 'Trabalho',
       collapsible: false,
       items: [
         { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
-        { id: 'chat', label: 'Chat e Conversas', icon: MessageSquare },
+        { id: 'workspace', label: 'Projetos', icon: FolderKanban },
         { id: 'tasks', label: 'Tarefas', icon: ListTodo },
-        { id: 'workflows', label: 'Fluxos & Automações', icon: Workflow },
+        { id: 'workflows', label: 'Fluxos', icon: Workflow },
       ],
     },
     {
       title: 'Inteligência',
       collapsible: false,
       items: [
-        { id: 'agents', label: 'Central de Agentes', icon: Bot },
-        { id: 'knowledge', label: 'Base de Conhecimento', icon: BookOpen },
-        { id: 'studios_hub', label: 'Hub de Estúdios', icon: Layers },
+        { id: 'agents', label: 'Agentes', icon: Bot },
+        { id: 'knowledge', label: 'Conhecimento', icon: BookOpen },
       ],
     },
     {
       title: 'Estúdios & Extensões',
       collapsible: true,
       items: [
+        { id: 'studios_hub', label: 'Hub de Estúdios', icon: Layers },
         { id: 'creative_studio', label: 'Estúdio Criativo', icon: Wand2 },
-        { id: 'workspace', label: 'Projetos do Workspace', icon: FolderKanban },
         { id: 'coding', label: 'IDE & Código', icon: Code2 },
         { id: 'approvals', label: 'Aprovações', icon: CheckSquare, badge: pendingApprovalsCount },
         { id: 'office', label: 'Escritório Isométrico', icon: Building2 },
@@ -283,7 +296,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
       // Operações (`ops`) segue roteável em /operacoes e aparece só como
       // atalho no Launchpad, evitando dois itens para o mesmo domínio.
       title: 'Sistema',
-      collapsible: false,
+      collapsible: true,
       items: [
         { id: 'monitoring', label: 'Monitoramento', icon: Activity },
         { id: 'services', label: 'Serviços', icon: ServerCog },
@@ -295,22 +308,22 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
 
   const simpleNavGroups: (NavGroup & { collapsible?: boolean })[] = [
     {
-      title: 'Principal',
+      title: 'Estúdio de IA',
+      showTitle: false,
       collapsible: false,
       items: [
-        { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
-        { id: 'chat', label: `Conversar com ${assistantName}`, icon: MessageSquare },
-        { id: 'tasks', label: 'Tarefas', icon: ListTodo },
-        { id: 'workflows', label: 'Fluxos & Automações', icon: Workflow },
+        { id: 'chat', label: 'AI Studio', icon: MessageSquare, emphasis: true },
+        { id: 'assistant', label: 'Assistente', icon: Sparkles, emphasis: true },
       ],
     },
     {
-      title: 'Inteligência',
+      title: 'Essenciais',
       collapsible: false,
       items: [
-        { id: 'agents', label: 'Central de Agentes', icon: Bot },
-        { id: 'knowledge', label: 'Base de Conhecimento', icon: BookOpen },
-        { id: 'studios_hub', label: 'Hub de Estúdios', icon: Layers },
+        { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
+        { id: 'agents', label: 'Agentes', icon: Bot },
+        { id: 'workspace', label: 'Projetos', icon: FolderKanban },
+        { id: 'workflows', label: 'Fluxos', icon: Workflow },
       ],
     },
   ];
@@ -458,10 +471,10 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
           flex: 1,
           overflowY: 'auto',
           overflowX: 'hidden',
-          padding: collapsed ? '12px 10px' : '12px 10px',
+          padding: '16px 12px',
           display: 'flex',
           flexDirection: 'column',
-          gap: collapsed ? '6px' : '16px',
+          gap: collapsed ? '8px' : '20px',
         }}
       >
         {collapsed ? (
@@ -497,7 +510,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                   type="button"
                   onClick={() => onNavigate(item.id)}
                   aria-label={item.label}
-                  className={`calmon-sidebar-item ${isActive ? 'is-active' : ''}`}
+                  className={`calmon-sidebar-item ${isActive ? 'is-active' : ''} ${item.emphasis ? 'is-studio-entry' : ''}`}
                   title={item.label}
                 >
                   <Icon size={18} />
@@ -635,7 +648,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
             const groupBadgeTotal = group.items.reduce((acc, item) => acc + (item.badge || 0), 0);
 
             return (
-              <div key={group.title} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <div key={group.title} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                 {isCollapsible ? (
                   <button
                     type="button"
@@ -665,20 +678,20 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                     </span>
                     {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                   </button>
-                ) : (
+                ) : group.showTitle !== false ? (
                   <div
                     style={{
-                      fontSize: '0.7rem',
+                      fontSize: 'var(--font-size-2xs)',
                       fontWeight: 600,
                       color: 'var(--text-muted)',
-                      padding: '2px 10px 6px',
-                      letterSpacing: '0.05em',
+                      padding: '4px 10px 8px',
+                      letterSpacing: 'var(--letter-spacing-wide, 0.06em)',
                       textTransform: 'uppercase',
                     }}
                   >
                     {group.title}
                   </div>
-                )}
+                ) : null}
 
                 {isExpanded &&
                   group.items.map((item) => {
@@ -689,7 +702,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => onNavigate(item.id)}
-                        className={`calmon-sidebar-item ${isActive ? 'is-active' : ''}`}
+                        className={`calmon-sidebar-item ${isActive ? 'is-active' : ''} ${item.emphasis ? 'is-studio-entry' : ''}`}
                         aria-current={isActive ? 'page' : undefined}
                       >
                         <Icon size={16} />
@@ -731,11 +744,11 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
       {/* Footer Utility Navigation + Mode Switch + Server / Account Popover */}
       <div
         style={{
-          borderTop: '1px solid var(--border-color)',
-          padding: '10px',
+          borderTop: '1px solid var(--border-subtle)',
+          padding: '12px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '2px',
+          gap: '3px',
           flexShrink: 0,
         }}
       >
@@ -756,16 +769,18 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => onNavigate('store')}
-          className={`calmon-sidebar-item ${activeTab === 'store' ? 'is-active' : ''}`}
-          title="Loja Unificada — Pacotes, Núcleos & Habilidades"
-          aria-current={activeTab === 'store' ? 'page' : undefined}
-        >
-          <Store size={16} />
-          {!collapsed && <span>Loja Unificada</span>}
-        </button>
+        {!isSimpleMode && (
+          <button
+            type="button"
+            onClick={() => onNavigate('store')}
+            className={`calmon-sidebar-item ${activeTab === 'store' ? 'is-active' : ''}`}
+            title="Loja Unificada — Pacotes, Núcleos & Habilidades"
+            aria-current={activeTab === 'store' ? 'page' : undefined}
+          >
+            <Store size={16} />
+            {!collapsed && <span>Loja Unificada</span>}
+          </button>
+        )}
 
         {canManagePacks && (
           <button

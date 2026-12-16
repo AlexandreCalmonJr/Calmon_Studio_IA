@@ -541,6 +541,58 @@
 }
 
 /* ==========================================================================
+   Primary Rail — respiro e destaque do estúdio
+   Regras com especificidade maior que o layout base do rail para dar mais
+   espaço entre itens e marcar AI Studio/Assistente sem inflar a navegação.
+   ========================================================================== */
+.calmon-sidebar .calmon-sidebar-item {
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-sm);
+}
+
+.calmon-sidebar .calmon-sidebar-group-toggle {
+  padding: 8px 12px;
+  font-size: var(--font-size-2xs);
+  letter-spacing: var(--letter-spacing-wide);
+}
+
+.calmon-sidebar .calmon-sidebar-item.is-studio-entry {
+  position: relative;
+  color: var(--text-primary);
+  background: linear-gradient(90deg, var(--accent-highlight-soft, var(--accent-soft)), transparent 72%);
+  border-color: transparent;
+}
+
+.calmon-sidebar .calmon-sidebar-item.is-studio-entry::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 24%;
+  bottom: 24%;
+  width: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-active, var(--accent-color));
+  opacity: 0.75;
+}
+
+.calmon-sidebar .calmon-sidebar-item.is-studio-entry:hover {
+  background: linear-gradient(90deg, var(--accent-soft-hover), transparent 78%);
+  color: var(--text-primary);
+}
+
+.calmon-sidebar .calmon-sidebar-item.is-studio-entry svg {
+  color: var(--accent-light);
+}
+
+.calmon-sidebar .calmon-sidebar-item.is-studio-entry.is-active {
+  background: var(--accent-soft-hover);
+  border-color: var(--border-accent);
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
    Page Visibility Pause
    Quando o documento está oculto (janela minimizada/em segundo plano), o
    WebView2 continua compondo frames. A regra única abaixo pausa todas as

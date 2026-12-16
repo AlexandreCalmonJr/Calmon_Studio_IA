@@ -297,7 +297,7 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
               </p>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--section-gap)' }}>
               {groupedSections.map((group) => (
                 <section key={group.id} aria-label={group.title}>
                   <div className="calmon-launchpad-section-title">
@@ -311,7 +311,7 @@ export const LaunchpadOverlay: React.FC<LaunchpadOverlayProps> = ({
                       const isPinned = favoriteSet.has(item.id);
                       const displayLabel =
                         isSimpleMode && item.id === 'chat'
-                          ? `Conversar com ${assistantName}`
+                          ? `AI Studio · ${assistantName}`
                           : item.label;
                       const badge =
                         item.id === 'approvals' && pendingApprovalsCount > 0

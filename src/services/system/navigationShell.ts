@@ -11,6 +11,7 @@ export type NavGroupId =
 export type NavIconKey =
   | 'overview'
   | 'chat'
+  | 'assistant'
   | 'creative_studio'
   | 'office'
   | 'tasks'
@@ -80,7 +81,29 @@ export const NAV_GROUPS_META: readonly NavGroupMeta[] = [
 ] as const;
 
 export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
-  // Principal
+  // Estúdio de IA & Trabalho
+  {
+    id: 'chat',
+    label: 'AI Studio',
+    shortLabel: 'IA',
+    description: 'Converse, crie e execute com o Maestro e especialistas no estúdio de IA.',
+    groupId: 'principal',
+    groupTitle: 'Principal',
+    iconKey: 'chat',
+    color: '#6366f1',
+    isSimpleCore: true,
+  },
+  {
+    id: 'assistant',
+    label: 'Assistente',
+    shortLabel: 'Assistente',
+    description: 'HUD do assistente para voz, comandos rápidos e acompanhamento.',
+    groupId: 'principal',
+    groupTitle: 'Principal',
+    iconKey: 'assistant',
+    color: '#f97316',
+    isSimpleCore: true,
+  },
   {
     id: 'overview',
     label: 'Visão Geral',
@@ -93,17 +116,6 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     isSimpleCore: true,
   },
   {
-    id: 'chat',
-    label: 'Chat e Conversas',
-    shortLabel: 'Chat',
-    description: 'Converse com o Maestro e chame especialistas com @ e /.',
-    groupId: 'principal',
-    groupTitle: 'Principal',
-    iconKey: 'chat',
-    color: '#6366f1',
-    isSimpleCore: true,
-  },
-  {
     id: 'creative_studio',
     label: 'Estúdio Criativo',
     shortLabel: 'Criativo',
@@ -112,7 +124,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Principal',
     iconKey: 'creative_studio',
     color: '#ec4899',
-    isSimpleCore: true,
+    isSimpleCore: false,
   },
   {
     id: 'office',
@@ -123,7 +135,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Principal',
     iconKey: 'office',
     color: '#eab308',
-    isSimpleCore: true,
+    isSimpleCore: false,
   },
   {
     id: 'tasks',
@@ -134,7 +146,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Principal',
     iconKey: 'tasks',
     color: '#10b981',
-    isSimpleCore: true,
+    isSimpleCore: false,
   },
   {
     id: 'workflows',
@@ -169,7 +181,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Inteligência & Recursos',
     iconKey: 'models',
     color: '#06b6d4',
-    isSimpleCore: true,
+    isSimpleCore: false,
     launchpadOnly: true,
   },
   {
@@ -181,7 +193,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Inteligência & Recursos',
     iconKey: 'knowledge',
     color: '#14b8a6',
-    isSimpleCore: true,
+    isSimpleCore: false,
   },
   {
     id: 'skills',
@@ -206,7 +218,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Engenharia & Ecossistema',
     iconKey: 'studios_hub',
     color: '#6366f1',
-    isSimpleCore: true,
+    isSimpleCore: false,
   },
   // Engenharia & Ecossistema
   {
@@ -218,7 +230,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Engenharia & Ecossistema',
     iconKey: 'workspace',
     color: '#22c55e',
-    isSimpleCore: false,
+    isSimpleCore: true,
     collapsibleGroup: true,
   },
   {
@@ -486,7 +498,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Sistema & Loja',
     iconKey: 'store',
     color: '#0ea5e9',
-    isSimpleCore: true,
+    isSimpleCore: false,
     isUtility: true,
   },
   {
@@ -498,7 +510,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Sistema & Loja',
     iconKey: 'pack_studio',
     color: '#f97316',
-    isSimpleCore: true,
+    isSimpleCore: false,
     isUtility: true,
     requiresPackManage: true,
   },
@@ -511,7 +523,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Sistema & Loja',
     iconKey: 'learning',
     color: '#22c55e',
-    isSimpleCore: true,
+    isSimpleCore: false,
     isUtility: true,
   },
   {
@@ -535,7 +547,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Sistema & Loja',
     iconKey: 'storage',
     color: '#14b8a6',
-    isSimpleCore: true,
+    isSimpleCore: false,
     isUtility: true,
   },
   {
@@ -547,7 +559,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Sistema & Loja',
     iconKey: 'about',
     color: '#64748b',
-    isSimpleCore: true,
+    isSimpleCore: false,
     isUtility: true,
   },
 ] as const;

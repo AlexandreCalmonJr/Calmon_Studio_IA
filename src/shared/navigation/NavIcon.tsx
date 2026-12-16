@@ -55,6 +55,8 @@ export const NavIcon: React.FC<NavIconProps> = ({
       return <LayoutDashboard size={size} color={color} className={className} />;
     case 'chat':
       return <MessageSquare size={size} color={color} className={className} />;
+    case 'assistant':
+      return <Sparkles size={size} color={color} className={className} />;
     case 'creative_studio':
       return <Wand2 size={size} color={color} className={className} />;
     case 'office':
