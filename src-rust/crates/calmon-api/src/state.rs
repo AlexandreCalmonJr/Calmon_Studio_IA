@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use calmon_contracts::PonytailState;
 use calmon_storage::ReadOnlyDb;
 
+use crate::frontdoor::FrontdoorConfig;
 use crate::writer::DomainWriter;
 
 /// Estado inicial do "ponytail" (mesmo objeto de `serverState.ts`).
@@ -69,6 +70,9 @@ pub struct AppState {
     /// Estado em memória de `POST/GET /skills/ponytail` (o Node também não
     /// persiste isso no SQLite).
     pub ponytail: Arc<Mutex<PonytailState>>,
+    /// Fase 4b: presente só com `CALMON_AXUM_FRONTDOOR=1` e um Express interno
+    /// configurado. `None` mantém a topologia da Fase 4 (Express na frente).
+    pub frontdoor: Option<Arc<FrontdoorConfig>>,
 }
 
 impl AppState {
@@ -94,6 +98,7 @@ impl AppState {
             brain_writer: None,
             integrations_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
+            frontdoor: None,
         }
     }
 
@@ -212,6 +217,7 @@ impl AppState {
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "3.9.0".to_owned());
         let mut state = Self::new(app_version);
+        state.frontdoor = FrontdoorConfig::from_env().map(Arc::new);
         // Um único coordenador por processo: epoch compartilhado entre os
         // domínios ligados pela flag.
         let coordinator = DomainWriter::coordinator_from_env();

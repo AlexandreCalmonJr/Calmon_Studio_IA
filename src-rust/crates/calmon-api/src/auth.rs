@@ -323,7 +323,7 @@ fn is_cookie_only_authenticated_request(headers: &HeaderMap) -> bool {
 
 /// Allowlist efetiva do guard: shell Tauri + `calmon_ALLOWED_ORIGINS` +
 /// same-host (`Host`/`X-Forwarded-Host`) + loopback de dev.
-fn allowed_csrf_origins(
+pub(crate) fn allowed_csrf_origins(
     headers: &HeaderMap,
     configured_origins: &str,
     is_production: bool,
@@ -389,7 +389,7 @@ fn local_port(headers: &HeaderMap) -> Option<u16> {
 
 /// Normaliza uma origem para `esquema://host[:porta]` minúsculo, como o
 /// `new URL()` do Node: descarta path/query/hash e a porta padrão do esquema.
-fn normalize_origin(raw: &str) -> Option<String> {
+pub(crate) fn normalize_origin(raw: &str) -> Option<String> {
     let value = raw.trim();
     if value.is_empty() || value == "*" || value.eq_ignore_ascii_case("null") {
         return None;

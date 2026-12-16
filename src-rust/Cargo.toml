@@ -11,7 +11,14 @@ license = "UNLICENSED"
 calmon-contracts = { path = "crates/calmon-contracts" }
 calmon-storage = { path = "crates/calmon-storage" }
 axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "sync"] }
+# Fase 4b: gateway/proxy reverso do frontdoor. hyper só é usado para o upgrade
+# cru de WebSocket (`hyper::upgrade::on`); o proxy HTTP fala HTTP/1.1 direto no
+# TcpStream para preservar streaming sem bufferizar o corpo.
+hyper = { version = "1", features = ["http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+httparse = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: o Axum espelha JSONs do Node (spreadsheets, jobs de vídeo)
 # re-serializando `serde_json::Value` na mesma ordem de chaves recebida.

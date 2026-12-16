@@ -552,6 +552,37 @@ export async function startServer() {
   let checkpointTimer: ReturnType<typeof setInterval> | null = null;
   let retentionTimer: ReturnType<typeof setInterval> | null = null;
 
+  // Fase 4b: modo frontdoor. O Axum vira a porta pública e o Express escuta uma
+  // porta interna. Exige a porta interna explícita: só a flag não muda nada.
+  const frontdoorRequested = process.env.CALMON_AXUM_FRONTDOOR === '1';
+  const frontdoorInternalPortRaw = Number(process.env.CALMON_EXPRESS_INTERNAL_PORT || '');
+  const frontdoorInternalPort =
+    Number.isInteger(frontdoorInternalPortRaw) &&
+    frontdoorInternalPortRaw > 0 &&
+    frontdoorInternalPortRaw <= 65535
+      ? frontdoorInternalPortRaw
+      : null;
+  const frontdoorActive = frontdoorRequested && frontdoorInternalPort !== null;
+  if (frontdoorRequested && !frontdoorActive) {
+    console.warn(
+      '[frontdoor] CALMON_AXUM_FRONTDOOR=1 sem CALMON_EXPRESS_INTERNAL_PORT válido; mantendo o Express na porta pública.'
+    );
+  }
+  if (frontdoorActive) {
+    // O Express é o backend interno: proxiar de volta ao Axum criaria loop
+    // (as rotas migradas e as escritas são atendidas pelo próprio frontdoor).
+    if (process.env.CALMON_USE_AXUM === '1') {
+      console.warn('[frontdoor] CALMON_USE_AXUM ignorado: Express é backend interno no modo frontdoor.');
+      process.env.CALMON_USE_AXUM = '0';
+    }
+    if (String(process.env.CALMON_RUST_WRITES || '').trim()) {
+      console.warn(
+        '[frontdoor] CALMON_RUST_WRITES ignorado no Express: as escritas pertencem ao processo Axum no modo frontdoor.'
+      );
+      process.env.CALMON_RUST_WRITES = '';
+    }
+  }
+
   app.use((req, res, next) => {
     if (isShuttingDown && req.path !== '/livez') {
       res.setHeader('Connection', 'close');
@@ -3704,22 +3735,33 @@ export async function startServer() {
 
   const cliPortRaw = parseCliOption('--port');
   const cliPort = cliPortRaw !== undefined ? Number(cliPortRaw) : NaN;
-  const listenPort = Number.isInteger(cliPort) && cliPort >= 0 && cliPort <= 65535 ? cliPort : PORT;
+  const publicPort = Number.isInteger(cliPort) && cliPort >= 0 && cliPort <= 65535 ? cliPort : PORT;
+
+  // No frontdoor a porta pública pertence ao Axum; o Express fica só no
+  // loopback interno, sem ser descoberto pelo frontend.
+  const listenPort = frontdoorActive ? frontdoorInternalPort! : publicPort;
 
   const cliHost = parseCliOption('--host');
-  const listenHost =
-    cliHost || process.env.HOST || (process.env.calmon_ALLOW_LAN === '1' ? '0.0.0.0' : '127.0.0.1');
+  const listenHost = frontdoorActive
+    ? '127.0.0.1'
+    : cliHost || process.env.HOST || (process.env.calmon_ALLOW_LAN === '1' ? '0.0.0.0' : '127.0.0.1');
   const actualPort = await new Promise<number>((resolve) => {
     server.listen(listenPort, listenHost, () => {
       const addr = server.address();
       const resolvedPort = typeof addr === 'object' && addr ? addr.port : listenPort;
-      console.log(`Calmon Studio server listening on http://${listenHost}:${resolvedPort}`);
+      console.log(
+        frontdoorActive
+          ? `Calmon Studio server listening on http://${listenHost}:${resolvedPort} (interno; porta pública ${publicPort} é do Axum frontdoor)`
+          : `Calmon Studio server listening on http://${listenHost}:${resolvedPort}`
+      );
       resolve(resolvedPort);
     });
   });
 
   const discoveryBeacon =
-    process.env.NODE_ENV === 'test' ? null : startRemoteDiscoveryBeacon(actualPort);
+    process.env.NODE_ENV === 'test'
+      ? null
+      : startRemoteDiscoveryBeacon(frontdoorActive ? publicPort : actualPort);
 
   // Proatividade de verdade: um tick periódico avalia aprovações antigas e
   // incidentes abertos, sempre respeitando quiet hours/snooze/intervalo.
@@ -3751,7 +3793,10 @@ export async function startServer() {
 
   return {
     server,
-    port: actualPort,
+    // Porta pública (a que o frontend descobre): no frontdoor é a do Axum.
+    port: frontdoorActive ? publicPort : actualPort,
+    // Porta efetiva do Express (interna no modo frontdoor).
+    internalPort: actualPort,
     close: async () => {
       await new Promise<void>((resolve) => {
         if (isShuttingDown) {

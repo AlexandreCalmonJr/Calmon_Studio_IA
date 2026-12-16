@@ -11,6 +11,11 @@ calmon-contracts.workspace = true
 calmon-storage = { workspace = true, features = ["writer"] }
 axum.workspace = true
 tokio.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+httparse.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
@@ -20,5 +25,4 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 tower.workspace = true
-http-body-util.workspace = true
 tempfile.workspace = true

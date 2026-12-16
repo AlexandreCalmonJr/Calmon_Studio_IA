@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use calmon_api::{build_app, state::AppState};
@@ -33,6 +34,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     tracing::info!(port, "calmon-api (Axum) ouvindo em 127.0.0.1");
 
-    axum::serve(listener, build_app(state)).await?;
+    // ConnectInfo alimenta o X-Forwarded-For do frontdoor (o Express continua
+    // vendo o IP real do cliente para rate limits e logs).
+    axum::serve(
+        listener,
+        build_app(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }

@@ -5,17 +5,19 @@
 
 pub mod auth;
 pub mod error;
+pub mod frontdoor;
 pub mod routes;
 pub mod state;
 pub mod writer;
 
-use axum::Router;
+use axum::routing::any;
+use axum::{middleware, Router};
 
 use crate::state::AppState;
 
 /// Monta o roteador completo com o estado compartilhado.
 pub fn build_app(state: AppState) -> Router {
-    Router::new()
+    let app = Router::new()
         .merge(routes::system::router(state.clone()))
         .merge(routes::skills::router(state.clone()))
         .merge(routes::notebooks::router(state.clone()))
@@ -39,7 +41,28 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::integrations::router(state.clone()))
         .merge(routes::intelligence::router(state.clone()))
         .merge(routes::control_plane::router(state.clone()))
-        .merge(routes::auth::router(state.clone()))
-        .fallback(error::not_found)
+        .merge(routes::auth::router(state.clone()));
+
+    // Fase 4b: frontdoor desligado = comportamento da Fase 4 (fallback 404).
+    let app = if state.frontdoor.is_some() {
+        app.route("/ws", any(frontdoor::ws::proxy_ws))
+            .fallback(frontdoor::proxy::fallback)
+            .method_not_allowed_fallback(frontdoor::proxy::fallback)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                frontdoor::proxy::dispatch,
+            ))
+    } else {
+        app.fallback(error::not_found)
+    };
+
+    if state.frontdoor.is_some() {
+        app.layer(middleware::from_fn_with_state(
+            state.clone(),
+            frontdoor::edge_layer,
+        ))
         .with_state(state)
+    } else {
+        app.with_state(state)
+    }
 }

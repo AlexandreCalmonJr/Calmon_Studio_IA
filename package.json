@@ -131,7 +131,8 @@
     "contract:rust-writes:integrations": "node scripts/contract/rust-writes-integrations.mjs",
     "gen:control-plane-manifest": "tsx scripts/contract/control-plane-manifest.ts",
     "contract:axum:control-plane": "node scripts/contract/axum-control-plane.mjs",
-    "contract:axum:auth": "node scripts/contract/axum-auth.mjs"
+    "contract:axum:auth": "node scripts/contract/axum-auth.mjs",
+    "contract:axum:frontdoor": "node scripts/contract/axum-frontdoor.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
