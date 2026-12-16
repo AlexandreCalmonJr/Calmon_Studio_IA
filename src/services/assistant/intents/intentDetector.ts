@@ -593,7 +593,7 @@ const RULES: IntentRule[] = [
     patterns: [
       /\b(clima|previsao do tempo|temperatura|vai chover|vai fazer sol|como esta o tempo)\b/,
     ],
-    excludes: /\bservidor\s+mcp\b|\bferramenta\b.*\bmcp\b|\bmcp\b.*\bferramenta\b/,
+    excludes: /\bservidor\s+mcp\b|\bferramenta\b.*\bmcp\b|\bmcp\b.*\bferramenta\b|\b(cpu|processador|ram|memoria|disco|gpu|hardware|placa de video)\b/,
     confidence: 0.88,
   },
   {

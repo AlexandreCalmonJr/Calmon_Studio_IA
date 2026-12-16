@@ -17,6 +17,12 @@ test('saudação não sequestra pedido de clima', () => {
   assert.equal(detectIntent('bom dia, qual a previsão do tempo?')?.name, 'get_weather');
 });
 
+test('temperatura de hardware não é capturada como clima', () => {
+  assert.equal(detectIntent('qual a temperatura da cpu?')?.name, 'system_monitoring');
+  assert.equal(detectIntent('temperatura da memoria ram')?.name, 'system_monitoring');
+  assert.equal(detectIntent('vai chover amanhã?')?.name, 'get_weather');
+});
+
 test('texto ambíguo devolve confiança acima do mínimo do pipeline', () => {
   const detected = detectIntent('gastei 30 reais no mercado');
   assert.equal(detected?.name, 'log_expense');
