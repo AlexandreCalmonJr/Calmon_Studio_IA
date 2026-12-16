@@ -48,6 +48,18 @@ Tauri 2 (shell Rust) ──► API Axum (src-rust)  ──► SQLite local (dono
 4. **Validação**: login local, fluxo do assistente, companion, testes.
 5. **Empacotamento final**: instalador Tauri + updater assinado.
 
+## Fase futura — Arquitetura & higiene (pós-migração, pré-auditoria final)
+
+Executar de forma incremental, com a suíte como rede de segurança:
+
+- **A. Higiene do repositório:** arquivos órfãos, lockfile obsoleto, dependências não usadas, `.gitignore` completo.
+- **B. Fronteiras de arquitetura:** `server/` não importa `src/`; contratos compartilhados em camada própria; `strict` e lint no servidor.
+- **C. Quebra de monólitos:** `serverState`, `ChatMaster`, `AssistantHudView`, `SettingsView` — um módulo por vez, com testes.
+- **D. Consolidação de duplicatas:** decidir e aplicar os ADR-009 a ADR-013 antes de migrar essas superfícies.
+- **E. Convenções e ferramentas:** nomes consistentes, docs sincronizados, `knip`, `madge`/`dependency-cruiser`, `jscpd`, `size-limit`.
+
+**Critério:** nenhuma mudança de comportamento; cada etapa em PR pequeno com testes verdes.
+
 ## Critério de pronto
 
 - App abre e entra sem conta no modo local.
