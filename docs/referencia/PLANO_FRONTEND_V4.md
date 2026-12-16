@@ -2,6 +2,8 @@
 
 **Estratégia:** substituição incremental (strangler). O shell e o design system novos coexistem com as páginas antigas até a paridade de cada módulo. Nenhum big bang; nenhuma funcionalidade removida.
 
+**Sequência acordada (2026-12-16):** primeiro refinar o backend (grupos do ADR-017, G10 e empacotamento); depois construir o frontend novo **ao lado** do antigo, rota a rota, com gate de paridade; só ao final remover o legado. Não se apaga o frontend atual antes do substituto estar aprovado.
+
 ## Base já pronta
 
 - Kit de layout v2 (`src/components/ui/layout/`), AppShell, tokens Dark Obsidian, CSS Modules.
