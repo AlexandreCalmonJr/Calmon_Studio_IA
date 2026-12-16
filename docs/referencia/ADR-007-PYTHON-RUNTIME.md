@@ -29,5 +29,6 @@ O plano exige: usuário final não instala Node/Python para funcionalidades bás
 ## Pendências
 
 - Definir a lista exata do perfil core.
+- **Versão do runtime embutido:** validado em 2026-12-16 que Python 3.15 não tem wheel de `onnxruntime` (bloqueia chromadb/kokoro/faster-whisper). O runtime empacotado deve ser 3.12 ou 3.13.
 - Escolher entre distribuição oficial do Python e runtime embutido (ex.: python-build-standalone).
 - Política de atualização/rollback do venv do usuário.
