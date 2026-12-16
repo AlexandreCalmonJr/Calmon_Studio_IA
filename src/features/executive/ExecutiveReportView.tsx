@@ -18,8 +18,16 @@ import {
   Printer,
   Lightbulb,
 } from 'lucide-react';
-import { PageHeader } from '../../shared/layout/PageHeader';
-import { Button } from '../../components/ui';
+import { Alert, Badge, Button, type BadgeTone } from '../../components/ui';
+import {
+  EmptyState,
+  FormField,
+  Grid,
+  Page,
+  PageHeader,
+  Section,
+} from '../../components/ui/layout';
+import styles from './ExecutiveReportView.module.css';
 
 export const ExecutiveReportView: React.FC = () => {
   const [projects, setProjects] = useState<any[]>([]);
@@ -145,26 +153,69 @@ export const ExecutiveReportView: React.FC = () => {
     };
   }, [selectedProjectId]);
 
+  const debtScoreTone: BadgeTone =
+    typeof debtData?.score === 'number'
+      ? debtData.score >= 80
+        ? 'success'
+        : debtData.score >= 60
+          ? 'warning'
+          : 'danger'
+      : 'neutral';
+
+  const roiCards = roiData
+    ? [
+        {
+          key: 'savings',
+          label: 'Economia Estimada em Nuvem',
+          icon: <DollarSign size={15} />,
+          tone: 'success' as const,
+          value: `US$ ${roiData.cost_saved_usd}`,
+          detail: `Aprox. R$ ${roiData.cost_saved_brl}; estimativa com 4.500 tokens por tarefa`,
+        },
+        {
+          key: 'hours',
+          label: 'Tempo Potencialmente Poupado',
+          icon: <Clock size={15} />,
+          tone: 'accent' as const,
+          value: `${roiData.engineering_hours_saved}h`,
+          detail: 'Estimativa de 0,42h por tarefa concluída',
+        },
+        {
+          key: 'tasks',
+          label: 'Tarefas Concluídas',
+          icon: <Zap size={15} />,
+          tone: 'warning' as const,
+          value: roiData.total_tasks_completed,
+          detail: 'Tarefas registradas no ambiente',
+        },
+        {
+          key: 'policy',
+          label: 'Política de Dados',
+          icon: <ShieldCheck size={15} />,
+          tone: 'success' as const,
+          value: 'Privado por conta',
+          detail: 'Isolamento aplicado por proprietário nas áreas homologadas',
+          compact: true,
+        },
+      ]
+    : [];
+
   return (
-    <div className="calmon-page-shell">
+    <Page width="wide" className={styles.view}>
       <PageHeader
         title="Inteligência de Engenharia & Métricas"
         subtitle="Indicadores executivos de ROI, economia via inferência local e auditoria de dívida técnica."
         meta={[
-          <span key="proj-count" className="calmon-tabular">
+          <span key="proj-count" className={styles.tabular}>
             {projects.length} projeto{projects.length === 1 ? '' : 's'}
           </span>,
           isAdmin ? 'Visão executiva global' : 'Visão da conta',
         ]}
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <label htmlFor="exec-report-project" className="user-profile-field-label" style={{ margin: 0 }}>
-              Projeto
-            </label>
+          <FormField id="exec-report-project" label="Projeto" className={styles.projectField}>
             <select
               id="exec-report-project"
-              className="calmon-select"
-              style={{ minWidth: '200px' }}
+              className={styles.select}
               disabled={projectsLoading || projects.length === 0}
               value={selectedProjectId}
               onChange={(e) => setSelectedProjectId(e.target.value)}
@@ -179,205 +230,105 @@ export const ExecutiveReportView: React.FC = () => {
                 ))
               )}
             </select>
-          </div>
+          </FormField>
         }
       />
 
       {!roleLoaded && (
-        <div role="status" className="calmon-callout calmon-callout--info">
-          A verificar permissões dos relatórios…
-        </div>
+        <Alert tone="info">A verificar permissões dos relatórios…</Alert>
       )}
 
-      {projectsError && (
-        <div role="alert" className="calmon-error-banner">
-          {projectsError}
-        </div>
-      )}
-      {projectsLoading && (
-        <div role="status" className="calmon-callout calmon-callout--info">
-          Carregando projetos…
-        </div>
-      )}
+      {projectsError && <Alert tone="danger">{projectsError}</Alert>}
+      {projectsLoading && <Alert tone="info">Carregando projetos…</Alert>}
       {!projectsLoading && !projectsError && projects.length === 0 && (
-        <div className="calmon-callout calmon-callout--info">
-          Nenhum projeto disponível nesta conta.
-        </div>
+        <Alert tone="info">Nenhum projeto disponível nesta conta.</Alert>
       )}
 
       {/* Grid de KPIs de ROI e Produtividade */}
       {isAdmin ? (
         <>
-          {roiLoading && (
-            <div role="status" className="calmon-callout calmon-callout--info">
-              A carregar métricas globais…
-            </div>
-          )}
-          {roiError && (
-            <div role="alert" className="calmon-callout calmon-callout--danger">
-              Métricas globais: {roiError}
-            </div>
-          )}
+          {roiLoading && <Alert tone="info">A carregar métricas globais…</Alert>}
+          {roiError && <Alert tone="danger">Métricas globais: {roiError}</Alert>}
           {roiData && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '12px' }}>
-              <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="user-profile-field-label">Economia Estimada em Nuvem</span>
-                  <DollarSign size={15} color="#4ade80" />
-                </div>
-                <div
-                  className="jarvis-tabular"
-                  style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--success-color)', fontFamily: 'var(--font-mono)' }}
-                >
-                  US$ {roiData.cost_saved_usd}
-                </div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                  Aprox. R$ {roiData.cost_saved_brl}; estimativa com 4.500 tokens por tarefa
-                </div>
-              </div>
-
-              <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="user-profile-field-label">Tempo Potencialmente Poupado</span>
-                  <Clock size={15} color="var(--accent-light)" />
-                </div>
-                <div
-                  className="calmon-tabular"
-                  style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--accent-light)', fontFamily: 'var(--font-mono)' }}
-                >
-                  {roiData.engineering_hours_saved}h
-                </div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                  Estimativa de 0,42h por tarefa concluída
-                </div>
-              </div>
-
-              <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="user-profile-field-label">Tarefas Concluídas</span>
-                  <Zap size={15} color="#fbbf24" />
-                </div>
-                <div
-                  className="jarvis-tabular"
-                  style={{ fontSize: '1.45rem', fontWeight: 600, color: 'var(--warning-color)', fontFamily: 'var(--font-mono)' }}
-                >
-                  {roiData.total_tasks_completed}
-                </div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                  Tarefas registradas no ambiente
-                </div>
-              </div>
-
-              <div className="calmon-settings-card" style={{ padding: '16px', gap: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="user-profile-field-label">Política de Dados</span>
-                  <ShieldCheck size={15} color="#4ade80" />
-                </div>
-                <div
-                  style={{ fontSize: '1.15rem', fontWeight: 600, color: 'var(--success-color)', fontFamily: 'var(--font-mono)' }}
-                >
-                  Privado por conta
-                </div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                  Isolamento aplicado por proprietário nas áreas homologadas
-                </div>
-              </div>
-            </div>
+            <Grid minItemWidth="panel" gap="md">
+              {roiCards.map((card) => (
+                <article key={card.key} className={styles.metric} data-tone={card.tone}>
+                  <div className={styles.metricTop}>
+                    <span className={styles.metricLabel}>{card.label}</span>
+                    <span className={styles.metricIcon} aria-hidden="true">
+                      {card.icon}
+                    </span>
+                  </div>
+                  <p
+                    className={`${styles.metricValue} ${card.compact ? styles.metricValueCompact : ''}`}
+                  >
+                    {card.value}
+                  </p>
+                  <p className={styles.metricDetail}>{card.detail}</p>
+                </article>
+              ))}
+            </Grid>
           )}
         </>
       ) : (
-        <div className="calmon-callout calmon-callout--info">
-          Os indicadores globais de ROI e produtividade estão reservados a administradores. Os relatórios e a análise técnica do projeto selecionado continuam disponíveis dentro da sua conta.
-        </div>
+        <Alert tone="info">
+          Os indicadores globais de ROI e produtividade estão reservados a administradores. Os
+          relatórios e a análise técnica do projeto selecionado continuam disponíveis dentro da sua
+          conta.
+        </Alert>
       )}
 
-      {debtLoading && (
-        <div role="status" className="calmon-callout calmon-callout--info">
-          Analisando dívida técnica do projeto…
-        </div>
-      )}
-      {debtError && (
-        <div role="alert" className="calmon-error-banner">
-          {debtError}
-        </div>
-      )}
+      {debtLoading && <Alert tone="info">Analisando dívida técnica do projeto…</Alert>}
+      {debtError && <Alert tone="danger">{debtError}</Alert>}
 
       {/* Dívida Técnica do Projeto */}
       {debtData && (
-        <section className="calmon-settings-card">
-          <div className="calmon-settings-card-header">
-            <div>
-              <h3 className="calmon-settings-card-title">
-                Saúde Arquitetural & Dívida Técnica
-              </h3>
-              <p className="calmon-settings-card-desc calmon-tabular">
-                Total de linhas: <strong style={{ color: 'var(--text-primary)' }}>{debtData.metrics?.total_lines_of_code ?? '—'}</strong> ·
-                Arquivos: <strong style={{ color: 'var(--text-primary)' }}>{debtData.metrics?.total_files ?? '—'}</strong> ·
-                Densidade de comentários: <strong style={{ color: 'var(--text-primary)' }}>{debtData.metrics?.comment_ratio_percent ?? '—'}%</strong>
-              </p>
-            </div>
-
-            {typeof debtData.score === 'number' && (
-              <span
-                className={`badge calmon-tabular ${
-                  debtData.score >= 80 ? 'badge-success' : debtData.score >= 60 ? 'badge-warning' : 'badge-danger'
-                }`}
-                style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
-              >
+        <Section
+          panel
+          title="Saúde Arquitetural & Dívida Técnica"
+          icon={<ShieldCheck size={16} />}
+          subtitle={
+            <span className={styles.tabular}>
+              Total de linhas:{' '}
+              <strong>{debtData.metrics?.total_lines_of_code ?? '—'}</strong> · Arquivos:{' '}
+              <strong>{debtData.metrics?.total_files ?? '—'}</strong> · Densidade de comentários:{' '}
+              <strong>{debtData.metrics?.comment_ratio_percent ?? '—'}%</strong>
+            </span>
+          }
+          actions={
+            typeof debtData.score === 'number' && (
+              <Badge tone={debtScoreTone} className={styles.scoreBadge}>
                 Nota: {debtData.grade ?? '—'} ({debtData.score}/100)
-              </span>
-            )}
-          </div>
-
+              </Badge>
+            )
+          }
+        >
           {debtData.recommendations && debtData.recommendations.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <ul className={styles.recommendations}>
               {debtData.recommendations.map((rec: string, idx: number) => (
-                <div
-                  key={idx}
-                  className="calmon-settings-subcard"
-                  style={{ flexDirection: 'row', alignItems: 'flex-start', gap: '9px', fontSize: '0.82rem', color: 'var(--text-primary)' }}
-                >
-                  <Lightbulb size={14} color="var(--accent-light)" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <li key={idx} className={styles.recommendation}>
+                  <Lightbulb size={14} className={styles.recommendationIcon} aria-hidden="true" />
                   <span>{rec}</span>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </section>
+        </Section>
       )}
 
-      {reportLoading && (
-        <div role="status" className="calmon-callout calmon-callout--info">
-          Gerando relatório executivo…
-        </div>
-      )}
-      {reportError && (
-        <div role="alert" className="calmon-error-banner">
-          {reportError}
-        </div>
-      )}
+      {reportLoading && <Alert tone="info">Gerando relatório executivo…</Alert>}
+      {reportError && <Alert tone="danger">{reportError}</Alert>}
 
       {/* Relatório Executivo Consolidado */}
-      <section className="calmon-settings-card">
-        <div className="calmon-settings-card-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <FileText size={17} color="var(--accent-light)" />
-            <div>
-              <h3 className="calmon-settings-card-title">Relatório Executivo Consolidado</h3>
-              <p className="calmon-settings-card-desc">
-                Resumo técnico exportável em Markdown ou impressão direta.
-              </p>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <Button
-              type="button"
-              onClick={() => window.print()}
-              variant="ghost"
-              size="sm"
-            >
-              <Printer size={14} />
+      <Section
+        panel
+        title="Relatório Executivo Consolidado"
+        subtitle="Resumo técnico exportável em Markdown ou impressão direta."
+        icon={<FileText size={16} />}
+        actions={
+          <>
+            <Button type="button" onClick={() => window.print()} variant="ghost" size="sm">
+              <Printer size={14} aria-hidden="true" />
               <span>Imprimir / PDF</span>
             </Button>
             {reportMarkdown && (
@@ -385,7 +336,8 @@ export const ExecutiveReportView: React.FC = () => {
                 type="button"
                 onClick={() => {
                   if (!navigator.clipboard?.writeText) return;
-                  navigator.clipboard.writeText(reportMarkdown)
+                  navigator.clipboard
+                    .writeText(reportMarkdown)
                     .then(() => {
                       setCopiedReport(true);
                       window.setTimeout(() => setCopiedReport(false), 2000);
@@ -395,21 +347,23 @@ export const ExecutiveReportView: React.FC = () => {
                 variant="primary"
                 size="sm"
               >
-                {copiedReport ? <Check size={14} /> : <Copy size={14} />}
+                {copiedReport ? (
+                  <Check size={14} aria-hidden="true" />
+                ) : (
+                  <Copy size={14} aria-hidden="true" />
+                )}
                 <span>{copiedReport ? 'Copiado' : 'Copiar Markdown'}</span>
               </Button>
             )}
-          </div>
-        </div>
-
+          </>
+        }
+      >
         {!reportLoading && !reportError && !reportMarkdown && (
-          <div className="calmon-empty-state">
-            <FileText size={26} />
-            <div className="calmon-empty-state-title">Selecione um projeto para gerar o relatório</div>
-            <div className="calmon-empty-state-desc">
-              Escolha um projeto no seletor superior para consolidar métricas e recomendações técnicas.
-            </div>
-          </div>
+          <EmptyState
+            icon={<FileText size={26} />}
+            title="Selecione um projeto para gerar o relatório"
+            description="Escolha um projeto no seletor superior para consolidar métricas e recomendações técnicas."
+          />
         )}
 
         {reportMarkdown && (
@@ -417,25 +371,12 @@ export const ExecutiveReportView: React.FC = () => {
             role="region"
             tabIndex={0}
             aria-label="Relatório executivo em texto"
-            style={{
-              backgroundColor: 'var(--bg-primary)',
-              border: '1px solid var(--border-color)',
-              padding: '16px',
-              borderRadius: 'var(--radius-md)',
-              fontSize: '0.8rem',
-              color: 'var(--text-primary)',
-              fontFamily: 'var(--font-mono)',
-              overflowX: 'auto',
-              maxHeight: '380px',
-              margin: 0,
-              whiteSpace: 'pre-wrap',
-              lineHeight: 1.6,
-            }}
+            className={styles.reportText}
           >
             {reportMarkdown}
           </pre>
         )}
-      </section>
-    </div>
+      </Section>
+    </Page>
   );
 };

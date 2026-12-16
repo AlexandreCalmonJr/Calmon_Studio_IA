@@ -1,0 +1,122 @@
+/* RemoteControlView — controle remoto em CSS Modules sobre tokens. */
+
+.view {
+  padding-bottom: var(--space-8);
+}
+
+.hostStatus {
+  font-size: var(--font-size-2xs);
+  color: var(--warning-text);
+}
+
+.hostStatus[data-online='true'] {
+  color: var(--success-text);
+}
+
+/* ==================== Trackpad ==================== */
+.trackpad {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 170px;
+  padding: var(--space-3);
+  border: 1px dashed var(--border-accent);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  text-align: center;
+  touch-action: none;
+  user-select: none;
+}
+
+/* ==================== Grades de botões ==================== */
+.btnGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.btnGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.btnGrid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.labelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.fieldLabel {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.select {
+  width: 100%;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.select:focus-visible {
+  outline: none;
+  border-color: var(--accent-light);
+  box-shadow: var(--focus-ring-subtle);
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 56px;
+}
+
+.screenPreview {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 720px) {
+  .btnGrid4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

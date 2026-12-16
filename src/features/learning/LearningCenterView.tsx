@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronRight,
   ChevronDown,
-  Search,
   Bot,
   CloudUpload,
   CloudDownload,
@@ -17,7 +16,6 @@ import {
   Store,
   Workflow,
   Smartphone,
-  X,
 } from 'lucide-react';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { API_BASE } from '../../services/api/client';
@@ -25,8 +23,15 @@ import { fetchAgents } from '../../api';
 import type { AgentInfo } from '../../types';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { MascotAvatar } from '../../shared/common/MascotAvatar';
-import { PageHeader } from '../../shared/layout/PageHeader';
-import { Button } from '../../components/ui';
+import { Badge, Button, SearchField } from '../../components/ui';
+import {
+  EmptyState,
+  Grid,
+  Page,
+  PageHeader,
+  Section,
+} from '../../components/ui/layout';
+import styles from './LearningCenterView.module.css';
 
 type GuideItem = {
   id: string;
@@ -232,6 +237,31 @@ interface Props {
   onOpenProfile?: () => void;
 }
 
+type SubTab = 'news' | 'agents_guide' | 'faq' | 'guides';
+
+interface NavItemProps {
+  active: boolean;
+  icon: React.ReactNode;
+  label: string;
+  count?: string;
+  onClick: () => void;
+}
+
+const NavItem: React.FC<NavItemProps> = ({ active, icon, label, count, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-current={active ? 'page' : undefined}
+    className={styles.navItem}
+  >
+    <span className={styles.navItemLabel}>
+      {icon}
+      <span>{label}</span>
+    </span>
+    {count && <span className={styles.navCount}>{count}</span>}
+  </button>
+);
+
 export const LearningCenterView: React.FC<Props> = ({
   activeTab,
   initialSubTab = 'news',
@@ -240,7 +270,7 @@ export const LearningCenterView: React.FC<Props> = ({
   onOpenProfile,
 }) => {
   const { assistantName } = useAssistantIdentity();
-  const [currentSubTab, setCurrentSubTab] = useState<'news' | 'agents_guide' | 'faq' | 'guides'>(() => {
+  const [currentSubTab, setCurrentSubTab] = useState<SubTab>(() => {
     if (initialSubTab === 'agents_guide' || initialSubTab === 'react_architecture') return 'agents_guide';
     if (initialSubTab === 'faq' || initialSubTab === 'shortcuts' || initialSubTab === 'ollama_local') return 'faq';
     if (initialSubTab === 'lessons' || initialSubTab === 'guides') return 'guides';
@@ -370,133 +400,108 @@ export const LearningCenterView: React.FC<Props> = ({
     onNavigate('chat');
   };
 
-  return (
-    <div className="calmon-settings-layout">
-      {/* Sub-painel Esquerdo: Navegação de Ajuda & Guias */}
-      <aside className="calmon-settings-nav" aria-label="Menu de ajuda e guias">
-        <div className="calmon-settings-nav__header">
-          <h2 className="calmon-settings-nav__title">Ajuda &amp; Guias</h2>
+  const selectSubTab = (tab: SubTab) => {
+    setCurrentSubTab(tab);
+    setSelectedGuideId(null);
+  };
 
-          <div className="calmon-search-box">
-            <Search size={13} />
-            <input
-              type="text"
+  const highlightCards = [
+    {
+      key: 'voice',
+      icon: <Mic size={16} aria-hidden="true" />,
+      tone: 'accent',
+      title: `Voz “Ei ${assistantName}”`,
+      description: `Clique em “Ei ${assistantName}” para falar na hora ou ative a escuta mãos-livres para chamar seu assistente sem clicar em nada.`,
+    },
+    {
+      key: 'store',
+      icon: <Store size={16} aria-hidden="true" />,
+      tone: 'accent',
+      title: 'Loja Unificada de Agentes',
+      description:
+        '40 agentes prontos para instalar em 1 clique com prévia de habilidades e botão Desinstalar sempre visível no painel lateral.',
+    },
+    {
+      key: 'skills',
+      icon: <Wrench size={16} aria-hidden="true" />,
+      tone: 'success',
+      title: 'Habilidades Conectadas',
+      description:
+        'Vincule habilidades a qualquer agente instalado tanto pela página de Habilidades quanto diretamente pelo card de cada agente.',
+    },
+    {
+      key: 'workflows',
+      icon: <Workflow size={16} aria-hidden="true" />,
+      tone: 'warning',
+      title: 'Fluxos Editáveis & Modelos',
+      description:
+        'Escolha modelos prontos como Resumo Matinal ou Verificador de Golpes e clique em qualquer etapa para escolher o agente responsável.',
+    },
+  ];
+
+  return (
+    <Page width="fluid" className={styles.view}>
+      <div className={styles.layout}>
+        {/* Sub-painel Esquerdo: Navegação de Ajuda & Guias */}
+        <aside className={styles.nav} aria-label="Menu de ajuda e guias">
+          <div className={styles.navHeader}>
+            <h2 className={styles.navTitle}>Ajuda &amp; Guias</h2>
+            <SearchField
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onClear={() => setQuery('')}
               placeholder="Buscar guia ou dúvida..."
               aria-label="Pesquisar ajuda e guias"
-              className="calmon-search-box__input"
-              style={{ fontSize: '0.8rem', padding: '5px 0' }}
+              containerClassName={styles.navSearch}
             />
-            {query && (
-              <Button
-                type="button"
-                onClick={() => setQuery('')}
-                variant="ghost"
-                size="xs"
-                className="ds-btn--icon"
-                aria-label="Limpar busca"
-                style={{ width: '22px', height: '22px', padding: 0 }}
-              >
-                <X size={12} />
-              </Button>
-            )}
-          </div>
-        </div>
-
-        <nav className="calmon-settings-nav__list">
-          <div className="calmon-settings-nav__group">
-            <div className="calmon-settings-nav__group-title">Explorar</div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentSubTab('news');
-                setSelectedGuideId(null);
-              }}
-              aria-current={currentSubTab === 'news' ? 'page' : undefined}
-              className={`calmon-subnav-btn ${currentSubTab === 'news' ? 'is-active' : ''}`}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-                <Sparkles size={15} color={currentSubTab === 'news' ? 'var(--accent-light)' : 'var(--text-muted)'} />
-                <span>Novidades</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentSubTab('guides');
-                setSelectedGuideId(null);
-              }}
-              aria-current={currentSubTab === 'guides' ? 'page' : undefined}
-              className={`calmon-subnav-btn ${currentSubTab === 'guides' ? 'is-active' : ''}`}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-                <BookOpen size={15} color={currentSubTab === 'guides' ? 'var(--accent-light)' : 'var(--text-muted)'} />
-                <span>Guias Rápidos</span>
-              </span>
-              <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                {completed.length}/{QUICK_GUIDES.length}
-              </span>
-            </button>
           </div>
 
-          <div className="calmon-settings-nav__group">
-            <div className="calmon-settings-nav__group-title">Referência</div>
+          <nav className={styles.navList} aria-label="Seções de ajuda">
+            <div className={styles.navGroup}>
+              <p className={styles.navGroupTitle}>Explorar</p>
+              <NavItem
+                active={currentSubTab === 'news'}
+                icon={<Sparkles size={15} aria-hidden="true" />}
+                label="Novidades"
+                onClick={() => selectSubTab('news')}
+              />
+              <NavItem
+                active={currentSubTab === 'guides'}
+                icon={<BookOpen size={15} aria-hidden="true" />}
+                label="Guias Rápidos"
+                count={`${completed.length}/${QUICK_GUIDES.length}`}
+                onClick={() => selectSubTab('guides')}
+              />
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentSubTab('agents_guide');
-                setSelectedGuideId(null);
-              }}
-              aria-current={currentSubTab === 'agents_guide' ? 'page' : undefined}
-              className={`calmon-subnav-btn ${currentSubTab === 'agents_guide' ? 'is-active' : ''}`}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-                <Bot size={15} color={currentSubTab === 'agents_guide' ? 'var(--accent-light)' : 'var(--text-muted)'} />
-                <span>Meus Agentes</span>
-              </span>
-              <span className="calmon-tabular" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                {installedAgents.length}
-              </span>
-            </button>
+            <div className={styles.navGroup}>
+              <p className={styles.navGroupTitle}>Referência</p>
+              <NavItem
+                active={currentSubTab === 'agents_guide'}
+                icon={<Bot size={15} aria-hidden="true" />}
+                label="Meus Agentes"
+                count={String(installedAgents.length)}
+                onClick={() => selectSubTab('agents_guide')}
+              />
+              <NavItem
+                active={currentSubTab === 'faq'}
+                icon={<HelpCircle size={15} aria-hidden="true" />}
+                label="Dúvidas Comuns"
+                onClick={() => selectSubTab('faq')}
+              />
+            </div>
+          </nav>
 
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentSubTab('faq');
-                setSelectedGuideId(null);
-              }}
-              aria-current={currentSubTab === 'faq' ? 'page' : undefined}
-              className={`calmon-subnav-btn ${currentSubTab === 'faq' ? 'is-active' : ''}`}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-                <HelpCircle size={15} color={currentSubTab === 'faq' ? 'var(--accent-light)' : 'var(--text-muted)'} />
-                <span>Dúvidas Comuns</span>
-              </span>
-            </button>
+          <div className={styles.navFooter}>
+            <Button type="button" onClick={onStartTour} variant="secondary" size="sm" block>
+              <Compass size={13} aria-hidden="true" />
+              <span>Iniciar Tour Guiado</span>
+            </Button>
           </div>
-        </nav>
+        </aside>
 
-        <div className="calmon-settings-nav__footer">
-          <Button
-            type="button"
-            onClick={onStartTour}
-            variant="secondary"
-            size="sm"
-            block
-          >
-            <Compass size={13} />
-            <span>Iniciar Tour Guiado</span>
-          </Button>
-        </div>
-      </aside>
-
-      {/* Área Principal */}
-      <main className="calmon-settings-content">
-        <div className="calmon-settings-container">
+        {/* Área Principal */}
+        <div className={styles.content}>
           {/* Sub-aba: Novidades */}
           {currentSubTab === 'news' && (
             <>
@@ -506,74 +511,36 @@ export const LearningCenterView: React.FC<Props> = ({
                 subtitle="Tudo em português simples para você aproveitar voz mãos-livres, agentes prontos em 1 clique, habilidades conectadas e fluxos automáticos no seu dia a dia."
               />
 
-              <section className="calmon-settings-section">
-                <h3 className="calmon-settings-section__title">Destaques da Plataforma</h3>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
-                  <div className="calmon-settings-card" style={{ gap: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-light)' }}>
-                      <Mic size={16} />
-                      <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Voz &ldquo;Ei {assistantName}&rdquo;</strong>
-                    </div>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.55 }}>
-                      Clique em &ldquo;Ei {assistantName}&rdquo; para falar na hora ou ative a escuta mãos-livres para chamar seu assistente sem clicar em nada.
-                    </p>
-                  </div>
+              <Section title="Destaques da Plataforma">
+                <Grid minItemWidth="card" gap="md">
+                  {highlightCards.map((card) => (
+                    <article key={card.key} className={styles.highlightCard} data-tone={card.tone}>
+                      <div className={styles.highlightHead}>
+                        {card.icon}
+                        <strong>{card.title}</strong>
+                      </div>
+                      <p className={styles.highlightDesc}>{card.description}</p>
+                    </article>
+                  ))}
+                </Grid>
+              </Section>
 
-                  <div className="calmon-settings-card" style={{ gap: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-light)' }}>
-                      <Store size={16} />
-                      <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Loja Unificada de Agentes</strong>
-                    </div>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.55 }}>
-                      40 agentes prontos para instalar em 1 clique com prévia de habilidades e botão Desinstalar sempre visível no painel lateral.
-                    </p>
-                  </div>
-
-                  <div className="calmon-settings-card" style={{ gap: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--status-ok, #34d399)' }}>
-                      <Wrench size={16} />
-                      <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Habilidades Conectadas</strong>
-                    </div>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.55 }}>
-                      Vincule habilidades a qualquer agente instalado tanto pela página de Habilidades quanto diretamente pelo card de cada agente.
-                    </p>
-                  </div>
-
-                  <div className="jarvis-settings-card" style={{ gap: '8px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--warning-color)' }}>
-                      <Workflow size={16} />
-                      <strong style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>Fluxos Editáveis &amp; Modelos</strong>
-                    </div>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.55 }}>
-                      Escolha modelos prontos como Resumo Matinal ou Verificador de Golpes e clique em qualquer etapa para escolher o agente responsável.
-                    </p>
-                  </div>
-                </div>
-              </section>
-
-              <section className="calmon-settings-section">
-                <h3 className="calmon-settings-section__title">Acesso Rápido</h3>
-                <div className="calmon-settings-card" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: '10px' }}>
-                  <Button type="button" onClick={() => setCurrentSubTab('guides')}
-                    variant="primary"
-                    size="sm">
-                    <BookOpen size={14} />
+              <Section title="Acesso Rápido">
+                <div className={styles.quickActions}>
+                  <Button type="button" onClick={() => setCurrentSubTab('guides')} variant="primary" size="sm">
+                    <BookOpen size={14} aria-hidden="true" />
                     <span>Ver Guias Rápidos</span>
                   </Button>
-                  <Button type="button" onClick={() => onNavigate('skills')}
-                    variant="secondary"
-                    size="sm">
-                    <Store size={14} />
+                  <Button type="button" onClick={() => onNavigate('skills')} variant="secondary" size="sm">
+                    <Store size={14} aria-hidden="true" />
                     <span>Abrir Loja &amp; Habilidades</span>
                   </Button>
-                  <Button type="button" onClick={() => onOpenProfile?.()}
-                    variant="secondary"
-                    size="sm">
-                    <Smartphone size={14} />
+                  <Button type="button" onClick={() => onOpenProfile?.()} variant="secondary" size="sm">
+                    <Smartphone size={14} aria-hidden="true" />
                     <span>Personalizar Perfil e Voz</span>
                   </Button>
                 </div>
-              </section>
+              </Section>
             </>
           )}
 
@@ -585,42 +552,33 @@ export const LearningCenterView: React.FC<Props> = ({
                 title={`Seus Agentes Instalados (${installedAgents.length})`}
                 subtitle="Estes são os agentes ativos no seu hub agora. Clique em Conversar ou instale novos na Loja."
                 actions={
-                  <Button type="button" onClick={() => onNavigate('skills')}
-                    variant="primary"
-                    size="sm">
-                    <Store size={14} />
+                  <Button type="button" onClick={() => onNavigate('skills')} variant="primary" size="sm">
+                    <Store size={14} aria-hidden="true" />
                     <span>Explorar Loja de Agentes</span>
                   </Button>
                 }
               />
 
               {filteredAgents.length === 0 ? (
-                <div className="calmon-settings-card" style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                  Nenhum agente encontrado para &ldquo;{query}&rdquo;.
-                </div>
+                <EmptyState
+                  title={`Nenhum agente encontrado para “${query}”.`}
+                  description="Ajuste a busca ou explore a Loja de Agentes."
+                />
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))', gap: '12px' }}>
+                <Grid minItemWidth="card" gap="md">
                   {filteredAgents.map((agent) => (
-                    <div
-                      key={agent.role}
-                      className="calmon-settings-card"
-                      style={{ padding: '14px 16px', gap: '10px' }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                    <article key={agent.role} className={styles.agentCard}>
+                      <div className={styles.agentTop}>
+                        <div className={styles.agentIdentity}>
                           <MascotAvatar
                             mascot={agent.mascot}
                             role={agent.role}
                             name={agent.name || agent.role}
                             size={30}
                           />
-                          <div style={{ minWidth: 0 }}>
-                            <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {agent.name || agent.role}
-                            </strong>
-                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                              {(agent.installed_skills || []).length} habilidade(s)
-                            </span>
+                          <div className={styles.agentNames}>
+                            <strong>{agent.name || agent.role}</strong>
+                            <span>{(agent.installed_skills || []).length} habilidade(s)</span>
                           </div>
                         </div>
                         <Button
@@ -632,12 +590,12 @@ export const LearningCenterView: React.FC<Props> = ({
                           Conversar
                         </Button>
                       </div>
-                      <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
+                      <p className={styles.agentMission}>
                         {agent.mission || 'Agente especialista pronto para ajudar nas suas conversas.'}
                       </p>
-                    </div>
+                    </article>
                   ))}
-                </div>
+                </Grid>
               )}
             </>
           )}
@@ -651,45 +609,59 @@ export const LearningCenterView: React.FC<Props> = ({
                 subtitle="Respostas diretas sobre voz, agentes, habilidades, conversas e privacidade."
               />
 
-              <div className="calmon-settings-subcard" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                <strong style={{ color: 'var(--text-primary)' }}>Atalhos úteis:</strong>
+              <div className={styles.shortcuts}>
+                <strong>Atalhos úteis:</strong>
                 <span>Ctrl + K (Busca rápida)</span>
-                <span>·</span>
+                <span aria-hidden="true">·</span>
                 <span>Ctrl + B (Menu lateral)</span>
-                <span>·</span>
+                <span aria-hidden="true">·</span>
                 <span>Enter (Enviar mensagem)</span>
-                <span>·</span>
+                <span aria-hidden="true">·</span>
                 <span>Shift + Enter (Nova linha)</span>
               </div>
 
-              <div className="calmon-settings-card" style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
-                {filteredFaqs.map((faq, idx) => {
-                  const isExpanded = expandedFaqId === faq.id;
-                  return (
-                    <div
-                      key={faq.id}
-                      style={{
-                        borderTop: idx > 0 ? '1px solid var(--border-subtle)' : undefined,
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setExpandedFaqId(isExpanded ? null : faq.id)}
-                        className="calmon-accordion-trigger"
-                        aria-expanded={isExpanded}
-                      >
-                        <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>{faq.question}</span>
-                        {isExpanded ? <ChevronDown size={15} color="var(--text-muted)" /> : <ChevronRight size={15} color="var(--text-muted)" />}
-                      </button>
-                      {isExpanded && (
-                        <div style={{ padding: '12px 16px 14px', color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.6, borderTop: '1px solid var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}>
+              {filteredFaqs.length === 0 ? (
+                <EmptyState
+                  title="Nenhuma dúvida encontrada."
+                  description="Tente outro termo na busca."
+                />
+              ) : (
+                <div className={styles.faqList}>
+                  {filteredFaqs.map((faq) => {
+                    const isExpanded = expandedFaqId === faq.id;
+                    const triggerId = `faq-trigger-${faq.id}`;
+                    const panelId = `faq-panel-${faq.id}`;
+                    return (
+                      <div key={faq.id} className={styles.faqItem}>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedFaqId(isExpanded ? null : faq.id)}
+                          className={styles.faqTrigger}
+                          id={triggerId}
+                          aria-expanded={isExpanded}
+                          aria-controls={panelId}
+                        >
+                          <span>{faq.question}</span>
+                          {isExpanded ? (
+                            <ChevronDown size={15} aria-hidden="true" />
+                          ) : (
+                            <ChevronRight size={15} aria-hidden="true" />
+                          )}
+                        </button>
+                        <div
+                          id={panelId}
+                          role="region"
+                          aria-labelledby={triggerId}
+                          className={styles.faqAnswer}
+                          hidden={!isExpanded}
+                        >
                           {faq.answer}
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </>
           )}
 
@@ -701,45 +673,46 @@ export const LearningCenterView: React.FC<Props> = ({
                 title="Guias Rápidos Passo a Passo"
                 subtitle={`Aprenda em poucos minutos como usar cada recurso do ${assistantName}.`}
                 meta={[
-                  <span
+                  <Badge
                     key="guides-progress"
-                    className={`calmon-status-pill ${syncState === 'synced' ? 'is-ok' : ''}`}
-                    style={{ color: syncState === 'synced' ? undefined : 'var(--text-secondary)' }}
+                    tone={syncState === 'synced' ? 'success' : 'neutral'}
+                    icon={
+                      syncState === 'synced' ? (
+                        <CloudUpload size={13} aria-hidden="true" />
+                      ) : (
+                        <CloudDownload size={13} aria-hidden="true" />
+                      )
+                    }
                   >
-                    {syncState === 'synced' ? <CloudUpload size={13} /> : <CloudDownload size={13} />}
-                    <span className="calmon-tabular">{completed.length} de {QUICK_GUIDES.length} concluídos</span>
-                  </span>,
+                    <span className={styles.tabular}>
+                      {completed.length} de {QUICK_GUIDES.length} concluídos
+                    </span>
+                  </Badge>,
                 ]}
               />
 
               {activeGuide ? (
-                <div className="calmon-settings-card" style={{ gap: '16px' }}>
-                  <div>
-                    <Button type="button" onClick={() => setSelectedGuideId(null)}
-                      variant="ghost"
-                      size="xs">
+                <Section
+                  panel
+                  title={activeGuide.title}
+                  subtitle={activeGuide.description}
+                  actions={
+                    <Button type="button" onClick={() => setSelectedGuideId(null)} variant="ghost" size="xs">
                       ← Todos os guias
                     </Button>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '0.73rem', color: 'var(--accent-light)', fontWeight: 600 }}>
-                      {activeGuide.category} · {activeGuide.duration}
-                    </div>
-                    <h2 style={{ fontSize: '1.12rem', fontWeight: 700, color: 'var(--text-primary)', margin: '4px 0 6px' }}>
-                      {activeGuide.title}
-                    </h2>
-                    <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.55 }}>
-                      {activeGuide.description}
-                    </p>
-                  </div>
-                  <div className="calmon-settings-subcard">
-                    <ol style={{ margin: 0, paddingLeft: '18px', color: 'var(--text-primary)', fontSize: '0.83rem', lineHeight: 1.75 }}>
-                      {activeGuide.steps.map((st, idx) => (
-                        <li key={idx}>{st}</li>
+                  }
+                >
+                  <p className={styles.guideKicker}>
+                    {activeGuide.category} · {activeGuide.duration}
+                  </p>
+                  <div className={styles.guideStepsPanel}>
+                    <ol className={styles.guideSteps}>
+                      {activeGuide.steps.map((step, index) => (
+                        <li key={index}>{step}</li>
                       ))}
                     </ol>
                   </div>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <div className={styles.actionsRow}>
                     <Button
                       type="button"
                       onClick={() => toggleGuide(activeGuide.id)}
@@ -776,35 +749,39 @@ export const LearningCenterView: React.FC<Props> = ({
                       Perguntar ao {assistantName}
                     </Button>
                   </div>
-                </div>
+                </Section>
+              ) : filteredGuides.length === 0 ? (
+                <EmptyState
+                  title="Nenhum guia encontrado."
+                  description="Ajuste a busca para ver os guias disponíveis."
+                />
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))', gap: '12px' }}>
+                <Grid minItemWidth="card" gap="md">
                   {filteredGuides.map((guide) => {
                     const isDone = completed.includes(guide.id);
                     const isRecommended = Boolean(activeTab && guide.targetTab === activeTab);
                     return (
-                      <div
+                      <article
                         key={guide.id}
-                        className="calmon-settings-card"
-                        style={{
-                          padding: '16px',
-                          gap: '8px',
-                          borderColor: isRecommended ? 'var(--border-accent)' : undefined,
-                        }}
+                        className={styles.guideCard}
+                        data-recommended={isRecommended || undefined}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: '0.72rem', color: 'var(--accent-light)', fontWeight: 600 }}>
+                        <div className={styles.guideCardTop}>
+                          <span className={styles.guideKicker}>
                             {guide.category} · {guide.duration}
                           </span>
-                          {isDone && <CheckCircle2 size={14} color="var(--status-ok, #34d399)" />}
+                          {isDone && (
+                            <CheckCircle2
+                              size={14}
+                              className={styles.successText}
+                              role="img"
+                              aria-label="Guia concluído"
+                            />
+                          )}
                         </div>
-                        <strong style={{ fontSize: '0.86rem', color: 'var(--text-primary)', lineHeight: 1.35 }}>
-                          {guide.title}
-                        </strong>
-                        <p style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5, flex: 1 }}>
-                          {guide.description}
-                        </p>
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                        <strong className={styles.guideTitle}>{guide.title}</strong>
+                        <p className={styles.guideDesc}>{guide.description}</p>
+                        <div className={styles.guideFooter}>
                           <Button
                             type="button"
                             onClick={() => setSelectedGuideId(guide.id)}
@@ -814,15 +791,15 @@ export const LearningCenterView: React.FC<Props> = ({
                             Ler guia →
                           </Button>
                         </div>
-                      </div>
+                      </article>
                     );
                   })}
-                </div>
+                </Grid>
               )}
             </>
           )}
         </div>
-      </main>
-    </div>
+      </div>
+    </Page>
   );
 };

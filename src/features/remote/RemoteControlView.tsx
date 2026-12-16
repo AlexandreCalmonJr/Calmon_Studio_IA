@@ -37,9 +37,10 @@ import {
   setSelectedLocalMobileModel,
   syncDeltaWithDesktop,
 } from '../../services/mobile/localMobileAi';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { notify } from '../../shared/common/Toast';
-import { Button } from '../../components/ui';
+import { Alert, Button, Input, Textarea } from '../../components/ui';
+import { FormField, Grid, Page, PageHeader, Section } from '../../components/ui/layout';
+import styles from './RemoteControlView.module.css';
 
 interface RemoteStatus {
   online: boolean;
@@ -291,43 +292,32 @@ export const RemoteControlView: React.FC = () => {
   };
 
   return (
-    <div className="calmon-page-shell">
+    <Page width="wide" className={styles.view}>
       <PageHeader
         title="Controle Remoto & KDE Connect"
         subtitle="Trackpad WS, scroll 2 dedos, mídia, clipboard, ações administrativas biométricas e IA local no celular"
-        icon={<Smartphone size={20} color="#f97316" />}
+        icon={<Smartphone size={20} />}
       />
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
-          gap: '14px',
-        }}
-      >
+      <Grid minItemWidth="wide" gap="md">
         {/* Card 1: Host Pareado & Trackpad */}
-        <section
-          style={{
-            background: 'var(--bg-secondary)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '14px',
-            padding: '16px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.92rem' }}>
-              <MousePointer2 size={16} color="#f97316" />
-              <span>Trackpad {wsConnected ? 'WS' : 'HTTP'} & Teclado</span>
-            </strong>
-            <span style={{ fontSize: '0.72rem', color: status?.online ? 'var(--success-color)' : 'var(--warning-color)' }}>
+        <Section
+          panel
+          title={`Trackpad ${wsConnected ? 'WS' : 'HTTP'} & Teclado`}
+          icon={<MousePointer2 size={16} />}
+          actions={
+            <span
+              className={styles.hostStatus}
+              data-online={status?.online ? 'true' : undefined}
+            >
               {status?.online ? `${status.hostname} (${status.platform})` : 'Conectando...'}
             </span>
-          </div>
-
+          }
+        >
           <div
+            className={styles.trackpad}
+            role="group"
+            aria-label="Área de trackpad remoto"
             onTouchMove={(e) => {
               if (e.touches.length === 2) {
                 const avgY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
@@ -360,111 +350,83 @@ export const RemoteControlView: React.FC = () => {
             onPointerCancel={() => {
               lastTouchRef.current = null;
             }}
-            style={{
-              height: '170px',
-              borderRadius: '12px',
-              background: 'var(--bg-primary)',
-              border: '1px dashed rgba(249, 115, 22, 0.45)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              textAlign: 'center',
-              padding: '12px',
-              color: 'var(--text-secondary)',
-              fontSize: '0.78rem',
-              touchAction: 'none',
-              userSelect: 'none',
-            }}
           >
             1 dedo: mover cursor · 2 dedos: scroll
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-            <Button type="button"
-              variant="secondary"
-              size="sm" onClick={() => sendClick('left')}>
+          <div className={styles.btnGrid2}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => sendClick('left')}>
               Clique Esquerdo
             </Button>
-            <Button type="button"
-              variant="secondary"
-              size="sm" onClick={() => sendClick('right')}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => sendClick('right')}>
               Clique Direito
             </Button>
           </div>
 
-          <form onSubmit={sendKeyboardText} style={{ display: 'flex', gap: '8px' }}>
-            <input
+          <form onSubmit={sendKeyboardText} className={styles.row}>
+            <Input
               type="text"
               value={keyboardInput}
               onChange={(e) => setKeyboardInput(e.target.value)}
               placeholder="Digitar no PC..."
-              className="input"
-              style={{ flex: 1 }}
+              aria-label="Texto para digitar no PC"
+              containerClassName={styles.grow}
             />
-            <Button type="submit"
-              variant="primary"
-              size="sm" aria-label="Enviar texto para o computador">
-              <Send size={13} />
+            <Button type="submit" variant="primary" size="sm" aria-label="Enviar texto para o computador">
+              <Send size={13} aria-hidden="true" />
             </Button>
           </form>
-        </section>
+        </Section>
 
         {/* Card 2: Mídia, Volume & Ações Admin */}
-        <section
-          style={{
-            background: 'var(--bg-secondary)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '14px',
-            padding: '16px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-          }}
-        >
-          <strong style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.92rem' }}>
-            <Volume2 size={16} color="#f97316" />
-            <span>Mídia & Sistema (Admin)</span>
-          </strong>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-            <Button type="button"
+        <Section panel title="Mídia & Sistema (Admin)" icon={<Volume2 size={16} />}>
+          <div className={styles.btnGrid3}>
+            <Button
+              type="button"
               variant="secondary"
-              size="sm" onClick={() => void sendMedia('previous')}
-              aria-label="Faixa anterior">
-              <SkipBack size={14} />
+              size="sm"
+              onClick={() => void sendMedia('previous')}
+              aria-label="Faixa anterior"
+            >
+              <SkipBack size={14} aria-hidden="true" />
             </Button>
-            <Button type="button"
+            <Button
+              type="button"
               variant="primary"
-              size="sm" onClick={() => void sendMedia('play_pause')}
-              aria-label="Reproduzir ou pausar mídia">
-              <Play size={13} />
-              <Pause size={13} />
+              size="sm"
+              onClick={() => void sendMedia('play_pause')}
+              aria-label="Reproduzir ou pausar mídia"
+            >
+              <Play size={13} aria-hidden="true" />
+              <Pause size={13} aria-hidden="true" />
             </Button>
-            <Button type="button"
+            <Button
+              type="button"
               variant="secondary"
-              size="sm" onClick={() => void sendMedia('next')}
-              aria-label="Próxima faixa">
-              <SkipForward size={14} />
+              size="sm"
+              onClick={() => void sendMedia('next')}
+              aria-label="Próxima faixa"
+            >
+              <SkipForward size={14} aria-hidden="true" />
             </Button>
-            <Button type="button"
-              variant="secondary"
-              size="sm" onClick={() => void sendMedia('volume_down')}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void sendMedia('volume_down')}>
               Vol -
             </Button>
-            <Button type="button"
+            <Button
+              type="button"
               variant="secondary"
-              size="sm" onClick={() => void sendMedia('volume_mute')}
-              aria-label="Silenciar ou ativar volume">
-              <VolumeX size={14} />
+              size="sm"
+              onClick={() => void sendMedia('volume_mute')}
+              aria-label="Silenciar ou ativar volume"
+            >
+              <VolumeX size={14} aria-hidden="true" />
             </Button>
-            <Button type="button"
-              variant="secondary"
-              size="sm" onClick={() => void sendMedia('volume_up')}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void sendMedia('volume_up')}>
               Vol +
             </Button>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+          <div className={styles.btnGrid2}>
             <Button
               type="button"
               variant="secondary"
@@ -472,7 +434,7 @@ export const RemoteControlView: React.FC = () => {
               disabled={busyAction === 'lock_screen'}
               onClick={() => void runSystemAction('lock_screen', false)}
             >
-              <Lock size={13} />
+              <Lock size={13} aria-hidden="true" />
               <span>Bloquear PC</span>
             </Button>
             <Button
@@ -482,7 +444,7 @@ export const RemoteControlView: React.FC = () => {
               disabled={busyAction === 'power_sleep'}
               onClick={() => void runSystemAction('power_sleep', true)}
             >
-              <Power size={13} />
+              <Power size={13} aria-hidden="true" />
               <span>Suspender (Biometria)</span>
             </Button>
             <Button
@@ -499,7 +461,7 @@ export const RemoteControlView: React.FC = () => {
                 }
               }}
             >
-              <Monitor size={13} />
+              <Monitor size={13} aria-hidden="true" />
               <span>Ver Tela do PC</span>
             </Button>
             <Button
@@ -511,12 +473,12 @@ export const RemoteControlView: React.FC = () => {
                 if (res.ok) notify('Sinal enviado para tocar o celular!', 'success');
               }}
             >
-              <Smartphone size={13} />
+              <Smartphone size={13} aria-hidden="true" />
               <span>Tocar Celular</span>
             </Button>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+          <div className={styles.btnGrid4}>
             {[
               { id: 'start', label: 'F5' },
               { id: 'prev', label: '◀ Slide' },
@@ -543,21 +505,17 @@ export const RemoteControlView: React.FC = () => {
           </div>
 
           {screenPreview && (
-            <img
-              src={screenPreview}
-              alt="Prévia da tela do PC"
-              style={{ width: '100%', borderRadius: '10px', border: '1px solid var(--border-color)' }}
-            />
+            <img src={screenPreview} alt="Prévia da tela do PC" className={styles.screenPreview} />
           )}
 
-          <div style={{ display: 'flex', gap: '6px' }}>
-            <input
+          <div className={styles.row}>
+            <Input
               type="text"
               value={wolMac}
               onChange={(e) => setWolMac(e.target.value)}
               placeholder="MAC Wake-on-LAN (AA:BB:CC:DD:EE:FF)"
-              className="input"
-              style={{ flex: 1, fontSize: '0.74rem' }}
+              aria-label="MAC Address para Wake-on-LAN"
+              containerClassName={styles.grow}
             />
             <Button
               type="button"
@@ -578,55 +536,39 @@ export const RemoteControlView: React.FC = () => {
             </Button>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
-            <label htmlFor="remote-clipboard-textarea" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Clipboard size={13} />
-              <span>Clipboard Bidirecional (PC ⇄ Celular)</span>
-            </label>
-            <textarea
+          <FormField
+            id="remote-clipboard-textarea"
+            label={
+              <>
+                <Clipboard size={13} aria-hidden="true" />
+                <span>Clipboard Bidirecional (PC ⇄ Celular)</span>
+              </>
+            }
+          >
+            <Textarea
               id="remote-clipboard-textarea"
               rows={2}
               value={clipboardText}
               onChange={(e) => setClipboardText(e.target.value)}
               placeholder="Cole aqui para enviar ao PC ou clique em Ler do PC..."
-              className="input"
-              style={{ resize: 'vertical' }}
+              className={styles.textarea}
             />
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <Button type="button"
-                variant="secondary"
-                size="sm" onClick={() => void pullClipboardFromPc()}>
-                Ler do PC
-              </Button>
-              <Button type="button"
-                variant="primary"
-                size="sm" onClick={() => void syncClipboardToPc()}>
-                Enviar ao PC
-              </Button>
-            </div>
+          </FormField>
+          <div className={styles.row}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void pullClipboardFromPc()}>
+              Ler do PC
+            </Button>
+            <Button type="button" variant="primary" size="sm" onClick={() => void syncClipboardToPc()}>
+              Enviar ao PC
+            </Button>
           </div>
-        </section>
+        </Section>
 
         {/* Card 3: Descoberta LAN, Ponte 2º Plano & IA Local no Mobile */}
-        <section
-          style={{
-            background: 'var(--bg-secondary)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '14px',
-            padding: '16px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-          }}
-        >
-          <strong style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.92rem' }}>
-            <Cpu size={16} color="#f97316" />
-            <span>Host LAN & IA Local no Celular</span>
-          </strong>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <label htmlFor="remote-paired-host-url" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+        <Section panel title="Host LAN & IA Local no Celular" icon={<Cpu size={16} />}>
+          <div className={styles.stack}>
+            <div className={styles.labelRow}>
+              <label htmlFor="remote-paired-host-url" className={styles.fieldLabel}>
                 Endereço do PC Pareado
               </label>
               <Button
@@ -634,15 +576,14 @@ export const RemoteControlView: React.FC = () => {
                 variant="ghost"
                 size="xs"
                 onClick={() => void handleDiscoverLan()}
-                style={{ fontSize: '0.7rem', gap: '4px' }}
               >
-                <Radar size={12} />
+                <Radar size={12} aria-hidden="true" />
                 <span>Buscar no Wi-Fi</span>
               </Button>
             </div>
 
             {discoveredHosts.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              <div className={styles.chips}>
                 {discoveredHosts.map((h) => (
                   <Button
                     key={h.ip}
@@ -661,15 +602,14 @@ export const RemoteControlView: React.FC = () => {
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <input
+            <div className={styles.row}>
+              <Input
                 id="remote-paired-host-url"
                 type="url"
                 value={hostUrl}
                 onChange={(e) => setHostUrl(e.target.value)}
                 placeholder="http://192.168.1.100:3000"
-                className="input"
-                style={{ flex: 1 }}
+                containerClassName={styles.grow}
               />
               <Button
                 type="button"
@@ -680,7 +620,7 @@ export const RemoteControlView: React.FC = () => {
                   notify(saved ? `Host salvo: ${saved}` : 'Host limpo (usando origem local).', 'success');
                 }}
               >
-                <Monitor size={13} />
+                <Monitor size={13} aria-hidden="true" />
                 <span>Salvar</span>
               </Button>
             </div>
@@ -697,25 +637,27 @@ export const RemoteControlView: React.FC = () => {
             </Button>
           )}
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label htmlFor="remote-local-model-select" style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-              Modelo Local On-Device (Fallback 100% Offline)
-            </label>
-            <select
+          <div className={styles.stack}>
+            <FormField
               id="remote-local-model-select"
-              value={localModelId}
-              onChange={(e) => {
-                setLocalModelId(e.target.value);
-                setSelectedLocalMobileModel(e.target.value);
-              }}
-              className="input"
+              label="Modelo Local On-Device (Fallback 100% Offline)"
             >
-              {RECOMMENDED_MOBILE_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} · {m.sizeLabel} {downloadedModels.includes(m.id) ? '✓ Baixado' : ''}
-                </option>
-              ))}
-            </select>
+              <select
+                id="remote-local-model-select"
+                value={localModelId}
+                onChange={(e) => {
+                  setLocalModelId(e.target.value);
+                  setSelectedLocalMobileModel(e.target.value);
+                }}
+                className={styles.select}
+              >
+                {RECOMMENDED_MOBILE_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} · {m.sizeLabel} {downloadedModels.includes(m.id) ? '✓ Baixado' : ''}
+                  </option>
+                ))}
+              </select>
+            </FormField>
             <Button
               type="button"
               variant="secondary"
@@ -723,10 +665,10 @@ export const RemoteControlView: React.FC = () => {
               disabled={downloadingModel}
               onClick={() => void handleDownloadOfflineModel()}
             >
-              <Download size={13} />
+              <Download size={13} aria-hidden="true" />
               <span>{downloadingModel ? 'Baixando GGUF...' : 'Baixar Modelo Offline (.gguf)'}</span>
             </Button>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '4px' }}>
+            <div className={styles.btnGrid2}>
               <Button
                 type="button"
                 variant="secondary"
@@ -743,7 +685,7 @@ export const RemoteControlView: React.FC = () => {
                   }
                 }}
               >
-                <RefreshCw size={13} />
+                <RefreshCw size={13} aria-hidden="true" />
                 <span>Sincronizar PC</span>
               </Button>
               <Button
@@ -764,32 +706,20 @@ export const RemoteControlView: React.FC = () => {
                   }
                 }}
               >
-                <Download size={13} />
+                <Download size={13} aria-hidden="true" />
                 <span>Atualizar APK</span>
               </Button>
             </div>
           </div>
 
-          <div
-            style={{
-              padding: '10px',
-              borderRadius: '10px',
-              background: 'rgba(249, 115, 22, 0.08)',
-              border: '1px solid rgba(249, 115, 22, 0.25)',
-              fontSize: '0.75rem',
-              color: 'var(--text-secondary)',
-              display: 'flex',
-              gap: '8px',
-              alignItems: 'flex-start',
-            }}
+          <Alert
+            tone="warning"
+            icon={<ShieldAlert size={15} aria-hidden="true" />}
           >
-            <ShieldAlert size={15} color="#f97316" style={{ flexShrink: 0, marginTop: '2px' }} />
-            <span>
-              Ações administrativas (Nível 2) exigem biometria no celular ou aprovação no Desktop.
-            </span>
-          </div>
-        </section>
-      </div>
-    </div>
+            Ações administrativas (Nível 2) exigem biometria no celular ou aprovação no Desktop.
+          </Alert>
+        </Section>
+      </Grid>
+    </Page>
   );
 };

@@ -1,0 +1,167 @@
+/* ExecutiveReportView — relatório executivo sobre o kit v2 e tokens. */
+
+.view {
+  padding-bottom: var(--space-8);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.projectField {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.projectField label {
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+}
+
+.select {
+  min-width: 200px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.select:focus-visible {
+  outline: none;
+  border-color: var(--accent-light);
+  box-shadow: var(--focus-ring-subtle);
+}
+
+.select:disabled {
+  opacity: 0.6;
+}
+
+/* ==================== KPIs de ROI ==================== */
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-subtle);
+}
+
+.metricTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.metricLabel {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.metricIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+
+.metric[data-tone='success'] .metricIcon,
+.metric[data-tone='success'] .metricValue {
+  color: var(--success-text);
+}
+
+.metric[data-tone='accent'] .metricIcon,
+.metric[data-tone='accent'] .metricValue {
+  color: var(--accent-light);
+}
+
+.metric[data-tone='warning'] .metricIcon,
+.metric[data-tone='warning'] .metricValue {
+  color: var(--warning-text);
+}
+
+.metricValue {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.metricValueCompact {
+  font-size: var(--font-size-lg);
+}
+
+.metricDetail {
+  margin: 0;
+  font-size: var(--font-size-2xs);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-secondary);
+}
+
+/* ==================== Dívida técnica ==================== */
+.scoreBadge {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.recommendations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recommendation {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+  color: var(--color-text);
+}
+
+.recommendationIcon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-light);
+}
+
+/* ==================== Relatório em Markdown ==================== */
+.reportText {
+  max-height: 380px;
+  margin: 0;
+  padding: var(--space-4);
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reportText:focus-visible {
+  outline: none;
+  border-color: var(--accent-light);
+  box-shadow: var(--focus-ring-subtle);
+}

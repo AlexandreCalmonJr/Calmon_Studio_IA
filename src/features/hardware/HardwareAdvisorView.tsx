@@ -16,11 +16,12 @@ import {
 } from '../../api';
 import { notify } from '../../shared/common/Toast';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
-import { PageHeader } from '../../shared/layout/PageHeader';
+import { Alert, Button } from '../../components/ui';
+import { EmptyState, Page, PageHeader, Section } from '../../components/ui/layout';
 import { HardwareSpecsCards } from './HardwareSpecsCards';
 import { OllamaPerformancePanel } from './OllamaPerformancePanel';
 import { InstalledModelsEvaluation } from './InstalledModelsEvaluation';
-import { Button } from '../../components/ui';
+import styles from './HardwareAdvisorView.module.css';
 
 interface HardwareAdvisorViewProps {
   embedded?: boolean;
@@ -134,78 +135,77 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
     }
   };
 
+  const pageWidth = embedded ? 'fluid' : 'wide';
+  const pageClass = embedded ? styles.embedded : styles.view;
+
   if (!roleLoaded) {
     return (
-      <div className="calmon-page-shell">
-        <div role="status" className="calmon-callout calmon-callout--info">
-          Verificando permissões do diagnóstico de hardware…
-        </div>
-      </div>
+      <Page width={pageWidth} className={pageClass}>
+        <Alert tone="info">Verificando permissões do diagnóstico de hardware…</Alert>
+      </Page>
     );
   }
 
   if (!isAdmin) {
     return (
-      <div className={embedded ? '' : 'calmon-page-shell'}>
+      <Page width={pageWidth} className={pageClass}>
         {!embedded && (
           <PageHeader
             title="Diagnóstico de Hardware & Modelos"
             subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
           />
         )}
-        <div className="calmon-callout calmon-callout--info">
-          O diagnóstico da máquina anfitriã e as alterações globais de desempenho estão disponíveis apenas para administradores.
-        </div>
-      </div>
+        <Alert tone="info">
+          O diagnóstico da máquina anfitriã e as alterações globais de desempenho estão disponíveis
+          apenas para administradores.
+        </Alert>
+      </Page>
     );
   }
 
   if (loading && !data) {
     return (
-      <div className={embedded ? '' : 'calmon-page-shell'}>
+      <Page width={pageWidth} className={pageClass}>
         {!embedded && (
           <PageHeader
             title="Diagnóstico de Hardware & Modelos"
             subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
           />
         )}
-        <div role="status" className="calmon-empty-state">
-          <RefreshCw size={24} className="spin" />
-          <div className="calmon-empty-state-title">Diagnosticando hardware do computador…</div>
-          <div className="calmon-empty-state-desc">
-            Identificando processador, memória RAM, aceleradores gráficos e modelos Ollama locais.
-          </div>
-        </div>
-      </div>
+        <EmptyState
+          role="status"
+          icon={<RefreshCw size={24} className="spin" aria-hidden="true" />}
+          title="Diagnosticando hardware do computador…"
+          description="Identificando processador, memória RAM, aceleradores gráficos e modelos Ollama locais."
+        />
+      </Page>
     );
   }
 
   if (!data && !loading) {
     return (
-      <div className={embedded ? '' : 'calmon-page-shell'}>
+      <Page width={pageWidth} className={pageClass}>
         {!embedded && (
           <PageHeader
             title="Diagnóstico de Hardware & Modelos"
             subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
           />
         )}
-        <section className="calmon-settings-card">
-          <div role="alert" className="calmon-error-banner" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <AlertCircle size={16} />
-            <span>{loadError || 'Diagnóstico de hardware indisponível.'}</span>
-          </div>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', margin: 0 }}>
-            O diagnóstico e as configurações globais do equipamento estão disponíveis apenas para administradores.
+        <Section panel>
+          <Alert tone="danger" icon={<AlertCircle size={16} aria-hidden="true" />}>
+            {loadError || 'Diagnóstico de hardware indisponível.'}
+          </Alert>
+          <p className={styles.hint}>
+            O diagnóstico e as configurações globais do equipamento estão disponíveis apenas para
+            administradores.
           </p>
           <div>
-            <Button type="button" onClick={loadProfile}
-              variant="secondary"
-              size="sm">
+            <Button type="button" onClick={loadProfile} variant="secondary" size="sm">
               Tentar novamente
             </Button>
           </div>
-        </section>
-      </div>
+        </Section>
+      </Page>
     );
   }
 
@@ -219,14 +219,18 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
   const cloudOptions = recs.cloud_acceleration_options || [];
 
   return (
-    <div className={embedded ? '' : 'calmon-page-shell'} style={embedded ? { display: 'flex', flexDirection: 'column', gap: '18px' } : undefined}>
+    <Page width={pageWidth} className={pageClass}>
       {!embedded && (
         <PageHeader
           title="Diagnóstico de Hardware & Modelos"
           subtitle="Análise dos recursos físicos reais da máquina e calibração de modelos para máxima velocidade local."
           meta={[
-            <span key="cpu" className="calmon-tabular">{cpu.logical_cores || '—'} threads lógicas</span>,
-            <span key="ram" className="calmon-tabular">{ram.total_gb ? `${ram.total_gb} GB RAM` : 'RAM indisponível'}</span>,
+            <span key="cpu" className={styles.tabular}>
+              {cpu.logical_cores || '—'} threads lógicas
+            </span>,
+            <span key="ram" className={styles.tabular}>
+              {ram.total_gb ? `${ram.total_gb} GB RAM` : 'RAM indisponível'}
+            </span>,
             gpu.has_dedicated_gpu ? 'GPU Dedicada' : 'Gráficos Integrados',
           ]}
           actions={
@@ -237,7 +241,7 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
               variant="secondary"
               size="sm"
             >
-              <RefreshCw size={14} className={loading ? 'spin' : ''} />
+              <RefreshCw size={14} className={loading ? 'spin' : ''} aria-hidden="true" />
               <span>{loading ? 'Diagnosticando…' : 'Reescanear Hardware'}</span>
             </Button>
           }
@@ -245,57 +249,34 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
       )}
 
       {(performanceError || actionError) && (
-        <div role="alert" className="calmon-error-banner">
-          {performanceError || actionError}
-        </div>
+        <Alert tone="danger">{performanceError || actionError}</Alert>
       )}
 
       {/* Banner de Diagnóstico e Perfil do Equipamento */}
-      <section className="calmon-settings-card">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '16px',
-          }}
-        >
-          <div style={{ flex: '1 1 300px', minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
-              <Cpu size={16} color="var(--accent-light)" />
-              <span
-                style={{
-                  fontSize: '0.7rem',
-                  fontWeight: 600,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
-                  color: 'var(--accent-light)',
-                }}
-              >
-                Perfil Classificado
-              </span>
-            </div>
-            <h3 style={{ fontSize: '1.08rem', fontWeight: 600, color: 'var(--text-primary)', margin: '0 0 6px' }}>
-              {hwTier.title || 'Computador Local com Gráficos Integrados'}
-            </h3>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
-              {hwTier.description}
+      <Section panel>
+        <div className={styles.tierRow}>
+          <div className={styles.tierMain}>
+            <p className={styles.tierKicker}>
+              <Cpu size={16} aria-hidden="true" />
+              <span>Perfil Classificado</span>
             </p>
+            <h2 className={styles.tierTitle}>
+              {hwTier.title || 'Computador Local com Gráficos Integrados'}
+            </h2>
+            <p className={styles.tierDescription}>{hwTier.description}</p>
 
             {applySuccess && (
-              <div
-                role="status"
-                className="calmon-callout calmon-callout--success"
-                style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}
+              <Alert
+                tone="success"
+                className={styles.applyAlert}
+                icon={<CheckCircle2 size={15} aria-hidden="true" />}
               >
-                <CheckCircle2 size={15} />
-                <span>{applySuccess}</span>
-              </div>
+                {applySuccess}
+              </Alert>
             )}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start', maxWidth: '300px' }}>
+          <div className={styles.tierActions}>
             <Button
               type="button"
               onClick={handleApplyOptimal}
@@ -303,15 +284,16 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
               variant="primary"
               size="sm"
             >
-              <Zap size={14} />
+              <Zap size={14} aria-hidden="true" />
               <span>{applying ? 'Aplicando otimização…' : 'Aplicar Otimização Recomendada'}</span>
             </Button>
-            <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-              Aplica os modelos recomendados pelo diagnóstico e atualiza as configurações globais dos agentes.
+            <span className={styles.tierHint}>
+              Aplica os modelos recomendados pelo diagnóstico e atualiza as configurações globais dos
+              agentes.
             </span>
           </div>
         </div>
-      </section>
+      </Section>
 
       {perfProfile ? (
         <OllamaPerformancePanel
@@ -324,9 +306,10 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
           saving={perfSaving}
         />
       ) : (
-        <div className="calmon-callout calmon-callout--info">
-          O perfil de desempenho não está disponível; não é possível guardar alterações até obter uma leitura válida do hardware.
-        </div>
+        <Alert tone="info">
+          O perfil de desempenho não está disponível; não é possível guardar alterações até obter uma
+          leitura válida do hardware.
+        </Alert>
       )}
 
       <HardwareSpecsCards cpu={cpu} ram={ram} gpu={gpu} />
@@ -343,6 +326,6 @@ export const HardwareAdvisorView: React.FC<HardwareAdvisorViewProps> = ({ embedd
         onConfirm={confirmApplyOptimal}
         onCancel={() => setConfirmApplyOpen(false)}
       />
-    </div>
+    </Page>
   );
 };
