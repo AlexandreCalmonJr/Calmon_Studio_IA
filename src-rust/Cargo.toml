@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/calmon-api", "crates/calmon-contracts", "crates/calmon-storage"]
+members = [
+    "crates/calmon-api",
+    "crates/calmon-contracts",
+    "crates/calmon-services",
+    "crates/calmon-storage",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,6 +33,14 @@ url = "2"
 # Redaction de PII do control-plane (mesmas regras do contextService do Node).
 regex = "1"
 tempfile = "3"
+# Cliente HTTP do runtime de IA (ADR-017). Sem OpenSSL: rustls puro em Rust,
+# com o provedor criptográfico `ring` (já presente no cache do workspace).
+reqwest = { version = "0.13", default-features = false, features = [
+    "json",
+    "stream",
+    "rustls-no-provider",
+] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = "0.3"

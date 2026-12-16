@@ -32,3 +32,16 @@ A Fase 4 foi encerrada com adiamentos: 213/490 rotas atendidas pelo Axum em algu
 
 - Runtime de IA em Rust é o item de maior esforço e risco; o Python pode continuar como executor de modelos durante a transição.
 - Duplicação temporária de lógica entre Express e Axum é proibida: cada grupo migra inteiro.
+
+## Nota de implementação — runtime de IA, fatia 1
+
+O grupo 5 começa em `src-rust/crates/calmon-services`: `provider::OpenAiClient`
+fala OpenAI-compatible (`POST {base}/chat/completions`, `stream: true`) e
+devolve `StreamEvent`s tipados (`Started`, `TextDelta`, `ReasoningDelta`,
+`ToolCallDelta` agregado por index, `Completed`, `Failed`). O
+`provider::SseDecoder` porta o contrato de `consumeOpenAiSseStream`
+(`server/providers/providerEngine.ts`): frames partidos, CRLF, `data:`
+multi-linha, keep-alive, `[DONE]`, `event: error` e `data: {"error":...}`.
+Cancelamento é o `Drop` do stream; inatividade usa `read_timeout` do reqwest.
+Os testes sobem um provedor falso em porta efêmera (nada sai da máquina).
+Próxima fatia: loop de ferramentas (`tool_calls` → execução → nova rodada).
