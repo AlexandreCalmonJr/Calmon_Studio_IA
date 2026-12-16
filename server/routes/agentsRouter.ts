@@ -16,7 +16,12 @@ import {
 } from '../state/serverState.ts';
 import { isGeminiApiConfigured, isGeminiModelId, runHybridInference } from '../providers/hybridAiEngine.ts';
 import { inferExternalProviderFromModel, normalizeProviderId } from '../providers/providerEngine.ts';
-import { buildAgentRuntimeContext, type AgentRouteEntry } from '../agents/agentRuntime.ts';
+import {
+  buildAgentRuntimeContext,
+  resolveActiveSkillsForAgent,
+  type AgentRouteEntry,
+} from '../agents/agentRuntime.ts';
+import { buildAgentToolPolicy, type AgentUserRole } from '../agents/agentToolPolicy.ts';
 import { buildAgentPackagePrompt } from '../agents/agentPackagePrompt.ts';
 import {
   buildGeminiFunctionDeclarations,
@@ -55,6 +60,13 @@ import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 
 export interface AgentsRouterDeps {
   store: LocalSqliteBrainStore;
+}
+
+/** Papel do solicitante; ausente = menor privilégio (auditor). */
+function requestUserRole(req: Request): AgentUserRole {
+  const role = (req as Request & { calmonUser?: { role?: string } }).calmonUser?.role;
+  if (role === 'admin' || role === 'developer' || role === 'auditor') return role;
+  return 'auditor';
 }
 
 // Limites do pacote expostos nas rotas (fonte: `skillPackage.ts` + contrato do plano).
@@ -228,7 +240,8 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
   const buildAgentReferenceTools = (
     ownerUserId: string,
     agent: AgentServerRecord,
-    references: Array<{ path: string; title: string }>
+    references: Array<{ path: string; title: string }>,
+    userRole: AgentUserRole
   ): {
     toolDeclarations?: ReturnType<typeof buildGeminiFunctionDeclarations>;
     neutralToolDeclarations?: NeutralToolSpec[];
@@ -238,18 +251,31 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
     ) => Promise<{ summary: string; data: Record<string, unknown> }>;
   } => {
     if (references.length === 0) return {};
+    const activeSkills = resolveActiveSkillsForAgent(serverState.skillsList, agent.role);
+    const agentPolicy = buildAgentToolPolicy(agent, {
+      userRole,
+      extraAllowedTools: activeSkills.flatMap((skill) =>
+        Array.isArray(skill.allowed_tools) ? skill.allowed_tools : []
+      ),
+    });
     return {
       toolDeclarations: buildGeminiFunctionDeclarations({
         includeWorkspaceTools: false,
         includeAgentReference: true,
+        agentPolicy,
       }),
       neutralToolDeclarations: toNeutralToolDeclarations(
-        buildOpenAiToolDeclarations({ includeWorkspaceTools: false, includeAgentReference: true })
+        buildOpenAiToolDeclarations({
+          includeWorkspaceTools: false,
+          includeAgentReference: true,
+          agentPolicy,
+        })
       ),
       executeTool: async (toolName, args) => {
         const out = await executeNativeToolCall(toolName, args, {
           ownerUserId,
           workspaceRoot: process.cwd(),
+          agentPolicy,
           readAgentReference: (referencePath) => {
             const reference = store.getAgentReference(ownerUserId, agent.role, referencePath);
             return reference
@@ -1398,7 +1424,7 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       projectId,
       explicitModel,
     });
-    const agentTools = buildAgentReferenceTools(ownerUserId, agent, agentReferences);
+    const agentTools = buildAgentReferenceTools(ownerUserId, agent, agentReferences, requestUserRole(req));
     try {
       const result = await runHybridInference({
         prompt,
@@ -1464,7 +1490,7 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       mode,
       explicitModel,
     });
-    const agentTools = buildAgentReferenceTools(ownerUserId, agent, agentReferences);
+    const agentTools = buildAgentReferenceTools(ownerUserId, agent, agentReferences, requestUserRole(req));
     try {
       const result = await runHybridInference({
         prompt,
@@ -1586,7 +1612,7 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       mode,
       explicitModel,
     });
-    const agentTools = buildAgentReferenceTools(ownerUserId, agent, agentReferences);
+    const agentTools = buildAgentReferenceTools(ownerUserId, agent, agentReferences, requestUserRole(req));
 
     sendEvent({
       type: 'start',

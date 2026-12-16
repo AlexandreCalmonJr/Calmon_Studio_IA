@@ -11,12 +11,27 @@
  *     no contexto de síntese do modelo.
  */
 
+import crypto from 'node:crypto';
+import { z } from 'zod';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import type { AgentRunStepModel, McpServerModel, RunArtifactModel } from '../brain/models.ts';
 import type { DurableRunEngine } from './durableRunEngine.ts';
-import type { PluggableSandboxRunner } from '../infra/sandboxRunner.ts';
+import type { PluggableSandboxRunner, SandboxExecutionResult } from '../infra/sandboxRunner.ts';
 import type { McpRuntimeSupervisor } from '../infra/mcpSupervisor.ts';
 import { evaluateContainment } from './killSwitchGuard.ts';
+import {
+  classifyMcpToolRisk,
+  classifySandboxCommandRisk,
+  evaluateAgentToolAccess,
+  type AgentToolPolicy,
+} from './agentToolPolicy.ts';
+import { invokeCapability, hashToolInput } from '../control-plane/toolGateway.ts';
+import {
+  registerEphemeralCapability,
+  unregisterEphemeralCapability,
+} from '../control-plane/capabilityRegistry.ts';
+import { normalizeScopes } from '../control-plane/policyEngine.ts';
+import type { CapabilityDefinition, RiskLevel, ToolContext } from '../control-plane/types.ts';
 
 export type PlannedToolAction =
   | {
@@ -206,6 +221,116 @@ export function planAutonomousToolActions(
   return actions.slice(0, MAX_ACTIONS_PER_TURN);
 }
 
+const sandboxActionSchema = z
+  .object({
+    kind: z.literal('sandbox'),
+    command: z.string().min(1).max(240),
+    args: z.array(z.string().max(240)).max(24),
+  })
+  .strict();
+
+const mcpActionSchema = z
+  .object({
+    kind: z.literal('mcp'),
+    serverId: z.string().min(1).max(160),
+    serverName: z.string().max(160),
+    toolName: z.string().min(1).max(160),
+    args: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+
+function actionPayload(action: PlannedToolAction): Record<string, unknown> {
+  return action.kind === 'sandbox'
+    ? { kind: 'sandbox', command: action.command, args: action.args }
+    : {
+        kind: 'mcp',
+        serverId: action.serverId,
+        serverName: action.serverName,
+        toolName: action.toolName,
+        args: action.args,
+      };
+}
+
+function actionLabel(action: PlannedToolAction): string {
+  return action.kind === 'sandbox'
+    ? `Sandbox · ${[action.command, ...action.args].join(' ').trim()}`
+    : `MCP · ${action.serverName} → ${action.toolName}`;
+}
+
+/** Risco da ação concreta (não do servidor inteiro). */
+function riskForAction(action: PlannedToolAction, servers: McpServerModel[]): RiskLevel {
+  if (action.kind === 'sandbox') return classifySandboxCommandRisk(action.command, action.args);
+  const server = servers.find((srv) => srv.id === action.serverId);
+  const descriptor = (server?.tools || []).find((tool) => tool.name === action.toolName);
+  return classifyMcpToolRisk(
+    descriptor
+      ? {
+          name: descriptor.name,
+          description: descriptor.description,
+          requires_approval: descriptor.requires_approval === true,
+        }
+      : { name: action.toolName }
+  );
+}
+
+function scopesForRisk(risk: RiskLevel): string[] {
+  if (risk === 'read') return ['studio:read'];
+  if (risk === 'write') return ['studio:write'];
+  return ['studio:execute'];
+}
+
+/**
+ * Registra a ação como capacidade efêmera no Gateway (TTL em memória).
+ *
+ * O id é determinístico (usuário + ação) para que uma aprovação humana
+ * posterior encontre exatamente a mesma definição e o mesmo handler.
+ */
+function registerActionCapability(config: {
+  action: PlannedToolAction;
+  risk: RiskLevel;
+  userId: string;
+  runId: string;
+  store: LocalSqliteBrainStore;
+  sandboxRunner: PluggableSandboxRunner;
+  mcpSupervisor: McpRuntimeSupervisor;
+  allowLocalMcpHttp?: boolean;
+}): CapabilityDefinition {
+  const { action } = config;
+  const fingerprint = hashToolInput({ userId: config.userId, payload: actionPayload(action) });
+  const capability: CapabilityDefinition = {
+    id: `studio.agent.${action.kind}.${fingerprint.slice(0, 16)}`,
+    namespace: 'agent',
+    title: actionLabel(action),
+    description: action.reason,
+    risk: config.risk,
+    undoable: config.risk === 'read',
+    scopes: scopesForRisk(config.risk),
+    inputSchema: action.kind === 'sandbox' ? sandboxActionSchema : mcpActionSchema,
+    tags: ['agent-tool', action.kind],
+    handler: async (rawInput: unknown, ctx: ToolContext) => {
+      if (action.kind === 'sandbox') {
+        const parsed = sandboxActionSchema.parse(rawInput);
+        return await config.sandboxRunner.execute({
+          userId: ctx.userId,
+          runId: config.runId,
+          command: parsed.command,
+          args: parsed.args,
+        });
+      }
+      const parsed = mcpActionSchema.parse(rawInput);
+      const server = config.store
+        .listMcpServers()
+        .find((srv) => srv.id === parsed.serverId && srv.is_approved);
+      if (!server) throw new Error('Servidor MCP não aprovado ou indisponível.');
+      return await config.mcpSupervisor.invokeTool(server, parsed.toolName, parsed.args, {
+        allowLocalHttp: config.allowLocalMcpHttp,
+      });
+    },
+  };
+  registerEphemeralCapability(capability);
+  return capability;
+}
+
 /**
  * Executa o loop autônomo de ferramentas (Sandbox + MCP), registrando cada etapa durável,
  * emitindo eventos em tempo real e salvando log como artefato quando houver saída relevante.
@@ -224,6 +349,13 @@ export async function executeAutonomousToolLoop(params: {
   onArtifact?: (artifact: RunArtifactModel) => void;
   allowLocalMcpHttp?: boolean;
   hooks?: ToolExecutionHooks;
+  /**
+   * Política efetiva do agente (`allowed_tools` fechado + `is_read_only` +
+   * autonomia). Ausente = nenhuma ação executa (negação por padrão).
+   */
+  agentPolicy?: AgentToolPolicy;
+  /** Aprovação humana já validada para a ação correspondente (uso único). */
+  approvalId?: string;
 }): Promise<ToolLoopExecutionResult> {
   const approvedServers = params.store.listMcpServers().filter((s) => s.is_approved);
   const planned = planAutonomousToolActions(params.prompt, approvedServers);
@@ -239,6 +371,7 @@ export async function executeAutonomousToolLoop(params: {
   }
 
   let cursor = params.startStepIndex;
+  let executedCount = 0;
   const recordedSteps: AgentRunStepModel[] = [];
   const summaryLines: string[] = [];
   const logBlocks: string[] = [];
@@ -253,6 +386,44 @@ export async function executeAutonomousToolLoop(params: {
     }
   };
 
+  // Contexto do Gateway: autonomia vem do AGENTE; o papel do usuário limita
+  // apenas escopos. Sem política de agente, nada executa.
+  const gatewayCtx: ToolContext | null = params.agentPolicy
+    ? {
+        requestId: `req_loop_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+        actor: params.userId,
+        userId: params.userId,
+        role: params.agentPolicy.userRole,
+        source: 'agent',
+        autonomy: params.agentPolicy.autonomy,
+        scopes: normalizeScopes(params.agentPolicy.userRole),
+        sessionId: params.sessionId,
+        store: params.store,
+      }
+    : null;
+
+  const recordDenied = (action: PlannedToolAction, code: string, reason: string) => {
+    const step = params.durableRuns.recordStep({
+      runId: params.runId,
+      stepIndex: cursor++,
+      kind: action.kind,
+      title: actionLabel(action).slice(0, 80),
+      status: 'skipped',
+      durationMs: 0,
+      inputSummary: action.reason,
+      outputSummary: `Negado (${code}): ${reason}`.slice(0, 360),
+      checkpointPayload: {
+        tool_kind: action.kind,
+        tool_denied: true,
+        code,
+        reason: reason.slice(0, 500),
+      },
+    });
+    recordedSteps.push(step);
+    params.onStep?.(step);
+    summaryLines.push(`Ação negada (${code}): ${actionLabel(action)}`);
+  };
+
   for (const action of planned) {
     // Kill Switch Global / contenção: reavaliado a cada ação para conter também
     // quando o switch é ativado no meio do loop autônomo.
@@ -261,6 +432,25 @@ export async function executeAutonomousToolLoop(params: {
       summaryLines.push(containment.detail ?? 'Execução contida pelo Kill Switch Global.');
       break;
     }
+
+    // Barreira 1: allowed_tools (lista fechada) + is_read_only do agente.
+    // Vale igualmente para ferramentas nativas, Sandbox e MCP.
+    const risk = riskForAction(action, approvedServers);
+    const access = evaluateAgentToolAccess(params.agentPolicy, {
+      kind: action.kind,
+      toolName: action.kind === 'sandbox' ? action.command : action.toolName,
+      serverName: action.kind === 'mcp' ? action.serverName : undefined,
+      risk,
+    });
+    if (!access.allowed || !gatewayCtx) {
+      recordDenied(
+        action,
+        access.allowed ? 'policy_missing' : access.code,
+        access.allowed ? 'Contexto do Tool Gateway indisponível.' : access.reason
+      );
+      continue;
+    }
+
     try {
       const veto = await params.hooks?.preToolUse?.(action);
       if (veto === false) {
@@ -271,14 +461,95 @@ export async function executeAutonomousToolLoop(params: {
       // Hooks nunca devem impedir a execução por falha própria.
     }
 
+    // Barreira 2: Tool Gateway (política por risco + aprovação por ferramenta).
+    // A ação vira uma capacidade efêmera; a execução real só acontece se o
+    // Gateway autorizar. Escrita/destrutiva sem aprovação retorna
+    // `pending_approval` e NÃO executa.
+    const capability = registerActionCapability({
+      action,
+      risk,
+      userId: params.userId,
+      runId: params.runId,
+      store: params.store,
+      sandboxRunner: params.sandboxRunner,
+      mcpSupervisor: params.mcpSupervisor,
+      allowLocalMcpHttp: params.allowLocalMcpHttp,
+    });
+
+    const gatewayResult = await invokeCapability({
+      capabilityId: capability.id,
+      input: actionPayload(action),
+      ctx: gatewayCtx,
+      approvalId: params.approvalId,
+    });
+
+    if (gatewayResult.status === 'pending_approval') {
+      const approvalId = gatewayResult.approval?.id || '';
+      const step = params.durableRuns.recordStep({
+        runId: params.runId,
+        stepIndex: cursor++,
+        kind: action.kind,
+        title: actionLabel(action).slice(0, 80),
+        status: 'pending',
+        durationMs: gatewayResult.durationMs,
+        inputSummary: action.reason,
+        outputSummary: `Aprovação humana pendente (${approvalId})`.slice(0, 360),
+        checkpointPayload: {
+          tool_kind: action.kind,
+          risk,
+          approval_id: approvalId,
+          approval_status: 'pending',
+          payload: actionPayload(action),
+        },
+      });
+      recordedSteps.push(step);
+      params.onStep?.(step);
+      summaryLines.push(`Aprovação pendente para ${actionLabel(action)} (${approvalId}).`);
+      // Mantém a capacidade efêmera viva para a execução após a aprovação.
+      continue;
+    }
+
+    if (gatewayResult.status !== 'executed') {
+      unregisterEphemeralCapability(capability.id);
+      const denied = gatewayResult.status === 'denied';
+      const detail = gatewayResult.error || 'Falha no Tool Gateway.';
+      const step = params.durableRuns.recordStep({
+        runId: params.runId,
+        stepIndex: cursor++,
+        kind: action.kind,
+        title: actionLabel(action).slice(0, 80),
+        status: denied ? 'skipped' : 'failed',
+        durationMs: gatewayResult.durationMs,
+        inputSummary: action.reason,
+        outputSummary: `${denied ? 'Negado' : 'Falhou'}${
+          gatewayResult.code ? ` (${gatewayResult.code})` : ''
+        }: ${detail}`.slice(0, 360),
+        checkpointPayload: {
+          tool_kind: action.kind,
+          risk,
+          code: gatewayResult.code,
+          error: detail.slice(0, 500),
+        },
+      });
+      recordedSteps.push(step);
+      params.onStep?.(step);
+      summaryLines.push(
+        `${actionLabel(action)} → ${denied ? 'negado' : 'falhou'}: ${detail.slice(0, 120)}`
+      );
+      await notifyPostToolUse(action, {
+        ok: false,
+        summary: detail.slice(0, 220),
+        durationMs: gatewayResult.durationMs,
+      });
+      continue;
+    }
+
+    unregisterEphemeralCapability(capability.id);
+    executedCount += 1;
+
     if (action.kind === 'sandbox') {
       const displayCmd = [action.command, ...action.args].join(' ').trim();
-      const execRes = await params.sandboxRunner.execute({
-        userId: params.userId,
-        runId: params.runId,
-        command: action.command,
-        args: action.args,
-      });
+      const execRes = gatewayResult.output as SandboxExecutionResult;
       const sess = execRes.session;
       const outputText = (sess.stdout_excerpt || sess.stderr_excerpt || execRes.reason || '(sem saída)').trim();
       const step = params.durableRuns.recordStep({
@@ -316,76 +587,40 @@ export async function executeAutonomousToolLoop(params: {
         durationMs: Math.max(0, Number(sess.duration_ms || 0)),
       });
     } else {
-      const server = approvedServers.find((s) => s.id === action.serverId && s.is_approved);
-      if (!server) continue;
-      const started = Date.now();
-      try {
-        const mcpRes = await params.mcpSupervisor.invokeTool(server, action.toolName, action.args, {
-          allowLocalHttp: params.allowLocalMcpHttp,
-        });
-        const elapsed = Math.max(1, Date.now() - started);
-        const step = params.durableRuns.recordStep({
-          runId: params.runId,
-          stepIndex: cursor++,
-          kind: 'mcp',
-          title: `MCP · ${server.name} → ${action.toolName}`,
-          status: 'completed',
-          durationMs: elapsed,
-          inputSummary: `${action.reason} · args=${JSON.stringify(action.args).slice(0, 160)}`,
-          outputSummary: mcpRes.summary.slice(0, 360),
-          checkpointPayload: {
-            tool_kind: 'mcp',
-            server_id: server.id,
-            server_name: server.name,
-            transport: server.transport,
-            tool_name: action.toolName,
-            args: action.args,
-            output_excerpt: mcpRes.summary.slice(0, 1800),
-          },
-        });
-        recordedSteps.push(step);
-        params.onStep?.(step);
+      const server = approvedServers.find((s) => s.id === action.serverId);
+      const elapsed = Math.max(1, gatewayResult.durationMs);
+      const mcpRes = gatewayResult.output as { output: Record<string, unknown>; summary: string };
+      const step = params.durableRuns.recordStep({
+        runId: params.runId,
+        stepIndex: cursor++,
+        kind: 'mcp',
+        title: `MCP · ${action.serverName} → ${action.toolName}`,
+        status: 'completed',
+        durationMs: elapsed,
+        inputSummary: `${action.reason} · args=${JSON.stringify(action.args).slice(0, 160)}`,
+        outputSummary: mcpRes.summary.slice(0, 360),
+        checkpointPayload: {
+          tool_kind: 'mcp',
+          server_id: action.serverId,
+          server_name: action.serverName,
+          transport: server?.transport,
+          tool_name: action.toolName,
+          args: action.args,
+          output_excerpt: mcpRes.summary.slice(0, 1800),
+        },
+      });
+      recordedSteps.push(step);
+      params.onStep?.(step);
 
-        summaryLines.push(`MCP (${server.name}) \`${action.toolName}\` → concluído (${elapsed} ms)`);
-        logBlocks.push(
-          `=== MCP [${server.name} · ${server.transport}] ${action.toolName} (${elapsed}ms) ===\n${mcpRes.summary}`
-        );
-        await notifyPostToolUse(action, {
-          ok: true,
-          summary: mcpRes.summary.slice(0, 220),
-          durationMs: elapsed,
-        });
-      } catch (err) {
-        const elapsed = Math.max(1, Date.now() - started);
-        const errMsg = err instanceof Error ? err.message : 'Falha na chamada MCP.';
-        const step = params.durableRuns.recordStep({
-          runId: params.runId,
-          stepIndex: cursor++,
-          kind: 'mcp',
-          title: `MCP · ${server.name} → ${action.toolName}`,
-          status: 'failed',
-          durationMs: elapsed,
-          inputSummary: action.reason,
-          outputSummary: errMsg.slice(0, 320),
-          checkpointPayload: {
-            tool_kind: 'mcp',
-            server_id: server.id,
-            server_name: server.name,
-            tool_name: action.toolName,
-            error: errMsg.slice(0, 500),
-          },
-        });
-        recordedSteps.push(step);
-        params.onStep?.(step);
-
-        summaryLines.push(`MCP (${server.name}) \`${action.toolName}\` → falhou: ${errMsg.slice(0, 120)}`);
-        logBlocks.push(`=== MCP [${server.name}] ${action.toolName} (ERRO) ===\n${errMsg}`);
-        await notifyPostToolUse(action, {
-          ok: false,
-          summary: errMsg.slice(0, 220),
-          durationMs: elapsed,
-        });
-      }
+      summaryLines.push(`MCP (${action.serverName}) \`${action.toolName}\` → concluído (${elapsed} ms)`);
+      logBlocks.push(
+        `=== MCP [${action.serverName} · ${server?.transport || 'mcp'}] ${action.toolName} (${elapsed}ms) ===\n${mcpRes.summary}`
+      );
+      await notifyPostToolUse(action, {
+        ok: true,
+        summary: mcpRes.summary.slice(0, 220),
+        durationMs: elapsed,
+      });
     }
   }
 
@@ -419,7 +654,7 @@ export async function executeAutonomousToolLoop(params: {
       : '';
 
   return {
-    executedCount: recordedSteps.length,
+    executedCount,
     steps: recordedSteps,
     artifact: savedArtifact,
     evidencePromptBlock,

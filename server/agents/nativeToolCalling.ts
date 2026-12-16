@@ -11,6 +11,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Type, type FunctionDeclaration } from '@google/genai';
 import { MAX_REFERENCE_BYTES, normalizeReferencePath } from './skillPackage.ts';
+import {
+  classifyNativeToolRisk,
+  evaluateAgentToolAccess,
+  type AgentToolPolicy,
+} from './agentToolPolicy.ts';
 
 /** Limite de caracteres por leitura de referência (plano, §11.2). */
 export const MAX_REFERENCE_READ_CHARS = 8_000;
@@ -24,6 +29,11 @@ export interface NativeToolContext {
   runSandboxCommand?: (command: string) => Promise<{ status: string; stdout: string; stderr: string; exit_code: number | null }>;
   /** Lê uma referência do pacote do agente atual. Ausente = ferramenta não declarada. */
   readAgentReference?: (referencePath: string) => { path: string; title?: string; content: string } | null;
+  /**
+   * Política efetiva do agente (`allowed_tools` + `is_read_only`/autonomia).
+   * Ausente = execução negada por padrão.
+   */
+  agentPolicy?: AgentToolPolicy;
 }
 
 export interface NativeToolExecutionResult {
@@ -70,6 +80,8 @@ export function buildGeminiFunctionDeclarations(options: {
   includeProjectRag?: boolean;
   includeSandbox?: boolean;
   includeAgentReference?: boolean;
+  /** Quando presente, só declara ferramentas autorizadas pela política do agente. */
+  agentPolicy?: AgentToolPolicy;
 } = {}): FunctionDeclaration[] {
   const declarations: FunctionDeclaration[] = [];
 
@@ -183,7 +195,22 @@ export function buildGeminiFunctionDeclarations(options: {
     });
   }
 
-  return declarations;
+  return filterDeclarationsByPolicy(declarations, options.agentPolicy);
+}
+
+function filterDeclarationsByPolicy<T extends { name: string }>(
+  declarations: T[],
+  agentPolicy?: AgentToolPolicy
+): T[] {
+  if (!agentPolicy) return declarations;
+  return declarations.filter(
+    (declaration) =>
+      evaluateAgentToolAccess(agentPolicy, {
+        kind: 'native',
+        toolName: declaration.name,
+        risk: classifyNativeToolRisk(declaration.name),
+      }).allowed
+  );
 }
 
 /**
@@ -195,6 +222,8 @@ export function buildOpenAiToolDeclarations(options: {
   includeProjectRag?: boolean;
   includeSandbox?: boolean;
   includeAgentReference?: boolean;
+  /** Quando presente, só declara ferramentas autorizadas pela política do agente. */
+  agentPolicy?: AgentToolPolicy;
 } = {}): Array<{
   type: 'function';
   function: { name: string; description: string; parameters: Record<string, unknown> };
@@ -299,7 +328,15 @@ export function buildOpenAiToolDeclarations(options: {
     });
   }
 
-  return tools;
+  if (!options.agentPolicy) return tools;
+  return tools.filter(
+    (tool) =>
+      evaluateAgentToolAccess(options.agentPolicy!, {
+        kind: 'native',
+        toolName: tool.function.name,
+        risk: classifyNativeToolRisk(tool.function.name),
+      }).allowed
+  );
 }
 
 /** Declaração neutra (JSON Schema) para provedores externos OpenAI-compatible. */
@@ -331,6 +368,22 @@ export async function executeNativeToolCall(
   const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
 
   try {
+    // Barreira de permissão do agente: lista fechada de allowed_tools + modo
+    // somente leitura. Vale para toda ferramenta nativa, inclusive Sandbox.
+    const access = evaluateAgentToolAccess(ctx.agentPolicy, {
+      kind: 'native',
+      toolName,
+      risk: classifyNativeToolRisk(toolName, args),
+    });
+    if (!access.allowed) {
+      return {
+        tool: toolName,
+        ok: false,
+        summary: `Ferramenta "${toolName}" negada (${access.code}): ${access.reason}`,
+        data: { error: 'tool_denied', code: access.code, reason: access.reason },
+      };
+    }
+
     if (toolName === 'list_workspace_files') {
       const rel = String(args.relative_path || '.');
       const maxEntries = Math.max(1, Math.min(80, Number(args.max_entries || 40)));

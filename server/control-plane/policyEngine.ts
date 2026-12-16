@@ -44,6 +44,12 @@ export function hasScope(ctx: ToolContext, scopes: string[]): boolean {
 export interface PolicyOptions {
   killSwitchActive?: boolean;
   denyUnscoped?: boolean;
+  /**
+   * `true` somente quando o Gateway já validou uma aprovação humana real
+   * (existente, aprovada, vinculada à capacidade + entrada, não consumida e não
+   * expirada). A mera presença de `ctx.approvalId` NÃO autoriza nada.
+   */
+  approvalValidated?: boolean;
 }
 
 export function evaluatePolicy(
@@ -139,11 +145,11 @@ export function evaluatePolicy(
     };
   }
 
-  if (ctx.approvalId) {
+  if (options.approvalValidated === true) {
     return {
       outcome: 'allow',
       risk: capability.risk,
-      reason: 'Execução autorizada por aprovação explícita.',
+      reason: 'Execução autorizada por aprovação humana validada pelo Gateway.',
       requiresApproval: false,
     };
   }

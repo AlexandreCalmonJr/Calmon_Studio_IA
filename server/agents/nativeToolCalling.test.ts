@@ -9,6 +9,16 @@ import {
   buildOpenAiToolDeclarations,
   executeNativeToolCall,
 } from './nativeToolCalling';
+import { buildAgentToolPolicy } from './agentToolPolicy';
+
+const fullPolicy = buildAgentToolPolicy(
+  { role: 'test_agent', allowed_tools: ['*'], autonomy_level: 'autonomous' },
+  { userRole: 'admin' }
+);
+const readOnlyPolicy = buildAgentToolPolicy(
+  { role: 'reader', allowed_tools: ['read_file', 'run_sandbox_command'], is_read_only: true },
+  { userRole: 'developer' }
+);
 
 test('resolveConfinedWorkspaceFile allows valid workspace paths and blocks traversal and protected segments', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-tool-root-'));
@@ -84,6 +94,7 @@ test('executeNativeToolCall executes confined list, read, RAG search, memory sea
     searchProjectRag: (q: string) =>
       q.includes('arquitetura') ? [{ index: 1, title: 'Doc 1', excerpt: 'Resumo de arquitetura' }] : [],
     searchBrainMemory: (q: string) => [{ source: 'memory', snippet: `Hit para ${q}` }],
+    agentPolicy: fullPolicy,
   };
 
   const listed = await executeNativeToolCall('list_workspace_files', { relative_path: '.' }, ctx);
@@ -117,6 +128,7 @@ test('read_agent_reference valida caminho, respeita limite e delimita o conteúd
   const ctx = {
     ownerUserId: 'admin',
     workspaceRoot: process.cwd(),
+    agentPolicy: fullPolicy,
     readAgentReference: (referencePath: string) => {
       requested.push(referencePath);
       if (referencePath !== 'references/risk-math-prop.md') return null;
@@ -154,7 +166,85 @@ test('read_agent_reference valida caminho, respeita limite e delimita o conteúd
   const unavailable = await executeNativeToolCall('read_agent_reference', { path: 'references/x.md' }, {
     ownerUserId: 'admin',
     workspaceRoot: process.cwd(),
+    agentPolicy: fullPolicy,
   });
   assert.equal(unavailable.ok, false);
   assert.equal(unavailable.data.error, 'Unavailable');
+});
+
+test('allowed_tools fechado e is_read_only são aplicados nas declarações e na execução', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'calmon-tool-policy-'));
+  fs.writeFileSync(path.join(root, 'nota.md'), '# Nota\n', 'utf8');
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const restricted = buildAgentToolPolicy(
+    { role: 'restricted', allowed_tools: ['read_file'], autonomy_level: 'autonomous' },
+    { userRole: 'developer' }
+  );
+
+  // Declarações também respeitam a lista fechada: memória, RAG e Sandbox somem.
+  const declared = buildGeminiFunctionDeclarations({
+    includeProjectRag: true,
+    includeSandbox: true,
+    agentPolicy: restricted,
+  }).map((d) => d.name);
+  assert.deepEqual(declared, ['list_workspace_files', 'read_workspace_file']);
+  const declaredOpenAi = buildOpenAiToolDeclarations({
+    includeProjectRag: true,
+    includeSandbox: true,
+    agentPolicy: restricted,
+  }).map((tool) => tool.function.name);
+  assert.deepEqual(declaredOpenAi, ['list_workspace_files', 'read_workspace_file']);
+
+  // Ferramenta fora da lista: negação tipada sem tocar no executor.
+  const denied = await executeNativeToolCall(
+    'search_brain_memory',
+    { query: 'segredo' },
+    {
+      ownerUserId: 'admin',
+      workspaceRoot: root,
+      agentPolicy: restricted,
+      searchBrainMemory: () => {
+        throw new Error('não deveria executar');
+      },
+    }
+  );
+  assert.equal(denied.ok, false);
+  assert.equal(denied.data.code, 'tool_not_allowed');
+
+  // is_read_only impede execução de escrita mesmo com a ferramenta declarada.
+  const readOnlyDenied = await executeNativeToolCall(
+    'run_sandbox_command',
+    { command: 'node script.js' },
+    {
+      ownerUserId: 'admin',
+      workspaceRoot: root,
+      agentPolicy: readOnlyPolicy,
+      runSandboxCommand: async () => {
+        throw new Error('não deveria executar');
+      },
+    }
+  );
+  assert.equal(readOnlyDenied.ok, false);
+  assert.equal(readOnlyDenied.data.code, 'read_only_denied');
+
+  // Leitura honesta continua funcionando para agente somente leitura.
+  const readOk = await executeNativeToolCall(
+    'read_workspace_file',
+    { relative_path: 'nota.md' },
+    { ownerUserId: 'admin', workspaceRoot: root, agentPolicy: readOnlyPolicy }
+  );
+  assert.equal(readOk.ok, true);
+  assert.ok(String(readOk.data.content).includes('# Nota'));
+
+  // Sem política: negação por padrão (nunca fail-open).
+  const noPolicy = await executeNativeToolCall(
+    'read_workspace_file',
+    { relative_path: 'nota.md' },
+    { ownerUserId: 'admin', workspaceRoot: root }
+  );
+  assert.equal(noPolicy.ok, false);
+  assert.equal(noPolicy.data.code, 'policy_missing');
 });

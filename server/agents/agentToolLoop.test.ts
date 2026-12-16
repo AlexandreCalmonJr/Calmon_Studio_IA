@@ -13,6 +13,14 @@ import {
   executeAutonomousToolLoop,
   planAutonomousToolActions,
 } from './agentToolLoop.ts';
+import { buildAgentToolPolicy } from './agentToolPolicy.ts';
+import { decideApproval } from '../control-plane/toolGateway.ts';
+
+const autonomousPolicy = (allowedTools: string[], extra: Record<string, unknown> = {}) =>
+  buildAgentToolPolicy(
+    { role: 'test_agent', allowed_tools: allowedTools, autonomy_level: 'autonomous', ...extra },
+    { userRole: 'admin' }
+  );
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -130,7 +138,7 @@ test('executeAutonomousToolLoop executes real Sandbox + approved HTTP MCP JSON-R
       userId: 'admin',
       agentRole: 'architect',
       agentName: 'Atlas',
-      prompt: '/sandbox node -v\n/sandbox rm -rf /\n/mcp weather.lookup {"city":"Florianopolis"}',
+      prompt: '/sandbox node -v\n/sandbox cat arquivo-inexistente.txt\n/mcp weather.lookup {"city":"Florianopolis"}',
     });
 
     const streamedSteps: string[] = [];
@@ -147,6 +155,7 @@ test('executeAutonomousToolLoop executes real Sandbox + approved HTTP MCP JSON-R
       sandboxRunner: infra.sandboxRunner,
       mcpSupervisor: infra.mcpSupervisor,
       allowLocalMcpHttp: true,
+      agentPolicy: autonomousPolicy(['run_sandbox_command', 'weather.lookup']),
       onStep: (s) => streamedSteps.push(`${s.kind}:${s.status}`),
       onArtifact: (a) => streamedArtifacts.push(a.title),
     });
@@ -234,6 +243,170 @@ test('kill switch ativo contém Sandbox e MCP: nada executa, sem passos nem arte
   }
 });
 
+test('allowed_tools restrito nega Sandbox e MCP fora da lista sem executar', async () => {
+  let sandboxCalls = 0;
+  let mcpCalls = 0;
+  const steps: Array<Record<string, any>> = [];
+  const approvedMcp = {
+    id: 'mcp_weather',
+    name: 'Weather MCP',
+    transport: 'http' as const,
+    endpoint: 'https://mcp.example.com/rpc',
+    description: 'Clima',
+    is_approved: true,
+    tools: [{ name: 'weather.lookup', description: 'Clima' }],
+    created_at: new Date().toISOString(),
+  };
+
+  const result = await executeAutonomousToolLoop({
+    prompt: '/sandbox node -v\n/mcp weather.lookup {}',
+    runId: 'run_restricted',
+    sessionId: 'sess_restricted',
+    userId: 'admin',
+    startStepIndex: 0,
+    store: { listMcpServers: () => [approvedMcp] } as any,
+    durableRuns: {
+      recordStep: (step: Record<string, any>) => {
+        steps.push(step);
+        return { ...step, id: `step_${steps.length}` };
+      },
+    } as any,
+    sandboxRunner: {
+      execute: async () => {
+        sandboxCalls += 1;
+        throw new Error('Sandbox não deveria executar fora da lista.');
+      },
+    } as any,
+    mcpSupervisor: {
+      invokeTool: async () => {
+        mcpCalls += 1;
+        throw new Error('MCP não deveria executar fora da lista.');
+      },
+    } as any,
+    agentPolicy: autonomousPolicy(['read_file']),
+  });
+
+  assert.equal(sandboxCalls, 0);
+  assert.equal(mcpCalls, 0);
+  assert.equal(steps.length, 2);
+  assert.ok(steps.every((step) => step.status === 'skipped' && step.checkpointPayload?.tool_denied));
+  assert.deepEqual(
+    steps.map((step) => step.checkpointPayload.code),
+    ['tool_not_allowed', 'tool_not_allowed']
+  );
+  assert.equal(result.executedCount, 0, 'nenhuma ação realmente executada');
+});
+
+test('is_read_only do agente impede ferramenta MCP de escrita', async () => {
+  let mcpCalls = 0;
+  const steps: Array<Record<string, any>> = [];
+  const approvedMcp = {
+    id: 'mcp_guard',
+    name: 'Guard MCP',
+    transport: 'http' as const,
+    endpoint: 'https://mcp.example.com/rpc',
+    description: '',
+    is_approved: true,
+    tools: [{ name: 'delete_all', description: 'Remove registros', requires_approval: true }],
+    created_at: new Date().toISOString(),
+  };
+
+  await executeAutonomousToolLoop({
+    prompt: '/mcp delete_all {"scope":"temp"}',
+    runId: 'run_readonly',
+    sessionId: 'sess_readonly',
+    userId: 'admin',
+    startStepIndex: 0,
+    store: { listMcpServers: () => [approvedMcp] } as any,
+    durableRuns: {
+      recordStep: (step: Record<string, any>) => {
+        steps.push(step);
+        return { ...step, id: `step_${steps.length}` };
+      },
+    } as any,
+    sandboxRunner: {} as any,
+    mcpSupervisor: {
+      invokeTool: async () => {
+        mcpCalls += 1;
+        return { output: {}, summary: 'não deveria ocorrer' };
+      },
+    } as any,
+    agentPolicy: autonomousPolicy(['delete_all', 'run_sandbox_command'], { is_read_only: true }),
+  });
+
+  assert.equal(mcpCalls, 0);
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].status, 'skipped');
+  assert.equal(steps[0].checkpointPayload.code, 'read_only_denied');
+});
+
+test('MCP destrutivo exige aprovação por ferramenta e executa após decisão humana', async () => {
+  const approvalIdsBefore = new Set(serverState.approvals.map((a) => String(a.id)));
+  let mcpCalls = 0;
+  const steps: Array<Record<string, any>> = [];
+  const approvedMcp = {
+    id: 'mcp_guard',
+    name: 'Guard MCP',
+    transport: 'http' as const,
+    endpoint: 'https://mcp.example.com/rpc',
+    description: '',
+    is_approved: true,
+    tools: [{ name: 'delete_all', description: 'Remove registros', requires_approval: true }],
+    created_at: new Date().toISOString(),
+  };
+
+  try {
+    await executeAutonomousToolLoop({
+      prompt: '/mcp delete_all {"scope":"temp"}',
+      runId: 'run_approval',
+      sessionId: 'sess_approval',
+      userId: 'admin',
+      startStepIndex: 0,
+      store: { listMcpServers: () => [approvedMcp] } as any,
+      durableRuns: {
+        recordStep: (step: Record<string, any>) => {
+          steps.push(step);
+          return { ...step, id: `step_${steps.length}` };
+        },
+      } as any,
+      sandboxRunner: {} as any,
+      mcpSupervisor: {
+        invokeTool: async () => {
+          mcpCalls += 1;
+          return { output: { deleted: 1 }, summary: 'registros removidos' };
+        },
+      } as any,
+      agentPolicy: autonomousPolicy(['delete_all']),
+    });
+
+    assert.equal(mcpCalls, 0, 'sem aprovação a ferramenta não executa');
+    assert.equal(steps.length, 1);
+    assert.equal(steps[0].status, 'pending');
+    const approvalId = String(steps[0].checkpointPayload.approval_id);
+    assert.ok(approvalId.startsWith('apr_'));
+    const entry = serverState.approvals.find((a) => a.id === approvalId);
+    assert.ok(entry);
+    assert.equal(entry.status, 'pending');
+
+    const decision = await decideApproval({ approvalId, action: 'approve', actor: 'admin' });
+    assert.equal(decision.ok, true);
+    assert.equal(decision.result?.status, 'executed');
+    assert.equal(mcpCalls, 1);
+    assert.ok(entry.consumedAt, 'aprovação consumida no uso');
+
+    // Reutilização da mesma aprovação é recusada.
+    const reuse = await decideApproval({ approvalId, action: 'approve', actor: 'admin' });
+    assert.equal(reuse.ok, false);
+    assert.equal(reuse.error, 'approval_already_consumed');
+  } finally {
+    for (let i = serverState.approvals.length - 1; i >= 0; i -= 1) {
+      if (!approvalIdsBefore.has(String(serverState.approvals[i].id))) {
+        serverState.approvals.splice(i, 1);
+      }
+    }
+  }
+});
+
 test('kill switch ativado no meio do loop interrompe as ações seguintes', async () => {
   const previous = serverState.killSwitchActive;
   serverState.killSwitchActive = false;
@@ -246,7 +419,7 @@ test('kill switch ativado no meio do loop interrompe as ações seguintes', asyn
       sessionId: 'sess_mid_loop',
       userId: 'admin',
       startStepIndex: 0,
-      store: { listMcpServers: () => [] } as any,
+      store: { listMcpServers: () => [], appendAuditLog: () => {} } as any,
       durableRuns: {
         recordStep: (step: { title: string }) => {
           recordedSteps.push(step.title);
@@ -272,9 +445,10 @@ test('kill switch ativado no meio do loop interrompe as ações seguintes', asyn
         },
       } as any,
       mcpSupervisor: {} as any,
+      agentPolicy: autonomousPolicy(['run_sandbox_command']),
       hooks: {
-        preToolUse: () => {
-          // Ativa o switch enquanto o loop está em andamento.
+        postToolUse: () => {
+          // Ativa o switch entre a primeira e a segunda ação do loop.
           serverState.killSwitchActive = true;
         },
       },

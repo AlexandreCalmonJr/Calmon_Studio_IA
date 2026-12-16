@@ -48,6 +48,7 @@ import { IterationBudget } from '../agents/iterationBudget.ts';
 import { buildProgressRecitation } from '../agents/contextBudget.ts';
 import { redactSecrets } from '../security/redaction.ts';
 import { executeAutonomousToolLoop } from '../agents/agentToolLoop.ts';
+import { buildAgentToolPolicy } from '../agents/agentToolPolicy.ts';
 import {
   ContainmentError,
   assertContainment,
@@ -281,6 +282,14 @@ export async function runChatStream(params: {
     geminiReady,
   });
 
+  // Permissões efetivas do agente: lista fechada de allowed_tools (+ skills
+  // ativas), is_read_only e autonomia do AGENTE. O papel do usuário só limita
+  // escopos do Gateway.
+  const primaryToolPolicy = buildAgentToolPolicy(primaryAgent, {
+    userRole: user?.role || 'auditor',
+    extraAllowedTools: primaryCtxPreview.skillsUsed.flatMap((skill) => skill.allowed_tools),
+  });
+
   // Defesa em profundidade: o agente primário resolvido pelo plano também pode
   // estar pausado/em quarentena (ex.: sessão dedicada a outro especialista).
   if (
@@ -421,6 +430,7 @@ export async function runChatStream(params: {
       durableRuns,
       sandboxRunner: infra.sandboxRunner,
       mcpSupervisor: infra.mcpSupervisor,
+      agentPolicy: primaryToolPolicy,
       hooks: {
         preToolUse: (action) => {
           if (!iterationBudget.consume(1)) {
@@ -696,6 +706,7 @@ export async function runChatStream(params: {
           includeProjectRag: Boolean(effectiveStudioProjectId),
           includeSandbox: false,
           includeAgentReference: agentPackageReferences.length > 0,
+          agentPolicy: primaryToolPolicy,
         })
       : undefined;
     // Provedores externos (OpenAI-compatible) recebem o mesmo conjunto em JSON Schema.
@@ -705,6 +716,7 @@ export async function runChatStream(params: {
             includeProjectRag: Boolean(effectiveStudioProjectId),
             includeSandbox: false,
             includeAgentReference: agentPackageReferences.length > 0,
+            agentPolicy: primaryToolPolicy,
           })
         )
       : undefined;
@@ -723,6 +735,7 @@ export async function runChatStream(params: {
               ownerUserId,
               workspaceRoot: workspaceRootForTools,
               studioProjectId: effectiveStudioProjectId,
+              agentPolicy: primaryToolPolicy,
               searchProjectRag: effectiveStudioProjectId
                 ? (q) =>
                     store.studioExtRepo

@@ -94,9 +94,27 @@ export interface ApprovalRequest {
   source: ToolSource;
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
+  /** Expiração; aprovação vencida nunca autoriza execução. */
+  expiresAt?: string;
+  /** Consumo atômico: uma aprovação autoriza no máximo uma execução. */
+  consumedAt?: string;
+  consumedBy?: string;
   decidedAt?: string;
   decidedBy?: string;
   reason?: string;
+  /**
+   * Contexto original do solicitante (papel/autonomia/escopos). `decideApproval`
+   * reexecuta com ele, jamais com um contexto elevado de admin.
+   */
+  requestContext?: {
+    role: ActorRole;
+    autonomy: AutonomyLevel;
+    scopes: string[];
+    actor: string;
+    userId: string;
+    source: ToolSource;
+    sessionId?: string;
+  };
 }
 
 export interface ToolResult {
@@ -106,6 +124,8 @@ export interface ToolResult {
   requestId: string;
   output?: unknown;
   error?: string;
+  /** Código tipado de negação (ex.: `approval_not_found`, `tool_not_allowed`). */
+  code?: string;
   approval?: ApprovalRequest;
   undoId?: string;
   durationMs: number;

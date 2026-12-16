@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createLocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { executeNativeToolCall } from './nativeToolCalling.ts';
+import { buildAgentToolPolicy } from './agentToolPolicy.ts';
 
 /**
  * Prova o caminho real da ferramenta: SQLite (pacote semeado) → repositório →
@@ -24,6 +25,10 @@ test('read_agent_reference lê uma referência semeada do pacote no SQLite', asy
     const ctx = {
       ownerUserId: 'admin',
       workspaceRoot: tempDir,
+      agentPolicy: buildAgentToolPolicy(
+        { role: 'english_tutor', allowed_tools: ['read_file'], autonomy_level: 'autonomous' },
+        { userRole: 'admin' }
+      ),
       readAgentReference: (referencePath: string) => {
         const reference = store.getAgentReference('admin', 'english_tutor', referencePath);
         return reference

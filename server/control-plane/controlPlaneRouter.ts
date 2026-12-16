@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { getOwnerUserId, requireAuth, serverState } from '../state/serverState.ts';
 import type { LocalSqliteBrainStore } from '../brain/sqliteBrainStore.ts';
 import { parseBody } from '../security/validateRequest.ts';
+import { requireRole } from '../security/serverHardening.ts';
 import { capabilityManifest, getCapability, listCapabilities } from './capabilities.ts';
 import { commandHelp, listCommands, matchCommands } from './commandRegistry.ts';
 import { invokeCapability, decideApproval } from './toolGateway.ts';
@@ -350,7 +351,8 @@ export function createControlPlaneRouter(deps?: ControlPlaneRouterDeps): Router 
     });
   });
 
-  router.post('/control-plane/approvals/:id/decide', requireAuth, async (req: Request, res: Response) => {
+  // Aprovar é ato administrativo: nunca o próprio solicitante decide.
+  router.post('/control-plane/approvals/:id/decide', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
     const parsed = parseBody(ApprovalDecisionSchema, req, res);
     if (!parsed) return;
     const ctx = buildToolContext(req, { store });
