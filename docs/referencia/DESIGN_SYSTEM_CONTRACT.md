@@ -351,5 +351,20 @@ alterar rotas nem a lógica de navegação.
   DEVELOPMENT / SYSTEM / SETTINGS sem remover páginas atuais.
 - Painel contextual sob demanda: o `AppShell` já aceita o slot; falta o
   consumidor real.
-- Corrigir a violação de contraste pré-existente em `/models`
-  (`#4ade80` sobre superfície clara em componentes fora desta fatia).
+- ~~Corrigir a violação de contraste pré-existente em `/models`~~ resolvido
+  (os componentes passaram a usar `var(--success-text)`).
+
+## 12. Identidade de acento (decisão de 16/12/2026)
+
+**Regra:** base **monochrome** com **laranja comedido** apenas para destaque e
+estado ativo. O laranja Calmon (`#F97316`) não é cor decorativa nem de grandes
+superfícies: aparece em indicador de aba ativa, item selecionado, anel de foco
+contextual e realce de estado. Botões primários e ênfases neutras usam a escala
+de texto/superfície.
+
+Tokens previstos:
+- `--accent-active` (laranja) para estado ativo/selecionado.
+- `--accent-highlight-soft` para o fundo sutil do item ativo.
+- `--accent-neutral` para o botão primário monochrome.
+
+Qualquer uso do laranja fora desses casos é decorativo e deve ser revisado.
