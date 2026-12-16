@@ -52,7 +52,20 @@ import {
 import { notify } from '../../shared/common/Toast';
 import { Page, Toolbar } from '../../components/ui/layout';
 import { Chip, Presence } from '../../components/ui/ai';
+import assistantUiStyles from './assistantUi/AssistantUiThread.module.css';
 import styles from './ChatMaster.module.css';
+
+// POC do assistant-ui carregada sob demanda: o chat clássico não paga o peso
+// do runtime novo enquanto a flag estiver desligada.
+const AssistantUiThread = React.lazy(() =>
+  import('./assistantUi/AssistantUiThread').then((module) => ({
+    default: module.AssistantUiThread,
+  }))
+);
+
+function createPocSessionId(): string {
+  return `sess_poc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
 
 function levenshtein(a: string, b: string): number {
   if (a === b) return 0;
@@ -145,6 +158,10 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     typeof window !== 'undefined' ? window.innerWidth >= 960 : true
   );
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const [assistantUiPocOpen, setAssistantUiPocOpen] = useState(false);
+  const [assistantUiPocSessionId, setAssistantUiPocSessionId] = useState(() =>
+    createPocSessionId()
+  );
 
   // Studio Productivity & Organization State
   const [preflight, setPreflight] = useState<ChatPreflightStatus | null>(null);
@@ -1046,6 +1063,23 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           activeAgentName={activeAgent?.name || null}
         />
 
+        {/* Flag da POC: abre a thread do assistant-ui sem alterar o chat clássico */}
+        {!assistantUiPocOpen && (
+          <div className={assistantUiStyles.launcher}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => {
+                setAssistantUiPocSessionId(createPocSessionId());
+                setAssistantUiPocOpen(true);
+              }}
+            >
+              Nova thread (beta)
+            </Button>
+          </div>
+        )}
+
         {/* Banner Pre-flight discreto exibido APENAS se nenhum provedor de IA estiver pronto */}
         {preflight && !preflight.ready && (
           <Alert
@@ -1084,7 +1118,24 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
         )}
 
         {/* Modo Comparação Lado a Lado ou Chat Principal */}
-        {compareMode ? (
+        {assistantUiPocOpen ? (
+          <React.Suspense
+            fallback={
+              <div className={styles.preflight} role="status">
+                Carregando nova thread…
+              </div>
+            }
+          >
+            <AssistantUiThread
+              sessionId={assistantUiPocSessionId}
+              model={selectedModel}
+              assistantName={assistantName}
+              projectId={activeProjectId || undefined}
+              studioProjectId={activeStudioProject?.id || null}
+              onClose={() => setAssistantUiPocOpen(false)}
+            />
+          </React.Suspense>
+        ) : compareMode ? (
           <CompareSplitView
             availableModels={availableModels}
             systemPrompt={activeStudioProject?.system_instructions || sessionSettings.system_prompt_override}
