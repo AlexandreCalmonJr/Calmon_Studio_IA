@@ -717,18 +717,22 @@ export async function startServer() {
     // Repassa a credencial e o estado atual; 4xx do Axum (ex.: 401) fazem parte
     // do contrato, então só 5xx/erro/timeout caem no handler Express.
     // `forwardQuery` preserva a query string original (ex.: `since` do sync).
+    // `route` pode ser uma função para rotas com parâmetro (`/tech-debt/:id`).
     const proxyStateRoute =
       (
-        route: string,
+        route: string | ((req: Request) => string),
         stateHeaders: (
           req: Request
         ) => Record<string, string> | Promise<Record<string, string>> = currentNodeStateHeaders,
         forwardQuery = false
       ) =>
       async (req: Request, res: Response, next: NextFunction) => {
+        const routePath = typeof route === 'string' ? route : route(req);
         const queryIndex = req.originalUrl.indexOf('?');
         const target =
-          forwardQuery && queryIndex >= 0 ? `${route}${req.originalUrl.slice(queryIndex)}` : route;
+          forwardQuery && queryIndex >= 0
+            ? `${routePath}${req.originalUrl.slice(queryIndex)}`
+            : routePath;
         try {
           const upstream = await fetch(`${axumBaseUrl}${target}`, {
             headers: { ...sessionForwardHeaders(req), ...(await stateHeaders(req)) },
@@ -742,7 +746,7 @@ export async function startServer() {
           res.send(body);
         } catch (err) {
           console.warn(
-            `[axum-proxy] GET ${route} indisponível no Axum; usando Express:`,
+            `[axum-proxy] GET ${routePath} indisponível no Axum; usando Express:`,
             err instanceof Error ? err.message : err
           );
           next();
@@ -1137,6 +1141,78 @@ export async function startServer() {
         next();
       }
     });
+
+    // --- Domínio intelligence (Lote X): 3 leituras migradas ---
+    // O Node segue fonte da verdade. Só os campos que as rotas leem são
+    // projetados (tasks/telemetria) e o restante vai inteiro; acima do teto o
+    // header é OMITIDO (nunca truncado): o Axum responde 503 e o Express atende.
+    const MAX_TASKS_LIST_HEADER_BYTES = 32_768;
+    const MAX_TELEMETRY_RECORDS_HEADER_BYTES = 32_768;
+    const MAX_INTELLIGENCE_PROJECTS_HEADER_BYTES = 8_192;
+    const MAX_INTELLIGENCE_IDE_FILES_HEADER_BYTES = 32_768;
+    const MAX_PROCESS_CWD_HEADER_BYTES = 1_024;
+    // `scanProject` lê no máximo 60 arquivos da IDE.
+    const MAX_SCANNED_IDE_FILES = 60;
+
+    const intelligenceStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {
+        // `getTimezoneOffset()` = minutos UTC−local (o pt-BR do relatório).
+        'X-Calmon-Local-Offset-Minutes': String(new Date().getTimezoneOffset()),
+      };
+      // `process.cwd()` do Node como string JSON: o Axum resolve os mesmos
+      // caminhos que o Express leria do disco.
+      const cwd = boundedHeaderSafeJsonOrNull(process.cwd(), MAX_PROCESS_CWD_HEADER_BYTES);
+      if (cwd) headers['X-Calmon-Process-Cwd'] = cwd;
+      const tasks = boundedHeaderSafeJsonOrNull(
+        serverState.tasksList.map((task) => ({
+          is_completed: task?.is_completed,
+          status: task?.status,
+        })),
+        MAX_TASKS_LIST_HEADER_BYTES
+      );
+      if (tasks) headers['X-Calmon-Tasks-List'] = tasks;
+      const telemetry = boundedHeaderSafeJsonOrNull(
+        serverState.telemetryRecords.map((record) => ({
+          provider: record?.provider,
+          prompt_tokens: record?.prompt_tokens,
+          completion_tokens: record?.completion_tokens,
+          cost_usd: record?.cost_usd,
+        })),
+        MAX_TELEMETRY_RECORDS_HEADER_BYTES
+      );
+      if (telemetry) headers['X-Calmon-Telemetry-Records'] = telemetry;
+      const projects = boundedHeaderSafeJsonOrNull(
+        serverState.workspaceProjects,
+        MAX_INTELLIGENCE_PROJECTS_HEADER_BYTES
+      );
+      if (projects) headers['X-Calmon-Workspace-Projects'] = projects;
+      // Só a janela que a rota usa (slice(0, 60)) e só o campo lido.
+      const ideFiles = boundedHeaderSafeJsonOrNull(
+        serverState.ideFiles
+          .slice(0, MAX_SCANNED_IDE_FILES)
+          .map((file) => ({ content: typeof file?.content === 'string' ? file.content : null })),
+        MAX_INTELLIGENCE_IDE_FILES_HEADER_BYTES
+      );
+      if (ideFiles) headers['X-Calmon-Ide-Files'] = ideFiles;
+      return headers;
+    };
+
+    app.get(
+      '/api/v1/intelligence/productivity-roi',
+      proxyStateRoute('/api/v1/intelligence/productivity-roi', intelligenceStateHeaders)
+    );
+    app.get(
+      '/api/v1/intelligence/tech-debt/:projectId',
+      proxyStateRoute(
+        (req) =>
+          `/api/v1/intelligence/tech-debt/${encodeURIComponent(String(req.params.projectId || ''))}`,
+        intelligenceStateHeaders
+      )
+    );
+    app.get(
+      '/api/v1/intelligence/executive-report',
+      proxyStateRoute('/api/v1/intelligence/executive-report', intelligenceStateHeaders, true)
+    );
 
     // --- Domínio sync (Lote J): GET migrado ---
     // Tetos do estado em memória do Node (idênticos aos do Axum). Acima do teto

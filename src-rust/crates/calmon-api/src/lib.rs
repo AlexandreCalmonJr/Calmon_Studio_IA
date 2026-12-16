@@ -37,6 +37,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::assistant::router(state.clone()))
         .merge(routes::brain::router(state.clone()))
         .merge(routes::integrations::router(state.clone()))
+        .merge(routes::intelligence::router(state.clone()))
         .merge(routes::control_plane::router(state.clone()))
         .merge(routes::auth::router(state.clone()))
         .fallback(error::not_found)
