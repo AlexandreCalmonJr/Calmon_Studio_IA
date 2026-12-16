@@ -138,6 +138,7 @@
     "contract:axum:frontdoor": "node scripts/contract/axum-frontdoor.mjs"
   },
   "dependencies": {
+    "@assistant-ui/react": "^0.15.40",
     "@capacitor/android": "^8.6.3",
     "@capacitor/core": "^8.6.3",
     "@google/genai": "^3.6.1",
