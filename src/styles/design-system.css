@@ -112,6 +112,7 @@
   border-color: var(--border-hover);
 }
 
+/* Variantes compostas em runtime por Button.tsx: ds-btn--${variant} / ds-btn--${size}. */
 .ds-btn--outline {
   background: transparent;
   color: var(--text-primary);
@@ -398,6 +399,7 @@ textarea.ds-control {
   color: var(--warning-text);
 }
 
+/* Tons compostos em runtime por Badge.tsx: ds-badge--${tone}. */
 .ds-badge--danger {
   background: var(--danger-soft);
   color: var(--danger-text);
@@ -522,6 +524,7 @@ textarea.ds-control {
   justify-content: flex-end;
 }
 
+/* Lados compostos em runtime por Drawer.tsx: ds-drawer-root--${side} / ds-drawer__panel--${side}. */
 .ds-drawer-root--left {
   justify-content: flex-start;
 }
@@ -673,6 +676,7 @@ textarea.ds-control {
   height: 28px;
 }
 
+/* Tamanhos compostos em runtime por Avatar.tsx: ds-avatar--${size}. */
 .ds-avatar--md {
   width: 36px;
   height: 36px;
@@ -781,6 +785,7 @@ textarea.ds-control {
   right: 0;
 }
 
+/* Alinhamento composto em runtime por Dropdown.tsx: ds-dropdown__menu--${align}. */
 .ds-dropdown__menu--left {
   left: 0;
 }
@@ -955,6 +960,7 @@ textarea.ds-control {
   flex-shrink: 0;
 }
 
+/* Tons compostos em runtime por Alert.tsx: ds-alert--${tone}. */
 .ds-alert--info {
   background: var(--info-soft);
   border-color: var(--border-color);
@@ -1287,6 +1293,7 @@ textarea.ds-control {
   max-width: 640px;
 }
 
+/* Larguras compostas em runtime por Modal.tsx: ds-modal--${maxWidth}. */
 .ds-modal--lg {
   max-width: 800px;
 }

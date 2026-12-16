@@ -85,6 +85,7 @@
   box-shadow: var(--shadow-lg);
 }
 
+/* Dinâmica: chat-model__menu--${placement} (above|below) de ChatModelMenu. */
 .chat-model__menu--below {
   top: calc(100% + 8px);
 }
@@ -229,29 +230,6 @@
    Compositor de mensagem
    ========================================================================== */
 
-.chat-composer--floating {
-  max-width: 740px;
-}
-
-/* ==================== Popovers do compositor ==================== */
-
-.chat-popover--inline {
-  max-width: 460px;
-}
-
-/* ==================== Sugestões @ e / ==================== */
-
-/* ==================== Cápsula de entrada ==================== */
-
-.chat-capsule.is-dragging {
-  border: 2px dashed var(--accent-color);
-  background: var(--accent-soft);
-}
-
-.chat-attachment--image {
-  padding: 4px 8px 4px 4px;
-}
-
 /* ==================== Bolhas de mensagem (MessageBubble) ==================== */
 .chat-message {
   display: flex;
@@ -325,6 +303,7 @@
   font-family: var(--font-mono);
 }
 
+/* Dinâmica: --${execution_mode.toLowerCase()} (local|online). */
 .chat-message__execution-mode--local {
   color: var(--success-color);
 }
@@ -489,17 +468,14 @@
   font-size: 0.74rem;
 }
 
-.chat-message__text-body,
-.chat-message__markdown-content {
+.chat-message__text-body {
   font-size: 0.92rem;
   line-height: 1.55;
   word-break: break-word;
 }
 
 .chat-message__text--user .chat-message__text-body,
-.chat-message__text--assistant .chat-message__text-body,
-.chat-message__text--user .chat-message__markdown-content,
-.chat-message__text--assistant .chat-message__markdown-content {
+.chat-message__text--assistant .chat-message__text-body {
   color: var(--text-primary);
 }
 
@@ -702,17 +678,6 @@
   background: var(--bg-elevated);
   border-radius: var(--radius-md);
   font-size: 0.68rem;
-}
-
-.chat-message__media-item-details {
-  padding: 10px 14px;
-  font-size: 0.78rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--text-secondary);
-  flex-wrap: wrap;
 }
 
 .chat-message__media-item-actions {
@@ -1019,8 +984,4 @@
   color: var(--text-muted);
 }
 
-/* ==================== Itens do menu "+" ==================== */
 
-.chat-menu-item--between {
-  justify-content: space-between;
-}

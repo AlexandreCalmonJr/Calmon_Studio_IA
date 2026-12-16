@@ -284,6 +284,7 @@
   color: var(--warning-text);
 }
 
+/* Dinâmica: tasks-intent--${tone} (accent|success|warning|danger|neutral) em TaskManagerView. */
 .tasks-intent--danger {
   color: var(--danger-text);
 }
@@ -616,11 +617,6 @@
   gap: 12px;
   flex: 1;
   min-width: 0;
-}
-
-.tasks-list-item__status {
-  flex-shrink: 0;
-  display: inline-flex;
 }
 
 .tasks-list-item__content {

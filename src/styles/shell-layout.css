@@ -895,29 +895,6 @@
   background-color: var(--danger-soft);
 }
 
-/* Unified User Message Bubble — Calm Workspace Surface */
-
-/* Tasks & Delegation */
-
-/* Linear Task Classes — Harmonized to Obsidian Studio */
-
-.linear-kanban-card {
-  background-color: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
-}
-
-.linear-kanban-card:hover {
-  background-color: var(--bg-surface);
-  border-color: var(--border-hover);
-}
-
 /* ==========================================================================
    Dynamic Island Soundwave & Keyframes
    ========================================================================== */
@@ -1169,17 +1146,6 @@
 /* ==========================================================================
    Auth Screen & Profile Grids
    ========================================================================== */
-.auth-mode-links {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  padding: 4px;
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-  margin-bottom: 20px;
-}
-
 .auth-mode-link {
   min-height: 34px;
   padding: 6px 8px;

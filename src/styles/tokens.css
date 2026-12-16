@@ -484,8 +484,6 @@
 :root[data-glass='off'] .calmon-topbar,
 :root[data-glass='off'] .openbot-conv-rail,
 :root[data-glass='off'] .calmon-settings-nav,
-html:root[data-glass='off'] .openbot-chat-header,
-html:root[data-glass='off'] .calmon-workflow-header,
 html:root[data-glass='off'] .calmon-siri-pill,
 html:root[data-glass='off'] .calmon-macos-dock,
 html:root[data-glass='off'] .calmon-macos-dock-mini,
@@ -601,8 +599,7 @@ h1, h2, h3, h4, h5, h6,
 .badge,
 .chip,
 .toolbar,
-.status-pill,
-.kbd-hint {
+.status-pill {
   user-select: none;
 }
 
@@ -612,25 +609,17 @@ code,
 textarea,
 input,
 select,
-.markdown-body,
-.log-line,
 [data-selectable='true'] {
   user-select: text;
 }
 
 .modal,
-.modal-panel,
 .drawer,
-.drawer-panel,
-.panel-scrollable,
 [data-overscroll='contain'] {
   overscroll-behavior: contain;
 }
 
 .metric-value,
-.token-counter,
-.latency-value,
-.log-timestamp,
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
