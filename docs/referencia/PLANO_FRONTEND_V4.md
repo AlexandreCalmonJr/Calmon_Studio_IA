@@ -16,7 +16,7 @@
 
 - Estilo Linear, densidade balanceada, monochrome com laranja só em destaque/estado ativo.
 - Single-user: sem organizações, times, convites, papéis multiusuário nem painel de usuários.
-- CSS Modules colocalizados + tokens.
+- Tailwind v4 sobre os nossos tokens no frontend novo; CSS Modules permanece apenas no legado até a remoção.
 - Assistant-ui como runtime das superfícies de chat (adapter do nosso SSE), não como template visual.
 - Ideias aproveitadas: CoT visual e tool cards (LocalAgent-UI); tauri-specta/knip/jscpd/ast-grep (tauri-template); gestão de modelos (LLMLaunchpad); UX de MCP (tuui); `rig-core` como referência para IA em Rust (AIChatBot).
 
@@ -56,7 +56,7 @@ Critérios obrigatórios em toda fatia do frontend 4.0:
 - **Um componente por arquivo**, export nomeado, props tipadas, sem `any`.
 - **Reutilização obrigatória:** a segunda ocorrência de um padrão vira primitiva em `shared/ui`. Duplicação detectada por `jscpd` no gate.
 - **Separação clara:** componente só apresenta; lógica em hooks (`model/`); acesso a dados em `api/`; utilitários puros em `lib/`.
-- **Estilo:** CSS Modules colocalizados + tokens; zero estilo inline novo, zero cor literal, zero regra nova no CSS global.
+- **Estilo:** Tailwind v4 no frontend novo, com tema derivado dos tokens. Regras: variantes com `cva`; proibido valor arbitrário de cor ou espaçamento fora da escala; nenhuma cor literal; nenhuma regra global nova por página (global só reset/base). CSS Modules apenas no legado.
 - **Acessibilidade:** foco visível, labels, landmarks, contraste AA, teclado em todo componente interativo.
 - **Testes:** todo componente compartilhado com teste; toda rota com spec Playwright de a11y e responsivo.
 - **Sem código morto:** `knip` limpo; nenhum export sem consumidor.
