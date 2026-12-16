@@ -390,6 +390,10 @@
     "usage",
     "learning",
     "settings",
+    "monitoring",
+    "services",
+    "storage",
+    "about",
     "not_found"
   ],
   "all_modular_tabs": [
