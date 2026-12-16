@@ -34,10 +34,28 @@ import {
   updatePushConfig,
 } from '../../services/api';
 import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { useOfflineQueue } from '../../shared/network/useOfflineQueue';
 import { notify } from '../../shared/common/Toast';
-import { Button } from '../../components/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  IconButton,
+  Input,
+  Segmented,
+  Select,
+} from '../../components/ui';
+import {
+  EmptyState,
+  FormField,
+  Grid,
+  Page,
+  PageHeader,
+  Section,
+  Toolbar,
+} from '../../components/ui/layout';
+import styles from './CompanionHubView.module.css';
 
 type CompanionTab = 'companion' | 'voice' | 'push' | 'offline';
 
@@ -45,6 +63,20 @@ interface CompanionHubViewProps {
   onOpenVoiceHud: () => void;
   onNavigate: (tab: string) => void;
 }
+
+const COMPANION_TABS: Array<{ id: CompanionTab; label: string }> = [
+  { id: 'companion', label: 'Desktop Companion & QR' },
+  { id: 'voice', label: 'Voz & Fila Offline' },
+  { id: 'push', label: 'Push & Telegram' },
+  { id: 'offline', label: 'PWA & Instalar App' },
+];
+
+const PUSH_CHANNELS: Array<[keyof PushBridgeConfig['channels'], string]> = [
+  ['task_completed', 'Tarefa ou fluxo concluído'],
+  ['assistant_message', 'Recado João ↔ Maria'],
+  ['sentinel_alert', 'Incidente Kira Sentinela'],
+  ['approval_required', 'Aprovação pendente'],
+];
 
 export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
   onOpenVoiceHud,
@@ -109,7 +141,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
     QRCode.toDataURL(companionState.qr_payload, {
       width: 184,
       margin: 2,
-      color: { dark: '#0b0d12', light: '#f8fafc' },
+      color: { dark: '#0b0d12', light: '#f8fafc' }, // ds-allow-literal: QR exige contraste próprio
     })
       .then((url) => setQrDataUrl(url))
       .catch(() => setQrDataUrl(''));
@@ -262,143 +294,109 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
   };
 
   return (
-    <div className="calmon-page-shell">
+    <Page width="wide" className={styles.view}>
       <PageHeader
-        icon={<Smartphone size={18} />}
+        icon={<Smartphone size={18} aria-hidden="true" />}
         title="Voz & Desktop Companion"
         subtitle={`Comando de voz "Ei ${assistantName}", pareamento PC ↔ Celular via QR Code, Web Push/Telegram e fila offline.`}
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <Button type="button" onClick={onOpenVoiceHud}
-              variant="primary"
-              size="sm">
-              <Mic size={14} /> Abrir Voz &ldquo;Ei {assistantName}&rdquo;
+          <div className={styles.headerActions}>
+            <Button type="button" onClick={onOpenVoiceHud} variant="primary" size="sm">
+              <Mic size={14} aria-hidden="true" /> Abrir Voz &ldquo;Ei {assistantName}&rdquo;
             </Button>
-            <div className="calmon-segmented" role="tablist" aria-label="Módulos Voz e Companion">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'companion'}
-                onClick={() => setActiveTab('companion')}
-                className={`calmon-segmented-btn ${activeTab === 'companion' ? 'is-active' : ''}`}
-              >
-                Desktop Companion & QR
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'voice'}
-                onClick={() => setActiveTab('voice')}
-                className={`calmon-segmented-btn ${activeTab === 'voice' ? 'is-active' : ''}`}
-              >
-                Voz & Fila Offline
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'push'}
-                onClick={() => setActiveTab('push')}
-                className={`calmon-segmented-btn ${activeTab === 'push' ? 'is-active' : ''}`}
-              >
-                Push & Telegram
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'offline'}
-                onClick={() => setActiveTab('offline')}
-                className={`calmon-segmented-btn ${activeTab === 'offline' ? 'is-active' : ''}`}
-              >
-                PWA & Instalar App
-              </button>
-            </div>
+            <Segmented
+              options={COMPANION_TABS}
+              value={activeTab}
+              onChange={(next) => setActiveTab(next as CompanionTab)}
+              aria-label="Módulos Voz e Companion"
+              size="sm"
+              className={styles.tabs}
+            />
           </div>
         }
       />
 
       {loading ? (
-        <div className="glass-panel" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+        <Alert tone="info">
           Sincronizando Desktop Companion, canais Push e HUD de Voz…
-        </div>
+        </Alert>
       ) : (
         <>
           {/* TAB 1: DESKTOP COMPANION & QR CODE */}
           {activeTab === 'companion' && companionState && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* Dispositivos pareados */}
-              <div style={s.devicesGrid}>
+            <div className={styles.tabContent}>
+              <Grid minItemWidth="wide" gap="md">
                 {companionState.devices.map((dev) => (
-                  <div key={dev.id} style={s.card}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div style={s.iconBox}>
-                          <Laptop size={17} />
-                        </div>
-                        <div>
-                          <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                            {dev.name}
-                          </div>
-                          <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                            {dev.owner} · {dev.platform}
-                          </div>
-                        </div>
-                      </div>
-                      <span
-                        style={{
-                          ...s.statusBadge,
-                          color: dev.status === 'online' ? 'var(--success-color)' : 'var(--warning-color)',
-                          backgroundColor:
-                            dev.status === 'online' ? 'rgba(34, 197, 94, 0.12)' : 'rgba(245, 158, 11, 0.12)',
-                          borderColor:
-                            dev.status === 'online' ? 'rgba(34, 197, 94, 0.35)' : 'rgba(245, 158, 11, 0.35)',
-                        }}
-                      >
+                  <Section
+                    key={dev.id}
+                    panel
+                    headingLevel={2}
+                    className={styles.card}
+                    icon={<Laptop size={17} aria-hidden="true" />}
+                    title={dev.name}
+                    subtitle={`${dev.owner} · ${dev.platform}`}
+                    actions={
+                      <Badge tone={dev.status === 'online' ? 'success' : 'warning'}>
                         {dev.status === 'online' ? 'Online' : 'Em espera'}
-                      </span>
-                    </div>
-
-                    <div style={s.telemetryGrid}>
-                      <div style={s.metricBox}>
-                        <span style={s.metricLabel}>CPU</span>
-                        <strong className="tabular-nums" style={s.metricValue}>{dev.cpu_percent}%</strong>
+                      </Badge>
+                    }
+                  >
+                    <div className={styles.telemetryGrid}>
+                      <div className={styles.metricBox}>
+                        <span className={styles.metricLabel}>CPU</span>
+                        <strong className={`tabular-nums ${styles.metricValue}`}>
+                          {dev.cpu_percent}%
+                        </strong>
                       </div>
-                      <div style={s.metricBox}>
-                        <span style={s.metricLabel}>RAM ({dev.ram_total_gb} GB)</span>
-                        <strong className="tabular-nums" style={s.metricValue}>{dev.ram_percent}%</strong>
+                      <div className={styles.metricBox}>
+                        <span className={styles.metricLabel}>RAM ({dev.ram_total_gb} GB)</span>
+                        <strong className={`tabular-nums ${styles.metricValue}`}>
+                          {dev.ram_percent}%
+                        </strong>
                       </div>
-                      <div style={s.metricBox}>
-                        <span style={s.metricLabel}>Ollama Local</span>
-                        <strong style={{ ...s.metricValue, color: dev.ollama_online ? 'var(--success-color)' : 'var(--text-muted)' }}>
+                      <div className={styles.metricBox}>
+                        <span className={styles.metricLabel}>Ollama Local</span>
+                        <strong
+                          className={styles.metricValue}
+                          data-tone={dev.ollama_online ? 'success' : 'muted'}
+                        >
                           {dev.ollama_online ? 'Conectado' : 'Pausado'}
                         </strong>
                       </div>
-                      <div style={s.metricBox}>
-                        <span style={s.metricLabel}>Vault Lock</span>
-                        <strong style={{ ...s.metricValue, color: dev.vault_locked ? 'var(--warning-color)' : 'var(--success-color)' }}>
+                      <div className={styles.metricBox}>
+                        <span className={styles.metricLabel}>Vault Lock</span>
+                        <strong
+                          className={styles.metricValue}
+                          data-tone={dev.vault_locked ? 'warning' : 'success'}
+                        >
                           {dev.vault_locked ? 'Travado' : 'Aberto'}
                         </strong>
                       </div>
                     </div>
 
-                    <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-                      <span><Cpu size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} />{dev.gpu_name} ({dev.vram_gb} GB VRAM)</span>
-                      <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-light)' }}>
+                    <div className={styles.deviceFooter}>
+                      <span>
+                        <Cpu size={12} aria-hidden="true" className={styles.inlineIcon} />
+                        {dev.gpu_name} ({dev.vram_gb} GB VRAM)
+                      </span>
+                      <span className={styles.deviceModels}>
                         {dev.ollama_models.join(', ') || 'Sem modelos locais'}
                       </span>
                     </div>
-                  </div>
+                  </Section>
                 ))}
-              </div>
+              </Grid>
 
               {/* QR Pairing + Fila de Comandos Remotos */}
-              <div style={s.twoColGrid}>
+              <Grid minItemWidth="wide" gap="lg">
                 {/* Pareamento QR + Export Script */}
-                <section style={s.card}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <h2 style={s.sectionTitle}>
-                      <QrCode size={16} color="var(--accent-color)" />
-                      <span>Pareamento PC ↔ Celular & Pacote Companion</span>
-                    </h2>
+                <Section
+                  panel
+                  headingLevel={2}
+                  className={styles.card}
+                  icon={<QrCode size={16} aria-hidden="true" />}
+                  title="Pareamento PC ↔ Celular & Pacote Companion"
+                  actions={
                     <Button
                       type="button"
                       onClick={handleRegenerateQr}
@@ -406,38 +404,37 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       variant="secondary"
                       size="sm"
                     >
-                      <RefreshCw size={13} /> {pairingBusy ? 'Gerando...' : 'Novo Código'}
+                      <RefreshCw size={13} aria-hidden="true" />{' '}
+                      {pairingBusy ? 'Gerando...' : 'Novo Código'}
                     </Button>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '18px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <div style={s.qrBox}>
+                  }
+                >
+                  <div className={styles.pairingRow}>
+                    <div className={styles.qrBox}>
                       {qrDataUrl ? (
                         <img
                           src={qrDataUrl}
                           alt={`QR Code de pareamento ${companionState.pairing_code}`}
                           width={168}
                           height={168}
-                          style={{ display: 'block', borderRadius: '8px' }}
+                          className={styles.qrImage}
                         />
                       ) : (
-                        <div style={{ width: '168px', height: '168px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.75rem' }}>
-                          Gerando QR...
-                        </div>
+                        <div className={styles.qrPlaceholder}>Gerando QR...</div>
                       )}
                     </div>
 
-                    <div style={{ flex: 1, minWidth: '220px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div className={styles.pairingInfo}>
                       <div>
-                        <div style={s.metricLabel}>Código de Pareamento Ativo</div>
-                        <div className="tabular-nums" style={{ fontSize: '1.35rem', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent-light)', letterSpacing: '0.08em', marginTop: '2px' }}>
-                          {companionState.pairing_code}
-                        </div>
+                        <div className={styles.metricLabel}>Código de Pareamento Ativo</div>
+                        <div className={styles.pairingCode}>{companionState.pairing_code}</div>
                       </div>
-                      <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
-                        Escaneie no celular PWA ou execute o agente leve em segundo plano no seu PC e no notebook da sua esposa para telemetria real, ponte Ollama e comandos remotos.
+                      <p className={styles.mutedText}>
+                        Escaneie no celular PWA ou execute o agente leve em segundo plano no seu PC
+                        e no notebook da sua esposa para telemetria real, ponte Ollama e comandos
+                        remotos.
                       </p>
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <div className={styles.rowWrap}>
                         <Button
                           type="button"
                           onClick={handleDownloadCompanionScript}
@@ -445,36 +442,37 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                           variant="primary"
                           size="sm"
                         >
-                          <Download size={14} />
+                          <Download size={14} aria-hidden="true" />
                           {downloadingScript ? 'Exportando...' : 'Baixar calmon-companion.mjs'}
                         </Button>
                       </div>
-                      <code style={{ fontSize: '0.72rem', padding: '6px 9px', borderRadius: '6px', backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
-                        node calmon-companion.mjs
-                      </code>
+                      <code className={styles.codeSnippet}>node calmon-companion.mjs</code>
                     </div>
                   </div>
-                </section>
+                </Section>
 
                 {/* Comandos Remotos PC <-> Celular */}
-                <section style={s.card}>
-                  <h2 style={s.sectionTitle}>
-                    <Terminal size={16} color="var(--accent-color)" />
-                    <span>Fila de Comandos Remotos (Sob Matriz de Permissões)</span>
-                  </h2>
-
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <select
+                <Section
+                  panel
+                  headingLevel={2}
+                  className={styles.card}
+                  icon={<Terminal size={16} aria-hidden="true" />}
+                  title="Fila de Comandos Remotos (Sob Matriz de Permissões)"
+                >
+                  <Toolbar label="Enviar comando remoto" className={styles.commandForm}>
+                    <Select
                       aria-label="Selecionar notebook de destino"
                       value={selectedDeviceId}
                       onChange={(e) => setSelectedDeviceId(e.target.value)}
-                      style={{ ...s.input, width: '210px' }}
+                      containerClassName={styles.deviceSelect}
                     >
                       {companionState.devices.map((d) => (
-                        <option key={d.id} value={d.id}>{d.name}</option>
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
                       ))}
-                    </select>
-                    <input
+                    </Select>
+                    <Input
                       type="text"
                       value={remoteCommandInput}
                       onChange={(e) => setRemoteCommandInput(e.target.value)}
@@ -486,7 +484,7 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       }}
                       placeholder="Ex.: Rodar testes no projeto ou checar modelos Ollama..."
                       aria-label="Comando remoto para o Desktop Companion"
-                      style={{ ...s.input, flex: 1, minWidth: '180px' }}
+                      containerClassName={styles.grow}
                     />
                     <Button
                       type="button"
@@ -495,129 +493,121 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                       variant="primary"
                       size="sm"
                     >
-                      <Send size={13} /> Enviar
+                      <Send size={13} aria-hidden="true" /> Enviar
                     </Button>
-                  </div>
+                  </Toolbar>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
-                    {companionState.commands.map((cmd) => (
-                      <div key={cmd.id} style={s.subCard}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                          <div>
-                            <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                              {cmd.command}
+                  {companionState.commands.length === 0 ? (
+                    <EmptyState
+                      compact
+                      title="Nenhum comando remoto"
+                      description="Os comandos enviados do celular aparecem aqui com o estado de aprovação."
+                    />
+                  ) : (
+                    <div className={styles.scrollList}>
+                      {companionState.commands.map((cmd) => (
+                        <div key={cmd.id} className={styles.subCard}>
+                          <div className={styles.subCardHead}>
+                            <div>
+                              <div className={styles.subCardTitle}>{cmd.command}</div>
+                              <div className={styles.subCardMeta}>
+                                {cmd.device_name} · origem: {cmd.source}
+                              </div>
                             </div>
-                            <div style={{ fontSize: '0.71rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', marginTop: '2px' }}>
-                              {cmd.device_name} · origem: {cmd.source}
-                            </div>
+                            <Badge
+                              tone={
+                                cmd.status === 'executed'
+                                  ? 'success'
+                                  : cmd.status === 'pending_approval'
+                                    ? 'warning'
+                                    : 'danger'
+                              }
+                            >
+                              {cmd.status === 'executed'
+                                ? 'Executado'
+                                : cmd.status === 'pending_approval'
+                                  ? 'Aguardando Aprovação'
+                                  : 'Cancelado'}
+                            </Badge>
                           </div>
-                          <span
-                            style={{
-                              ...s.statusBadge,
-                              color:
-                                cmd.status === 'executed'
-                                  ? 'var(--success-color)'
-                                  : cmd.status === 'pending_approval'
-                                    ? 'var(--warning-color)'
-                                    : '#f87171',
-                              backgroundColor:
-                                cmd.status === 'executed'
-                                  ? 'rgba(34,197,94,0.12)'
-                                  : cmd.status === 'pending_approval'
-                                    ? 'rgba(245,158,11,0.12)'
-                                    : 'rgba(239,68,68,0.12)',
-                              borderColor:
-                                cmd.status === 'executed'
-                                  ? 'rgba(34,197,94,0.35)'
-                                  : cmd.status === 'pending_approval'
-                                    ? 'rgba(245,158,11,0.35)'
-                                    : 'rgba(239,68,68,0.35)',
-                            }}
-                          >
-                            {cmd.status === 'executed'
-                              ? 'Executado'
-                              : cmd.status === 'pending_approval'
-                                ? 'Aguardando Aprovação'
-                                : 'Cancelado'}
-                          </span>
+
+                          {cmd.output && <div className={styles.commandOutput}>{cmd.output}</div>}
+
+                          {cmd.status === 'pending_approval' && (
+                            <div className={styles.commandActions}>
+                              <Button
+                                type="button"
+                                onClick={() => void handleDecideRemoteCommand(cmd.id, 'approve')}
+                                disabled={decidingId === cmd.id}
+                                variant="success"
+                                size="sm"
+                              >
+                                <Check size={13} aria-hidden="true" /> Aprovar & Executar
+                              </Button>
+                              <Button
+                                type="button"
+                                onClick={() => void handleDecideRemoteCommand(cmd.id, 'reject')}
+                                disabled={decidingId === cmd.id}
+                                variant="danger"
+                                size="sm"
+                              >
+                                <X size={13} aria-hidden="true" /> Pausar
+                              </Button>
+                            </div>
+                          )}
                         </div>
-
-                        {cmd.output && (
-                          <div style={{ fontSize: '0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--success-text)' }}>
-                            {cmd.output}
-                          </div>
-                        )}
-
-                        {cmd.status === 'pending_approval' && (
-                          <div style={{ display: 'flex', gap: '8px', paddingTop: '6px', borderTop: '1px solid var(--border-subtle)' }}>
-                            <Button
-                              type="button"
-                              onClick={() => void handleDecideRemoteCommand(cmd.id, 'approve')}
-                              disabled={decidingId === cmd.id}
-                              variant="success"
-                              size="sm"
-                              style={{ padding: '4px 10px', fontSize: '0.74rem' }}
-                            >
-                              <Check size={13} /> Aprovar & Executar
-                            </Button>
-                            <Button
-                              type="button"
-                              onClick={() => void handleDecideRemoteCommand(cmd.id, 'reject')}
-                              disabled={decidingId === cmd.id}
-                              variant="danger"
-                              size="sm"
-                              style={{ padding: '4px 10px', fontSize: '0.74rem' }}
-                            >
-                              <X size={13} /> Pausar
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              </div>
+                      ))}
+                    </div>
+                  )}
+                </Section>
+              </Grid>
             </div>
           )}
 
           {/* TAB 2: VOZ "EI [NOME]" & FILA OFFLINE */}
           {activeTab === 'voice' && (
-            <div style={s.twoColGrid}>
-              <section style={s.card}>
-                <h2 style={s.sectionTitle}>
-                  <Mic size={16} color="var(--accent-color)" />
-                  <span>Ativação Dinâmica &ldquo;Ei {assistantName}&rdquo; & Briefing Diário</span>
-                </h2>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
-                  Acione o HUD animado com sinal sonoro (chime), escuta por voz, saudação contextual, prática de inglês falado e envio de fotos da câmera ou PDFs direto pelo celular.
+            <Grid minItemWidth="wide" gap="lg">
+              <Section
+                panel
+                headingLevel={2}
+                className={styles.card}
+                icon={<Mic size={16} aria-hidden="true" />}
+                title={`Ativação Dinâmica "Ei ${assistantName}" & Briefing Diário`}
+              >
+                <p className={styles.mutedText}>
+                  Acione o HUD animado com sinal sonoro (chime), escuta por voz, saudação
+                  contextual, prática de inglês falado e envio de fotos da câmera ou PDFs direto
+                  pelo celular.
                 </p>
 
                 {briefing && (
-                  <div style={{ ...s.subCard, borderColor: 'var(--border-accent)', backgroundColor: 'rgba(249, 115, 22, 0.06)' }}>
-                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {briefing.greeting}
-                    </div>
-                    <p style={{ fontSize: '0.79rem', color: 'var(--text-secondary)', margin: '4px 0 0', lineHeight: 1.5 }}>
-                      {briefing.briefing_line}
-                    </p>
+                  <div className={styles.briefingBox}>
+                    <div className={styles.briefingGreeting}>{briefing.greeting}</div>
+                    <p className={styles.briefingLine}>{briefing.briefing_line}</p>
                   </div>
                 )}
 
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  <Button type="button" onClick={onOpenVoiceHud}
-                    variant="primary"
-                    size="sm">
-                    <Mic size={14} /> Iniciar Sessão de Voz &ldquo;Ei {assistantName}&rdquo;
+                <div className={styles.rowWrap}>
+                  <Button type="button" onClick={onOpenVoiceHud} variant="primary" size="sm">
+                    <Mic size={14} aria-hidden="true" /> Iniciar Sessão de Voz &ldquo;Ei{' '}
+                    {assistantName}&rdquo;
                   </Button>
                 </div>
-              </section>
+              </Section>
 
-              <section style={s.card}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <h2 style={s.sectionTitle}>
-                    {isOnline ? <Wifi size={16} color="var(--success-color)" /> : <WifiOff size={16} color="var(--warning-color)" />}
-                    <span>Fila Offline do PWA ({queue.length})</span>
-                  </h2>
+              <Section
+                panel
+                headingLevel={2}
+                className={styles.card}
+                icon={
+                  isOnline ? (
+                    <Wifi size={16} aria-hidden="true" />
+                  ) : (
+                    <WifiOff size={16} aria-hidden="true" />
+                  )
+                }
+                title={`Fila Offline do PWA (${queue.length})`}
+                actions={
                   <Button
                     type="button"
                     onClick={async () => {
@@ -634,22 +624,24 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                     variant="secondary"
                     size="sm"
                   >
-                    <RefreshCw size={13} /> {syncing ? 'Sincronizando...' : 'Sincronizar Agora'}
+                    <RefreshCw size={13} aria-hidden="true" />{' '}
+                    {syncing ? 'Sincronizando...' : 'Sincronizar Agora'}
                   </Button>
-                </div>
-
-                <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.45 }}>
-                  Quando o celular ficar sem sinal, grave comandos aqui ou no Modo Voz — assim que a conexão voltar, o PWA dispara tudo automaticamente para o Desktop Companion.
+                }
+              >
+                <p className={styles.mutedText}>
+                  Quando o celular ficar sem sinal, grave comandos aqui ou no Modo Voz — assim que a
+                  conexão voltar, o PWA dispara tudo automaticamente para o Desktop Companion.
                 </p>
 
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <input
+                <Toolbar label="Adicionar comando à fila offline">
+                  <Input
                     type="text"
                     value={offlineDraft}
                     onChange={(e) => setOfflineDraft(e.target.value)}
                     placeholder="Gravar comando na fila offline (ex.: Gerar resumo financeiro)..."
                     aria-label="Comando para fila offline"
-                    style={{ ...s.input, flex: 1 }}
+                    containerClassName={styles.grow}
                   />
                   <Button
                     type="button"
@@ -665,346 +657,273 @@ export const CompanionHubView: React.FC<CompanionHubViewProps> = ({
                   >
                     Gravar na Fila
                   </Button>
-                </div>
+                </Toolbar>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div className={styles.queueList}>
                   {queue.length === 0 ? (
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', padding: '14px', textAlign: 'center', border: '1px dashed var(--border-color)', borderRadius: '8px' }}>
+                    <div className={styles.queueEmpty}>
                       Fila offline vazia — tudo sincronizado em tempo real.
                     </div>
                   ) : (
                     queue.map((item) => (
-                      <div key={item.id} style={{ ...s.subCard, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div key={item.id} className={`${styles.subCard} ${styles.subCardRow}`}>
                         <div>
-                          <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>{item.text}</div>
-                          <div style={{ fontSize: '0.7rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
-                            destino: {item.target} · {new Date(item.createdAt).toLocaleTimeString('pt-BR')}
+                          <div className={styles.subCardTitle}>{item.text}</div>
+                          <div className={styles.subCardMeta}>
+                            destino: {item.target} ·{' '}
+                            {new Date(item.createdAt).toLocaleTimeString('pt-BR')}
                           </div>
                         </div>
-                        <Button type="button" onClick={() => removeCommand(item.id)}
-                          variant="ghost"
+                        <IconButton
+                          type="button"
+                          onClick={() => removeCommand(item.id)}
                           size="xs"
-                          className="ds-btn--icon" aria-label="Remover item da fila">
-                          <X size={13} />
-                        </Button>
+                          icon={<X size={13} aria-hidden="true" />}
+                          aria-label="Remover item da fila"
+                        />
                       </div>
                     ))
                   )}
                 </div>
-              </section>
-            </div>
+              </Section>
+            </Grid>
           )}
 
           {/* TAB 3: PUSH & TELEGRAM */}
           {activeTab === 'push' && pushConfig && (
-            <div style={s.twoColGrid}>
-              <section style={s.card}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <h2 style={s.sectionTitle}>
-                    <Bell size={16} color="var(--accent-color)" />
-                    <span>Canais Web Push & Ponte Telegram / Webhook</span>
-                  </h2>
-                  <Button type="button" onClick={handleRequestBrowserPush}
+            <Grid minItemWidth="wide" gap="lg">
+              <Section
+                panel
+                headingLevel={2}
+                className={styles.card}
+                icon={<Bell size={16} aria-hidden="true" />}
+                title="Canais Web Push & Ponte Telegram / Webhook"
+                actions={
+                  <Button
+                    type="button"
+                    onClick={handleRequestBrowserPush}
                     variant="secondary"
-                    size="sm">
-                    {browserPushPerm === 'granted' ? 'Web Push Autorizado' : 'Autorizar Push no Navegador'}
+                    size="sm"
+                  >
+                    {browserPushPerm === 'granted'
+                      ? 'Web Push Autorizado'
+                      : 'Autorizar Push no Navegador'}
                   </Button>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                  {(
-                    [
-                      ['task_completed', 'Tarefa ou fluxo concluído'],
-                      ['assistant_message', 'Recado João ↔ Maria'],
-                      ['sentinel_alert', 'Incidente Kira Sentinela'],
-                      ['approval_required', 'Aprovação pendente'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label key={key} style={s.checkRow}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(pushConfig.channels[key])}
-                        onChange={(e) =>
-                          setPushConfig((prev) =>
-                            prev
-                              ? { ...prev, channels: { ...prev.channels, [key]: e.target.checked } }
-                              : prev
-                          )
-                        }
-                        style={{ accentColor: 'var(--accent-color)', width: '15px', height: '15px' }}
-                      />
-                      <span>{label}</span>
-                    </label>
+                }
+              >
+                <div className={styles.checkGrid}>
+                  {PUSH_CHANNELS.map(([key, label]) => (
+                    <Checkbox
+                      key={key}
+                      checked={Boolean(pushConfig.channels[key])}
+                      onChange={(e) =>
+                        setPushConfig((prev) =>
+                          prev
+                            ? { ...prev, channels: { ...prev.channels, [key]: e.target.checked } }
+                            : prev
+                        )
+                      }
+                      label={label}
+                    />
                   ))}
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-                  <label style={s.checkRow}>
-                    <input
-                      type="checkbox"
-                      checked={pushConfig.telegram_enabled}
-                      onChange={(e) =>
-                        setPushConfig((prev) => (prev ? { ...prev, telegram_enabled: e.target.checked } : prev))
-                      }
-                      style={{ accentColor: 'var(--accent-color)', width: '15px', height: '15px' }}
-                    />
-                    <span style={{ fontWeight: 600 }}>Ativar Ponte Telegram para alertas no celular</span>
-                  </label>
+                <div className={styles.pushForm}>
+                  <Checkbox
+                    checked={pushConfig.telegram_enabled}
+                    onChange={(e) =>
+                      setPushConfig((prev) =>
+                        prev ? { ...prev, telegram_enabled: e.target.checked } : prev
+                      )
+                    }
+                    label="Ativar Ponte Telegram para alertas no celular"
+                  />
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <div>
-                      <label htmlFor="companion-telegram-chat-id" style={s.metricLabel}>Telegram Chat ID</label>
-                      <input
+                  <div className={styles.formGrid2}>
+                    <FormField id="companion-telegram-chat-id" label="Telegram Chat ID">
+                      <Input
                         id="companion-telegram-chat-id"
                         type="text"
                         value={telegramChatId}
                         onChange={(e) => setTelegramChatId(e.target.value)}
                         placeholder="ex.: 582910442"
-                        style={{ ...s.input, marginTop: '4px', fontFamily: 'var(--font-mono)' }}
+                        className={styles.monoInput}
                       />
-                    </div>
-                    <div>
-                      <label htmlFor="companion-telegram-token" style={s.metricLabel}>Bot Token {pushConfig.telegram_bot_masked ? `(${pushConfig.telegram_bot_masked})` : ''}</label>
-                      <input
+                    </FormField>
+                    <FormField
+                      id="companion-telegram-token"
+                      label={`Bot Token ${pushConfig.telegram_bot_masked ? `(${pushConfig.telegram_bot_masked})` : ''}`}
+                    >
+                      <Input
                         id="companion-telegram-token"
                         type="password"
                         value={telegramToken}
                         onChange={(e) => setTelegramToken(e.target.value)}
                         placeholder="Opcional · criptografado no servidor"
-                        style={{ ...s.input, marginTop: '4px', fontFamily: 'var(--font-mono)' }}
+                        className={styles.monoInput}
                       />
-                    </div>
+                    </FormField>
                   </div>
 
-                  <div>
-                    <label htmlFor="companion-webhook-url" style={s.metricLabel}>Webhook Externo (Opcional — n8n, Discord, Slack)</label>
-                    <input
+                  <FormField
+                    id="companion-webhook-url"
+                    label="Webhook Externo (Opcional — n8n, Discord, Slack)"
+                  >
+                    <Input
                       id="companion-webhook-url"
                       type="url"
                       value={webhookUrl}
                       onChange={(e) => setWebhookUrl(e.target.value)}
                       placeholder="https://hooks.exemplo.com/calmon"
-                      style={{ ...s.input, marginTop: '4px', fontFamily: 'var(--font-mono)' }}
+                      className={styles.monoInput}
                     />
-                  </div>
+                  </FormField>
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <Button type="button" onClick={handleSavePushConfig} disabled={pushBusy}
+                <div className={styles.rowWrap}>
+                  <Button
+                    type="button"
+                    onClick={handleSavePushConfig}
+                    disabled={pushBusy}
                     variant="primary"
-                    size="sm">
+                    size="sm"
+                  >
                     Salvar Canais
                   </Button>
-                  <Button type="button" onClick={handleSendTestPush} disabled={pushBusy}
+                  <Button
+                    type="button"
+                    onClick={handleSendTestPush}
+                    disabled={pushBusy}
                     variant="secondary"
-                    size="sm">
-                    <Bell size={13} /> Enviar Push de Teste
+                    size="sm"
+                  >
+                    <Bell size={13} aria-hidden="true" /> Enviar Push de Teste
                   </Button>
                 </div>
-              </section>
+              </Section>
 
-              <section style={s.card}>
-                <h2 style={s.sectionTitle}>
-                  <CheckCircle2 size={16} color="var(--success-color)" />
-                  <span>Histórico de Notificações Entregues ({pushConfig.recent_notifications.length})</span>
-                </h2>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '360px', overflowY: 'auto' }}>
-                  {pushConfig.recent_notifications.map((n) => (
-                    <div key={n.id} style={s.subCard}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                        <strong style={{ fontSize: '0.82rem', color: 'var(--text-primary)' }}>{n.title}</strong>
-                        <span className="tabular-nums" style={{ fontSize: '0.7rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
-                          {new Date(n.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                        </span>
+              <Section
+                panel
+                headingLevel={2}
+                className={styles.card}
+                icon={<CheckCircle2 size={16} aria-hidden="true" />}
+                title={`Histórico de Notificações Entregues (${pushConfig.recent_notifications.length})`}
+              >
+                {pushConfig.recent_notifications.length === 0 ? (
+                  <EmptyState
+                    compact
+                    title="Nenhuma notificação entregue"
+                    description="Envie um Push de teste para validar os canais configurados."
+                  />
+                ) : (
+                  <div className={styles.scrollList}>
+                    {pushConfig.recent_notifications.map((n) => (
+                      <div key={n.id} className={styles.subCard}>
+                        <div className={styles.notificationHead}>
+                          <strong className={styles.subCardTitle}>{n.title}</strong>
+                          <span className={styles.timestamp}>
+                            {new Date(n.created_at).toLocaleTimeString('pt-BR', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <p className={styles.notificationBody}>{n.body}</p>
+                        <div className={styles.notificationVia}>
+                          Entregue via: {n.delivered_via.join(' · ')}
+                        </div>
                       </div>
-                      <p style={{ fontSize: '0.77rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.45 }}>{n.body}</p>
-                      <div style={{ fontSize: '0.7rem', fontFamily: 'var(--font-mono)', color: 'var(--accent-light)' }}>
-                        Entregue via: {n.delivered_via.join(' · ')}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
+                    ))}
+                  </div>
+                )}
+              </Section>
+            </Grid>
           )}
 
           {/* TAB 4: PWA & ADMINISTRAÇÃO MOBILE */}
           {activeTab === 'offline' && (
-            <div style={s.twoColGrid}>
-              <section style={s.card}>
-                <h2 style={s.sectionTitle}>
-                  <Smartphone size={16} color="var(--accent-color)" />
-                  <span>Aplicativo Instalável (PWA) & Conformidade Mobile</span>
-                </h2>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
-                  Modo PWA desativado em favor do aplicativo Android nativo (`.apk`) com todas as 28 rotas do Calmon Studio, Controle Remoto estilo KDE Connect e fila offline local.
+            <Grid minItemWidth="wide" gap="lg">
+              <Section
+                panel
+                headingLevel={2}
+                className={styles.card}
+                icon={<Smartphone size={16} aria-hidden="true" />}
+                title="Aplicativo Instalável (PWA) & Conformidade Mobile"
+              >
+                <p className={styles.mutedText}>
+                  Modo PWA desativado em favor do aplicativo Android nativo (`.apk`) com todas as
+                  28 rotas do Calmon Studio, Controle Remoto estilo KDE Connect e fila offline
+                  local.
                 </p>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div className={styles.metricGrid2}>
                   {[
                     { label: 'App Mobile Nativo', status: 'Android APK (Capacitor)', ok: true },
                     { label: 'Modo PWA / Service Worker', status: 'Desativado', ok: true },
                     { label: 'Fila de Comandos Offline', status: `${queue.length} na fila`, ok: true },
                     { label: 'Controle Remoto & Admin', status: 'Integrado via WS', ok: true },
                   ].map((item) => (
-                    <div key={item.label} style={s.metricBox}>
-                      <span style={s.metricLabel}>{item.label}</span>
-                      <strong style={{ ...s.metricValue, fontSize: '0.8rem', color: item.ok ? 'var(--success-color)' : 'var(--warning-color)' }}>
+                    <div key={item.label} className={styles.metricBox}>
+                      <span className={styles.metricLabel}>{item.label}</span>
+                      <strong
+                        className={styles.metricValue}
+                        data-tone={item.ok ? 'success' : 'warning'}
+                      >
                         {item.status}
                       </strong>
                     </div>
                   ))}
                 </div>
-              </section>
+              </Section>
 
-              <section style={s.card}>
-                <h2 style={s.sectionTitle}>
-                  <ShieldAlert size={16} color="var(--accent-color)" />
-                  <span>Administração Mobile em 1 Toque</span>
-                </h2>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
-                  Atalhos rápidos desenhados para uso no celular: revise aprovações pendentes, trave o Vault Lock ou acione o Kill Switch instantaneamente.
+              <Section
+                panel
+                headingLevel={2}
+                className={styles.card}
+                icon={<ShieldAlert size={16} aria-hidden="true" />}
+                title="Administração Mobile em 1 Toque"
+              >
+                <p className={styles.mutedText}>
+                  Atalhos rápidos desenhados para uso no celular: revise aprovações pendentes,
+                  trave o Vault Lock ou acione o Kill Switch instantaneamente.
                 </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <Button type="button" onClick={() => onNavigate('approvals')}
+                <div className={styles.stack}>
+                  <Button
+                    type="button"
+                    onClick={() => onNavigate('approvals')}
                     variant="secondary"
-                    size="sm" style={{ justifyContent: 'space-between' }}>
+                    size="sm"
+                    className={styles.betweenBtn}
+                  >
                     <span>Abrir Central de Aprovações Pendentes</span>
-                    <Check size={14} />
+                    <Check size={14} aria-hidden="true" />
                   </Button>
-                  <Button type="button" onClick={() => onNavigate('security')}
+                  <Button
+                    type="button"
+                    onClick={() => onNavigate('security')}
                     variant="secondary"
-                    size="sm" style={{ justifyContent: 'space-between' }}>
+                    size="sm"
+                    className={styles.betweenBtn}
+                  >
                     <span>Abrir Kira Sentinela, Vault Lock & Kill Switch</span>
-                    <Lock size={14} />
+                    <Lock size={14} aria-hidden="true" />
                   </Button>
-                  <Button type="button" onClick={() => onNavigate('office')}
+                  <Button
+                    type="button"
+                    onClick={() => onNavigate('office')}
                     variant="secondary"
-                    size="sm" style={{ justifyContent: 'space-between' }}>
+                    size="sm"
+                    className={styles.betweenBtn}
+                  >
                     <span>Monitorar Escritório Vivo (Habbo)</span>
-                    <Laptop size={14} />
+                    <Laptop size={14} aria-hidden="true" />
                   </Button>
                 </div>
-              </section>
-            </div>
+              </Section>
+            </Grid>
           )}
         </>
       )}
-    </div>
+    </Page>
   );
-};
-
-const s: Record<string, React.CSSProperties> = {
-  devicesGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
-    gap: '14px',
-  },
-  twoColGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))',
-    gap: '16px',
-    alignItems: 'start',
-  },
-  card: {
-    borderRadius: '12px',
-    border: '1px solid var(--border-color)',
-    backgroundColor: 'var(--bg-secondary)',
-    padding: '16px 18px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '14px',
-    minWidth: 0,
-  },
-  subCard: {
-    borderRadius: '10px',
-    border: '1px solid var(--border-color)',
-    backgroundColor: 'var(--bg-primary)',
-    padding: '11px 13px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '6px',
-    minWidth: 0,
-  },
-  iconBox: {
-    width: '36px',
-    height: '36px',
-    borderRadius: '9px',
-    backgroundColor: 'var(--accent-soft)',
-    border: '1px solid var(--border-accent)',
-    color: 'var(--accent-light)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  statusBadge: {
-    fontSize: '0.68rem',
-    fontFamily: 'var(--font-mono)',
-    fontWeight: 700,
-    textTransform: 'uppercase',
-    padding: '3px 8px',
-    borderRadius: '6px',
-    border: '1px solid',
-    flexShrink: 0,
-  },
-  telemetryGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 110px), 1fr))',
-    gap: '8px',
-  },
-  metricBox: {
-    padding: '9px 10px',
-    borderRadius: '8px',
-    backgroundColor: 'var(--bg-primary)',
-    border: '1px solid var(--border-subtle)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '3px',
-  },
-  metricLabel: {
-    fontSize: '0.68rem',
-    fontFamily: 'var(--font-mono)',
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
-    color: 'var(--text-muted)',
-  },
-  metricValue: {
-    fontSize: '0.92rem',
-    fontWeight: 700,
-    color: 'var(--text-primary)',
-  },
-  sectionTitle: {
-    fontSize: '0.94rem',
-    fontWeight: 700,
-    color: 'var(--text-primary)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-  },
-  qrBox: {
-    padding: '10px',
-    borderRadius: '12px',
-    backgroundColor: '#f8fafc',
-    border: '2px solid var(--border-accent)',
-    flexShrink: 0,
-  },
-  input: {
-    width: '100%',
-    padding: '8px 11px',
-    borderRadius: '8px',
-    backgroundColor: 'var(--bg-input)',
-    border: '1px solid var(--border-color)',
-    color: 'var(--text-primary)',
-    fontSize: '0.8rem',
-    outline: 'none',
-  },
-  checkRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    fontSize: '0.8rem',
-    color: 'var(--text-primary)',
-    cursor: 'pointer',
-  },
 };

@@ -9,8 +9,9 @@ import {
 } from '../../api';
 import type { StudioModulePreferenceItem } from '../../types';
 import { notify } from '../../shared/common/Toast';
-import { PageHeader } from '../../shared/layout/PageHeader';
-import { Button } from '../../components/ui';
+import { Page, PageHeader, Section, Grid, EmptyState, Toolbar } from '../../components/ui/layout';
+import { Button, SearchField, Segmented } from '../../components/ui';
+import styles from './StudiosHubView.module.css';
 
 interface StudiosHubViewProps {
   onNavigate: (tabId: string) => void;
@@ -172,126 +173,69 @@ export const StudiosHubView: React.FC<StudiosHubViewProps> = ({
   const totalCount = visibleCategories.reduce((acc, cat) => acc + cat.items.length, 0);
 
   return (
-    <section
-      data-testid="studios-hub-view"
-      aria-label="Hub de Estúdios e Extensões"
-      style={{
-        maxWidth: '1160px',
-        margin: '0 auto',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '20px',
-      }}
-    >
-      {/* Cabeçalho compartilhado do Calmon Studio */}
+    <Page width="catalog" className={styles.view} data-testid="studios-hub-view">
       <PageHeader
-        variant="flat"
+        icon={<Layers size={16} aria-hidden="true" />}
         title="Hub de Estúdios"
         subtitle="Fixe seus estúdios favoritos, acompanhe os mais usados e ative o Modo Foco para reduzir ruído visual."
-        icon={<Layers size={16} />}
         actions={
-          <div
-            className="jarvis-search-box"
-            style={{
-              minWidth: 'min(330px, 100%)',
-              maxWidth: '100%',
-              flex: '1 1 330px',
-            }}
-          >
-            <Search size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-            <input
-              type="text"
+          <div className={styles.searchWrap}>
+            <SearchField
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onClear={() => setQuery('')}
               placeholder="Buscar estúdio (código, QA, ROI, voz)…"
               aria-label="Filtrar módulos no Hub de Estúdios"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                outline: 'none',
-                color: 'var(--text-primary)',
-                fontSize: '0.82rem',
-                width: '100%',
-                minWidth: 0,
-              }}
+              containerClassName={styles.searchField}
             />
-            <span className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-muted)', flexShrink: 0 }}>
-              {totalCount}
-            </span>
+            <span className={styles.searchCount}>{totalCount}</span>
           </div>
         }
       />
 
-      {/* Faixa Mais usados & Favoritos */}
       {quickFocusModules.length > 0 && (
-        <div
-          data-testid="studios-favorites-strip"
-          style={{
-            padding: '12px 14px',
-            borderRadius: 'var(--radius-lg)',
-            backgroundColor: 'var(--bg-secondary)',
-            border: '1px solid var(--border-color)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-              <Star size={14} color="#f59e0b" fill="#f59e0b" />
-              <span>Mais usados &amp; Favoritos</span>
-            </div>
-            <span className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-              {quickFocusModules.length} em destaque
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {quickFocusModules.map(({ mod, pref }) => (
-              <Button
-                key={mod.id}
-                type="button"
-                onClick={() => handleOpenModule(mod.id)}
-                variant="secondary"
-                size="xs"
-                style={{ gap: '7px', padding: '6px 10px' }}
-              >
-                <NavIcon iconKey={mod.iconKey} size={13} color={mod.color} />
-                <span>{mod.label}</span>
-                {pref.open_count > 0 && (
-                  <span className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                    {pref.open_count}x
-                  </span>
-                )}
-              </Button>
-            ))}
-          </div>
+        <div data-testid="studios-favorites-strip">
+          <Section
+            panel
+            headingLevel={2}
+            className={styles.favorites}
+            icon={<Star size={14} aria-hidden="true" />}
+            title="Mais usados & Favoritos"
+            subtitle={`${quickFocusModules.length} em destaque`}
+          >
+            <Toolbar label="Estúdios em destaque">
+              {quickFocusModules.map(({ mod, pref }) => (
+                <Button
+                  key={mod.id}
+                  type="button"
+                  onClick={() => handleOpenModule(mod.id)}
+                  variant="secondary"
+                  size="xs"
+                  className={styles.quickChip}
+                >
+                  <NavIcon iconKey={mod.iconKey} size={13} color={mod.color} />
+                  <span>{mod.label}</span>
+                  {pref.open_count > 0 && (
+                    <span className={styles.openCount}>{pref.open_count}x</span>
+                  )}
+                </Button>
+              ))}
+            </Toolbar>
+          </Section>
         </div>
       )}
 
-      {/* Category Filter Row + Modo Foco */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <Button
-            type="button"
-            onClick={() => setSelectedCategory('all')}
-            variant={selectedCategory === 'all' ? 'primary' : 'secondary'}
-            size="xs"
-          >
-            Todos os estúdios
-          </Button>
-          {HUB_CATEGORIES.map((cat) => (
-            <Button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedCategory(cat.id)}
-              variant={selectedCategory === cat.id ? 'primary' : 'secondary'}
-              size="xs"
-            >
-              {cat.title}
-            </Button>
-          ))}
-        </div>
+      <Toolbar label="Filtros do Hub de Estúdios" align="between" className={styles.filters}>
+        <Segmented
+          options={[
+            { id: 'all', label: 'Todos os estúdios' },
+            ...HUB_CATEGORIES.map((cat) => ({ id: cat.id, label: cat.title })),
+          ]}
+          value={selectedCategory}
+          onChange={setSelectedCategory}
+          aria-label="Filtrar estúdios por categoria"
+          size="sm"
+        />
 
         <Button
           type="button"
@@ -300,152 +244,70 @@ export const StudiosHubView: React.FC<StudiosHubViewProps> = ({
           variant={focusMode ? 'primary' : 'secondary'}
           size="xs"
         >
-          <Focus size={13} />
+          <Focus size={13} aria-hidden="true" />
           <span>{focusMode ? 'Modo Foco ativo' : 'Modo Foco'}</span>
         </Button>
-      </div>
+      </Toolbar>
 
-      {/* Categorized Grid */}
       {visibleCategories.length === 0 ? (
-        <div
-          style={{
-            padding: '36px 20px',
-            textAlign: 'center',
-            borderRadius: 'var(--radius-lg)',
-            border: '1px solid var(--border-color)',
-            backgroundColor: 'var(--bg-secondary)',
-            color: 'var(--text-muted)',
-            fontSize: '0.86rem',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '10px',
-          }}
-        >
-          <span>
-            {focusMode
+        <EmptyState
+          icon={<Search size={24} aria-hidden="true" />}
+          title={focusMode ? 'Nenhum estúdio em foco' : 'Nenhum estúdio encontrado'}
+          description={
+            focusMode
               ? 'Nenhum estúdio marcado como favorito ou usado recentemente ainda.'
-              : `Nenhum estúdio encontrado para "${query}".`}
-          </span>
-          {focusMode && (
-            <Button
-              type="button"
-              onClick={() => setFocusMode(false)}
-              variant="secondary"
-              size="xs"
-            >
-              Mostrar todos os estúdios
-            </Button>
-          )}
-        </div>
+              : `Nenhum estúdio encontrado para "${query}".`
+          }
+          actions={
+            focusMode ? (
+              <Button type="button" onClick={() => setFocusMode(false)} variant="secondary" size="xs">
+                Mostrar todos os estúdios
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+        <div className={styles.categoryList}>
           {visibleCategories.map((cat) => (
-            <div key={cat.id} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {cat.title}
-                </h2>
-                <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                  {cat.subtitle}
-                </p>
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-                  gap: '12px',
-                }}
-              >
+            <Section key={cat.id} headingLevel={2} title={cat.title} subtitle={cat.subtitle}>
+              <Grid minItemWidth="card" gap="md">
                 {cat.items.map((mod) => {
                   const pref = prefMap.get(mod.id);
                   const isFav = Boolean(pref?.is_favorite);
                   const openCount = pref?.open_count || 0;
 
                   return (
-                    <div
+                    <article
                       key={mod.id}
-                      style={{
-                        position: 'relative',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        borderRadius: 'var(--radius-lg)',
-                        backgroundColor: 'var(--bg-secondary)',
-                        border: isFav ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid var(--border-color)',
-                        transition: 'border-color 0.15s ease, background-color 0.15s ease',
-                      }}
+                      className={styles.studioCard}
+                      data-favorite={isFav || undefined}
                     >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          padding: '12px 12px 0 14px',
-                        }}
-                      >
+                      <div className={styles.cardTop}>
                         <button
                           type="button"
                           onClick={() => handleOpenModule(mod.id)}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '9px',
-                            background: 'transparent',
-                            border: 'none',
-                            padding: 0,
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            minWidth: 0,
-                            flex: 1,
-                          }}
+                          className={styles.cardOpen}
                         >
-                          <div
-                            style={{
-                              width: '30px',
-                              height: '30px',
-                              borderRadius: '8px',
-                              backgroundColor: `${mod.color}1a`,
-                              border: `1px solid ${mod.color}40`,
-                              display: 'grid',
-                              placeItems: 'center',
-                              flexShrink: 0,
-                            }}
-                          >
+                          <span className={styles.iconBox}>
                             <NavIcon iconKey={mod.iconKey} size={15} color={mod.color} />
-                          </div>
-                          <span
-                            style={{
-                              fontSize: '0.88rem',
-                              fontWeight: 600,
-                              color: 'var(--text-primary)',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {mod.label}
                           </span>
+                          <span className={styles.cardName}>{mod.label}</span>
                         </button>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-                          {openCount > 0 && (
-                            <span className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginRight: '2px' }}>
-                              {openCount}x
-                            </span>
-                          )}
+                        <div className={styles.cardTools}>
+                          {openCount > 0 && <span className={styles.openCount}>{openCount}x</span>}
                           <Button
                             type="button"
                             onClick={() => void handleToggleFavorite(mod)}
-                            aria-label={isFav ? `Remover ${mod.label} dos favoritos` : `Favoritar ${mod.label}`}
+                            aria-label={
+                              isFav ? `Remover ${mod.label} dos favoritos` : `Favoritar ${mod.label}`
+                            }
                             aria-pressed={isFav}
                             variant="ghost"
                             size="xs"
-                            className="ds-btn--icon"
-                            style={{ color: isFav ? '#f59e0b' : 'var(--text-muted)' }}
+                            className={`ds-btn--icon ${styles.favBtn}`}
                           >
-                            <Star size={14} fill={isFav ? '#f59e0b' : 'none'} />
+                            <Star size={14} fill={isFav ? 'currentColor' : 'none'} aria-hidden="true" />
                           </Button>
                         </div>
                       </div>
@@ -453,33 +315,19 @@ export const StudiosHubView: React.FC<StudiosHubViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenModule(mod.id)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-end',
-                          justifyContent: 'space-between',
-                          gap: '10px',
-                          padding: '8px 14px 14px',
-                          background: 'transparent',
-                          border: 'none',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          width: '100%',
-                          flex: 1,
-                        }}
+                        className={styles.cardBody}
                       >
-                        <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                          {mod.description}
-                        </p>
-                        <ArrowUpRight size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                        <span className={styles.cardDesc}>{mod.description}</span>
+                        <ArrowUpRight size={14} aria-hidden="true" className={styles.cardArrow} />
                       </button>
-                    </div>
+                    </article>
                   );
                 })}
-              </div>
-            </div>
+              </Grid>
+            </Section>
           ))}
         </div>
       )}
-    </section>
+    </Page>
   );
 };

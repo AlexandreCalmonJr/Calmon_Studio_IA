@@ -1,0 +1,138 @@
+/* ApprovalCenter — Centro de Aprovações sobre o kit v2 e tokens. */
+
+.page {
+  min-width: 0;
+}
+
+.pendingCount {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+  color: var(--success-text);
+}
+
+.pendingCount[data-tone='warning'] {
+  color: var(--warning-text);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.card {
+  min-width: 0;
+}
+
+.card h3 {
+  align-items: flex-start;
+}
+
+.cardTitle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.cardMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.requestId {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.impact {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-snug);
+  color: var(--color-text);
+}
+
+.agentName {
+  font-weight: var(--font-weight-semibold);
+  color: var(--accent-light);
+}
+
+.toolName {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.decisionActions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.readOnlyNote {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.resources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fieldLabel {
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.resourceList {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.resourceChip {
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.diffBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.diffHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.diffIcon {
+  color: var(--accent-light);
+}
+
+.diffPre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--code-bg);
+  color: var(--code-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-normal);
+  max-height: 420px;
+  overflow: auto;
+}

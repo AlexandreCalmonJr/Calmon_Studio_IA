@@ -1,0 +1,352 @@
+/* CompanionHubView — Voz & Desktop Companion sobre o kit v2 e tokens. */
+
+.view {
+  min-width: 0;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.tabs {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.tabContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.card {
+  min-width: 0;
+}
+
+/* ==================== Telemetria dos dispositivos ==================== */
+.telemetryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+  gap: var(--space-2);
+}
+
+.metricBox {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--color-bg);
+}
+
+.metricLabel {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.metricValue {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.metricValue[data-tone='success'] {
+  color: var(--success-text);
+}
+
+.metricValue[data-tone='warning'] {
+  color: var(--warning-text);
+}
+
+.metricValue[data-tone='muted'] {
+  color: var(--color-text-muted);
+}
+
+.deviceFooter {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-secondary);
+}
+
+.inlineIcon {
+  display: inline;
+  vertical-align: middle;
+  margin-right: var(--space-1);
+}
+
+.deviceModels {
+  font-family: var(--font-mono);
+  color: var(--accent-light);
+}
+
+/* ==================== Pareamento QR ==================== */
+.pairingRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.qrBox {
+  flex-shrink: 0;
+  border: 2px solid var(--border-accent);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  line-height: 0;
+}
+
+.qrImage {
+  display: block;
+  border-radius: var(--radius-md);
+}
+
+.qrPlaceholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 168px;
+  height: 168px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.pairingInfo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 220px;
+}
+
+.pairingCode {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-light);
+}
+
+.mutedText {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-secondary);
+}
+
+.rowWrap {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.codeSnippet {
+  align-self: flex-start;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  color: var(--code-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+}
+
+/* ==================== Comandos remotos ==================== */
+.commandForm {
+  align-items: center;
+}
+
+.deviceSelect {
+  flex: 0 1 210px;
+  min-width: 160px;
+}
+
+.grow {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.scrollList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.subCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.subCardRow {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.subCardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.subCardTitle {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.subCardMeta {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
+}
+
+.commandOutput {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--success-text);
+}
+
+.commandActions {
+  display: flex;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ==================== Voz & fila ==================== */
+.briefingBox {
+  padding: var(--space-3);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.briefingGreeting {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.briefingLine {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-secondary);
+}
+
+.queueList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.queueEmpty {
+  padding: var(--space-3);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  text-align: center;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* ==================== Push ==================== */
+.checkGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.pushForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.formGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.monoInput {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.notificationHead {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.timestamp {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.notificationBody {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-secondary);
+}
+
+.notificationVia {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-2xs);
+  color: var(--accent-light);
+}
+
+/* ==================== PWA ==================== */
+.metricGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.betweenBtn {
+  justify-content: space-between;
+}
+
+@media (max-width: 720px) {
+  .checkGrid,
+  .formGrid2,
+  .metricGrid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

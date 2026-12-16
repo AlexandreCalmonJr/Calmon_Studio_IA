@@ -43,7 +43,16 @@ import { API_BASE } from '../../services/api/client';
 import { getAccountStorageKey } from '../../services/security/accountScope';
 import { extractTtsAudio, speakWithBrowserSynthesis } from '../../services/voice/browserSpeech';
 import { exportArtifactToPdf, exportArtifactToPptx } from '../../services/studios/artifactExporters';
-import { Button } from '../../components/ui';
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  Input,
+  Select,
+  Textarea,
+} from '../../components/ui';
+import { Page, PageHeader, Section, Toolbar } from '../../components/ui/layout';
+import styles from './NotebookWorkspaceView.module.css';
 
 const FOLDER_COLORS = ['#10b981', '#38bdf8', '#8b5cf6', '#f59e0b', '#ec4899', '#06b6d4'];
 
@@ -337,82 +346,88 @@ export const NotebookWorkspaceView: React.FC = () => {
   };
 
   return (
-    <section className="calmon-nb-root" aria-label="Pastas Inteligentes estilo NotebookLM">
-      <div className="calmon-nb-folder-bar">
-        <div className="calmon-nb-folder-pills">
+    <Page width="fluid" className={styles.root}>
+      <PageHeader
+        headingLevel={2}
+        icon={<BookOpen size={16} aria-hidden="true" />}
+        title="Pastas Inteligentes"
+        subtitle="Estilo NotebookLM: reúna fontes por pasta, converse com citações e gere entregáveis."
+      />
+
+      <Toolbar label="Pastas de notebooks" align="between" className={styles.folderBar}>
+        <div className={styles.folderPills}>
           {folders.map((folder) => (
             <button
               key={folder.id}
               type="button"
               onClick={() => setActiveFolderId(folder.id)}
-              className={`calmon-nb-folder-pill ${folder.id === activeFolderId ? 'is-active' : ''}`}
-              style={{ borderColor: folder.color_hex }}
+              className={styles.folderPill}
+              data-active={folder.id === activeFolderId || undefined}
+              aria-pressed={folder.id === activeFolderId}
+              style={{ '--folder-color': folder.color_hex } as React.CSSProperties}
             >
-              <span
-                className="calmon-nb-color-dot"
-                style={{ backgroundColor: folder.color_hex }}
-                aria-hidden="true"
-              />
+              <span className={styles.colorDot} aria-hidden="true" />
               <span>{folder.name}</span>
             </button>
           ))}
           {activeFolder && (
-            <Button
+            <IconButton
               type="button"
-              variant="ghost"
+              icon={<Trash2 size={14} aria-hidden="true" />}
               size="sm"
-              className="ds-btn--icon"
               onClick={() => void handleDeleteActiveFolder()}
               title="Excluir pasta selecionada"
               aria-label="Excluir pasta selecionada"
-            >
-              <Trash2 size={14} />
-            </Button>
+            />
           )}
         </div>
 
-        <form className="calmon-nb-new-folder-form" onSubmit={handleCreateFolder}>
-          <input
+        <form className={styles.newFolderForm} onSubmit={handleCreateFolder}>
+          <Input
             type="text"
             value={newFolderName}
             onChange={(e) => setNewFolderName(e.target.value)}
             placeholder="Nova pasta (ex.: Aulas de História)"
-            className="input input-sm"
             aria-label="Nome da nova pasta"
+            containerClassName={styles.folderNameInput}
           />
-          <div className="calmon-nb-color-picker">
+          <div className={styles.colorPicker} role="group" aria-label="Cor da nova pasta">
             {FOLDER_COLORS.map((hex) => (
               <button
                 key={hex}
                 type="button"
                 onClick={() => setNewFolderColor(hex)}
-                className={`calmon-nb-color-swatch ${newFolderColor === hex ? 'is-selected' : ''}`}
-                style={{ backgroundColor: hex }}
+                className={styles.colorSwatch}
+                data-selected={newFolderColor === hex || undefined}
+                style={{ '--swatch-color': hex } as React.CSSProperties}
                 aria-label={`Cor ${hex}`}
+                aria-pressed={newFolderColor === hex}
               />
             ))}
           </div>
-          <Button type="submit"
-            variant="primary"
-            size="sm" disabled={busy || !newFolderName.trim()}>
-            <FolderPlus size={14} />
+          <Button type="submit" variant="primary" size="sm" disabled={busy || !newFolderName.trim()}>
+            <FolderPlus size={14} aria-hidden="true" />
             <span>Criar Pasta</span>
           </Button>
         </form>
-      </div>
+      </Toolbar>
 
       {/* Layout Clássico de 3 Painéis: Fontes | Conversa | Estúdio da Pasta */}
-      <div className="calmon-nb-3pane">
-        <aside className="calmon-nb-pane" aria-label="Fontes da pasta">
-          <div className="calmon-nb-pane-head">
-            <h3>Fontes</h3>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+      <div className={styles.panes}>
+        <Section
+          panel
+          headingLevel={3}
+          className={styles.pane}
+          title="Fontes"
+          actions={
+            <Toolbar label="Ações das fontes" className={styles.paneHeadActions}>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".txt,.md,.csv,.json,.log,.ts,.py,.xlsx,.pdf,.docx,.mp3,.wav,.ogg,.m4a"
-                style={{ display: 'none' }}
+                className={styles.hiddenInput}
                 onChange={(e) => void handleFilePicked(e)}
+                aria-label="Selecionar arquivo de fonte"
               />
               <Button
                 type="button"
@@ -421,37 +436,36 @@ export const NotebookWorkspaceView: React.FC = () => {
                 disabled={!activeFolder || busy}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Upload size={13} />
+                <Upload size={13} aria-hidden="true" />
                 <span>Arquivo</span>
               </Button>
-              <span className="tabular-nums">{sources.length}</span>
-            </div>
-          </div>
-
-          <form className="calmon-nb-source-form" onSubmit={handleAddSource}>
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <select
+              <span className={styles.count}>{sources.length}</span>
+            </Toolbar>
+          }
+        >
+          <form className={styles.sourceForm} onSubmit={handleAddSource}>
+            <div className={styles.sourceFormRow}>
+              <Select
                 value={newSourceType}
                 onChange={(e) => setNewSourceType(e.target.value as 'texto' | 'link')}
-                className="input input-sm"
                 aria-label="Tipo de fonte"
-                style={{ width: '125px' }}
+                containerClassName={styles.sourceType}
                 disabled={!activeFolder}
               >
                 <option value="texto">Texto / Nota</option>
                 <option value="link">Link da Web</option>
-              </select>
-              <input
+              </Select>
+              <Input
                 type="text"
                 value={newSourceTitle}
                 onChange={(e) => setNewSourceTitle(e.target.value)}
                 placeholder="Título da fonte ou aula"
-                className="input input-sm"
-                style={{ flex: 1 }}
+                aria-label="Título da fonte"
+                containerClassName={styles.grow}
                 disabled={!activeFolder}
               />
             </div>
-            <textarea
+            <Textarea
               value={newSourceContent}
               onChange={(e) => setNewSourceContent(e.target.value)}
               placeholder={
@@ -460,7 +474,7 @@ export const NotebookWorkspaceView: React.FC = () => {
                   : 'Cole o texto, resumo ou anotações aqui...'
               }
               rows={3}
-              className="input input-sm"
+              aria-label="Conteúdo da fonte"
               disabled={!activeFolder}
             />
             <Button
@@ -469,63 +483,68 @@ export const NotebookWorkspaceView: React.FC = () => {
               size="sm"
               disabled={!activeFolder || busy || !newSourceTitle.trim() || !newSourceContent.trim()}
             >
-              <FilePlus2 size={14} />
+              <FilePlus2 size={14} aria-hidden="true" />
               <span>Adicionar Fonte</span>
             </Button>
           </form>
 
-          <div className="calmon-nb-list">
+          <div className={styles.list}>
             {sources.map((src) => (
-              <div key={src.id} className="calmon-nb-source-item" style={{ justifyContent: 'space-between' }}>
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flex: 1, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={src.selected}
-                    onChange={() => void handleToggleSource(src)}
-                  />
-                  <div className="calmon-nb-source-info">
-                    <strong>{src.title}</strong>
-                    <span>{src.source_type}</span>
-                  </div>
-                </label>
-                <Button
+              <div key={src.id} className={styles.sourceItem}>
+                <Checkbox
+                  className={styles.sourceCheck}
+                  checked={src.selected}
+                  onChange={() => void handleToggleSource(src)}
+                  label={
+                    <span className={styles.sourceInfo}>
+                      <strong>{src.title}</strong>
+                      <span>{src.source_type}</span>
+                    </span>
+                  }
+                />
+                <IconButton
                   type="button"
-                  variant="ghost"
                   size="sm"
-                  className="ds-btn--icon"
+                  icon={<Trash2 size={13} aria-hidden="true" />}
                   onClick={() => void handleDeleteSource(src.id)}
                   aria-label={`Remover fonte ${src.title}`}
-                >
-                  <Trash2 size={13} />
-                </Button>
+                />
               </div>
             ))}
           </div>
-        </aside>
+        </Section>
 
-        <main className="calmon-nb-pane calmon-nb-pane-center" aria-label={`Conversa com ${assistantName}`}>
-          <div className="calmon-nb-pane-head">
-            <h3>Conversa com {assistantName}</h3>
-            {activeFolder && (
-              <span className="calmon-nb-active-badge" style={{ color: activeFolder.color_hex }}>
+        <Section
+          panel
+          headingLevel={3}
+          className={`${styles.pane} ${styles.paneCenter}`}
+          title={`Conversa com ${assistantName}`}
+          actions={
+            activeFolder && (
+              <span
+                className={styles.activeBadge}
+                style={{ '--folder-color': activeFolder.color_hex } as React.CSSProperties}
+              >
                 {activeFolder.name}
               </span>
-            )}
-          </div>
-
-          <div className="calmon-nb-chat-body">
+            )
+          }
+        >
+          <div className={styles.chatBody}>
             {answer ? (
-              <div className="calmon-nb-answer-box">
-                <pre className="calmon-nb-answer-text">{answer}</pre>
+              <div className={styles.answerBox}>
+                <pre className={styles.answerText}>{answer}</pre>
                 {citations.length > 0 && (
-                  <div className="calmon-nb-citations-row">
+                  <div className={styles.citationsRow}>
                     {citations.map((cit) => (
                       <button
                         key={cit.citationIndex}
                         type="button"
-                        className={`calmon-nb-citation-btn ${
-                          highlightedCitation?.citationIndex === cit.citationIndex ? 'is-active' : ''
-                        }`}
+                        className={styles.citationBtn}
+                        data-active={
+                          highlightedCitation?.citationIndex === cit.citationIndex || undefined
+                        }
+                        aria-pressed={highlightedCitation?.citationIndex === cit.citationIndex}
                         onClick={() => setHighlightedCitation(cit)}
                       >
                         [{cit.citationIndex}] {cit.sourceTitle}
@@ -535,7 +554,7 @@ export const NotebookWorkspaceView: React.FC = () => {
                 )}
               </div>
             ) : (
-              <p className="calmon-nb-empty-hint">
+              <p className={styles.emptyHint}>
                 Selecione uma pasta, marque as fontes à esquerda e pergunte ao {assistantName} para
                 receber respostas com citações diretas.
               </p>
@@ -546,27 +565,24 @@ export const NotebookWorkspaceView: React.FC = () => {
               const fullText = matchedSource?.content || highlightedCitation.excerpt;
               const idx = fullText.indexOf(highlightedCitation.excerpt);
               return (
-                <div className="calmon-nb-citation-preview" style={{ borderLeft: '3px solid #38bdf8', paddingLeft: '10px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <div className={styles.citationPreview}>
+                  <div className={styles.citationPreviewHead}>
                     <strong>
                       Fonte original [{highlightedCitation.citationIndex}] — {highlightedCitation.sourceTitle}
                     </strong>
-                    <Button
+                    <IconButton
                       type="button"
-                      variant="ghost"
                       size="sm"
-                      className="ds-btn--icon"
+                      icon={<X size={13} aria-hidden="true" />}
                       onClick={() => setHighlightedCitation(null)}
                       aria-label="Fechar prévia da fonte"
-                    >
-                      <X size={13} />
-                    </Button>
+                    />
                   </div>
-                  <div style={{ maxHeight: 160, overflowY: 'auto', fontSize: '0.82rem', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+                  <div className={styles.citationPreviewBody}>
                     {idx >= 0 ? (
                       <>
                         {fullText.slice(0, idx)}
-                        <mark style={{ background: 'rgba(56, 189, 248, 0.3)', color: 'inherit', padding: '0 2px', borderRadius: '3px' }}>
+                        <mark className={styles.citationMark}>
                           {highlightedCitation.excerpt}
                         </mark>
                         {fullText.slice(idx + highlightedCitation.excerpt.length)}
@@ -580,13 +596,14 @@ export const NotebookWorkspaceView: React.FC = () => {
             })()}
           </div>
 
-          <form className="calmon-nb-query-form" onSubmit={handleQuery}>
-            <input
+          <form className={styles.queryForm} onSubmit={handleQuery}>
+            <Input
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder={`Pergunte sobre as fontes desta pasta ao ${assistantName}...`}
-              className="input"
+              aria-label="Pergunta sobre as fontes da pasta"
+              containerClassName={styles.grow}
               disabled={!activeFolder}
             />
             <Button
@@ -595,19 +612,20 @@ export const NotebookWorkspaceView: React.FC = () => {
               size="sm"
               disabled={!activeFolder || busy || !question.trim()}
             >
-              <Send size={14} />
+              <Send size={14} aria-hidden="true" />
               <span>Consultar</span>
             </Button>
           </form>
-        </main>
+        </Section>
 
-        <aside className="calmon-nb-pane" aria-label="Estúdio da pasta">
-          <div className="calmon-nb-pane-head">
-            <h3>Estúdio da Pasta</h3>
-            <Sparkles size={14} />
-          </div>
-
-          <div className="calmon-nb-studio-actions">
+        <Section
+          panel
+          headingLevel={3}
+          className={styles.pane}
+          title="Estúdio da Pasta"
+          icon={<Sparkles size={14} aria-hidden="true" />}
+        >
+          <div className={styles.studioActions}>
             {STUDIO_ACTIONS.map((act) => (
               <Button
                 key={act.kind}
@@ -623,33 +641,26 @@ export const NotebookWorkspaceView: React.FC = () => {
             ))}
           </div>
 
-          <div className="calmon-nb-list">
+          <div className={styles.list}>
             {deliverables.map((deliv) => {
               const isExpanded = expandedDeliverableId === deliv.id;
               return (
-                <article key={deliv.id} className="calmon-nb-deliv-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                <article key={deliv.id} className={styles.deliverableCard}>
+                  <div className={styles.deliverableHead}>
                     <button
                       type="button"
-                      style={{
-                        cursor: 'pointer',
-                        background: 'none',
-                        border: 'none',
-                        padding: 0,
-                        font: 'inherit',
-                        fontWeight: 700,
-                        color: 'inherit',
-                        textAlign: 'left',
-                      }}
+                      className={styles.deliverableTitleBtn}
+                      aria-expanded={isExpanded}
                       onClick={() => setExpandedDeliverableId(isExpanded ? null : deliv.id)}
                     >
                       {deliv.title}
                     </button>
-                    <div style={{ display: 'flex', gap: '4px' }}>
-                      <Button
+                    <div className={styles.deliverableTools}>
+                      <IconButton
                         type="button"
-                        variant="ghost"
                         size="sm"
+                        icon={<Download size={13} aria-hidden="true" />}
+                        aria-label={`Baixar ${deliv.title}`}
                         onClick={async () => {
                           if (deliv.kind === 'slides') {
                             const lines = deliv.content.split(/\r?\n/).filter((l) => l.trim().length > 0);
@@ -698,10 +709,7 @@ export const NotebookWorkspaceView: React.FC = () => {
                           a.click();
                           URL.revokeObjectURL(url);
                         }}
-                        aria-label={`Baixar ${deliv.title}`}
-                      >
-                        <Download size={13} />
-                      </Button>
+                      />
                       <Button
                         type="button"
                         variant="ghost"
@@ -709,13 +717,13 @@ export const NotebookWorkspaceView: React.FC = () => {
                         onClick={() => void handleListenDeliverable(deliv)}
                         aria-label={`Ouvir ${deliv.title}`}
                       >
-                        <Volume2 size={13} />
+                        <Volume2 size={13} aria-hidden="true" />
                         <span>{playingId === deliv.id ? 'Tocando...' : 'Ouvir'}</span>
                       </Button>
                     </div>
                   </div>
                   {isExpanded && deliv.kind === 'flashcards' ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' }}>
+                    <div className={styles.flashcards}>
                       {deliv.content
                         .split(/\r?\n/)
                         .filter((l) => l.trim().length > 0)
@@ -727,8 +735,8 @@ export const NotebookWorkspaceView: React.FC = () => {
                             <button
                               key={key}
                               type="button"
-                              className="calmon-hud-chip"
-                              style={{ textAlign: 'left', padding: '8px' }}
+                              className={styles.flashcard}
+                              aria-pressed={flipped}
                               onClick={() =>
                                 setFlippedCards((prev) => ({ ...prev, [key]: !prev[key] }))
                               }
@@ -739,13 +747,13 @@ export const NotebookWorkspaceView: React.FC = () => {
                         })}
                     </div>
                   ) : isExpanded && deliv.kind === 'mapa_mental' ? (
-                    <div style={{ borderLeft: `2px solid ${activeFolder?.color_hex || '#38bdf8'}`, paddingLeft: '10px', marginTop: '6px', fontSize: '0.8rem' }}>
+                    <div className={styles.mindMap}>
                       {deliv.content
                         .split(/\r?\n/)
                         .filter((l) => l.trim().length > 0)
                         .slice(0, 10)
                         .map((node, i) => (
-                          <div key={i} style={{ padding: '2px 0' }}>
+                          <div key={i} className={styles.mindNode}>
                             • {node.replace(/^[-*•#\s]+/, '')}
                           </div>
                         ))}
@@ -753,17 +761,9 @@ export const NotebookWorkspaceView: React.FC = () => {
                   ) : (
                     <button
                       type="button"
-                      style={{
-                        cursor: 'pointer',
-                        whiteSpace: isExpanded ? 'pre-wrap' : undefined,
-                        background: 'none',
-                        border: 'none',
-                        padding: 0,
-                        font: 'inherit',
-                        color: 'inherit',
-                        textAlign: 'left',
-                        width: '100%',
-                      }}
+                      className={styles.deliverableContentBtn}
+                      data-expanded={isExpanded || undefined}
+                      aria-expanded={isExpanded}
                       onClick={() => setExpandedDeliverableId(isExpanded ? null : deliv.id)}
                     >
                       {isExpanded ? deliv.content : `${deliv.content.slice(0, 140)}...`}
@@ -773,8 +773,8 @@ export const NotebookWorkspaceView: React.FC = () => {
               );
             })}
           </div>
-        </aside>
+        </Section>
       </div>
-    </section>
+    </Page>
   );
 };

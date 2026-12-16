@@ -1,0 +1,163 @@
+/* StudiosHubView — Hub de Estúdios sobre o kit v2 e tokens. */
+
+.view {
+  min-width: 0;
+}
+
+.searchWrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 330px;
+  min-width: min(330px, 100%);
+  max-width: 100%;
+}
+
+.searchField {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.searchCount {
+  flex-shrink: 0;
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.favorites {
+  gap: var(--space-3);
+}
+
+.quickChip {
+  gap: var(--space-2);
+}
+
+.openCount {
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.filters {
+  gap: var(--space-3);
+}
+
+.categoryList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.studioCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast);
+}
+
+.studioCard:hover {
+  border-color: var(--border-hover);
+  background: var(--bg-tertiary);
+}
+
+.studioCard[data-favorite] {
+  border-color: var(--warning-color);
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) 0 var(--space-4);
+}
+
+.cardOpen {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cardOpen:focus-visible,
+.cardBody:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.iconBox {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+
+.cardName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.cardTools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.favBtn {
+  color: var(--color-text-muted);
+}
+
+.favBtn[aria-pressed='true'] {
+  color: var(--warning-text);
+}
+
+.cardBody {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex: 1;
+  width: 100%;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+  background: transparent;
+  border: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cardDesc {
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-secondary);
+}
+
+.cardArrow {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}

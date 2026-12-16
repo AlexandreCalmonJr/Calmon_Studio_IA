@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
-  Check,
   Cpu,
   Edit3,
   Layers,
@@ -32,8 +31,18 @@ import {
   saveAdminCustomPack,
 } from '../../services/api/packs';
 import { PackStudioUpdatesPanel } from './PackStudioUpdatesPanel';
-import { PageHeader } from '../../shared/layout/PageHeader';
-import { Button } from '../../components/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  Input,
+  Segmented,
+  Select,
+  Textarea,
+} from '../../components/ui';
+import { FormField, Page, PageHeader, Section } from '../../components/ui/layout';
+import styles from './PackStudioAdminView.module.css';
 
 interface PackStudioAdminViewProps {
   onNavigate: (tab: string) => void;
@@ -75,6 +84,8 @@ const EMPTY_TRACK_ROW: StudyTrackDraftRow = {
   markdown_content: '',
 };
 
+type StudioTab = 'identity' | 'modules' | 'agents' | 'skills' | 'updates';
+
 export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavigate }) => {
   const [customPacks, setCustomPacks] = useState<ModulePackDefinition[]>([]);
   const [loading, setLoading] = useState(true);
@@ -109,7 +120,7 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
     },
   ]);
   const [studyTracks, setStudyTracks] = useState<StudyTrackDraftRow[]>([]);
-  const [studioTab, setStudioTab] = useState<'identity' | 'modules' | 'agents' | 'skills' | 'updates'>('identity');
+  const [studioTab, setStudioTab] = useState<StudioTab>('identity');
 
   const loadCustomPacks = useCallback(async () => {
     setLoading(true);
@@ -330,25 +341,25 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
   };
 
   return (
-    <div className="calmon-settings-container is-wide" style={{ paddingBottom: '36px' }}>
+    <Page width="wide" className={styles.view}>
       <PageHeader
-        icon={<Package size={18} />}
+        icon={<Package size={18} aria-hidden="true" />}
         title="Estúdio de Pacotes & Módulos"
         subtitle="Monte pacotes completos sob medida combinando telas da navegação lateral, agentes especialistas com núcleo próprio, habilidades, presets MCP e trilhas de estudo. Tudo publicado aqui aparece imediatamente na Loja de Pacotes."
         meta={[
-          <span key="published-count" className="calmon-tabular" style={{ fontFamily: 'var(--font-mono)' }}>
+          <span key="published-count" className={styles.metaCount}>
             {customPacks.length} publicado(s)
           </span>,
         ]}
         actions={
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <div className={styles.headerActions}>
             <Button
               type="button"
               variant="secondary"
               size="sm"
               onClick={() => onNavigate('brain_server')}
             >
-              <Server size={14} />
+              <Server size={14} aria-hidden="true" />
               <span>Cérebros &amp; Servidor</span>
             </Button>
             <Button
@@ -357,52 +368,35 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
               size="sm"
               onClick={() => onNavigate('store')}
             >
-              <Package size={14} />
+              <Package size={14} aria-hidden="true" />
               <span>Ver na Loja de Pacotes</span>
-              <ArrowUpRight size={14} />
+              <ArrowUpRight size={14} aria-hidden="true" />
             </Button>
-            <Button type="button"
-              variant="ghost"
-              size="sm" onClick={resetForm}>
-              <Plus size={14} />
+            <Button type="button" variant="ghost" size="sm" onClick={resetForm}>
+              <Plus size={14} aria-hidden="true" />
               <span>Novo Pacote</span>
             </Button>
           </div>
         }
       />
 
-      {error && (
-        <div className="calmon-inline-alert is-error" role="alert">
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      {feedback && (
-        <div className="calmon-inline-alert is-success" role="status">
-          <Check size={16} />
-          <span>{feedback}</span>
-        </div>
-      )}
+      {feedback && <Alert tone="success">{feedback}</Alert>}
 
-      <div className="calmon-filter-bar">
-        <div className="calmon-segmented" role="tablist" aria-label="Etapas do Estúdio de Pacotes" style={{ flexWrap: 'wrap' }}>
-          <button type="button" role="tab" aria-selected={studioTab === 'identity'} onClick={() => setStudioTab('identity')} className={`calmon-segmented-btn ${studioTab === 'identity' ? 'is-active' : ''}`}>
-            1. Identidade
-          </button>
-          <button type="button" role="tab" aria-selected={studioTab === 'modules'} onClick={() => setStudioTab('modules')} className={`calmon-segmented-btn ${studioTab === 'modules' ? 'is-active' : ''}`}>
-            2. Módulos ({selectedTabs.length})
-          </button>
-          <button type="button" role="tab" aria-selected={studioTab === 'agents'} onClick={() => setStudioTab('agents')} className={`calmon-segmented-btn ${studioTab === 'agents' ? 'is-active' : ''}`}>
-            3. Agentes ({agents.length})
-          </button>
-          <button type="button" role="tab" aria-selected={studioTab === 'skills'} onClick={() => setStudioTab('skills')} className={`calmon-segmented-btn ${studioTab === 'skills' ? 'is-active' : ''}`}>
-            4. Skills &amp; Trilhas
-          </button>
-          <button type="button" role="tab" aria-selected={studioTab === 'updates'} onClick={() => setStudioTab('updates')} className={`calmon-segmented-btn ${studioTab === 'updates' ? 'is-active' : ''}`}>
-            Atualizações
-          </button>
-        </div>
-      </div>
+      <Segmented
+        options={[
+          { id: 'identity', label: '1. Identidade' },
+          { id: 'modules', label: `2. Módulos (${selectedTabs.length})` },
+          { id: 'agents', label: `3. Agentes (${agents.length})` },
+          { id: 'skills', label: '4. Skills & Trilhas' },
+          { id: 'updates', label: 'Atualizações' },
+        ]}
+        value={studioTab}
+        onChange={(next) => setStudioTab(next as StudioTab)}
+        aria-label="Etapas do Estúdio de Pacotes"
+        className={styles.studioTabs}
+      />
 
       {studioTab === 'updates' && (
         <PackStudioUpdatesPanel
@@ -418,534 +412,495 @@ export const PackStudioAdminView: React.FC<PackStudioAdminViewProps> = ({ onNavi
       )}
 
       {studioTab !== 'updates' && (
-      <div className="calmon-studio-layout">
-        {/* Coluna Principal: Formulário Construtor */}
-        <form className="calmon-studio-form" onSubmit={handleSubmit}>
-          {studioTab === 'identity' && (
-          <section className="calmon-arch-panel">
-            <h2 className="calmon-arch-panel-title">
-              <Wrench size={16} />
-              <span>1. Identidade & Metadados do Pacote</span>
-            </h2>
-
-            <div className="calmon-studio-grid-2">
-              <div className="calmon-schema-field">
-                <label htmlFor="pack-studio-name">Nome do Pacote *</label>
-                <input
-                  id="pack-studio-name"
-                  type="text"
-                  required
-                  className="calmon-input"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ex.: Pacote Dados & Analytics"
-                />
-              </div>
-
-              <div className="calmon-schema-field">
-                <label htmlFor="pack-studio-id">Identificador (Slug)</label>
-                <input
-                  id="pack-studio-id"
-                  type="text"
-                  className="calmon-input mono"
-                  disabled={Boolean(editingPackId)}
-                  value={packId}
-                  onChange={(e) => setPackId(e.target.value)}
-                  placeholder={derivedSlug || 'dados_analytics'}
-                />
-              </div>
-
-              <div className="calmon-schema-field">
-                <label htmlFor="pack-studio-category">Categoria</label>
-                <select
-                  id="pack-studio-category"
-                  className="calmon-input"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as ModulePackCategory)}
-                >
-                  {(Object.keys(MODULE_PACK_CATEGORY_LABELS) as ModulePackCategory[]).map((cat) => (
-                    <option key={cat} value={cat}>
-                      {MODULE_PACK_CATEGORY_LABELS[cat]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="calmon-schema-field">
-                <label htmlFor="pack-studio-version">Versão</label>
-                <input
-                  id="pack-studio-version"
-                  type="text"
-                  className="calmon-input mono"
-                  value={version}
-                  onChange={(e) => setVersion(e.target.value)}
-                  placeholder="1.0.0"
-                />
-              </div>
-            </div>
-
-            <div className="calmon-schema-field">
-              <label htmlFor="pack-studio-tagline">Resumo curto (Tagline)</label>
-              <input
-                id="pack-studio-tagline"
-                type="text"
-                className="calmon-input"
-                value={tagline}
-                onChange={(e) => setTagline(e.target.value)}
-                placeholder="Ex.: Agentes de SQL, modelagem de dados e relatórios executivos."
-              />
-            </div>
-
-            <div className="calmon-schema-field">
-              <label htmlFor="pack-studio-desc">Descrição completa</label>
-              <textarea
-                id="pack-studio-desc"
-                rows={3}
-                className="calmon-input"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Descreva o que este pacote desbloqueia, para quem é indicado e quais fluxos automatiza."
-              />
-            </div>
-          </section>
-          )}
-
-          {studioTab === 'modules' && (
-          <section className="calmon-arch-panel">
-            <h2 className="calmon-arch-panel-title">
-              <Layers size={16} />
-              <span>2. Módulos Desbloqueados na Barra Lateral ({selectedTabs.length})</span>
-            </h2>
-
-            <div className="calmon-studio-tab-groups">
-              {groupedTabs.map(([groupName, items]) => (
-                <div key={groupName} className="calmon-studio-tab-group">
-                  <span className="calmon-pack-spec-label">{groupName}</span>
-                  <div className="calmon-studio-check-list">
-                    {items.map((tab) => (
-                      <label key={tab.id} className="calmon-schema-check-row">
-                        <input
-                          type="checkbox"
-                          checked={selectedTabs.includes(tab.id)}
-                          onChange={() => toggleTab(tab.id)}
-                        />
-                        <span>{tab.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-          )}
-
-          {studioTab === 'agents' && (
-          <section className="calmon-arch-panel">
-            <div className="calmon-arch-panel-head calmon-arch-panel-head-row">
-              <h2 className="calmon-arch-panel-title">
-                <Cpu size={16} />
-                <span>3. Agentes Inclusos com Núcleo Próprio ({agents.length})</span>
-              </h2>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setAgents((prev) => [...prev, { ...EMPTY_AGENT_ROW }])}
+        <div className={styles.studioLayout}>
+          {/* Coluna Principal: Formulário Construtor */}
+          <form className={styles.studioForm} onSubmit={handleSubmit}>
+            {studioTab === 'identity' && (
+              <Section
+                panel
+                headingLevel={2}
+                icon={<Wrench size={16} aria-hidden="true" />}
+                title="1. Identidade & Metadados do Pacote"
               >
-                <Plus size={14} />
-                <span>Adicionar Agente</span>
-              </Button>
-            </div>
-
-            <div className="calmon-studio-repeaters">
-              {agents.map((ag, idx) => (
-                <div key={idx} className="calmon-studio-repeater-card">
-                  <div className="calmon-studio-repeater-head">
-                    <strong>Agente #{idx + 1}</strong>
-                    <span
-                      className="badge"
-                      style={{
-                        fontSize: '0.7rem',
-                        color: ag.role.trim() ? '#4ade80' : '#f87171',
-                      }}
-                    >
-                      {ag.role.trim() ? 'OK' : 'Sem role'}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setAgents((prev) => [...prev, { ...prev[idx] }])}
-                    >
-                      Duplicar
-                    </Button>
-                    {agents.length > 1 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="calmon-danger-text-btn"
-                        aria-label={`Remover agente ${idx + 1}`}
-                        onClick={() => setAgents((prev) => prev.filter((_, i) => i !== idx))}
-                      >
-                        <Trash2 size={14} />
-                        <span>Remover</span>
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="calmon-studio-grid-2">
-                    <div className="calmon-schema-field">
-                      <label htmlFor={`studio-ag-proper-${idx}`}>Nome próprio</label>
-                      <input
-                        id={`studio-ag-proper-${idx}`}
-                        type="text"
-                        className="calmon-input"
-                        value={ag.proper_name}
-                        onChange={(e) => updateAgentRow(idx, { proper_name: e.target.value })}
-                        placeholder="Ex.: Lumen"
-                      />
-                    </div>
-                    <div className="calmon-schema-field">
-                      <label htmlFor={`studio-ag-handle-${idx}`}>@Handle</label>
-                      <input
-                        id={`studio-ag-handle-${idx}`}
-                        type="text"
-                        className="calmon-input mono"
-                        value={ag.handle}
-                        onChange={(e) => updateAgentRow(idx, { handle: e.target.value })}
-                        placeholder="@lumen"
-                      />
-                    </div>
-                    <div className="calmon-schema-field">
-                      <label htmlFor={`studio-ag-title-${idx}`}>Especialidade / Cargo</label>
-                      <input
-                        id={`studio-ag-title-${idx}`}
-                        type="text"
-                        className="calmon-input"
-                        value={ag.name}
-                        onChange={(e) => updateAgentRow(idx, { name: e.target.value })}
-                        placeholder="Ex.: Analista de Dados & SQL"
-                      />
-                    </div>
-                    <div className="calmon-schema-field">
-                      <label htmlFor={`studio-ag-model-${idx}`}>Modelo Preferido</label>
-                      <input
-                        id={`studio-ag-model-${idx}`}
-                        type="text"
-                        className="calmon-input mono"
-                        value={ag.preferred_model}
-                        onChange={(e) => updateAgentRow(idx, { preferred_model: e.target.value })}
-                        placeholder="gemini-2.5-flash"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="calmon-schema-field">
-                    <label htmlFor={`studio-ag-mission-${idx}`}>Missão do Agente</label>
-                    <input
-                      id={`studio-ag-mission-${idx}`}
+                <div className={styles.formGrid2}>
+                  <FormField id="pack-studio-name" label="Nome do Pacote" required>
+                    <Input
+                      id="pack-studio-name"
                       type="text"
-                      className="calmon-input"
-                      value={ag.mission}
-                      onChange={(e) => updateAgentRow(idx, { mission: e.target.value })}
-                      placeholder="Descreva o foco e responsabilidade deste especialista."
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Ex.: Pacote Dados & Analytics"
                     />
-                  </div>
+                  </FormField>
+
+                  <FormField id="pack-studio-id" label="Identificador (Slug)">
+                    <Input
+                      id="pack-studio-id"
+                      type="text"
+                      className={styles.monoInput}
+                      disabled={Boolean(editingPackId)}
+                      value={packId}
+                      onChange={(e) => setPackId(e.target.value)}
+                      placeholder={derivedSlug || 'dados_analytics'}
+                    />
+                  </FormField>
+
+                  <FormField id="pack-studio-category" label="Categoria">
+                    <Select
+                      id="pack-studio-category"
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value as ModulePackCategory)}
+                    >
+                      {(Object.keys(MODULE_PACK_CATEGORY_LABELS) as ModulePackCategory[]).map((cat) => (
+                        <option key={cat} value={cat}>
+                          {MODULE_PACK_CATEGORY_LABELS[cat]}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
+
+                  <FormField id="pack-studio-version" label="Versão">
+                    <Input
+                      id="pack-studio-version"
+                      type="text"
+                      className={styles.monoInput}
+                      value={version}
+                      onChange={(e) => setVersion(e.target.value)}
+                      placeholder="1.0.0"
+                    />
+                  </FormField>
                 </div>
-              ))}
-            </div>
-          </section>
-          )}
 
-          {studioTab === 'skills' && (
-          <section className="calmon-arch-panel">
-            <h2 className="calmon-arch-panel-title">
-              <BookOpen size={16} />
-              <span>4. Habilidades, MCPs & Trilhas de Estudo</span>
-            </h2>
+                <FormField id="pack-studio-tagline" label="Resumo curto (Tagline)">
+                  <Input
+                    id="pack-studio-tagline"
+                    type="text"
+                    value={tagline}
+                    onChange={(e) => setTagline(e.target.value)}
+                    placeholder="Ex.: Agentes de SQL, modelagem de dados e relatórios executivos."
+                  />
+                </FormField>
 
-            <div className="calmon-studio-grid-2">
-              <div className="calmon-schema-field">
-                <label htmlFor="pack-studio-skills">Skills do Pacote (separadas por vírgula)</label>
-                <input
-                  id="pack-studio-skills"
-                  type="text"
-                  className="calmon-input"
-                  value={skillsCsv}
-                  onChange={(e) => setSkillsCsv(e.target.value)}
-                />
-              </div>
-              <div className="calmon-schema-field">
-                <label htmlFor="pack-studio-workflows">
-                  Fluxos Sugeridos (separados por vírgula)
-                </label>
-                <input
-                  id="pack-studio-workflows"
-                  type="text"
-                  className="calmon-input"
-                  value={workflowsCsv}
-                  onChange={(e) => setWorkflowsCsv(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="calmon-schema-mcp-block">
-              <span className="calmon-pack-spec-label">Presets MCP habilitados</span>
-              <div className="calmon-schema-mcp-grid">
-                {KNOWN_MCP_SERVERS.map((srv) => (
-                  <label key={srv.id} className="calmon-schema-check-row">
-                    <input
-                      type="checkbox"
-                      checked={selectedMcp.includes(srv.id)}
-                      onChange={() => toggleMcp(srv.id)}
-                    />
-                    <span>{srv.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <div className="calmon-arch-panel-head calmon-arch-panel-head-row">
-              <span className="calmon-pack-spec-label">
-                Trilhas de Estudo enviadas para Conhecimento ({studyTracks.length})
-              </span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setStudyTracks((prev) => [...prev, { ...EMPTY_TRACK_ROW }])}
-              >
-                <Plus size={14} />
-                <span>Adicionar Trilha</span>
-              </Button>
-            </div>
-
-            {studyTracks.length > 0 && (
-              <div className="calmon-studio-repeaters">
-                {studyTracks.map((tr, idx) => (
-                  <div key={idx} className="calmon-studio-repeater-card">
-                    <div className="calmon-studio-repeater-head">
-                      <strong>Trilha #{idx + 1}</strong>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="calmon-danger-text-btn"
-                        onClick={() => setStudyTracks((prev) => prev.filter((_, i) => i !== idx))}
-                      >
-                        <Trash2 size={14} />
-                        <span>Remover</span>
-                      </Button>
-                    </div>
-                    <div className="calmon-studio-grid-2">
-                      <div className="calmon-schema-field">
-                        <label htmlFor={`studio-tr-title-${idx}`}>Título da Trilha</label>
-                        <input
-                          id={`studio-tr-title-${idx}`}
-                          type="text"
-                          className="calmon-input"
-                          value={tr.title}
-                          onChange={(e) => updateTrackRow(idx, { title: e.target.value })}
-                          placeholder="Ex.: Guia Prático de Modelagem Dimensional"
-                        />
-                      </div>
-                      <div className="calmon-schema-field">
-                        <label htmlFor={`studio-tr-level-${idx}`}>Nível</label>
-                        <select
-                          id={`studio-tr-level-${idx}`}
-                          className="calmon-input"
-                          value={tr.level}
-                          onChange={(e) =>
-                            updateTrackRow(idx, {
-                              level: e.target.value as PackStudyTrackSpec['level'],
-                            })
-                          }
-                        >
-                          <option value="essencial">Essencial</option>
-                          <option value="intermediario">Intermediário</option>
-                          <option value="avancado">Avançado</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div className="calmon-schema-field">
-                      <label htmlFor={`studio-tr-summary-${idx}`}>Resumo</label>
-                      <input
-                        id={`studio-tr-summary-${idx}`}
-                        type="text"
-                        className="calmon-input"
-                        value={tr.summary}
-                        onChange={(e) => updateTrackRow(idx, { summary: e.target.value })}
-                        placeholder="Resumo objetivo do conteúdo desta trilha."
-                      />
-                    </div>
-                    <div className="calmon-schema-field">
-                      <label htmlFor={`studio-tr-md-${idx}`}>Conteúdo Markdown</label>
-                      <textarea
-                        id={`studio-tr-md-${idx}`}
-                        rows={3}
-                        className="calmon-input mono"
-                        value={tr.markdown_content}
-                        onChange={(e) => updateTrackRow(idx, { markdown_content: e.target.value })}
-                        placeholder="# Título&#10;- Ponto 1&#10;- Ponto 2"
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
+                <FormField id="pack-studio-desc" label="Descrição completa">
+                  <Textarea
+                    id="pack-studio-desc"
+                    rows={3}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Descreva o que este pacote desbloqueia, para quem é indicado e quais fluxos automatiza."
+                  />
+                </FormField>
+              </Section>
             )}
-          </section>
-          )}
 
-          <div className="calmon-studio-submit-bar">
-            <Button type="button"
-              variant="ghost" onClick={resetForm}>
-              Limpar rascunho
-            </Button>
-            <Button type="submit"
-              variant="primary" disabled={saving}>
-              {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-              <span>
-                {saving
-                  ? 'Publicando...'
-                  : editingPackId
-                    ? 'Atualizar Pacote na Loja'
-                    : 'Publicar Pacote na Loja'}
-              </span>
-            </Button>
-          </div>
-        </form>
-
-        {/* Coluna Direita: Pré-visualização + Lista Publicada */}
-        <aside className="calmon-studio-sidebar" aria-label="Pré-visualização e pacotes publicados">
-          <section className="calmon-arch-panel">
-            <span className="calmon-pack-spec-label">Pré-visualização na Loja</span>
-            <div className="calmon-studio-preview-card">
-              <div className="calmon-kicker-text">
-                <span>{MODULE_PACK_CATEGORY_LABELS[category]}</span>
-                <span aria-hidden="true"> · </span>
-                <span className="mono">v{version || '1.0.0'}</span>
-                <span aria-hidden="true"> · </span>
-                <span className="calmon-text-accent">Personalizado</span>
-              </div>
-              <h3 className="calmon-pack-card-title">{name.trim() || 'Nome do Novo Pacote'}</h3>
-              <p className="calmon-pack-card-tagline">
-                {tagline.trim() ||
-                  `Pacote sob medida com ${selectedTabs.length} módulo(s) e ${agents.length} agente(s).`}
-              </p>
-              <div className="calmon-studio-preview-meta">
-                <span>
-                  <strong>Módulos:</strong>{' '}
-                  {selectedTabs.length > 0
-                    ? selectedTabs.map((t) => MODULAR_TAB_LABEL_MAP[t] || t).join(' · ')
-                    : 'Nenhum módulo selecionado'}
-                </span>
-                <span>
-                  <strong>Agentes:</strong>{' '}
-                  {agents
-                    .filter((a) => a.proper_name || a.name)
-                    .map((a) => `${a.proper_name || a.name} (${a.handle || '@agente'})`)
-                    .join(', ') || 'Nenhum agente'}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          <section className="calmon-arch-panel">
-            <div className="calmon-arch-panel-head">
-              <h2 className="calmon-arch-panel-title">
-                <Package size={16} />
-                <span>Pacotes Criados ({customPacks.length})</span>
-              </h2>
-            </div>
-
-            {loading ? (
-              <div className="calmon-pack-loading">
-                <Loader2 size={16} className="spin" />
-                <span>Carregando pacotes...</span>
-              </div>
-            ) : customPacks.length === 0 ? (
-              <p className="calmon-arch-panel-sub">
-                Nenhum pacote personalizado publicado ainda. Preencha o construtor ao lado e clique
-                em <strong>Publicar Pacote na Loja</strong>.
-              </p>
-            ) : (
-              <div className="calmon-studio-saved-list">
-                {customPacks.map((pack) => {
-                  const isConfirming = confirmDeleteId === pack.id;
-                  const isDeleting = deletingId === pack.id;
-                  return (
-                    <article key={pack.id} className="calmon-studio-saved-item">
-                      <div className="calmon-kicker-text">
-                        <span className="mono">{pack.id}</span>
-                        <span aria-hidden="true"> · </span>
-                        <span className="mono">v{pack.version}</span>
+            {studioTab === 'modules' && (
+              <Section
+                panel
+                headingLevel={2}
+                icon={<Layers size={16} aria-hidden="true" />}
+                title={`2. Módulos Desbloqueados na Barra Lateral (${selectedTabs.length})`}
+              >
+                <div className={styles.tabGroups}>
+                  {groupedTabs.map(([groupName, items]) => (
+                    <div key={groupName} className={styles.tabGroup}>
+                      <span className={styles.specLabel}>{groupName}</span>
+                      <div className={styles.checkList}>
+                        {items.map((tab) => (
+                          <Checkbox
+                            key={tab.id}
+                            checked={selectedTabs.includes(tab.id)}
+                            onChange={() => toggleTab(tab.id)}
+                            label={tab.label}
+                          />
+                        ))}
                       </div>
-                      <h3 className="calmon-studio-saved-name">{pack.name}</h3>
-                      <p className="calmon-studio-saved-meta">
-                        {pack.tabs.length} módulo(s) · {pack.agents.length} agente(s) ·{' '}
-                        {pack.study_tracks.length} trilha(s)
-                      </p>
+                    </div>
+                  ))}
+                </div>
+              </Section>
+            )}
 
-                      <div className="calmon-studio-saved-actions">
+            {studioTab === 'agents' && (
+              <Section
+                panel
+                headingLevel={2}
+                icon={<Cpu size={16} aria-hidden="true" />}
+                title={`3. Agentes Inclusos com Núcleo Próprio (${agents.length})`}
+                actions={
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setAgents((prev) => [...prev, { ...EMPTY_AGENT_ROW }])}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    <span>Adicionar Agente</span>
+                  </Button>
+                }
+              >
+                <div className={styles.repeaters}>
+                  {agents.map((ag, idx) => (
+                    <div key={idx} className={styles.repeaterCard}>
+                      <div className={styles.repeaterHead}>
+                        <strong>Agente #{idx + 1}</strong>
+                        <Badge tone={ag.role.trim() ? 'success' : 'danger'}>
+                          {ag.role.trim() ? 'OK' : 'Sem role'}
+                        </Badge>
                         <Button
                           type="button"
-                          variant="secondary"
+                          variant="ghost"
                           size="sm"
-                          onClick={() => loadPackIntoForm(pack)}
+                          onClick={() => setAgents((prev) => [...prev, { ...prev[idx] }])}
                         >
-                          <Edit3 size={14} />
-                          <span>Editar</span>
+                          Duplicar
                         </Button>
-
-                        {isConfirming ? (
-                          <>
-                            <Button
-                              type="button"
-                              variant="danger"
-                              size="sm"
-                              disabled={isDeleting}
-                              onClick={() => void handleDelete(pack.id)}
-                            >
-                              {isDeleting ? (
-                                <Loader2 size={14} className="spin" />
-                              ) : (
-                                <Trash2 size={14} />
-                              )}
-                              <span>Confirmar</span>
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setConfirmDeleteId(null)}
-                            >
-                              Cancelar
-                            </Button>
-                          </>
-                        ) : (
+                        {agents.length > 1 && (
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="calmon-danger-text-btn"
-                            aria-label={`Excluir pacote ${pack.name}`}
-                            onClick={() => setConfirmDeleteId(pack.id)}
+                            className={styles.dangerTextBtn}
+                            aria-label={`Remover agente ${idx + 1}`}
+                            onClick={() => setAgents((prev) => prev.filter((_, i) => i !== idx))}
                           >
-                            <Trash2 size={14} />
-                            <span>Excluir</span>
+                            <Trash2 size={14} aria-hidden="true" />
+                            <span>Remover</span>
                           </Button>
                         )}
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
+
+                      <div className={styles.formGrid2}>
+                        <FormField id={`studio-ag-proper-${idx}`} label="Nome próprio">
+                          <Input
+                            id={`studio-ag-proper-${idx}`}
+                            type="text"
+                            value={ag.proper_name}
+                            onChange={(e) => updateAgentRow(idx, { proper_name: e.target.value })}
+                            placeholder="Ex.: Lumen"
+                          />
+                        </FormField>
+                        <FormField id={`studio-ag-handle-${idx}`} label="@Handle">
+                          <Input
+                            id={`studio-ag-handle-${idx}`}
+                            type="text"
+                            className={styles.monoInput}
+                            value={ag.handle}
+                            onChange={(e) => updateAgentRow(idx, { handle: e.target.value })}
+                            placeholder="@lumen"
+                          />
+                        </FormField>
+                        <FormField id={`studio-ag-title-${idx}`} label="Especialidade / Cargo">
+                          <Input
+                            id={`studio-ag-title-${idx}`}
+                            type="text"
+                            value={ag.name}
+                            onChange={(e) => updateAgentRow(idx, { name: e.target.value })}
+                            placeholder="Ex.: Analista de Dados & SQL"
+                          />
+                        </FormField>
+                        <FormField id={`studio-ag-model-${idx}`} label="Modelo Preferido">
+                          <Input
+                            id={`studio-ag-model-${idx}`}
+                            type="text"
+                            className={styles.monoInput}
+                            value={ag.preferred_model}
+                            onChange={(e) => updateAgentRow(idx, { preferred_model: e.target.value })}
+                            placeholder="gemini-2.5-flash"
+                          />
+                        </FormField>
+                      </div>
+
+                      <FormField id={`studio-ag-mission-${idx}`} label="Missão do Agente">
+                        <Input
+                          id={`studio-ag-mission-${idx}`}
+                          type="text"
+                          value={ag.mission}
+                          onChange={(e) => updateAgentRow(idx, { mission: e.target.value })}
+                          placeholder="Descreva o foco e responsabilidade deste especialista."
+                        />
+                      </FormField>
+                    </div>
+                  ))}
+                </div>
+              </Section>
             )}
-          </section>
-        </aside>
-      </div>
+
+            {studioTab === 'skills' && (
+              <Section
+                panel
+                headingLevel={2}
+                icon={<BookOpen size={16} aria-hidden="true" />}
+                title="4. Habilidades, MCPs & Trilhas de Estudo"
+              >
+                <div className={styles.formGrid2}>
+                  <FormField id="pack-studio-skills" label="Skills do Pacote (separadas por vírgula)">
+                    <Input
+                      id="pack-studio-skills"
+                      type="text"
+                      value={skillsCsv}
+                      onChange={(e) => setSkillsCsv(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField
+                    id="pack-studio-workflows"
+                    label="Fluxos Sugeridos (separados por vírgula)"
+                  >
+                    <Input
+                      id="pack-studio-workflows"
+                      type="text"
+                      value={workflowsCsv}
+                      onChange={(e) => setWorkflowsCsv(e.target.value)}
+                    />
+                  </FormField>
+                </div>
+
+                <div className={styles.mcpBlock}>
+                  <span className={styles.specLabel}>Presets MCP habilitados</span>
+                  <div className={styles.mcpGrid}>
+                    {KNOWN_MCP_SERVERS.map((srv) => (
+                      <Checkbox
+                        key={srv.id}
+                        checked={selectedMcp.includes(srv.id)}
+                        onChange={() => toggleMcp(srv.id)}
+                        label={srv.label}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className={styles.tracksHead}>
+                  <span className={styles.specLabel}>
+                    Trilhas de Estudo enviadas para Conhecimento ({studyTracks.length})
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setStudyTracks((prev) => [...prev, { ...EMPTY_TRACK_ROW }])}
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    <span>Adicionar Trilha</span>
+                  </Button>
+                </div>
+
+                {studyTracks.length > 0 && (
+                  <div className={styles.repeaters}>
+                    {studyTracks.map((tr, idx) => (
+                      <div key={idx} className={styles.repeaterCard}>
+                        <div className={styles.repeaterHead}>
+                          <strong>Trilha #{idx + 1}</strong>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className={styles.dangerTextBtn}
+                            onClick={() => setStudyTracks((prev) => prev.filter((_, i) => i !== idx))}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                            <span>Remover</span>
+                          </Button>
+                        </div>
+                        <div className={styles.formGrid2}>
+                          <FormField id={`studio-tr-title-${idx}`} label="Título da Trilha">
+                            <Input
+                              id={`studio-tr-title-${idx}`}
+                              type="text"
+                              value={tr.title}
+                              onChange={(e) => updateTrackRow(idx, { title: e.target.value })}
+                              placeholder="Ex.: Guia Prático de Modelagem Dimensional"
+                            />
+                          </FormField>
+                          <FormField id={`studio-tr-level-${idx}`} label="Nível">
+                            <Select
+                              id={`studio-tr-level-${idx}`}
+                              value={tr.level}
+                              onChange={(e) =>
+                                updateTrackRow(idx, {
+                                  level: e.target.value as PackStudyTrackSpec['level'],
+                                })
+                              }
+                            >
+                              <option value="essencial">Essencial</option>
+                              <option value="intermediario">Intermediário</option>
+                              <option value="avancado">Avançado</option>
+                            </Select>
+                          </FormField>
+                        </div>
+                        <FormField id={`studio-tr-summary-${idx}`} label="Resumo">
+                          <Input
+                            id={`studio-tr-summary-${idx}`}
+                            type="text"
+                            value={tr.summary}
+                            onChange={(e) => updateTrackRow(idx, { summary: e.target.value })}
+                            placeholder="Resumo objetivo do conteúdo desta trilha."
+                          />
+                        </FormField>
+                        <FormField id={`studio-tr-md-${idx}`} label="Conteúdo Markdown">
+                          <Textarea
+                            id={`studio-tr-md-${idx}`}
+                            rows={3}
+                            className={styles.monoInput}
+                            value={tr.markdown_content}
+                            onChange={(e) => updateTrackRow(idx, { markdown_content: e.target.value })}
+                            placeholder="# Título&#10;- Ponto 1&#10;- Ponto 2"
+                          />
+                        </FormField>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Section>
+            )}
+
+            <div className={styles.submitBar}>
+              <Button type="button" variant="ghost" onClick={resetForm}>
+                Limpar rascunho
+              </Button>
+              <Button type="submit" variant="primary" disabled={saving}>
+                {saving ? (
+                  <Loader2 size={16} className="spin" aria-hidden="true" />
+                ) : (
+                  <Save size={16} aria-hidden="true" />
+                )}
+                <span>
+                  {saving
+                    ? 'Publicando...'
+                    : editingPackId
+                      ? 'Atualizar Pacote na Loja'
+                      : 'Publicar Pacote na Loja'}
+                </span>
+              </Button>
+            </div>
+          </form>
+
+          {/* Coluna Direita: Pré-visualização + Lista Publicada */}
+          <aside className={styles.sidebar} aria-label="Pré-visualização e pacotes publicados">
+            <Section panel headingLevel={2} title="Pré-visualização na Loja">
+              <div className={styles.previewCard}>
+                <div className={styles.kicker}>
+                  <span>{MODULE_PACK_CATEGORY_LABELS[category]}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span className={styles.mono}>v{version || '1.0.0'}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span className={styles.accentText}>Personalizado</span>
+                </div>
+                <h3 className={styles.previewTitle}>{name.trim() || 'Nome do Novo Pacote'}</h3>
+                <p className={styles.previewTagline}>
+                  {tagline.trim() ||
+                    `Pacote sob medida com ${selectedTabs.length} módulo(s) e ${agents.length} agente(s).`}
+                </p>
+                <div className={styles.previewMeta}>
+                  <span>
+                    <strong>Módulos:</strong>{' '}
+                    {selectedTabs.length > 0
+                      ? selectedTabs.map((t) => MODULAR_TAB_LABEL_MAP[t] || t).join(' · ')
+                      : 'Nenhum módulo selecionado'}
+                  </span>
+                  <span>
+                    <strong>Agentes:</strong>{' '}
+                    {agents
+                      .filter((a) => a.proper_name || a.name)
+                      .map((a) => `${a.proper_name || a.name} (${a.handle || '@agente'})`)
+                      .join(', ') || 'Nenhum agente'}
+                  </span>
+                </div>
+              </div>
+            </Section>
+
+            <Section
+              panel
+              headingLevel={2}
+              icon={<Package size={16} aria-hidden="true" />}
+              title={`Pacotes Criados (${customPacks.length})`}
+            >
+              {loading ? (
+                <div className={styles.packLoading}>
+                  <Loader2 size={16} className="spin" aria-hidden="true" />
+                  <span>Carregando pacotes...</span>
+                </div>
+              ) : customPacks.length === 0 ? (
+                <p className={styles.panelSub}>
+                  Nenhum pacote personalizado publicado ainda. Preencha o construtor ao lado e
+                  clique em <strong>Publicar Pacote na Loja</strong>.
+                </p>
+              ) : (
+                <div className={styles.savedList}>
+                  {customPacks.map((pack) => {
+                    const isConfirming = confirmDeleteId === pack.id;
+                    const isDeleting = deletingId === pack.id;
+                    return (
+                      <article key={pack.id} className={styles.savedItem}>
+                        <div className={styles.kicker}>
+                          <span className={styles.mono}>{pack.id}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span className={styles.mono}>v{pack.version}</span>
+                        </div>
+                        <h3 className={styles.savedName}>{pack.name}</h3>
+                        <p className={styles.savedMeta}>
+                          {pack.tabs.length} módulo(s) · {pack.agents.length} agente(s) ·{' '}
+                          {pack.study_tracks.length} trilha(s)
+                        </p>
+
+                        <div className={styles.savedActions}>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => loadPackIntoForm(pack)}
+                          >
+                            <Edit3 size={14} aria-hidden="true" />
+                            <span>Editar</span>
+                          </Button>
+
+                          {isConfirming ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                disabled={isDeleting}
+                                onClick={() => void handleDelete(pack.id)}
+                              >
+                                {isDeleting ? (
+                                  <Loader2 size={14} className="spin" aria-hidden="true" />
+                                ) : (
+                                  <Trash2 size={14} aria-hidden="true" />
+                                )}
+                                <span>Confirmar</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setConfirmDeleteId(null)}
+                              >
+                                Cancelar
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className={styles.dangerTextBtn}
+                              aria-label={`Excluir pacote ${pack.name}`}
+                              onClick={() => setConfirmDeleteId(pack.id)}
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                              <span>Excluir</span>
+                            </Button>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </Section>
+          </aside>
+        </div>
       )}
-    </div>
+    </Page>
   );
 };
