@@ -56,6 +56,7 @@ pub const KNOWN_WRITE_DOMAINS: &[&str] = &[
     "voice",
     "assistant",
     "brain",
+    "integrations",
 ];
 
 /// Lista validada de `CALMON_RUST_WRITES`.
@@ -114,6 +115,14 @@ pub enum WriteError {
     Lease(LeaseError),
     /// Falha do repositório/SQLite.
     Storage(StorageError),
+}
+
+/// Resultado de [`DomainWriter::with_lease_domain`]: falha do lease/escrita ou
+/// erro de domínio devolvido pelo repositório.
+#[derive(Debug)]
+pub enum DomainWriteError<E> {
+    Write(WriteError),
+    Domain(E),
 }
 
 impl WriteError {
@@ -238,17 +247,34 @@ impl DomainWriter {
         &self,
         op: impl FnOnce(&Path) -> Result<T, StorageError>,
     ) -> Result<T, WriteError> {
-        let lease = self.acquire()?;
+        match self.with_lease_domain(op) {
+            Ok(value) => Ok(value),
+            Err(DomainWriteError::Write(err)) => Err(err),
+            Err(DomainWriteError::Domain(err)) => Err(WriteError::Storage(err)),
+        }
+    }
+
+    /// Variante de [`Self::with_lease`] que preserva o erro de domínio do
+    /// repositório (ex.: validação 400 ou estado ausente 503) em vez de
+    /// esmagá-lo em [`WriteError::Storage`].
+    pub fn with_lease_domain<T, E>(
+        &self,
+        op: impl FnOnce(&Path) -> Result<T, E>,
+    ) -> Result<T, DomainWriteError<E>> {
+        let lease = self.acquire().map_err(DomainWriteError::Write)?;
         let guard = lease.write_guard();
-        guard.check().map_err(WriteError::from_lease)?;
+        if let Err(err) = guard.check() {
+            let _ = lease.release();
+            return Err(DomainWriteError::Write(WriteError::from_lease(err)));
+        }
 
         let outcome = guard.run(|| op(&self.db_path));
         // A conexão gravável já foi destruída dentro de `op`; só então o lease sai.
         let _ = lease.release();
 
         match outcome {
-            Ok(result) => result.map_err(WriteError::Storage),
-            Err(err) => Err(WriteError::from_lease(err)),
+            Ok(result) => result.map_err(DomainWriteError::Domain),
+            Err(err) => Err(DomainWriteError::Write(WriteError::from_lease(err))),
         }
     }
 

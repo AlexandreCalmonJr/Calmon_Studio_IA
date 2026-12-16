@@ -761,41 +761,73 @@ Passos por domÃ­nio:
 - **Rollback:** remover `assistant` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 10 escritas e o Axum deixa de registrÃ¡-las. As leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada precisa de reconciliaÃ§Ã£o (mesmo schema, mesmas transaÃ§Ãµes, lease liberado por operaÃ§Ã£o).
 - **PendÃªncias:** G10 e 72 h de monitoramento; IA/SSE, xlsx, rede, SO, cofre/PIN, companion e executor exigem contrato prÃ³prio quando migrarem; o 422 valida a mesma forma `{error:{code,fields}}`, mas as mensagens do zod sÃ£o reproduzidas por aproximaÃ§Ã£o (o contrato compara code + chaves, declarado).
 
-### 2026-12-16 — Lote T: domínio `brain` (51 rotas: 2 leituras, 6 escritas sob flag, 43 adiadas)
+### 2026-12-16 ï¿½ Lote T: domï¿½nio `brain` (51 rotas: 2 leituras, 6 escritas sob flag, 43 adiadas)
 
-- **Rotas** (`server/brain/brainRouter.ts`, montadas em `/api/v1/brain`; 49 com `requireAuth`, 2 públicas; `requireRole('admin')` em 5). A tabela completa das 51 está no cabeçalho de `routes/brain.rs`:
-  | # | Rota | Situação |
+- **Rotas** (`server/brain/brainRouter.ts`, montadas em `/api/v1/brain`; 49 com `requireAuth`, 2 pï¿½blicas; `requireRole('admin')` em 5). A tabela completa das 51 estï¿½ no cabeï¿½alho de `routes/brain.rs`:
+  | # | Rota | Situaï¿½ï¿½o |
   |---|---|---|
-  | 1 | `GET /health` | adiada (estado do processo: perfil ativo, saúde, uptime, Gemini) |
+  | 1 | `GET /health` | adiada (estado do processo: perfil ativo, saï¿½de, uptime, Gemini) |
   | 2 | `GET /info` | adiada (store + adaptadores de infraestrutura) |
   | 3 | `PATCH /identity` | **migrada sob flag** |
-  | 4 | `GET /schema` | adiada (PRAGMA/estatísticas do store) |
+  | 4 | `GET /schema` | adiada (PRAGMA/estatï¿½sticas do store) |
   | 5 | `GET /profiles` | **migrada** |
   | 6 | `POST /profiles` | **migrada sob flag** |
   | 7 | `POST /profiles/:id/activate` | adiada (muta perfil ativo + callback no Node) |
   | 8 | `POST /profiles/:id/ping` | adiada (probe HTTP externo) |
   | 9 | `DELETE /profiles/:id` | **migrada sob flag** |
-  | 10–22 | `GET /workspaces`, `POST /workspaces`, `POST /workspaces/:slug/activate`, `GET/PUT /memory/markdown[...]`, `GET/POST/DELETE /memory/entries[...]`, `POST /memory/search`, `GET /python/status`, `POST /python/reindex`, `POST /python/extract-facts`, `GET /lanes` | adiadas (workspace ativo, worker Python, fila serial, estado da fila) |
+  | 10ï¿½22 | `GET /workspaces`, `POST /workspaces`, `POST /workspaces/:slug/activate`, `GET/PUT /memory/markdown[...]`, `GET/POST/DELETE /memory/entries[...]`, `POST /memory/search`, `GET /python/status`, `POST /python/reindex`, `POST /python/extract-facts`, `GET /lanes` | adiadas (workspace ativo, worker Python, fila serial, estado da fila) |
   | 23 | `GET /mcp/servers` | **migrada** |
   | 24 | `POST /mcp/servers` | **migrada sob flag** |
   | 25 | `PATCH /mcp/servers/:id/approval` | **migrada sob flag** |
-  | 26–27 | `POST /mcp/servers/:id/discover`, `POST /mcp/servers/:id/invoke` | adiadas (runtime MCP stdio/HTTP + worker Python) |
+  | 26ï¿½27 | `POST /mcp/servers/:id/discover`, `POST /mcp/servers/:id/invoke` | adiadas (runtime MCP stdio/HTTP + worker Python) |
   | 28 | `DELETE /mcp/servers/:id` | **migrada sob flag** |
-  | 29–34 | `POST /export`, `POST /import`, `GET /backups`, `POST /backup`, `POST /bundle/preview`, `POST /bundle.zip` | adiadas (estado do Node, disco, ZIP/binário) |
-  | 35–36 | `GET /infra/diagnostics`, `POST /infra/postgres/migrate` | adiadas (infra do Node/PostgreSQL) |
-  | 37–38 | `GET /sandbox/sessions`, `POST /sandbox/exec` | adiadas (sandbox/SO) |
+  | 29ï¿½34 | `POST /export`, `POST /import`, `GET /backups`, `POST /backup`, `POST /bundle/preview`, `POST /bundle.zip` | adiadas (estado do Node, disco, ZIP/binï¿½rio) |
+  | 35ï¿½36 | `GET /infra/diagnostics`, `POST /infra/postgres/migrate` | adiadas (infra do Node/PostgreSQL) |
+  | 37ï¿½38 | `GET /sandbox/sessions`, `POST /sandbox/exec` | adiadas (sandbox/SO) |
   | 39 | `GET /mcp/runtime` | adiada (supervisor MCP) |
-  | 40–46 | `GET /scheduler/status`, `POST /scheduler/tick`, `POST /scheduler/toggle`, `GET/POST /scheduler/jobs`, `POST /scheduler/jobs/:id/run`, `DELETE /scheduler/jobs/:id` | adiadas (daemon em memória, executor IA/MCP) |
-  | 47–50 | `GET/POST /channels/bindings[...]`, `POST /channels/bindings/:id/test-reply`, `DELETE /channels/bindings/:id` | adiadas (gateway em memória + envio externo) |
+  | 40ï¿½46 | `GET /scheduler/status`, `POST /scheduler/tick`, `POST /scheduler/toggle`, `GET/POST /scheduler/jobs`, `POST /scheduler/jobs/:id/run`, `DELETE /scheduler/jobs/:id` | adiadas (daemon em memï¿½ria, executor IA/MCP) |
+  | 47ï¿½50 | `GET/POST /channels/bindings[...]`, `POST /channels/bindings/:id/test-reply`, `DELETE /channels/bindings/:id` | adiadas (gateway em memï¿½ria + envio externo) |
   | 51 | `POST /channels/webhook/:provider` | adiada (agente executor IA + estado do Node) |
 
-- **Fronteira declarada:** as 43 adiadas dependem de worker Python/fila serial, runtime MCP stdio/HTTP, daemon do agendador e gateway de canais (estado em memória e envio externo), sandbox do SO, ZIP/binário, `calmon-pack` ou estado insubstituível do Node (workspace/perfil ativos, infraestrutura). Nada de IA/MCP/cofre foi reimplementado; o Axum assume só as bordas SQLite.
-- **src-rust:** `routes/brain.rs` monta as 8 rotas com a cadeia do `requireAuth` (sessão ? CSRF/Origin ? senha) e as 6 escritas só com `CALMON_RUST_WRITES` contendo `brain`; as 3 MCP de escrita checam `admin` no handler (403 `{detail, code:"forbidden"}` literal do wrapper). `calmon-storage/src/brain.rs` (`BrainRepository`) porta `listBrainProfiles`/`rowToConnectionProfile`, `listMcpServers`/`rowToMcpServer`/`listMcpToolLogs`, `updateIdentity`, `addBrainProfile`, `deleteBrainProfile`, `addMcpServer`, `toggleMcpServerApproval`, `deleteMcpServer`, `appendAuditLog` e `validateBrainProfileUrl` (hosts privados/metadata, HTTP só em LAN, normalização de host/caminho).
-- **Escopo por dono:** `brain_identity`, `brain_profiles` e `mcp_servers` são configuração global do Cérebro (single-user, ADR-015); a sessão continua obrigatória e as escritas MCP exigem admin. As tabelas com `owner_user_id`/`user_id` do domínio (agendador, canais, sandbox) ficam no Node, sem mudança de escopo.
-- **Envelopes:** os erros de handler do Cérebro saem `{error}` e o wrapper da API acrescenta `code` (`api_error`/`not_found`), reproduzido como `{error, code}`; 401 `{detail, code}`; 403 `{detail, code}`; lease/SQLite `{detail, error, code}`.
-- **Escritas sob flag:** lease (=5 s) ? epoch ? conexão gravável ? `BEGIN IMMEDIATE` ? operação ? fecha ? libera; lease ocupado ? **503 `writer_busy`**, epoch antigo ? **409 `stale_epoch`**, falha do coordenador ? **503 `writer_lease_error`**. Sem fallback no proxy; como todo o estado é SQLite, não há memória do Node a recarregar após 2xx.
-- **server.ts:** `brain` entra em `RUST_WRITE_DOMAINS`; as 2 leituras são proxiadas só com `CALMON_USE_AXUM=1`; as 6 escritas só com a flag, sem fallback; as 43 adiadas não são interceptadas.
+- **Fronteira declarada:** as 43 adiadas dependem de worker Python/fila serial, runtime MCP stdio/HTTP, daemon do agendador e gateway de canais (estado em memï¿½ria e envio externo), sandbox do SO, ZIP/binï¿½rio, `calmon-pack` ou estado insubstituï¿½vel do Node (workspace/perfil ativos, infraestrutura). Nada de IA/MCP/cofre foi reimplementado; o Axum assume sï¿½ as bordas SQLite.
+- **src-rust:** `routes/brain.rs` monta as 8 rotas com a cadeia do `requireAuth` (sessï¿½o ? CSRF/Origin ? senha) e as 6 escritas sï¿½ com `CALMON_RUST_WRITES` contendo `brain`; as 3 MCP de escrita checam `admin` no handler (403 `{detail, code:"forbidden"}` literal do wrapper). `calmon-storage/src/brain.rs` (`BrainRepository`) porta `listBrainProfiles`/`rowToConnectionProfile`, `listMcpServers`/`rowToMcpServer`/`listMcpToolLogs`, `updateIdentity`, `addBrainProfile`, `deleteBrainProfile`, `addMcpServer`, `toggleMcpServerApproval`, `deleteMcpServer`, `appendAuditLog` e `validateBrainProfileUrl` (hosts privados/metadata, HTTP sï¿½ em LAN, normalizaï¿½ï¿½o de host/caminho).
+- **Escopo por dono:** `brain_identity`, `brain_profiles` e `mcp_servers` sï¿½o configuraï¿½ï¿½o global do Cï¿½rebro (single-user, ADR-015); a sessï¿½o continua obrigatï¿½ria e as escritas MCP exigem admin. As tabelas com `owner_user_id`/`user_id` do domï¿½nio (agendador, canais, sandbox) ficam no Node, sem mudanï¿½a de escopo.
+- **Envelopes:** os erros de handler do Cï¿½rebro saem `{error}` e o wrapper da API acrescenta `code` (`api_error`/`not_found`), reproduzido como `{error, code}`; 401 `{detail, code}`; 403 `{detail, code}`; lease/SQLite `{detail, error, code}`.
+- **Escritas sob flag:** lease (=5 s) ? epoch ? conexï¿½o gravï¿½vel ? `BEGIN IMMEDIATE` ? operaï¿½ï¿½o ? fecha ? libera; lease ocupado ? **503 `writer_busy`**, epoch antigo ? **409 `stale_epoch`**, falha do coordenador ? **503 `writer_lease_error`**. Sem fallback no proxy; como todo o estado ï¿½ SQLite, nï¿½o hï¿½ memï¿½ria do Node a recarregar apï¿½s 2xx.
+- **server.ts:** `brain` entra em `RUST_WRITE_DOMAINS`; as 2 leituras sï¿½o proxiadas sï¿½ com `CALMON_USE_AXUM=1`; as 6 escritas sï¿½ com a flag, sem fallback; as 43 adiadas nï¿½o sï¿½o interceptadas.
 - **Como rodar:** `npm run contract:axum:brain`, `npm run contract:sqlite:brain` e `npm run contract:rust-writes:brain`.
-- **Resultado:** `cargo test --workspace` verde (421: 243 da API + 26 de contratos + 152 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS (51 rotas no contrato; equivalência 3 cenários/31 operações; escrita com 6 rotas confirmadas no SQLite, lease recusado, Axum morto sem fallback e flag desligada) e `contract:axum:assistant` PASS como regressão com a flag desligada.
-- **Rollback:** remover `brain` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 6 escritas e o Axum deixa de registrá-las; as leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada precisa de reconciliação (mesmo schema, mesmas tabelas, lease liberado por operação).
-- **Pendências:** G10 e 72 h de monitoramento; as 43 adiadas exigem contratos próprios (worker Python, runtime MCP, daemon/canais, sandbox, ZIP/binário). Divergências declaradas: falha de SQLite numa escrita do Cérebro vira 400 genérico no Axum (o Express também responde 400, com a mensagem crua do SQLite); as escritas Rust são transacionais (o Express não é) e `trim`/parsing de URL seguem as diferenças entre JS e Rust (documentadas no módulo).
+- **Resultado:** `cargo test --workspace` verde (421: 243 da API + 26 de contratos + 152 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS (51 rotas no contrato; equivalï¿½ncia 3 cenï¿½rios/31 operaï¿½ï¿½es; escrita com 6 rotas confirmadas no SQLite, lease recusado, Axum morto sem fallback e flag desligada) e `contract:axum:assistant` PASS como regressï¿½o com a flag desligada.
+- **Rollback:** remover `brain` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 6 escritas e o Axum deixa de registrï¿½-las; as leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada precisa de reconciliaï¿½ï¿½o (mesmo schema, mesmas tabelas, lease liberado por operaï¿½ï¿½o).
+- **Pendï¿½ncias:** G10 e 72 h de monitoramento; as 43 adiadas exigem contratos prï¿½prios (worker Python, runtime MCP, daemon/canais, sandbox, ZIP/binï¿½rio). Divergï¿½ncias declaradas: falha de SQLite numa escrita do Cï¿½rebro vira 400 genï¿½rico no Axum (o Express tambï¿½m responde 400, com a mensagem crua do SQLite); as escritas Rust sï¿½o transacionais (o Express nï¿½o ï¿½) e `trim`/parsing de URL seguem as diferenï¿½as entre JS e Rust (documentadas no mï¿½dulo).
+
+
+### 2026-12-16 â€” Lote U: domÃ­nio `integrations` (15 rotas: 2 leituras, 4 escritas sob flag, 9 adiadas)
+
+- **Rotas** (`server/routes/integrationsRouter.ts`, montadas em `/api/v1`; 13 com `requireAuth`, 2 callbacks OAuth pÃºblicos com `state`):
+  | # | Rota | Auth | Estado Node / SQLite / rede | Corpo/resposta | SituaÃ§Ã£o |
+  |---|---|---|---|---|---|
+  | 1 | `GET /integrations` | sessÃ£o | `integrationConnectors`, `providerConnectivity`, `contextSets` | `{connectors,context_sets}` | **migrada** (estado via header) |
+  | 2 | `PUT /integrations/:id` | sessÃ£o | muta conector + `integrationSecrets` (memÃ³ria); grava `integration_connectors`+`context_sets` | conector; 404 | **migrada sob flag** |
+  | 3 | `POST /integrations/github/inspect` | sessÃ£o | rede GitHub; muta conector; persiste | inspeÃ§Ã£o; 400 | adiada (rede externa) |
+  | 4 | `POST /integrations/github/import-skill` | sessÃ£o | rede GitHub; muta skills/contextSets; persiste | `{skill,context_set,inspection}`; 201/400 | adiada (rede + multi-namespace) |
+  | 5 | `POST /integrations/figma/sync` | sessÃ£o | rede Figma + SSRF guard; muta conector/contextSets | `{pack,context_set,connector}`; 201/400 | adiada (rede externa) |
+  | 6 | `POST /integrations/context-sets` | sessÃ£o | grava `context_sets` (+ conectores) | context set; 201/400 | **migrada sob flag** |
+  | 7 | `PUT /integrations/context-sets/:id/agents` | sessÃ£o | muta context set; persiste | context set; 404 | **migrada sob flag** |
+  | 8 | `DELETE /integrations/context-sets/:id` | sessÃ£o | remove context set; persiste | `{deleted:true}` | **migrada sob flag** |
+  | 9 | `GET /github/history` | sessÃ£o | `githubInspectionStore` (Map em memÃ³ria) + constante | `{examples,items}` | **migrada** (estado via header) |
+  | 10 | `POST /github/inspect` | sessÃ£o | rede GitHub (+ IA opcional); muta o Map | inspeÃ§Ã£o; 400 | adiada (rede/IA) |
+  | 11 | `POST /github/incorporate` | sessÃ£o | muta agents/skills/knowledge e persiste 4 namespaces | `{mode,inspection,created,message}`; 201/400/404 | adiada (estado insubstituÃ­vel do Node) |
+  | 12 | `GET /integrations/oauth/github/start` | sessÃ£o | mapa OAuth em memÃ³ria + redirect externo | 302; 501 | adiada (OAuth) |
+  | 13 | `GET /integrations/oauth/github/callback` | pÃºblica (`state`) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
+  | 14 | `GET /integrations/oauth/google/start` | sessÃ£o | mapa OAuth em memÃ³ria + redirect externo | 302; 501 | adiada (OAuth) |
+  | 15 | `GET /integrations/oauth/google/callback` | pÃºblica (`state`) | troca code por token na rede; grava conector | redirect; 400/500/501 | adiada (OAuth/rede) |
+- **Fronteira declarada:** as 9 adiadas dependem de rede externa (GitHub/Figma/Google), de IA opcional (`/github/inspect`), do mapa OAuth em memÃ³ria do processo (state de uso Ãºnico) ou de mutaÃ§Ãµes multi-namespace do estado do Node (`/github/incorporate` mexe em agentes, skills e conhecimento). Nenhuma foi reimplementada; o guard de SSRF (`validateSafeExternalUrl`) e a validaÃ§Ã£o de `state` continuam no Express.
+- **src-rust:** `routes/integrations.rs` monta as 2 leituras com a cadeia do `requireAuth` (sessÃ£o â†’ CSRF/Origin â†’ senha) e as 4 escritas sÃ³ com `CALMON_RUST_WRITES` contendo `integrations`. O estado das leituras vem do Node por headers internos: `X-Calmon-Integration-Connectors` (8.192 B), `X-Calmon-Hf-Connected` (`0|1`), `X-Calmon-Context-Sets` (12.288 B) e `X-Calmon-Github-Inspections` (12.288 B). Ausente â†’ **503**; invÃ¡lido/acima do teto â†’ **400**; acima do teto o proxy OMITE (nunca trunca) e o Express atende.
+- **calmon-storage:** `integrations.rs` (`IntegrationsRepository`) porta as 4 mutaÃ§Ãµes de `persistIntegrations` sobre `app_state_snapshots` (`integration_connectors`/`context_sets`), incluindo `maskSecret` (reuso de `voice::mask_secret`), `Math.max(40, Math.round(content.length/4))` em unidades UTF-16, `String(value)` do JS para `allowed_agents` e os defaults do Context Set.
+- **Escritas sob flag:** lease â†’ epoch â†’ conexÃ£o gravÃ¡vel â†’ `BEGIN IMMEDIATE` â†’ operaÃ§Ã£o â†’ fecha â†’ libera; lease ocupado â†’ **503 `writer_busy`**, epoch antigo â†’ **409 `stale_epoch`**, falha do coordenador â†’ **503 `writer_lease_error`**, SQLite â†’ 500; namespaces ausentes â†’ **503**. `DomainWriter::with_lease_domain` preserva o erro de domÃ­nio (400/503) em vez de esmagÃ¡-lo em 500.
+- **server.ts:** `integrations` entra em `RUST_WRITE_DOMAINS`; no boot com a flag o Node semeia uma vez os namespaces ausentes. As 2 leituras sÃ£o proxiadas sÃ³ com `CALMON_USE_AXUM=1`; as 4 escritas sÃ³ com a flag, sem fallback, e apÃ³s 2xx recarregam `integrationConnectors`/`contextSets` do snapshot (conectores sÃ³ se nÃ£o vazios, como a hidrataÃ§Ã£o). O proxy espelha ainda o que vive sÃ³ na memÃ³ria do Express: `providerConnectivity.huggingface_connected` e o token puro em `integrationSecrets` (o snapshot guarda sÃ³ o `masked_token`). As 9 adiadas nÃ£o sÃ£o interceptadas.
+- **Envelopes:** 400/404 de handler saem `{detail, code}` (`api_error`/`not_found`); 401 `{detail, code}`; 403 CSRF `{detail, code:"forbidden"}`; lease/SQLite/estado ausente `{detail, error, code}`.
+- **Como rodar:** `npm run contract:axum:integrations`, `npm run contract:sqlite:integrations` e `npm run contract:rust-writes:integrations`.
+- **Resultado:** `cargo test --workspace` verde (435: 250 da API + 26 de contratos + 159 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS (15 rotas no contrato: 6 migradas com 401/403/sucesso/400/404 idÃªnticos off/on/Axum, 9 adiadas com Axum 404 e OAuth 400 off/on; equivalÃªncia 2 cenÃ¡rios/15 operaÃ§Ãµes em cÃ³pias do banco; escrita com 4 rotas confirmadas por leitura Express, lease recusado, Axum morto sem fallback e flag desligada) e, com a flag desligada, `contract:axum:skills` e `contract:rust-writes:skills` PASS.
+- **Rollback:** remover `integrations` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 4 escritas e o Axum deixa de registrÃ¡-las. As leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada precisa de reconciliaÃ§Ã£o (mesmos namespaces, mesmas transaÃ§Ãµes, lease liberado por operaÃ§Ã£o).
+- **PendÃªncias:** G10 e 72 h de monitoramento; as 9 adiadas exigem contrato prÃ³prio de OAuth/rede externa, IA ou dono do estado multi-namespace no Axum; `GET /github/history` com inspeÃ§Ãµes reais acima de 12 KB cai no Express (estado omitido, nunca truncado).

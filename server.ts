@@ -101,7 +101,7 @@ import { generateCompanionBridgeScript } from './src/services/voice/voiceCompani
 // Fase 5: CALMON_RUST_WRITES é uma lista de domínios separada por vírgula
 // (ex.: "skills,notebooks,workflows,workspace"). Entradas desconhecidas são
 // ignoradas com log e a flag vazia (default) mantém o Node como único escritor.
-const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'voice', 'assistant', 'brain']);
+const RUST_WRITE_DOMAINS = new Set(['skills', 'notebooks', 'workflows', 'workspace', 'knowledge', 'packs', 'maestro', 'remote-control', 'studios', 'studio-extensions', 'agents', 'chat', 'security', 'voice', 'assistant', 'brain', 'integrations']);
 const parseRustWriteDomains = (raw: string | undefined): Set<string> => {
   const enabled = new Set<string>();
   for (const entry of String(raw || '').split(',')) {
@@ -339,6 +339,25 @@ export function buildApiRouter(options?: {
           onboardingCompleted: serverState.onboardingCompleted,
           brainAutoDistill: serverState.brainAutoDistill,
         });
+      }
+    } catch {
+      // Best-effort: a primeira escrita Rust responde erro claro se faltar.
+    }
+  }
+
+  // Integrations: as 4 escritas migradas regravam `integration_connectors` e
+  // `context_sets`; o Axum não tem a memória do Node para semear o primeiro
+  // boot. Só grava o que ainda não existe.
+  if (rustWriteDomains.has('integrations')) {
+    try {
+      if (localBrainStore.loadStateNamespace('integration_connectors') == null) {
+        localBrainStore.saveStateNamespace(
+          'integration_connectors',
+          serverState.integrationConnectors
+        );
+      }
+      if (localBrainStore.loadStateNamespace('context_sets') == null) {
+        localBrainStore.saveStateNamespace('context_sets', serverState.contextSets);
       }
     } catch {
       // Best-effort: a primeira escrita Rust responde erro claro se faltar.
@@ -656,6 +675,41 @@ export async function startServer() {
       return headers;
     };
 
+    // --- Domínio integrations (Lote U): 2 leituras migradas ---
+    // Mesmo limite dos outros estados: JSON acima do teto é OMITIDO (nunca
+    // truncado); o Axum responde 503 e o handler Express atende.
+    const MAX_INTEGRATION_CONNECTORS_HEADER_BYTES = 8_192;
+    const MAX_CONTEXT_SETS_HEADER_BYTES = 12_288;
+    const MAX_GITHUB_INSPECTIONS_HEADER_BYTES = 12_288;
+
+    const integrationsStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const connectors = boundedHeaderSafeJsonOrNull(
+        serverState.integrationConnectors,
+        MAX_INTEGRATION_CONNECTORS_HEADER_BYTES
+      );
+      if (connectors) headers['X-Calmon-Integration-Connectors'] = connectors;
+      headers['X-Calmon-Hf-Connected'] = serverState.providerConnectivity.huggingface_connected
+        ? '1'
+        : '0';
+      const contextSets = boundedHeaderSafeJsonOrNull(
+        serverState.contextSets,
+        MAX_CONTEXT_SETS_HEADER_BYTES
+      );
+      if (contextSets) headers['X-Calmon-Context-Sets'] = contextSets;
+      return headers;
+    };
+
+    const githubHistoryStateHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const inspections = boundedHeaderSafeJsonOrNull(
+        Array.from(serverState.githubInspectionStore.values()),
+        MAX_GITHUB_INSPECTIONS_HEADER_BYTES
+      );
+      if (inspections) headers['X-Calmon-Github-Inspections'] = inspections;
+      return headers;
+    };
+
     // Repassa a credencial e o estado atual; 4xx do Axum (ex.: 401) fazem parte
     // do contrato, então só 5xx/erro/timeout caem no handler Express.
     // `forwardQuery` preserva a query string original (ex.: `since` do sync).
@@ -706,6 +760,16 @@ export async function startServer() {
     // `GET /admin/packs` só lê `custom_packs` no Axum; o catálogo oficial é
     // estático no próprio Axum (packs_catalog.json), sem header de estado.
     app.get('/api/v1/admin/packs', proxyStateRoute('/api/v1/admin/packs', () => ({})));
+
+    // --- Domínio integrations (Lote U): 2 leituras migradas ---
+    app.get(
+      '/api/v1/integrations',
+      proxyStateRoute('/api/v1/integrations', integrationsStateHeaders)
+    );
+    app.get(
+      '/api/v1/github/history',
+      proxyStateRoute('/api/v1/github/history', githubHistoryStateHeaders)
+    );
 
     // --- Domínio notebooks (Lote B): 4 leituras migradas ---
     // Os GETs não têm corpo; a consulta (POST) é somente leitura no Axum, mas
@@ -2310,6 +2374,108 @@ export async function startServer() {
     app.post('/api/v1/admin/packs', proxyPacksWrite);
     app.put('/api/v1/admin/packs/:packId', proxyPacksWrite);
     app.delete('/api/v1/admin/packs/:packId', proxyPacksWrite);
+  }
+
+  // Fase 5 (Lote U): CALMON_RUST_WRITES contendo `integrations` delega as 4
+  // escritas de estado do domínio ao Axum, SEM fallback para o Express. As 9
+  // adiadas (GitHub/Figma/incorporate e OAuth) seguem no Express e não são
+  // interceptadas: dependem de rede externa, IA, OAuth ou de multi-namespace.
+  if (rustWriteDomains.has('integrations')) {
+    const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
+    const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
+
+    // O Axum grava `integration_connectors`/`context_sets` no SQLite; a memória
+    // do Express é recarregada do snapshot (mesmas regras da hidratação:
+    // conectores só quando não vazios, context sets sempre que for array).
+    const refreshIntegrationsMemory = () => {
+      if (!localStore) return;
+      try {
+        const connectors = localStore.loadStateNamespace<unknown>('integration_connectors');
+        if (Array.isArray(connectors) && connectors.length > 0) {
+          serverState.integrationConnectors =
+            connectors as typeof serverState.integrationConnectors;
+        }
+        const contextSets = localStore.loadStateNamespace<unknown>('context_sets');
+        if (Array.isArray(contextSets)) {
+          serverState.contextSets = contextSets as typeof serverState.contextSets;
+        }
+      } catch {
+        // Memória desatualizada não desfaz uma escrita já confirmada.
+      }
+    };
+
+    // O segredo puro e a conectividade do Hugging Face vivem só na memória do
+    // Express (o snapshot guarda o `masked_token`): depois de um 2xx o proxy
+    // replica o que o handler Express teria feito.
+    const mirrorConnectorMemory = (req: Request, body: Buffer | undefined) => {
+      if (req.method !== 'PUT') return;
+      const match = /^\/api\/v1\/integrations\/([^/]+)$/.exec(req.path);
+      if (!match) return;
+      const id = decodeURIComponent(match[1]);
+      let parsed: any = {};
+      try {
+        parsed = body ? JSON.parse(body.toString('utf8')) : {};
+      } catch {
+        return;
+      }
+      if (typeof parsed?.connected === 'boolean' && id === 'huggingface') {
+        serverState.providerConnectivity = {
+          ...serverState.providerConnectivity,
+          huggingface_connected: parsed.connected,
+        };
+      }
+      if (typeof parsed?.token === 'string' && parsed.token.trim()) {
+        serverState.integrationSecrets.set(id as any, parsed.token.trim());
+      }
+    };
+
+    const proxyIntegrationsWrite = async (req: Request, res: Response): Promise<void> => {
+      const body = await readRawBody(req);
+      try {
+        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+          method: req.method,
+          headers: {
+            ...sessionForwardHeaders(req),
+            ...(req.headers['x-csrf-token']
+              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+              : {}),
+            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+            ...(body
+              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+              : {}),
+          },
+          body,
+          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+        });
+        const text = await upstream.text();
+        res.status(upstream.status);
+        const contentType = upstream.headers.get('content-type');
+        if (contentType) res.setHeader('Content-Type', contentType);
+        if (upstream.ok) {
+          refreshIntegrationsMemory();
+          mirrorConnectorMemory(req, body);
+        }
+        res.send(text);
+      } catch (err) {
+        console.warn(
+          `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
+          err instanceof Error ? err.message : err
+        );
+        res.status(503).json({
+          detail: 'Escritor Rust de integrations indisponível.',
+          error: 'Escritor Rust de integrations indisponível.',
+          code: 'writer_unavailable',
+        });
+      }
+    };
+
+    // As 4 escritas migradas (conector + context sets).
+    app.put('/api/v1/integrations/:id', proxyIntegrationsWrite);
+    app.post('/api/v1/integrations/context-sets', proxyIntegrationsWrite);
+    app.put('/api/v1/integrations/context-sets/:id/agents', proxyIntegrationsWrite);
+    app.delete('/api/v1/integrations/context-sets/:id', proxyIntegrationsWrite);
   }
 
   // Fase 5 (Lote I): CALMON_RUST_WRITES contendo `maestro` delega as 3 escritas

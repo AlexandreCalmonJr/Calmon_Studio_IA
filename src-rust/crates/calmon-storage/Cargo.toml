@@ -116,6 +116,12 @@ required-features = ["test-writable"]
 name = "brain-equivalence"
 required-features = ["test-writable"]
 
+# Equivalência Node × Rust do domínio integrations (Fase 4, Lote U): roda em
+# CÓPIAS do banco com a feature de escrita de teste, nunca no runtime.
+[[example]]
+name = "integrations-equivalence"
+required-features = ["test-writable"]
+
 # Segundo escritor de teste (porta G9): adquire o lease e o mantém por N ms
 # para provar que outra instância é recusada. Não abre o banco.
 [[example]]

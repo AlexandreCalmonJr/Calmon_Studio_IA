@@ -15,6 +15,7 @@ mod assistant;
 mod brain;
 mod chat;
 mod error;
+mod integrations;
 mod knowledge;
 mod maestro;
 mod models;
@@ -64,6 +65,10 @@ pub use chat::{
     ChatSessionRecord, ACTIVE_MESSAGES_LIMIT, SEARCH_LIMIT, SESSIONS_DEFAULT_LIMIT,
 };
 pub use error::StorageError;
+pub use integrations::{
+    context_token_estimate, js_to_string, IntegrationsError, IntegrationsRepository,
+    CONTEXT_SETS_NAMESPACE, INTEGRATION_CONNECTORS_NAMESPACE,
+};
 pub use path::{database_path_from_env, resolve_db_path};
 pub use query::{validate_read_query, Param};
 pub use recovery::{

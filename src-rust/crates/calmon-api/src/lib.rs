@@ -36,6 +36,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::voice::router(state.clone()))
         .merge(routes::assistant::router(state.clone()))
         .merge(routes::brain::router(state.clone()))
+        .merge(routes::integrations::router(state.clone()))
         .fallback(error::not_found)
         .with_state(state)
 }

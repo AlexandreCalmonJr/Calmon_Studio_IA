@@ -2125,7 +2125,7 @@ operaÃ§Ã£o).
   exigem contrato prÃ³prio. G10 (remoÃ§Ã£o do caminho Node) e 72 h de
   monitoramento com a flag ligada seguem abertos.
 
-## Lote T da Fase 4: domínio `brain` (2026-12-16)
+## Lote T da Fase 4: domï¿½nio `brain` (2026-12-16)
 
 ### Escopo
 
@@ -2133,66 +2133,66 @@ Das 51 rotas de `brainRouter.ts`, 8 passaram ao Axum e 43 continuam no Express.
 Migradas: 2 leituras (`GET /brain/profiles`, `GET /brain/mcp/servers`) e 6
 escritas sob flag (`PATCH /brain/identity`, `POST/DELETE /brain/profiles[...]`,
 `POST/PATCH/DELETE /brain/mcp/servers[...]`). Adiadas: worker Python e fila
-serial (memória, reindexação, extração), runtime MCP stdio/HTTP
+serial (memï¿½ria, reindexaï¿½ï¿½o, extraï¿½ï¿½o), runtime MCP stdio/HTTP
 (`discover`/`invoke`/`runtime`), daemon do agendador e gateway de canais
-(estado em memória + envio externo), sandbox do SO, ZIP/binário
-(`backup`, `bundle`), `calmon-pack`, probes de rede e estado insubstituível do
+(estado em memï¿½ria + envio externo), sandbox do SO, ZIP/binï¿½rio
+(`backup`, `bundle`), `calmon-pack`, probes de rede e estado insubstituï¿½vel do
 Node (workspace/perfil ativos, infraestrutura).
 
-### Operações migradas (`calmon-storage/src/brain.rs`)
+### Operaï¿½ï¿½es migradas (`calmon-storage/src/brain.rs`)
 
-`BrainRepository` (read-only nas leituras; gravável só sob lease ou em cópia de
+`BrainRepository` (read-only nas leituras; gravï¿½vel sï¿½ sob lease ou em cï¿½pia de
 teste) porta:
 
-| Rota | Operação Rust |
+| Rota | Operaï¿½ï¿½o Rust |
 |---|---|
 | `GET /brain/profiles` | `list_brain_profiles` (`{activeProfileId, profiles}`, `rowToConnectionProfile`) |
-| `GET /brain/mcp/servers` | `list_mcp_servers` (`{servers, logs}`, `rowToMcpServer`, últimos 25 logs) |
+| `GET /brain/mcp/servers` | `list_mcp_servers` (`{servers, logs}`, `rowToMcpServer`, ï¿½ltimos 25 logs) |
 | `PATCH /brain/identity` | `update_identity` (trim/corte 64 e 32, auditoria) |
-| `POST /brain/profiles` | `add_brain_profile` (validação de URL/nome, INSERT + auditoria) |
+| `POST /brain/profiles` | `add_brain_profile` (validaï¿½ï¿½o de URL/nome, INSERT + auditoria) |
 | `DELETE /brain/profiles/:id` | `delete_brain_profile` (local protegido, reativa o local se o removido era ativo) |
-| `POST /brain/mcp/servers` | `add_mcp_server` (validação de endpoint stdio/HTTP) |
+| `POST /brain/mcp/servers` | `add_mcp_server` (validaï¿½ï¿½o de endpoint stdio/HTTP) |
 | `PATCH /brain/mcp/servers/:id/approval` | `toggle_mcp_server_approval` (auditoria approved/revoked) |
 | `DELETE /brain/mcp/servers/:id` | `delete_mcp_server` (nativos protegidos, auditoria) |
 
 A auditoria usa `aud_<ms base36>_<16 hex>` e ator `admin`/`system`, como
 `appendAuditLog` do store.
 
-### Protocolo por operação
+### Protocolo por operaï¿½ï¿½o
 
 `DomainWriter::with_lease`: lease (=5 s) ? `WriteGuard::check` (epoch) ?
-`BrainRepository::writable` ? `BEGIN IMMEDIATE` ? operação ? fecha a conexão ?
+`BrainRepository::writable` ? `BEGIN IMMEDIATE` ? operaï¿½ï¿½o ? fecha a conexï¿½o ?
 libera o lease. Lease ocupado ? 503 `writer_busy`; epoch antigo ? 409
 `stale_epoch`; falha do coordenador ? 503 `writer_lease_error`; SQLite ? 500 no
 runner (o handler converte o erro interno em 400/404 `{error, code}`, como o
-catch-all do Express). O proxy do Express não tem fallback duplo: com o Axum
-morto a resposta é 503 `writer_unavailable`.
+catch-all do Express). O proxy do Express nï¿½o tem fallback duplo: com o Axum
+morto a resposta ï¿½ 503 `writer_unavailable`.
 
-### Equivalência (`scripts/contract/sqlite-brain-equivalence.mjs`, npm `contract:sqlite:brain`)
+### Equivalï¿½ncia (`scripts/contract/sqlite-brain-equivalence.mjs`, npm `contract:sqlite:brain`)
 
-Banco temporário com o schema real (`SQLITE_SCHEMA_DDL`), semeaduras do store
-(identidade, perfis padrão, MCP nativos), cópia para o lado Rust, as mesmas 31
-operações no Node (métodos reais do store) e no Rust (example
-`brain-equivalence`, feature `test-writable`). Comparação de resultados + dump
-canônico de `brain_identity`, `brain_profiles`, `mcp_servers`, `mcp_tool_logs`
-e `audit_logs` + `quick_check`/`foreign_key_check`. Normalização declarada:
+Banco temporï¿½rio com o schema real (`SQLITE_SCHEMA_DDL`), semeaduras do store
+(identidade, perfis padrï¿½o, MCP nativos), cï¿½pia para o lado Rust, as mesmas 31
+operaï¿½ï¿½es no Node (mï¿½todos reais do store) e no Rust (example
+`brain-equivalence`, feature `test-writable`). Comparaï¿½ï¿½o de resultados + dump
+canï¿½nico de `brain_identity`, `brain_profiles`, `mcp_servers`, `mcp_tool_logs`
+e `audit_logs` + `quick_check`/`foreign_key_check`. Normalizaï¿½ï¿½o declarada:
 timestamps ISO ? `<ts>`, ids gerados `brain_*`/`mcp_*`/`aud_*`/`mcplog_*` ?
-`<id>` e ordenação canônica do dump. PASS (3 cenários).
+`<id>` e ordenaï¿½ï¿½o canï¿½nica do dump. PASS (3 cenï¿½rios).
 
 ### Contratos
 
 - `scripts/contract/axum-brain.mjs` (`npm run contract:axum:brain`): 2 Express
-  (proxy off/on, SQLite separados) + Axum. 401 das 49 autenticadas idêntico
-  off/on; Axum 401 nas 8 migradas e 404 nas 43 adiadas (públicas `health` e
-  webhook: Express responde, Axum 404); 200 × 3 backends nas 2 leituras; 403
-  cookie-only sem CSRF nas 6 escritas; sequência autenticada idêntica nos 3
+  (proxy off/on, SQLite separados) + Axum. 401 das 49 autenticadas idï¿½ntico
+  off/on; Axum 401 nas 8 migradas e 404 nas 43 adiadas (pï¿½blicas `health` e
+  webhook: Express responde, Axum 404); 200 ï¿½ 3 backends nas 2 leituras; 403
+  cookie-only sem CSRF nas 6 escritas; sequï¿½ncia autenticada idï¿½ntica nos 3
   backends (200 identity, 201 perfil, 200 lista, 200/404 delete, 201 MCP,
-  200/200 aprovação, 200/400 delete, 400 validação). Nenhum aviso
+  200/200 aprovaï¿½ï¿½o, 200/400 delete, 400 validaï¿½ï¿½o). Nenhum aviso
   `[axum-proxy]`/`[axum-writer]`. PASS.
 - `scripts/contract/rust-writes-brain.mjs` (`npm run contract:rust-writes:brain`):
   as 6 escritas via Axum confirmadas por leitura Express/SQLite, segunda
-  instância recusada pelo lease (503 `writer_busy`) e retry 201, Axum morto ?
-  503 `writer_unavailable` sem fallback e sem gravação, flag desligada ? Node
+  instï¿½ncia recusada pelo lease (503 `writer_busy`) e retry 201, Axum morto ?
+  503 `writer_unavailable` sem fallback e sem gravaï¿½ï¿½o, flag desligada ? Node
   escreve e Axum 404/405, `quick_check` final ok. PASS.
 
 ### Resultados
@@ -2202,24 +2202,44 @@ timestamps ISO ? `<ts>`, ids gerados `brain_*`/`mcp_*`/`aud_*`/`mcplog_*` ?
 - `npm.cmd run typecheck`: verde.
 - `contract:axum:brain`, `contract:sqlite:brain` e `contract:rust-writes:brain`:
   PASS.
-- Regressão com a flag desligada: `contract:axum:assistant` PASS.
+- Regressï¿½o com a flag desligada: `contract:axum:assistant` PASS.
 
 ### Rollback
 
 Remover `brain` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar
 Express e Axum: o Express volta a atender as 6 escritas e o Axum deixa de
-registrá-las; as 2 leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada
-precisa de reconciliação (mesmo schema, mesmas tabelas, lease liberado por
-operação).
+registrï¿½-las; as 2 leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada
+precisa de reconciliaï¿½ï¿½o (mesmo schema, mesmas tabelas, lease liberado por
+operaï¿½ï¿½o).
 
-### Riscos e pendências
+### Riscos e pendï¿½ncias
 
-- As 43 adiadas exigem contratos próprios (worker Python, runtime MCP,
-  daemon/canais, sandbox, ZIP/binário) e G10/72 h de monitoramento seguem
+- As 43 adiadas exigem contratos prï¿½prios (worker Python, runtime MCP,
+  daemon/canais, sandbox, ZIP/binï¿½rio) e G10/72 h de monitoramento seguem
   abertos.
-- Falha de SQLite numa escrita do Cérebro responde 400 genérico no Axum (o
-  Express responde 400 com a mensagem crua); só o caminho de erro diverge.
-- As escritas Rust são transacionais (INSERT + auditoria); o Express não é —
+- Falha de SQLite numa escrita do Cï¿½rebro responde 400 genï¿½rico no Axum (o
+  Express responde 400 com a mensagem crua); sï¿½ o caminho de erro diverge.
+- As escritas Rust sï¿½o transacionais (INSERT + auditoria); o Express nï¿½o ï¿½ ï¿½
   uma falha entre as duas deixaria o perfil sem auditoria no Node.
-- `trim` e o parser de URL seguem as diferenças entre JS e Rust (declaradas no
-  módulo `brain.rs`); o corte de campos usa unidades UTF-16 (`js_slice`).
+- `trim` e o parser de URL seguem as diferenï¿½as entre JS e Rust (declaradas no
+  mï¿½dulo `brain.rs`); o corte de campos usa unidades UTF-16 (`js_slice`).
+
+
+## Lote U (domÃ­nio `integrations`, 2026-12-16)
+
+- **Escritas migradas sob flag `integrations`:** `PUT /integrations/:id`,
+  `POST /integrations/context-sets`, `PUT /integrations/context-sets/:id/agents`
+  e `DELETE /integrations/context-sets/:id` gravam os namespaces
+  `integration_connectors` e `context_sets` de `app_state_snapshots` pelo
+  `IntegrationsRepository` (Rust), em `BEGIN IMMEDIATE` sob o lease/epoch do
+  ADR-008.
+- **EquivalÃªncia (`contract:sqlite:integrations`):** 2 cenÃ¡rios / 15 operaÃ§Ãµes
+  em cÃ³pias do banco real comparam a lÃ³gica das 4 rotas do Node com o
+  repositÃ³rio Rust: resultados das operaÃ§Ãµes e dump final de
+  `app_state_snapshots` idÃªnticos (normalizando sÃ³ a coluna `updated_at`, que o
+  Node grava com o relÃ³gio real). `quick_check` ok nas duas cÃ³pias.
+- **Contrato (`contract:axum:integrations`) e escrita
+  (`contract:rust-writes:integrations`):** PASS no plano da Fase 4.
+- **Rollback:** remover `integrations` de `CALMON_RUST_WRITES` e reiniciar
+  Express e Axum; o Express volta a ser o Ãºnico escritor do domÃ­nio. Sem
+  reconciliaÃ§Ã£o: mesmos namespaces e mesmas transaÃ§Ãµes.

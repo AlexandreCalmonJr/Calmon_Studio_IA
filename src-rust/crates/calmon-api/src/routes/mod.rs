@@ -1,4 +1,5 @@
 pub mod intelligence;
+pub mod integrations;
 pub mod agents;
 pub mod assistant;
 pub mod brain;
