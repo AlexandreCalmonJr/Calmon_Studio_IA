@@ -15,7 +15,7 @@ import {
   setAgentMemoriesForOwner,
 } from '../state/serverState.ts';
 import { isGeminiApiConfigured, isGeminiModelId, runHybridInference } from '../providers/hybridAiEngine.ts';
-import { inferExternalProviderFromModel } from '../providers/providerEngine.ts';
+import { inferExternalProviderFromModel, normalizeProviderId } from '../providers/providerEngine.ts';
 import { buildAgentRuntimeContext, type AgentRouteEntry } from '../agents/agentRuntime.ts';
 import { buildAgentPackagePrompt } from '../agents/agentPackagePrompt.ts';
 import {
@@ -82,6 +82,25 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       res,
       containmentForAgent(store, getOwnerUserId(req), agent.role, 'agent_inference')
     );
+
+  /**
+   * Resolve o papel pedido na URL sem nunca cair no primeiro agente da lista.
+   * Papel desconhecido responde 404 (mesmo envelope de `GET /agents/:role`) e
+   * a rota encerra antes de abrir SSE, executar inferência ou gravar histórico.
+   */
+  const findRequestedAgent = (req: Request, res: Response): AgentServerRecord | null => {
+    const role = String(req.params.role || '');
+    const agent = serverState.agentsList.find((a) => a.role === role);
+    if (!agent) {
+      res.status(404).json({
+        error_code: 'agent_not_found',
+        detail: `Especialista "${role}" não encontrado.`,
+        agent_role: role,
+      });
+      return null;
+    }
+    return agent;
+  };
 
   // Semeadura de pacotes (SOUL/MEMORY/SKILL/referências) com cache curto por dono.
   const packageSeedCache = new Map<string, number>();
@@ -176,7 +195,29 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       ownerUserId,
       ctx.resolvedModel.requestedModel
     );
-    return { ctx, externalProvider, ownerUserId, agentReferences, agentPackage };
+    // Provedor/modelo reais do fallback declarados no núcleo: a credencial só
+    // existe quando o usuário configurou aquele provedor. Sem ela, o motor
+    // degrada para Gemini/Ollama e registra a razão no roteamento.
+    const fallbackProvider = String(agentCore.fallback_provider || '').trim() || undefined;
+    const fallbackProviderId = fallbackProvider ? normalizeProviderId(fallbackProvider) : null;
+    const fallbackExternalProvider = ctx.resolvedModel.fallbackModel
+      ? resolveExternalCredentialForRequest(
+          req,
+          store,
+          ownerUserId,
+          ctx.resolvedModel.fallbackModel,
+          fallbackProviderId
+        )
+      : null;
+    return {
+      ctx,
+      externalProvider,
+      ownerUserId,
+      agentReferences,
+      agentPackage,
+      fallbackProvider,
+      fallbackExternalProvider,
+    };
   };
 
   /**
@@ -1337,14 +1378,22 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
   });
 
   router.post('/agents/:role/playground', requireAuth, async (req: Request, res: Response) => {
-    const agent = serverState.agentsList.find((a) => a.role === req.params.role) || serverState.agentsList[0];
+    const agent = findRequestedAgent(req, res);
+    if (!agent) return;
     if (guardAgentExecution(req, res, agent)) return;
     const prompt = String(req.body?.prompt || '').trim();
     const projectId = req.body?.project_id ? String(req.body.project_id) : undefined;
     const sessionId = req.body?.session_id ? String(req.body.session_id) : undefined;
     const explicitModel = req.body?.model ? String(req.body.model) : undefined;
     const activeHw = getActiveHardwareProfile();
-    const { ctx, externalProvider, ownerUserId, agentReferences } = buildContextForAgentRequest(req, agent, prompt, {
+    const {
+      ctx,
+      externalProvider,
+      ownerUserId,
+      agentReferences,
+      fallbackProvider,
+      fallbackExternalProvider,
+    } = buildContextForAgentRequest(req, agent, prompt, {
       sessionId,
       projectId,
       explicitModel,
@@ -1357,6 +1406,8 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
         history: ctx.history,
         requestedModel: ctx.resolvedModel.requestedModel,
         fallbackModel: ctx.resolvedModel.fallbackModel,
+        fallbackProvider,
+        fallbackExternalProvider,
         routingPolicy: agent.routing_policy,
         ollamaBaseUrl: activeHw.ollama_url,
         ollamaConnected: serverState.providerConnectivity.ollama_connected,
@@ -1391,7 +1442,8 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
   });
 
   router.post('/agents/:role/task', requireAuth, async (req: Request, res: Response) => {
-    const agent = serverState.agentsList.find((a) => a.role === req.params.role) || serverState.agentsList[0];
+    const agent = findRequestedAgent(req, res);
+    if (!agent) return;
     if (guardAgentExecution(req, res, agent)) return;
     const prompt = String(req.body?.prompt || '').trim();
     const sessionId = String(req.body?.session_id || `sess_${Date.now()}`);
@@ -1399,7 +1451,14 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
     const mode = req.body?.mode ? String(req.body.mode) : undefined;
     const explicitModel = req.body?.model ? String(req.body.model) : undefined;
     const activeHw = getActiveHardwareProfile();
-    const { ctx, externalProvider, ownerUserId, agentReferences } = buildContextForAgentRequest(req, agent, prompt, {
+    const {
+      ctx,
+      externalProvider,
+      ownerUserId,
+      agentReferences,
+      fallbackProvider,
+      fallbackExternalProvider,
+    } = buildContextForAgentRequest(req, agent, prompt, {
       sessionId,
       projectId,
       mode,
@@ -1413,6 +1472,8 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
         history: ctx.history,
         requestedModel: ctx.resolvedModel.requestedModel,
         fallbackModel: ctx.resolvedModel.fallbackModel,
+        fallbackProvider,
+        fallbackExternalProvider,
         routingPolicy: agent.routing_policy,
         ollamaBaseUrl: activeHw.ollama_url,
         ollamaConnected: serverState.providerConnectivity.ollama_connected,
@@ -1485,7 +1546,10 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
   });
 
   router.post('/agents/:role/stream', requireAuth, async (req: Request, res: Response) => {
-    const agent = serverState.agentsList.find((a) => a.role === req.params.role) || serverState.agentsList[0];
+    // Valida o papel antes de abrir o SSE: papel desconhecido é 404 JSON e não
+    // pode executar/gravar no primeiro agente da lista.
+    const agent = findRequestedAgent(req, res);
+    if (!agent) return;
     const prompt = String(req.body?.prompt || '').trim();
     const sessionId = String(req.body?.session_id || 'default').trim();
     const projectId = req.body?.project_id ? String(req.body.project_id) : undefined;
@@ -1509,7 +1573,14 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
       }
     };
 
-    const { ctx, externalProvider, ownerUserId, agentReferences } = buildContextForAgentRequest(req, agent, prompt, {
+    const {
+      ctx,
+      externalProvider,
+      ownerUserId,
+      agentReferences,
+      fallbackProvider,
+      fallbackExternalProvider,
+    } = buildContextForAgentRequest(req, agent, prompt, {
       sessionId,
       projectId,
       mode,
@@ -1540,6 +1611,8 @@ export function createAgentsRouter(deps: AgentsRouterDeps): Router {
         history: ctx.history,
         requestedModel: ctx.resolvedModel.requestedModel,
         fallbackModel: ctx.resolvedModel.fallbackModel,
+        fallbackProvider,
+        fallbackExternalProvider,
         routingPolicy: agent.routing_policy,
         ollamaBaseUrl: activeHw.ollama_url,
         ollamaConnected: serverState.providerConnectivity.ollama_connected,

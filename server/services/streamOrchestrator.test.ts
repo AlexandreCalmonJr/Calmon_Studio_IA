@@ -67,6 +67,101 @@ test('runChatStream é contido pelo kill switch antes de abrir stream ou gravar 
   }
 });
 
+test('runChatStream reutiliza o pacote SOUL/MEMORY/SKILL na inferência final', async () => {
+  const tempDir = makeTempDir('calmon-stream-package-');
+  const store = createLocalSqliteBrainStore({ dataDir: tempDir });
+  const prompt = 'Olá, tudo bem?';
+  const sessionId = `sess_pkg_${Date.now()}`;
+  const role = detectInvokedAgent(prompt, sessionId).role;
+
+  store.upsertAgentCore('admin', role, {
+    soul_markdown: 'SOUL do especialista.',
+    memory_markdown: 'MEMORY do especialista.',
+    skill_markdown: '# Skill\n\nProcedimento do especialista.',
+  });
+  store.upsertAgentReference('admin', role, {
+    path: 'references/marcador_contexto.md',
+    title: 'Marcador Único de Contexto',
+    when_to_load: 'sempre',
+    content_markdown: '# referência',
+    origin: 'user',
+  });
+
+  const chatBodies: Array<Record<string, any>> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/api/tags')) {
+      return new Response(JSON.stringify({ models: [{ name: 'test-local:1b' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('/api/chat')) {
+      chatBodies.push(JSON.parse(String(init?.body || '{}')));
+      return new Response(`${JSON.stringify({ message: { role: 'assistant', content: 'Resposta local.' } })}\n`, {
+        status: 200,
+        headers: { 'Content-Type': 'application/x-ndjson' },
+      });
+    }
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+
+  const previousOllama = serverState.providerConnectivity.ollama_connected;
+  const previousKillSwitch = serverState.killSwitchActive;
+  serverState.providerConnectivity.ollama_connected = true;
+  serverState.killSwitchActive = false;
+
+  const res = {
+    writableEnded: false,
+    setHeader() {},
+    flushHeaders() {},
+    write() {
+      return true;
+    },
+    end() {
+      this.writableEnded = true;
+    },
+    on() {
+      return this;
+    },
+  } as unknown as Response;
+  const durableRuns = {
+    startRun: () => ({ id: 'run_ctx_1' }),
+    recordStep: (input: Record<string, unknown>) => ({ id: `step_${String(input.stepIndex)}`, ...input }),
+    completeRun: () => null,
+    failRun: () => null,
+    saveArtifact: async () => {
+      throw new Error('sem artefatos neste teste');
+    },
+  } as any;
+
+  try {
+    await runChatStream({
+      req: { headers: {} } as any,
+      res,
+      store,
+      infra: {} as any,
+      durableRuns,
+      ownerUserId: 'admin',
+      input: { ...baseInput, prompt, sessionId, requestedModel: 'test-local:1b' },
+    });
+
+    assert.ok(chatBodies.length >= 1, 'Ollama local deveria ter sido chamado.');
+    const systemInstruction = String(chatBodies[0].messages?.[0]?.content || '');
+    // A referência só entra no prompt pelo pacote montado; o contexto antigo a descartava.
+    assert.match(systemInstruction, /Marcador Único de Contexto/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    serverState.providerConnectivity.ollama_connected = previousOllama;
+    serverState.killSwitchActive = previousKillSwitch;
+    serverState.chatSessions.delete(sessionId);
+    serverState.chatSessionOwners.delete(sessionId);
+    store.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
 test('runChatStream é contido quando o agente resolvido está pausado', async () => {
   const tempDir = makeTempDir('calmon-stream-paused-');
   const store = createLocalSqliteBrainStore({ dataDir: tempDir });

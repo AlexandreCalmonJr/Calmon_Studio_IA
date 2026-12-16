@@ -73,6 +73,7 @@ import {
   findWorkspaceProject,
   persistChatTurnRelational,
 } from './chatSessionPersistence.ts';
+import { normalizeProviderId } from '../providers/providerEngine.ts';
 
 export interface ChatStreamInput {
   prompt: string;
@@ -133,6 +134,17 @@ export async function runChatStream(params: {
   const assistantName = input.assistantName || profile?.assistantName || 'Calmon IA';
   const activeHw = getActiveHardwareProfile();
   const taskId = `tsk_${Date.now()}`;
+
+  // Fallback declarado no núcleo (provedor + modelo) com a credencial do dono,
+  // quando existir. Sem credencial o motor degrada e explica no `routingNote`.
+  const fallbackCredentialFor = (
+    core: { fallback_provider?: string } | null | undefined,
+    fallbackModel?: string
+  ) => {
+    if (!fallbackModel) return null;
+    const providerId = core?.fallback_provider ? normalizeProviderId(core.fallback_provider) : null;
+    return resolveExternalCredentialForRequest(req, store, ownerUserId, fallbackModel, providerId);
+  };
 
   const streamAbort = new AbortController();
   res.on('close', () => {
@@ -541,6 +553,8 @@ export async function runChatStream(params: {
             history: specCtx.history,
             requestedModel: specCtx.resolvedModel.requestedModel,
             fallbackModel: specCtx.resolvedModel.fallbackModel,
+            fallbackProvider: specCore.fallback_provider,
+            fallbackExternalProvider: fallbackCredentialFor(specCore, specCtx.resolvedModel.fallbackModel),
             routingPolicy: specialist.routing_policy,
             ollamaBaseUrl: activeHw.ollama_url,
             ollamaConnected: serverState.providerConnectivity.ollama_connected,
@@ -615,6 +629,18 @@ export async function runChatStream(params: {
       multiAgentNotes.push(`DIRETRIZ PERSONALIZADA DESTA SESSÃO:\n${sessionSystemPromptOverride}`);
     }
 
+    // Consolidação do contexto (P2 nº 5): o pacote SOUL/MEMORY/SKILL montado
+    // acima é o mesmo usado no preview e aqui na inferência final. Sem isso, o
+    // modelo recebia apenas trechos avulsos menores e o trabalho era descartado.
+    //
+    // Divergências conhecidas entre superfícies (não reescritas neste escopo):
+    //  - HUD (`/assistant/command/stream`): usa o plano do Maestro como texto e
+    //    não monta pacote de agente;
+    //  - `/chat` síncrono: resolve o agente por `detectInvokedAgent`, sem plano
+    //    multi-agente nem pacote;
+    //  - `/chat/stream` (aqui): plano multi-agente + pacote do primário;
+    //  - `/agents/:role/stream`: papel explícito da URL + pacote do agente.
+    // Um `buildTurnContext` único continua pendente para alinhar as três.
     const finalRuntimeCtx = buildAgentRuntimeContext({
       agent: primaryAgent,
       agentCore: primaryCore,
@@ -626,6 +652,7 @@ export async function runChatStream(params: {
       projectMemories,
       historyMessages: historyForContext,
       agentRoute: findAgentRouteForOwner(serverState.agentRoutes, ownerUserId, primaryAgent.role) as AgentRouteEntry | null,
+      agentPackage,
       explicitChatOverride: effectiveRequestedModel,
       systemDefaultModel,
     geminiReady,
@@ -743,6 +770,8 @@ export async function runChatStream(params: {
       },
       requestedModel: streamTargetModel,
       fallbackModel: finalRuntimeCtx.resolvedModel.fallbackModel,
+      fallbackProvider: primaryCore.fallback_provider,
+      fallbackExternalProvider: fallbackCredentialFor(primaryCore, finalRuntimeCtx.resolvedModel.fallbackModel),
       routingPolicy: primaryAgent.routing_policy,
       ollamaBaseUrl: activeHw.ollama_url,
       ollamaConnected: serverState.providerConnectivity.ollama_connected,

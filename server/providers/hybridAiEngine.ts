@@ -51,6 +51,13 @@ export interface HybridInferenceRequest {
   onToolStep?: (event: { tool: string; phase: 'start' | 'done'; summary: string }) => void;
   requestedModel?: string;
   fallbackModel?: string;
+  /**
+   * Provedor declarado pelo núcleo para o fallback (`AgentCore.fallback_provider`).
+   * Quando ausente, o motor mantém o comportamento legado (modelo Gemini/Ollama).
+   */
+  fallbackProvider?: string;
+  /** Credencial já resolvida para o provedor externo de fallback, quando houver. */
+  fallbackExternalProvider?: ResolvedExternalCredential | null;
   routingPolicy?: 'auto_hybrid' | 'local_only' | 'online_only';
   ollamaBaseUrl?: string;
   ollamaConnected?: boolean;
@@ -1103,6 +1110,217 @@ async function tryOllamaFallback(input: {
 }
 
 
+/**
+ * Guarda de tentativa única para fallback.
+ *
+ * Envolve `onToken`/`executeTool` do pedido e registra o que já saiu para o
+ * cliente. Repetir a inferência depois de um token emitido duplicaria o texto,
+ * e repetir depois de uma ferramenta executada pode causar efeito colateral
+ * duas vezes (o Tool Gateway não tem idempotência por tool call).
+ */
+export interface AttemptGuard {
+  request: HybridInferenceRequest;
+  state: { emittedChars: number; toolCalls: number };
+  canFallback(): boolean;
+}
+
+export function createAttemptGuard(req: HybridInferenceRequest): AttemptGuard {
+  const state = { emittedChars: 0, toolCalls: 0 };
+  const request: HybridInferenceRequest = {
+    ...req,
+    onToken: req.onToken
+      ? (chunk: string) => {
+          if (!chunk) return;
+          state.emittedChars += chunk.length;
+          req.onToken?.(chunk);
+        }
+      : undefined,
+    executeTool: req.executeTool
+      ? async (name, args) => {
+          // Conta antes de executar: mesmo se a ferramenta falhar depois do
+          // efeito colateral, ela não pode ser reexecutada por fallback.
+          state.toolCalls += 1;
+          return req.executeTool!(name, args);
+        }
+      : undefined,
+  };
+  return { request, state, canFallback: () => state.emittedChars === 0 && state.toolCalls === 0 };
+}
+
+/** Lança erro explícito quando repetir a inferência não é seguro. */
+export function assertFallbackSafe(guard: AttemptGuard, reason: string): void {
+  if (guard.canFallback()) return;
+  const partial = guard.state.emittedChars;
+  const tools = guard.state.toolCalls;
+  throw new Error(
+    `Falha após o início da resposta (${reason}); fallback cancelado para não duplicar o stream` +
+      (partial > 0 ? ` (${partial} caractere(s) já emitidos)` : '') +
+      (tools > 0 ? ` (${tools} ferramenta(s) já executada(s))` : '') +
+      '.'
+  );
+}
+
+/**
+ * Alvo do fallback declarado pelo núcleo (`fallback_provider`/`fallback_model`).
+ * Só usa um provedor externo quando a credencial correspondente foi resolvida;
+ * caso contrário degrada para Gemini/Ollama com nota explícita no roteamento.
+ */
+export type FallbackPlan =
+  | { kind: 'gemini'; model: string; note?: string }
+  | { kind: 'ollama'; model: string; note?: string }
+  | { kind: 'external'; credential: ResolvedExternalCredential; model: string; note?: string };
+
+export function planFallbackTarget(input: {
+  attemptedProvider: string;
+  attemptedModel?: string;
+  fallbackProvider?: string;
+  fallbackModel?: string;
+  fallbackExternalProvider?: ResolvedExternalCredential | null;
+  primaryExternalProvider?: ResolvedExternalCredential | null;
+  geminiEnabled: boolean;
+  ollamaEnabled: boolean;
+}): FallbackPlan | null {
+  const attemptedProvider = String(input.attemptedProvider || '').trim().toLowerCase();
+  const attemptedModel = String(input.attemptedModel || '').trim();
+  const fallbackProvider = String(input.fallbackProvider || '').trim().toLowerCase();
+  const fallbackModel = String(input.fallbackModel || '').trim();
+  const declared = Boolean(fallbackProvider || fallbackModel);
+  const sameAttempt =
+    declared &&
+    fallbackProvider === attemptedProvider &&
+    (!fallbackModel || !attemptedModel || fallbackModel === attemptedModel);
+
+  if (declared && !sameAttempt) {
+    if (fallbackProvider === 'gemini' || (!fallbackProvider && isGeminiModelId(fallbackModel))) {
+      if (input.geminiEnabled) {
+        return { kind: 'gemini', model: resolveGeminiModelChoice(fallbackModel || 'gemini-4-hydrogen').model };
+      }
+    } else if (fallbackProvider === 'ollama') {
+      if (input.ollamaEnabled) {
+        return { kind: 'ollama', model: localModelCandidate(fallbackModel) };
+      }
+    } else if (fallbackProvider && EXTERNAL_PROVIDERS[fallbackProvider as ExternalProviderId]) {
+      const credential =
+        input.fallbackExternalProvider ||
+        (input.primaryExternalProvider?.provider === fallbackProvider
+          ? input.primaryExternalProvider
+          : null);
+      if (credential) {
+        return { kind: 'external', credential, model: fallbackModel || credential.model };
+      }
+      const note = `Fallback declarado ${fallbackProvider}/${fallbackModel || 'auto'} sem credencial disponível; usando o melhor provedor online.`;
+      if (input.geminiEnabled) {
+        return { kind: 'gemini', model: resolveGeminiModelChoice('gemini-4-hydrogen').model, note };
+      }
+      if (input.ollamaEnabled) {
+        return { kind: 'ollama', model: localModelCandidate(''), note };
+      }
+    }
+  }
+
+  // Comportamento legado seguro: nunca repete o mesmo provedor tentado.
+  if (attemptedProvider !== 'gemini' && input.geminiEnabled) {
+    return { kind: 'gemini', model: resolveGeminiModelChoice('gemini-4-hydrogen').model };
+  }
+  if (attemptedProvider !== 'ollama' && input.ollamaEnabled) {
+    return { kind: 'ollama', model: localModelCandidate('') };
+  }
+  return null;
+}
+
+type GeminiRunOptions = NonNullable<Parameters<typeof runGeminiInference>[8]>;
+
+async function runPlannedFallback(input: {
+  plan: FallbackPlan;
+  req: HybridInferenceRequest;
+  fullSystemPrompt: string;
+  complexity: PromptComplexity;
+  useWeb: boolean;
+  ollamaUrl: string;
+  geminiOptions: GeminiRunOptions;
+  requestedLabel: string;
+  primaryReason: string;
+}): Promise<HybridInferenceResult> {
+  const prefix = `Solicitado: ${input.requestedLabel} (erro: ${input.primaryReason})`;
+  const withNote = (note: string, extra?: string): string => [note, extra].filter(Boolean).join(' ');
+
+  if (input.plan.kind === 'ollama') {
+    const local = await tryOllamaFallback({
+      req: input.req,
+      ollamaUrl: input.ollamaUrl,
+      ollamaEnabled: true,
+      candidate: input.plan.model,
+      fullSystemPrompt: input.fullSystemPrompt,
+      routingNotePrefix: prefix,
+      priorError: `Falha na inferência primária (${input.requestedLabel}): ${input.primaryReason}.`,
+    });
+    return { ...local, routingNote: withNote(local.routingNote || '', input.plan.note) };
+  }
+
+  if (input.plan.kind === 'external') {
+    let streamed = false;
+    const ext = await runExternalProviderChat({
+      credential: input.plan.credential,
+      systemInstruction: input.fullSystemPrompt,
+      prompt: input.req.prompt,
+      history: input.req.history,
+      attachments: input.req.attachments,
+      requestedModel: input.plan.model,
+      signal: input.req.signal,
+      correlationId: input.req.correlationId,
+      reasoningEffort: reasoningEffortForComplexity(input.complexity),
+      tools: externalToolsForRequest(input.req),
+      onToken: input.req.onToken
+        ? (chunk: string) => {
+            streamed = true;
+            input.req.onToken?.(chunk);
+          }
+        : undefined,
+    });
+    if (input.req.onToken && ext.text && !streamed) input.req.onToken(ext.text);
+    return {
+      text: ext.text,
+      reasoning: ext.reasoning,
+      sources: [],
+      executionMode: 'ONLINE',
+      provider: ext.provider,
+      requestedModel: input.requestedLabel,
+      modelUsed: ext.modelUsed,
+      fallbackOccurred: true,
+      latencyMs: ext.latencyMs,
+      ttftMs: ext.ttftMs ?? ext.latencyMs,
+      toolCallsExecuted: ext.toolCallsExecuted,
+      routingNote: withNote(`${prefix} → Respondido por: ${ext.modelUsed} (${ext.provider}).`, input.plan.note),
+    };
+  }
+
+  const online = await runGeminiInference(
+    input.plan.model,
+    input.fullSystemPrompt,
+    input.req.prompt,
+    input.useWeb,
+    input.req.history,
+    input.req.onToken,
+    input.req.signal,
+    input.complexity,
+    input.geminiOptions
+  );
+  return {
+    text: online.text,
+    reasoning: online.reasoning,
+    sources: online.sources,
+    executionMode: 'ONLINE',
+    provider: 'gemini',
+    requestedModel: input.requestedLabel,
+    modelUsed: input.plan.model,
+    fallbackOccurred: true,
+    latencyMs: online.latencyMs,
+    ttftMs: online.ttftMs,
+    toolCallsExecuted: online.toolCallsExecuted,
+    routingNote: withNote(`${prefix} → Respondido por: ${input.plan.model} (Gemini Online).`, input.plan.note),
+  };
+}
+
 export async function runHybridInference(req: HybridInferenceRequest): Promise<HybridInferenceResult> {
   const assistantName = req.assistantName || 'Calmon IA';
   const agentDisplay = req.agentProperName
@@ -1126,6 +1344,18 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
   const ollamaUrl = req.ollamaBaseUrl || 'http://127.0.0.1:11434';
   const ollamaEnabled = req.ollamaConnected !== false;
   const geminiEnabled = req.geminiConnected !== false && isGeminiApiConfigured();
+
+  // Uma única guarda por chamada: o fallback só pode ocorrer enquanto nada foi
+  // emitido ao cliente e nenhuma ferramenta executou.
+  const attempt = createAttemptGuard(req);
+  const guardedReq = attempt.request;
+  const geminiOptions: GeminiRunOptions = {
+    attachments: guardedReq.attachments,
+    thinkingLevelOverride: guardedReq.thinkingLevelOverride,
+    toolDeclarations: guardedReq.toolDeclarations,
+    executeTool: guardedReq.executeTool,
+    onToolStep: guardedReq.onToolStep,
+  };
 
   // 1. Provedores Externos (Anthropic, OpenAI, DeepSeek, Groq, OpenRouter, xAI, Custom)
   const shouldUseExternal =
@@ -1151,24 +1381,24 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         const extResult = await runExternalProviderChat({
           credential: req.externalProvider,
           systemInstruction: fullSystemPrompt,
-          prompt: req.prompt,
-          history: req.history,
-          attachments: req.attachments,
+          prompt: guardedReq.prompt,
+          history: guardedReq.history,
+          attachments: guardedReq.attachments,
           requestedModel: requested || req.externalProvider.model,
-          signal: req.signal,
-          correlationId: req.correlationId,
+          signal: guardedReq.signal,
+          correlationId: guardedReq.correlationId,
           reasoningEffort: reasoningEffortForComplexity(complexity),
-          tools: externalToolsForRequest(req),
-          onToken: req.onToken
+          tools: externalToolsForRequest(guardedReq),
+          onToken: guardedReq.onToken
             ? (chunk: string) => {
                 streamedExternal = true;
-                req.onToken?.(chunk);
+                guardedReq.onToken?.(chunk);
               }
             : undefined,
         });
         // Sem streaming upstream (provedor sem suporte), entrega o texto completo.
-        if (req.onToken && extResult.text && !streamedExternal) {
-          req.onToken(extResult.text);
+        if (guardedReq.onToken && extResult.text && !streamedExternal) {
+          guardedReq.onToken(extResult.text);
         }
         return {
           text: extResult.text,
@@ -1185,55 +1415,40 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         };
       } catch (extErr: any) {
         const extReason = formatReadableApiError(extErr, 'falha na API externa');
-        // Sem Gemini, o nó Ollama local é o último recurso; erros combinados.
-        if (!geminiEnabled && ollamaEnabled) {
-          const candidate = localModelCandidate(requested);
-          return await tryOllamaFallback({
-            req,
-            ollamaUrl,
-            ollamaEnabled,
-            candidate,
+        const plan = planFallbackTarget({
+          attemptedProvider: req.externalProvider.provider,
+          attemptedModel: requested || req.externalProvider.model,
+          fallbackProvider: req.fallbackProvider,
+          fallbackModel: req.fallbackModel,
+          fallbackExternalProvider: req.fallbackExternalProvider,
+          primaryExternalProvider: req.externalProvider,
+          geminiEnabled,
+          ollamaEnabled,
+        });
+        if (plan) {
+          assertFallbackSafe(attempt, extReason);
+          return await runPlannedFallback({
+            plan,
+            req: guardedReq,
             fullSystemPrompt,
-            routingNotePrefix: `Solicitado: ${effectiveRequestedLabel} (erro: ${extReason})`,
-            priorError: `Falha no modelo externo solicitado (${effectiveRequestedLabel}): ${extReason}.`,
+            complexity,
+            useWeb: shouldEnableWebSearch(guardedReq.prompt, guardedReq.enableWebSearch),
+            ollamaUrl,
+            geminiOptions,
+            requestedLabel: effectiveRequestedLabel,
+            primaryReason: extReason,
           });
         }
-        if (!geminiEnabled) {
-          throw new Error(
-            `Falha no modelo externo solicitado (${effectiveRequestedLabel}): ${extReason}. Nenhum fallback online disponível.`
-          );
-        }
-        const fallbackGemini = resolveGeminiModelChoice(req.fallbackModel || 'gemini-4-hydrogen').model;
-        const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
-        const onlineResult = await runGeminiInference(
-          fallbackGemini,
-          fullSystemPrompt,
-          req.prompt,
-          useWeb,
-          req.history,
-          req.onToken,
-          req.signal,
-          complexity
+        throw new Error(
+          `Falha no modelo externo solicitado (${effectiveRequestedLabel}): ${extReason}. Nenhum fallback online disponível.`
         );
-        return {
-          text: onlineResult.text,
-          reasoning: onlineResult.reasoning,
-          sources: onlineResult.sources,
-          executionMode: 'ONLINE',
-          provider: 'gemini',
-          requestedModel: effectiveRequestedLabel,
-          modelUsed: fallbackGemini,
-          fallbackOccurred: true,
-          latencyMs: onlineResult.latencyMs,
-          routingNote: `Solicitado: ${effectiveRequestedLabel} (erro: ${extReason}) → Respondido por: ${fallbackGemini} (Gemini Online).`,
-        };
       }
     } else if (inferredExternal) {
       const provName = EXTERNAL_PROVIDERS[inferredExternal]?.name || inferredExternal;
       if (!geminiEnabled && ollamaEnabled) {
         const candidate = localModelCandidate(requested);
         return await tryOllamaFallback({
-          req,
+          req: guardedReq,
           ollamaUrl,
           ollamaEnabled,
           candidate,
@@ -1248,16 +1463,17 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         );
       }
       const fallbackGemini = resolveGeminiModelChoice(req.fallbackModel || 'gemini-4-hydrogen').model;
-      const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
+      const useWeb = shouldEnableWebSearch(guardedReq.prompt, guardedReq.enableWebSearch);
       const onlineResult = await runGeminiInference(
         fallbackGemini,
         fullSystemPrompt,
-        req.prompt,
+        guardedReq.prompt,
         useWeb,
-        req.history,
-        req.onToken,
-        req.signal,
-        complexity
+        guardedReq.history,
+        guardedReq.onToken,
+        guardedReq.signal,
+        complexity,
+        geminiOptions
       );
       return {
         text: onlineResult.text,
@@ -1282,21 +1498,21 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
       const autoExt = await runExternalProviderChat({
         credential: req.externalProvider,
         systemInstruction: fullSystemPrompt,
-        prompt: req.prompt,
-        history: req.history,
+        prompt: guardedReq.prompt,
+        history: guardedReq.history,
         requestedModel: req.externalProvider.model,
-        signal: req.signal,
-        correlationId: req.correlationId,
+        signal: guardedReq.signal,
+        correlationId: guardedReq.correlationId,
         reasoningEffort: reasoningEffortForComplexity(complexity),
-        tools: externalToolsForRequest(req),
-        onToken: req.onToken
+        tools: externalToolsForRequest(guardedReq),
+        onToken: guardedReq.onToken
           ? (chunk: string) => {
               streamedAutoExt = true;
-              req.onToken?.(chunk);
+              guardedReq.onToken?.(chunk);
             }
           : undefined,
       });
-      if (req.onToken && autoExt.text && !streamedAutoExt) req.onToken(autoExt.text);
+      if (guardedReq.onToken && autoExt.text && !streamedAutoExt) guardedReq.onToken(autoExt.text);
       return {
         text: autoExt.text,
         reasoning: autoExt.reasoning,
@@ -1311,8 +1527,10 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         toolCallsExecuted: autoExt.toolCallsExecuted,
         routingNote: `Roteamento automático (Gemini indisponível) → ${autoExt.modelUsed} (${autoExt.provider}).`,
       };
-    } catch {
-      // Prossegue para o Ollama local; o erro final consolida as tentativas.
+    } catch (autoErr: any) {
+      // Se algo já saiu ao cliente, repetir no Ollama duplicaria o stream.
+      assertFallbackSafe(attempt, formatReadableApiError(autoErr, 'falha no provedor externo automático'));
+      // Caso contrário prossegue para o Ollama local; o erro final consolida as tentativas.
     }
   }
 
@@ -1347,16 +1565,17 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         );
       }
       const fallbackGemini = resolveGeminiModelChoice(req.fallbackModel || 'gemini-4-hydrogen').model;
-      const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
+      const useWeb = shouldEnableWebSearch(guardedReq.prompt, guardedReq.enableWebSearch);
       const onlineResult = await runGeminiInference(
         fallbackGemini,
         fullSystemPrompt,
-        req.prompt,
+        guardedReq.prompt,
         useWeb,
-        req.history,
-        req.onToken,
-        req.signal,
-        complexity
+        guardedReq.history,
+        guardedReq.onToken,
+        guardedReq.signal,
+        complexity,
+        geminiOptions
       );
       return {
         text: onlineResult.text,
@@ -1377,12 +1596,12 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         ollamaUrl,
         localModel,
         fullSystemPrompt,
-        req.prompt,
-        req.history,
-        req.onToken,
-        req.signal,
-        req.attachments,
-        externalToolsForRequest(req)
+        guardedReq.prompt,
+        guardedReq.history,
+        guardedReq.onToken,
+        guardedReq.signal,
+        guardedReq.attachments,
+        externalToolsForRequest(guardedReq)
       );
       logGenAiInference({
         correlationId: req.correlationId,
@@ -1413,36 +1632,37 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
         localErr?.name === 'AbortError'
           ? 'Tempo limite de resposta excedido (inatividade/timeout Ollama)'
           : String(localErr?.message || 'nó local inacessível');
-      if (policy === 'local_only' || !geminiEnabled) {
-        throw new Error(
-          `Não foi possível executar no modelo local (${localModel}) via Ollama em ${ollamaUrl}: ${errorDetail}. ` +
-            `Instale ou provisione um modelo local (Operações > Calmon IA local) ou selecione um modelo disponível.`
-        );
+      const plan =
+        policy === 'local_only'
+          ? null
+          : planFallbackTarget({
+              attemptedProvider: 'ollama',
+              attemptedModel: localModel,
+              fallbackProvider: req.fallbackProvider,
+              fallbackModel: req.fallbackModel,
+              fallbackExternalProvider: req.fallbackExternalProvider,
+              primaryExternalProvider: req.externalProvider,
+              geminiEnabled,
+              ollamaEnabled,
+            });
+      if (plan) {
+        assertFallbackSafe(attempt, errorDetail);
+        return await runPlannedFallback({
+          plan,
+          req: guardedReq,
+          fullSystemPrompt,
+          complexity,
+          useWeb: shouldEnableWebSearch(guardedReq.prompt, guardedReq.enableWebSearch),
+          ollamaUrl,
+          geminiOptions,
+          requestedLabel: localModel,
+          primaryReason: errorDetail,
+        });
       }
-      const fallbackGemini = resolveGeminiModelChoice(req.fallbackModel || 'gemini-4-hydrogen').model;
-      const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
-      const onlineResult = await runGeminiInference(
-        fallbackGemini,
-        fullSystemPrompt,
-        req.prompt,
-        useWeb,
-        req.history,
-        req.onToken,
-        req.signal,
-        complexity
+      throw new Error(
+        `Não foi possível executar no modelo local (${localModel}) via Ollama em ${ollamaUrl}: ${errorDetail}. ` +
+          `Instale ou provisione um modelo local (Operações > Calmon IA local) ou selecione um modelo disponível.`
       );
-      return {
-        text: onlineResult.text,
-        reasoning: onlineResult.reasoning,
-        sources: onlineResult.sources,
-        executionMode: 'ONLINE',
-        provider: 'gemini',
-        requestedModel: localModel,
-        modelUsed: fallbackGemini,
-        fallbackOccurred: true,
-        latencyMs: onlineResult.latencyMs,
-        routingNote: `Solicitado: ${localModel} (Ollama local em ${ollamaUrl} indisponível: ${errorDetail}) → Respondido por: ${fallbackGemini} (Gemini Online).`,
-      };
     }
   }
 
@@ -1452,7 +1672,7 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
     if (ollamaEnabled) {
       const candidate = localModelCandidate(requested);
       return await tryOllamaFallback({
-        req,
+        req: guardedReq,
         ollamaUrl,
         ollamaEnabled,
         candidate,
@@ -1475,25 +1695,17 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
     tierModel && tierModel !== explicitChoice.model
       ? `Model Tiering (${complexity}): ${tierModel} selecionado automaticamente para esta tarefa.`
       : undefined;
-  const useWeb = shouldEnableWebSearch(req.prompt, req.enableWebSearch);
-
-  const geminiOptions = {
-    attachments: req.attachments,
-    thinkingLevelOverride: req.thinkingLevelOverride,
-    toolDeclarations: req.toolDeclarations,
-    executeTool: req.executeTool,
-    onToolStep: req.onToolStep,
-  };
+  const useWeb = shouldEnableWebSearch(guardedReq.prompt, guardedReq.enableWebSearch);
 
   try {
     const onlineResult = await runGeminiInference(
       choice.model,
       fullSystemPrompt,
-      req.prompt,
+      guardedReq.prompt,
       useWeb,
-      req.history,
-      req.onToken,
-      req.signal,
+      guardedReq.history,
+      guardedReq.onToken,
+      guardedReq.signal,
       complexity,
       geminiOptions
     );
@@ -1524,33 +1736,29 @@ export async function runHybridInference(req: HybridInferenceRequest): Promise<H
     };
   } catch (primaryErr: any) {
     const primaryReason = formatReadableApiError(primaryErr, 'erro na API Gemini');
-    const fallbackCandidate = resolveGeminiModelChoice(req.fallbackModel || 'gemini-4-hydrogen').model;
-    if (choice.model !== fallbackCandidate) {
-      const retryResult = await runGeminiInference(
-        fallbackCandidate,
+    const plan = planFallbackTarget({
+      attemptedProvider: 'gemini',
+      attemptedModel: choice.model,
+      fallbackProvider: req.fallbackProvider,
+      fallbackModel: req.fallbackModel,
+      fallbackExternalProvider: req.fallbackExternalProvider,
+      primaryExternalProvider: req.externalProvider,
+      geminiEnabled,
+      ollamaEnabled,
+    });
+    if (plan) {
+      assertFallbackSafe(attempt, primaryReason);
+      return await runPlannedFallback({
+        plan,
+        req: guardedReq,
         fullSystemPrompt,
-        req.prompt,
-        useWeb,
-        req.history,
-        req.onToken,
-        req.signal,
         complexity,
-        geminiOptions
-      );
-      return {
-        text: retryResult.text,
-        reasoning: retryResult.reasoning,
-        sources: retryResult.sources,
-        executionMode: 'ONLINE',
-        provider: 'gemini',
-        requestedModel: effectiveRequestedLabel,
-        modelUsed: fallbackCandidate,
-        fallbackOccurred: true,
-        latencyMs: retryResult.latencyMs,
-        ttftMs: retryResult.ttftMs,
-        toolCallsExecuted: retryResult.toolCallsExecuted,
-        routingNote: `Solicitado: ${choice.model} (erro: ${primaryReason}) → Respondido por: ${fallbackCandidate} (Gemini Online).`,
-      };
+        useWeb,
+        ollamaUrl,
+        geminiOptions,
+        requestedLabel: choice.model,
+        primaryReason,
+      });
     }
     throw primaryErr;
   }
