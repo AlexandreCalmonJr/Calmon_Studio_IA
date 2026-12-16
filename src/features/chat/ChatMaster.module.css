@@ -45,8 +45,11 @@
   flex: 1;
   flex-direction: column;
   align-items: center;
-  padding: var(--space-6) var(--space-5) calc(var(--space-7) + var(--calmon-dock-clearance, 0px));
+  padding: var(--space-8) var(--space-5) calc(var(--space-7) + var(--calmon-dock-clearance, 0px));
   overflow-y: auto;
+  background:
+    radial-gradient(60% 42% at 50% 0%, var(--accent-soft), transparent 70%),
+    var(--bg-primary);
   animation: heroIn var(--motion-slow) var(--ease-standard);
 }
 
@@ -66,13 +69,18 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-6);
   width: 100%;
+  max-width: 860px;
   margin: auto 0;
 }
 
+.heroPresence {
+  margin-bottom: calc(var(--space-1) * -1);
+}
+
 .greeting {
-  max-width: 640px;
+  max-width: 680px;
   text-align: center;
   user-select: none;
   cursor: default;
@@ -111,13 +119,22 @@
   line-height: var(--line-height-snug);
 }
 
+.heroChips {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
 /* Sugestões iniciais */
 .starterGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
   width: 100%;
-  max-width: 740px;
+  max-width: 780px;
 }
 
 .starterCard {
@@ -125,21 +142,23 @@
   flex-direction: column;
   gap: var(--space-1);
   width: 100%;
-  padding: var(--space-3);
+  padding: var(--space-4);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--bg-secondary);
   color: inherit;
   text-align: left;
   cursor: pointer;
   transition:
     background-color var(--transition-fast),
-    border-color var(--transition-fast);
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
 }
 
 .starterCard:hover {
   background: var(--bg-hover);
-  border-color: var(--color-border);
+  border-color: var(--border-accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .starterCard:focus-visible {
@@ -187,17 +206,18 @@
 /* Lista de mensagens */
 .messages {
   flex: 1;
-  padding: var(--space-7) var(--space-6);
+  padding: var(--space-8) var(--space-6) var(--space-6);
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-bottom: var(--space-6);
 }
 
 .messagesInner {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-6);
   width: 100%;
-  max-width: 760px;
+  max-width: 820px;
   margin: 0 auto;
 }
 
@@ -213,8 +233,22 @@
 
 /* Dock do compositor */
 .composerDock {
-  padding: var(--space-2) var(--space-6) calc(var(--space-4) + var(--calmon-dock-clearance, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-6) calc(var(--space-4) + var(--calmon-dock-clearance, 0px));
   background: var(--bg-primary);
+}
+
+.dockMeta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
 }
 
 /* Indicador de contexto */

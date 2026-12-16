@@ -28,7 +28,7 @@ test('ChatInput renderiza em SSR com classes do Design System e sem estilos inli
     })
   );
 
-  assert.match(html, /class="capsule"/);
+  assert.match(html, /data-variant="dock"/);
   assert.match(html, /capsuleInput/);
   assert.match(html, /capsuleToolbar/);
   assert.match(html, /chat-model__trigger/);

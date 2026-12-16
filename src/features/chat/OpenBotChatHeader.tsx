@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { Button, IconButton } from '../../components/ui';
 import { PageHeader, Toolbar } from '../../components/ui/layout';
+import { Chip, Presence, StreamingIndicator } from '../../components/ui/ai';
+import type { PresenceState } from '../../components/ui/ai';
 import { FormattedChatModel } from '../../services/chat/chatModels';
 import { ChatModelMenu, type ChatModelOption } from './components/ChatModelMenu';
 import styles from './OpenBotChatHeader.module.css';
@@ -46,6 +48,10 @@ interface OpenBotChatHeaderProps {
   workspaceStepCount?: number;
   workspaceRunning?: boolean;
   recoverableRunsCount?: number;
+  assistantName?: string;
+  assistantState?: PresenceState;
+  streaming?: boolean;
+  activeAgentName?: string | null;
 }
 
 const FALLBACK_MODELS: ChatModelOption[] = [
@@ -80,6 +86,10 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
   workspaceStepCount = 0,
   workspaceRunning = false,
   recoverableRunsCount = 0,
+  assistantName = 'Assistente',
+  assistantState = 'idle',
+  streaming = false,
+  activeAgentName = null,
 }) => {
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
@@ -122,7 +132,12 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
       <PageHeader
         headingLevel={2}
         className={styles.pageHeader}
-        title={activeTab?.title || 'Nova conversa'}
+        title={
+          <span className={styles.titleRow}>
+            <Presence size="sm" state={assistantState} label={assistantName} />
+            <span className={styles.titleText}>{activeTab?.title || 'Nova conversa'}</span>
+          </span>
+        }
         meta={[
           activeStudioProjectName ? (
             <span className={styles.projectChip} key="studio-project">
@@ -138,9 +153,17 @@ export const OpenBotChatHeader: React.FC<OpenBotChatHeaderProps> = ({
               )}
             </span>
           ) : null,
-          <span className={styles.modelMeta} key="model">
+          <Chip key="model" tone="neutral" mono className={styles.modelMeta}>
             {activeModelLabel}
-          </span>,
+          </Chip>,
+          activeAgentName ? (
+            <Chip key="agent" tone="info" icon={<Sparkles size={11} />}>
+              {activeAgentName}
+            </Chip>
+          ) : null,
+          streaming ? (
+            <StreamingIndicator key="stream" label="Pensando…" tone="muted" />
+          ) : null,
         ]}
         actions={
           <Toolbar label="Ações da conversa" align="end" className={styles.tools}>

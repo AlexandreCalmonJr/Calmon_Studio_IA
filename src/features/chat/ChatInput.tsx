@@ -54,6 +54,7 @@ import { useAssistantIdentity } from '../../context/AssistantIdentityContext';
 import { formatAssistantPlaceholder } from '../../services/assistant/core/assistantIdentity';
 import { Button, IconButton } from '../../components/ui';
 import { Toolbar } from '../../components/ui/layout';
+import { Chip, Composer, StreamingIndicator } from '../../components/ui/ai';
 import { ChatModelMenu } from './components/ChatModelMenu';
 import styles from './ChatInput.module.css';
 
@@ -718,10 +719,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         </div>
       )}
 
-      {/* CÃ¡psula Flutuante de Entrada (Claude Capsule com Dropzone Universal) */}
-      <div
-        className={styles.capsule}
-        data-dragging={isDragging || undefined}
+      {/* Cápsula Flutuante de Entrada (Claude Capsule com Dropzone Universal) */}
+      <Composer
+        variant={isFloatingCenter ? 'hero' : 'dock'}
+        dragging={isDragging}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDragging(true);
@@ -732,6 +733,164 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           setIsDragging(false);
           handleFiles(e.dataTransfer.files);
         }}
+        header={
+          isFloatingCenter ? (
+            <div className={styles.composerMeta}>
+              <Chip tone="accent" icon={<Sparkles size={11} />}>
+                {assistantName}
+              </Chip>
+              <Chip mono tone="neutral">
+                {selectedModel?.label ?? 'Automático (Agente)'}
+              </Chip>
+              <Chip tone="info" icon={<Users size={11} />}>
+                {liveAgents.length > 0
+                  ? `${liveAgents.length} especialistas`
+                  : 'Equipe de especialistas'}
+              </Chip>
+              {webSearchEnabled && (
+                <Chip tone="success" icon={<Globe size={11} />}>
+                  Web ao vivo
+                </Chip>
+              )}
+              {isListening && (
+                <Chip tone="danger" icon={<Mic size={11} />}>
+                  Ouvindo
+                </Chip>
+              )}
+            </div>
+          ) : undefined
+        }
+        footer={loading ? <StreamingIndicator label="Gerando resposta…" /> : undefined}
+        toolbar={
+          <Toolbar label="Ferramentas do compositor" align="between" className={styles.capsuleToolbar}>
+            {/* Lado Esquerdo: Botão + e atalhos rápidos @ e / */}
+            <div className={styles.capsuleTools}>
+              <IconButton
+                ref={plusButtonRef}
+                size="sm"
+                variant="secondary"
+                aria-haspopup="menu"
+                aria-expanded={showPlusMenu}
+                onClick={() => {
+                  setShowPlusMenu((prev) => !prev);
+                  setShowModelMenu(false);
+                  setTrigger(null);
+                }}
+                disabled={loading}
+                className={showPlusMenu ? 'is-active' : ''}
+                icon={<Plus size={15} aria-hidden="true" />}
+                title="Anexar projetos, arquivos ou acionar comandos rápidos"
+                aria-label="Anexar projetos, arquivos ou acionar comandos rápidos"
+              />
+
+              <Button
+                size="sm"
+                variant="ghost"
+                className="hide-mobile"
+                onClick={() => insertTriggerSymbol('@')}
+                disabled={loading}
+                leftIcon={<AtSign size={13} aria-hidden="true" />}
+                title="Chamar um especialista (@)"
+              >
+                <span>Especialista</span>
+              </Button>
+
+              <Button
+                size="sm"
+                variant="ghost"
+                className="hide-mobile"
+                onClick={() => insertTriggerSymbol('/')}
+                disabled={loading}
+                leftIcon={<Slash size={13} aria-hidden="true" />}
+                title="Inserir comando rápido (/)"
+              >
+                <span>Comandos</span>
+              </Button>
+            </div>
+
+            {/* Lado Direito: Seletor de Modelo, Microfone e Botão de Envio */}
+            <div className={styles.capsuleActions}>
+              {/* Seletor de Modelo */}
+              <ChatModelMenu
+                options={modelOptions.map((model) => ({
+                  id: model.id,
+                  label: model.label,
+                  badge: model.effort,
+                  isCloud: model.isCloud,
+                }))}
+                selectedId={selectedModel?.id ?? null}
+                open={showModelMenu}
+                onToggle={() => {
+                  setShowModelMenu((prev) => !prev);
+                  setShowPlusMenu(false);
+                  setTrigger(null);
+                }}
+                onClose={() => setShowModelMenu(false)}
+                onSelect={(id) => {
+                  if (id === null) {
+                    setSelectedModel(null);
+                    onSelectModelId?.('auto');
+                    try {
+                      localStorage.removeItem(getAccountStorageKey('calmon_selected_model'));
+                    } catch {}
+                    return;
+                  }
+                  const next = modelOptions.find((item) => item.id === id) || null;
+                  setSelectedModel(next);
+                  if (next && onSelectModelId) onSelectModelId(next.id);
+                  try {
+                    localStorage.setItem(getAccountStorageKey('calmon_selected_model'), id);
+                  } catch {}
+                }}
+                buttonRef={modelButtonRef}
+                menuRef={modelMenuRef}
+                placement={isFloatingCenter ? 'below' : 'above'}
+                showEffortOnTrigger
+                title="Modelos disponíveis"
+              />
+
+              {/* Indicador de Ditado por Voz */}
+              {isListening && (
+                <span className={styles.listening}>
+                  <span className={styles.listeningDot} aria-hidden="true" />
+                  Ouvindo…
+                </span>
+              )}
+
+              <IconButton
+                size="sm"
+                variant={isListening ? 'danger' : 'ghost'}
+                onClick={onToggleVoiceInput}
+                disabled={loading}
+                icon={isListening ? <MicOff size={15} aria-hidden="true" /> : <Mic size={15} aria-hidden="true" />}
+                title={isListening ? 'Clique para encerrar ditado' : 'Falar (digitação por voz em tempo real)'}
+                aria-label={isListening ? 'Encerrar ditado' : 'Iniciar ditado por voz'}
+              />
+
+              {/* Botão de Envio ou Parada */}
+              {loading ? (
+                <IconButton
+                  size="sm"
+                  variant="danger"
+                  onClick={onStopGeneration}
+                  icon={<Square size={13} fill="currentColor" aria-hidden="true" />}
+                  title="Cancelar execução do agente"
+                  aria-label="Cancelar execução do agente"
+                />
+              ) : (
+                <IconButton
+                  size="sm"
+                  variant={input.trim() || attachedFiles.length > 0 ? 'primary' : 'secondary'}
+                  onClick={() => handleActualSubmit(undefined, selectedModel?.id)}
+                  disabled={!input.trim() && attachedFiles.length === 0}
+                  icon={<ArrowUp size={15} aria-hidden="true" />}
+                  title="Enviar mensagem (Enter)"
+                  aria-label="Enviar mensagem"
+                />
+              )}
+            </div>
+          </Toolbar>
+        }
       >
         <input
           ref={fileInputRef}
@@ -749,7 +908,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         {isDragging && (
           <div className={styles.dropzone}>
             <Upload size={18} aria-hidden="true" />
-            <span>Solte imagens (PNG/JPG/WEBP), PDFs ou cÃ³digo aqui (atÃ© 10 MB)</span>
+            <span>Solte imagens (PNG/JPG/WEBP), PDFs ou código aqui (até 10 MB)</span>
           </div>
         )}
 
@@ -774,7 +933,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 <div className={styles.attachmentInfo}>
                   <span className={styles.attachmentName}>{file.name}</span>
                   <span className={styles.attachmentMeta}>
-                    {file.kind.toUpperCase()} Â· {((file.sizeBytes || 0) / 1024).toFixed(1)} KB
+                    {file.kind.toUpperCase()} · {((file.sizeBytes || 0) / 1024).toFixed(1)} KB
                   </span>
                 </div>
                 <IconButton
@@ -789,153 +948,23 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           </div>
         )}
 
-        {/* Campo de Texto Auto-expansÃ­vel */}
+        {/* Campo de Texto Auto-expansível */}
         <textarea
           ref={textareaRef}
-          rows={isFloatingCenter ? 2 : 1}
+          rows={isFloatingCenter ? 3 : 2}
           value={input}
           onChange={handleTextareaChange}
           onKeyDown={handleKeyDown}
           placeholder={
             isListening
-              ? 'Ouvindo... pode falar que o texto serÃ¡ transcrito no chat...'
+              ? 'Ouvindo... pode falar que o texto será transcrito no chat...'
               : formatAssistantPlaceholder(assistantName, experienceMode)
           }
           aria-label={`Mensagem para ${assistantName}`}
           disabled={loading}
           className={styles.capsuleInput}
         />
-
-        {/* Linha Inferior com BotÃ£o +, Atalhos @ e /, Seletor de Modelo, Microfone e Envio */}
-        <Toolbar label="Ferramentas do compositor" align="between" className={styles.capsuleToolbar}>
-          {/* Lado Esquerdo: BotÃ£o + e atalhos rÃ¡pidos @ e / */}
-          <div className={styles.capsuleTools}>
-            <IconButton
-              ref={plusButtonRef}
-              size="sm"
-              variant="secondary"
-              aria-haspopup="menu"
-              aria-expanded={showPlusMenu}
-              onClick={() => {
-                setShowPlusMenu((prev) => !prev);
-                setShowModelMenu(false);
-                setTrigger(null);
-              }}
-              disabled={loading}
-              className={showPlusMenu ? 'is-active' : ''}
-              icon={<Plus size={15} aria-hidden="true" />}
-              title="Anexar projetos, arquivos ou acionar comandos rÃ¡pidos"
-              aria-label="Anexar projetos, arquivos ou acionar comandos rÃ¡pidos"
-            />
-
-            <Button
-              size="sm"
-              variant="ghost"
-              className="hide-mobile"
-              onClick={() => insertTriggerSymbol('@')}
-              disabled={loading}
-              leftIcon={<AtSign size={13} aria-hidden="true" />}
-              title="Chamar um especialista (@)"
-            >
-              <span>Especialista</span>
-            </Button>
-
-            <Button
-              size="sm"
-              variant="ghost"
-              className="hide-mobile"
-              onClick={() => insertTriggerSymbol('/')}
-              disabled={loading}
-              leftIcon={<Slash size={13} aria-hidden="true" />}
-              title="Inserir comando rÃ¡pido (/)"
-            >
-              <span>Comandos</span>
-            </Button>
-          </div>
-
-          {/* Lado Direito: Seletor de Modelo, Microfone e BotÃ£o de Envio */}
-          <div className={styles.capsuleActions}>
-            {/* Seletor de Modelo */}
-            <ChatModelMenu
-              options={modelOptions.map((model) => ({
-                id: model.id,
-                label: model.label,
-                badge: model.effort,
-                isCloud: model.isCloud,
-              }))}
-              selectedId={selectedModel?.id ?? null}
-              open={showModelMenu}
-              onToggle={() => {
-                setShowModelMenu((prev) => !prev);
-                setShowPlusMenu(false);
-                setTrigger(null);
-              }}
-              onClose={() => setShowModelMenu(false)}
-              onSelect={(id) => {
-                if (id === null) {
-                  setSelectedModel(null);
-                  onSelectModelId?.('auto');
-                  try {
-                    localStorage.removeItem(getAccountStorageKey('calmon_selected_model'));
-                  } catch {}
-                  return;
-                }
-                const next = modelOptions.find((item) => item.id === id) || null;
-                setSelectedModel(next);
-                if (next && onSelectModelId) onSelectModelId(next.id);
-                try {
-                  localStorage.setItem(getAccountStorageKey('calmon_selected_model'), id);
-                } catch {}
-              }}
-              buttonRef={modelButtonRef}
-              menuRef={modelMenuRef}
-              placement={isFloatingCenter ? 'below' : 'above'}
-              showEffortOnTrigger
-              title="Modelos disponÃ­veis"
-            />
-
-            {/* Indicador de Ditado por Voz */}
-            {isListening && (
-              <span className={styles.listening}>
-                <span className={styles.listeningDot} aria-hidden="true" />
-                Ouvindoâ€¦
-              </span>
-            )}
-
-            <IconButton
-              size="sm"
-              variant={isListening ? 'danger' : 'ghost'}
-              onClick={onToggleVoiceInput}
-              disabled={loading}
-              icon={isListening ? <MicOff size={15} aria-hidden="true" /> : <Mic size={15} aria-hidden="true" />}
-              title={isListening ? 'Clique para encerrar ditado' : 'Falar (digitaÃ§Ã£o por voz em tempo real)'}
-              aria-label={isListening ? 'Encerrar ditado' : 'Iniciar ditado por voz'}
-            />
-
-            {/* BotÃ£o de Envio ou Parada */}
-            {loading ? (
-              <IconButton
-                size="sm"
-                variant="danger"
-                onClick={onStopGeneration}
-                icon={<Square size={13} fill="currentColor" aria-hidden="true" />}
-                title="Cancelar execução do agente"
-                aria-label="Cancelar execução do agente"
-              />
-            ) : (
-              <IconButton
-                size="sm"
-                variant={input.trim() || attachedFiles.length > 0 ? 'primary' : 'secondary'}
-                onClick={() => handleActualSubmit(undefined, selectedModel?.id)}
-                disabled={!input.trim() && attachedFiles.length === 0}
-                icon={<ArrowUp size={15} aria-hidden="true" />}
-                title="Enviar mensagem (Enter)"
-                aria-label="Enviar mensagem"
-              />
-            )}
-          </div>
-        </Toolbar>
-      </div>
+      </Composer>
 
       {/* Menu Popover do BotÃ£o + ancorado fora da cÃ¡psula para nunca cobrir o texto digitado */}
       {showPlusMenu && (

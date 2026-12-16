@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { subscribeAppEvent } from '../../shared/state/appBus';
-import { Code2, ShieldCheck, Users, Compass, ArrowUpRight } from 'lucide-react';
+import { Code2, ShieldCheck, Users, Compass, ArrowUpRight, Sparkles, Globe, Coins, MessagesSquare } from 'lucide-react';
 import {
   fetchWorkspaceProjects,
   fetchModels,
@@ -51,6 +51,7 @@ import {
 } from '../../services/api/chat';
 import { notify } from '../../shared/common/Toast';
 import { Page, Toolbar } from '../../components/ui/layout';
+import { Chip, Presence } from '../../components/ui/ai';
 import styles from './ChatMaster.module.css';
 
 function levenshtein(a: string, b: string): number {
@@ -925,6 +926,29 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
     activeArtifact || workspaceOpen || sessionSettingsOpen || inspectedCitation
   );
 
+  const assistantPresenceState = isListening ? 'listening' : loading ? 'thinking' : 'idle';
+  const activeModelLabel =
+    selectedModel === 'auto'
+      ? 'Automático (Agente)'
+      : availableModels.find((model) => model.id === selectedModel)?.label || selectedModel;
+  const sessionUsage = useMemo(() => {
+    let tokens = 0;
+    let cost = 0;
+    let metered = 0;
+    for (const message of messages) {
+      const usage = message.telemetry;
+      if (!usage) continue;
+      tokens += usage.total_tokens || 0;
+      cost += usage.estimated_cost_usd || 0;
+      metered += 1;
+    }
+    return { tokens, cost, metered };
+  }, [messages]);
+  const sessionTokensLabel =
+    sessionUsage.tokens >= 1000
+      ? `${(sessionUsage.tokens / 1000).toFixed(1).replace('.', ',')}k tokens`
+      : `${sessionUsage.tokens} tokens`;
+
   return (
     <Page width="fluid" className={styles.page}>
       <div className={styles.layout}>
@@ -1016,6 +1040,10 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           workspaceStepCount={activeRunDetail?.steps?.length || 0}
           workspaceRunning={activeRunDetail?.run?.status === 'running' || loading}
           recoverableRunsCount={recoverableRunsCount}
+          assistantName={assistantName}
+          assistantState={assistantPresenceState}
+          streaming={loading}
+          activeAgentName={activeAgent?.name || null}
         />
 
         {/* Banner Pre-flight discreto exibido APENAS se nenhum provedor de IA estiver pronto */}
@@ -1068,6 +1096,12 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
         ) : !hasUserMessages ? (
           <div className={styles.hero}>
             <div className={styles.heroInner}>
+            <Presence
+              size="xl"
+              state={assistantPresenceState}
+              label={activeAgent ? `${activeAgent.name}, especialista` : assistantName}
+              className={styles.heroPresence}
+            />
             <div
               role="button"
               tabIndex={activeAgent ? -1 : 0}
@@ -1098,6 +1132,28 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                   ? activeAgent.mission
                   : 'Converse naturalmente, digite @ para chamar um especialista ou / para comandos rápidos.'}
               </p>
+              <div className={styles.heroChips}>
+                <Chip tone="accent" icon={<Sparkles size={11} />}>
+                  {assistantName}
+                </Chip>
+                <Chip mono tone="neutral">
+                  {activeModelLabel}
+                </Chip>
+                {activeAgent && (
+                  <Chip tone="info" icon={<Users size={11} />}>
+                    {activeAgent.name}
+                  </Chip>
+                )}
+                <Chip
+                  tone={webSearchEnabled ? 'success' : 'muted'}
+                  icon={<Globe size={11} />}
+                >
+                  {webSearchEnabled ? 'Web ao vivo' : 'Web desligada'}
+                </Chip>
+                <Chip tone="muted" icon={<MessagesSquare size={11} />}>
+                  {myAgents.length > 0 ? `${myAgents.length} especialistas` : 'Equipe de especialistas'}
+                </Chip>
+              </div>
             </div>
 
             <ChatInput
@@ -1143,7 +1199,7 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
             />
 
             {/* Sugestões clicáveis para descoberta imediata */}
-            <div className={styles.starterGrid} aria-label="Sugestões para começar">
+            <div className={styles.starterGrid} role="group" aria-label="Sugestões para começar">
               {STARTER_CARDS.map((card) => {
                 const Icon = card.icon;
                 return (
@@ -1271,6 +1327,26 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
                 }}
                 onExportChat={handleExportChat}
               />
+              <div className={styles.dockMeta} role="group" aria-label="Uso da sessão">
+                <Chip tone="muted" icon={<Sparkles size={11} />}>
+                  {assistantName}
+                </Chip>
+                <Chip tone="muted" mono icon={<MessagesSquare size={11} />}>
+                  {messages.length} {messages.length === 1 ? 'mensagem' : 'mensagens'}
+                </Chip>
+                <Chip tone="muted" mono>
+                  {sessionTokensLabel}
+                </Chip>
+                <Chip
+                  tone={sessionUsage.cost > 0 ? 'accent' : 'muted'}
+                  mono
+                  icon={<Coins size={11} />}
+                >
+                  {sessionUsage.cost > 0
+                    ? `~US$ ${sessionUsage.cost.toFixed(4)}`
+                    : 'Local · gratuito'}
+                </Chip>
+              </div>
               <div
                 className={styles.contextUsage}
                 role="status"

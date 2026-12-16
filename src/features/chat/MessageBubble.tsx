@@ -45,6 +45,7 @@ import { getDefaultMascotForRole } from '../../services/assistant/core/mascots';
 import { distillToBrain } from '../../services/api/brain';
 import { notify } from '../../shared/common/Toast';
 import { Button, IconButton } from '../../components/ui';
+import { Chip, Presence } from '../../components/ui/ai';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { API_BASE } from '../../services/api/client';
 import { getAccountStorageKey } from '../../services/security/accountScope';
@@ -53,6 +54,7 @@ import {
   extractTtsAudio,
   speakWithBrowserSynthesis,
 } from '../../services/voice/browserSpeech';
+import styles from './MessageBubble.module.css';
 
 const INTENT_LABELS: Record<string, string> = {
   conversation: 'Conversação & Assistente',
@@ -366,16 +368,21 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
   };
 
   return (
-    <div className={`chat-message ${iscalmon ? 'chat-message--assistant' : 'chat-message--user'}`}>
+    <div
+      className={`chat-message ${iscalmon ? 'chat-message--assistant' : 'chat-message--user'} ${styles.message}`}
+      data-sender={iscalmon ? 'calmon' : 'user'}
+    >
       {iscalmon && (
         <div className="chat-message__avatar chat-message__avatar--assistant">
-          <MascotAvatar mascot={speakerMascot} size={32} />
+          <Presence size="md" state={displayText ? 'idle' : 'thinking'}>
+            <MascotAvatar mascot={speakerMascot} size={26} />
+          </Presence>
         </div>
       )}
 
       <div className="chat-message__content">
         {/* Meta Header */}
-        <div className="chat-message__meta">
+        <div className={`chat-message__meta ${styles.meta}`}>
           {iscalmon ? (
             <>
               <span className="chat-message__speaker">{speakerLabel}</span>
@@ -393,34 +400,37 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
               {task?.model_used && (
                 <>
                   <span>·</span>
-                  <span
+                  <Chip
+                    tone="neutral"
+                    mono
                     data-testid="message-model-used"
                     className="chat-message__meta-chip chat-message__meta-chip--model"
                   >
                     {task.model_used}
-                  </span>
+                  </Chip>
                 </>
               )}
               {task?.skills_used && task.skills_used.length > 0 && (
                 <>
                   <span>·</span>
-                  <span
+                  <Chip
+                    tone="accent"
                     data-testid="message-skills-count"
                     className="chat-message__meta-chip chat-message__meta-chip--accent"
                     title={task.skills_used.map((s) => s.name).join(', ')}
                   >
                     {task.skills_used.length} {task.skills_used.length === 1 ? 'habilidade' : 'habilidades'}
-                  </span>
+                  </Chip>
                 </>
               )}
               {typeof task?.latency_ms === 'number' && task.latency_ms > 0 && (
                 <>
                   <span>·</span>
-                  <span className="calmon-tabular">{task.latency_ms} ms</span>
+                  <span className={`calmon-tabular ${styles.metaMuted}`}>{task.latency_ms} ms</span>
                 </>
               )}
               <span>·</span>
-              <span className="tabular-nums">{message.timestamp}</span>
+              <span className={`tabular-nums ${styles.metaMuted}`}>{message.timestamp}</span>
 
               {typeof window !== 'undefined' && 'speechSynthesis' in window && displayText && (
                 <Button
@@ -458,7 +468,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
             </>
           ) : (
             <>
-              <span className="tabular-nums">{message.timestamp}</span>
+              <span className={`tabular-nums ${styles.metaMuted}`}>{message.timestamp}</span>
               <span>·</span>
               <span className="chat-message__speaker chat-message__speaker--user">Você</span>
             </>
@@ -467,7 +477,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
         {/* Message Bubble Card */}
         <div
-          className={`chat-message__bubble ${iscalmon ? 'chat-message__bubble--assistant' : 'chat-message__bubble--user'}`}
+          className={`chat-message__bubble ${iscalmon ? 'chat-message__bubble--assistant' : 'chat-message__bubble--user'} ${styles.bubble} ${iscalmon ? styles.assistantBubble : styles.userBubble}`}
         >
           {/* Aviso explícito de fallback ou remapeamento de modelo (sempre visível fora da gaveta) */}
           {iscalmon && task && (task.fallback_occurred || task.routing_note) && (
@@ -654,11 +664,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
             {iscalmon ? (
               (!displayText || displayText.trim() === '') ? (
                 <div className="chat-message__thinking" role="status" aria-live="polite">
-                  <div className="chat-message__thinking-dots" aria-hidden="true">
-                    <span className="chat-message__thinking-dot chat-message__thinking-dot--one" />
-                    <span className="chat-message__thinking-dot chat-message__thinking-dot--two" />
-                    <span className="chat-message__thinking-dot chat-message__thinking-dot--three" />
-                  </div>
+                  <Presence size="sm" state="thinking" />
                   <div className="chat-message__thinking-copy">
                     <span className="chat-message__thinking-title">
                       {message.statusMessage || (activeAgentMeta?.proper_name ? `Calmon IA · Maestro delegando para ${activeAgentMeta.proper_name}...` : 'Calmon IA · Maestro delegando ao especialista...')}
@@ -676,11 +682,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                 {iscalmon ? (
                   (!displayText || displayText.trim() === '') ? (
                     <div className="chat-message__thinking" role="status" aria-live="polite">
-                      <div className="chat-message__thinking-dots" aria-hidden="true">
-                        <span className="chat-message__thinking-dot chat-message__thinking-dot--one" />
-                        <span className="chat-message__thinking-dot chat-message__thinking-dot--two" />
-                        <span className="chat-message__thinking-dot chat-message__thinking-dot--three" />
-                      </div>
+                      <Presence size="sm" state="thinking" />
                       <div className="chat-message__thinking-copy">
                         <span className="chat-message__thinking-title">
                           {message.statusMessage || (activeAgentMeta?.proper_name ? `Calmon IA · Maestro delegando para ${activeAgentMeta.proper_name}...` : 'Calmon IA · Maestro delegando ao especialista...')}
@@ -960,7 +962,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                     <img
                       src={imgSrc}
                       alt={att.name}
-                      style={{ display: 'block', width: '100%', maxHeight: '130px', objectFit: 'cover' }}
+                      className={styles.attachmentImage}
                     />
                     <div className="chat-message__attachment-image-caption">{att.name}</div>
                   </div>
@@ -1003,28 +1005,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
 
           {/* Citações clicáveis do Projeto do Estúdio (RAG) */}
           {iscalmon && citations.length > 0 && (
-            <div
-              data-testid="message-citations-bar"
-              style={{
-                marginTop: '12px',
-                paddingTop: '10px',
-                borderTop: '1px solid var(--border-subtle)',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  fontSize: '0.72rem',
-                  color: 'var(--text-muted)',
-                  fontWeight: 600,
-                }}
-              >
+            <div data-testid="message-citations-bar" className={styles.citationsBar}>
+              <span className={styles.citationsLabel}>
                 <BookOpen size={12} />
                 Fontes do projeto:
               </span>
@@ -1037,32 +1019,15 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
                   aria-label={`Inspecionar fonte ${cit.index}: ${cit.title}`}
                   title={cit.excerpt}
                 >
-                  <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-light)', fontWeight: 700 }}>
-                    [{cit.index}]
-                  </span>
-                  <span style={{ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {cit.title}
-                  </span>
+                  <span className={styles.citationIndex}>[{cit.index}]</span>
+                  <span className={styles.citationTitle}>{cit.title}</span>
                 </Button>
               ))}
             </div>
           )}
 
           {task?.approval_required && (
-            <div
-              style={{
-                backgroundColor: 'var(--warning-soft)',
-                border: '1px solid rgba(245, 158, 11, 0.3)',
-                padding: '10px 14px',
-                borderRadius: 'var(--radius-md)',
-                color: '#fbbf24',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                marginTop: '12px',
-                fontSize: '0.82rem',
-              }}
-            >
+            <div className={styles.approvalNotice}>
               <ShieldAlert size={18} />
               <div>
                 <strong>Aprovação humana requerida:</strong> A alteração no disco está pendente de autorização na{' '}
@@ -1073,30 +1038,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
         </div>
 
         {/* Barra discreta de ações da mensagem + alternador de branches + rodapé de telemetria */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: iscalmon ? 'space-between' : 'flex-end',
-            flexWrap: 'wrap',
-            gap: '8px',
-            width: '100%',
-            marginTop: '4px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+        <div className={styles.actionsBar} data-align={iscalmon ? undefined : 'end'}>
+          <div className={styles.actionsCluster}>
             {branchCount > 1 && siblingIds.length > 1 && onSwitchBranch && (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '2px',
-                  marginRight: '4px',
-                  fontSize: '0.72rem',
-                  color: 'var(--text-muted)',
-                  fontFamily: 'var(--font-mono)',
-                }}
-              >
+              <div className={styles.branchSwitch}>
                 <IconButton
                   variant="ghost"
                   size="xs"
@@ -1203,34 +1148,31 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
           {iscalmon && telemetry && (
             <div
               data-testid="message-telemetry-footer"
-              className="tabular-nums"
-              style={{
-                fontSize: '0.7rem',
-                color: 'var(--text-muted)',
-                fontFamily: 'var(--font-mono)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                flexWrap: 'wrap',
-              }}
+              className={`tabular-nums ${styles.telemetry}`}
             >
-              <span>{telemetry.model}</span>
-              <span>·</span>
-              <span>{telemetry.ttft_ms} ms</span>
-              <span>·</span>
-              <span>{telemetry.tokens_per_sec} tok/s</span>
-              <span>·</span>
-              <span>{telemetry.total_tokens} tokens</span>
+              <Chip mono tone="neutral">
+                {telemetry.model}
+              </Chip>
+              <Chip mono tone="muted">
+                {telemetry.ttft_ms} ms TTFT
+              </Chip>
+              <Chip mono tone="muted">
+                {telemetry.tokens_per_sec} tok/s
+              </Chip>
+              <Chip mono tone="muted" title="Tokens de entrada / saída">
+                ↑{telemetry.prompt_tokens} ↓{telemetry.completion_tokens}
+              </Chip>
+              <Chip mono tone="muted">
+                {telemetry.total_tokens} tokens
+              </Chip>
               {telemetry.estimated_cost_usd > 0 ? (
-                <>
-                  <span>·</span>
-                  <span>~US$ {telemetry.estimated_cost_usd.toFixed(4)}</span>
-                </>
+                <Chip mono tone="accent">
+                  ~US$ {telemetry.estimated_cost_usd.toFixed(4)}
+                </Chip>
               ) : (
-                <>
-                  <span>·</span>
-                  <span>Local / gratuito</span>
-                </>
+                <Chip mono tone="muted">
+                  Local · gratuito
+                </Chip>
               )}
             </div>
           )}
@@ -1238,23 +1180,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({
       </div>
 
       {!iscalmon && (
-        <div
-          style={{
-            width: '28px',
-            height: '28px',
-            borderRadius: '8px',
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-color)',
-            color: 'var(--text-primary)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-            marginTop: '2px',
-            fontWeight: 600,
-            fontSize: '0.74rem',
-          }}
-        >
+        <div className={styles.userAvatar}>
           {userProfile?.displayName ? userProfile.displayName.charAt(0).toUpperCase() : 'V'}
         </div>
       )}

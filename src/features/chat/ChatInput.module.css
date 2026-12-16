@@ -1,4 +1,4 @@
-/* Compositor do AI Studio — cápsula, popovers e anexos sobre tokens. */
+/* Compositor do AI Studio — metadados, popovers e anexos sobre tokens. */
 
 .composer {
   position: relative;
@@ -11,7 +11,15 @@
 }
 
 .composer[data-floating='true'] {
-  max-width: 740px;
+  max-width: 760px;
+}
+
+.composerMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .projectBanner {
@@ -222,32 +230,6 @@
 }
 
 /* Cápsula de entrada */
-.capsule {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: 14px var(--space-4) 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-secondary);
-  box-shadow: var(--shadow-sm);
-  transition:
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    background-color var(--transition-fast);
-}
-
-.capsule:focus-within {
-  border-color: var(--border-accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.capsule[data-dragging='true'] {
-  border: 2px dashed var(--accent-color);
-  background: var(--accent-soft);
-}
-
 .fileInput {
   display: none;
 }
@@ -316,7 +298,9 @@
 
 .capsuleInput {
   width: 100%;
+  min-height: 52px;
   max-height: 220px;
+  padding: var(--space-1) 0;
   border: none;
   outline: none;
   resize: none;
@@ -324,13 +308,15 @@
   color: var(--color-text);
   font-family: inherit;
   font-size: var(--font-size-md);
-  line-height: var(--line-height-snug);
+  line-height: var(--line-height-normal);
+}
+
+.capsuleInput::placeholder {
+  color: var(--color-text-muted);
 }
 
 .capsuleToolbar {
-  min-height: 38px;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
+  min-height: 34px;
 }
 
 .capsuleTools,

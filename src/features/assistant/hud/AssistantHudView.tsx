@@ -142,6 +142,8 @@ import {
 import { getDesktopBridge } from '../../../services/desktop/desktopBridge';
 import type { UacUpdateAction } from '../../../services/desktop/types';
 import { Button } from '../../../components/ui';
+import { Chip, Presence, StreamingIndicator } from '../../../components/ui/ai';
+import type { PresenceState } from '../../../components/ui/ai';
 
 /** F6-A: aviso quando o provedor ativo não executa ferramentas do Studio. */
 const TOOLS_UNAVAILABLE_MESSAGE =
@@ -2066,6 +2068,20 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
   };
 
   const stateLabelPt = getAssistantStateLabelPt(coreState);
+  const hudPresenceState: PresenceState =
+    coreState === 'LISTENING'
+      ? 'listening'
+      : coreState === 'THINKING' || coreState === 'PLANNING'
+        ? 'thinking'
+        : coreState === 'SPEAKING'
+          ? 'speaking'
+          : coreState === 'ERROR'
+            ? 'error'
+            : coreState === 'OFFLINE'
+              ? 'offline'
+              : 'idle';
+  const isStreamingCore =
+    coreState === 'THINKING' || coreState === 'PLANNING' || coreState === 'EXECUTING';
   const formattedTime = nowClock.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const formattedDate = nowClock.toLocaleDateString('pt-BR', {
     weekday: 'short',
@@ -2123,10 +2139,14 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
       {/* Barra Superior HUD */}
       <header className="calmon-hud-topbar">
         <div className="calmon-hud-brand">
+          <Presence size="sm" state={hudPresenceState} />
           <span className="calmon-hud-name">{assistantName.toUpperCase()}</span>
           <span className="calmon-hud-state-pill" data-state={coreState}>
             {stateLabelPt}
           </span>
+          {isStreamingCore && (
+            <StreamingIndicator label={stateLabelPt} tone="muted" className={styles.topbarStream} />
+          )}
         </div>
 
         <div className={`calmon-hud-health-strip ${styles.focusHide}`} data-hidden={isFocusMode}>
@@ -2470,11 +2490,15 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             </button>
             {!isFocusMode && (
               <div className={styles.coreCaptionRow}>
+                <Presence size="sm" state={hudPresenceState} />
                 <span className="ds-badge ds-badge--accent">CALMON CORE</span>
                 <span className={styles.coreCaptionText}>
                   {assistantName} · {getAssistantStateLabelPt(coreState)}
                 </span>
               </div>
+            )}
+            {isStreamingCore && (
+              <StreamingIndicator label={stateLabelPt} className={styles.coreStream} />
             )}
           </div>
 
@@ -2937,11 +2961,15 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
             </article>
           )}
 
-          <div className="calmon-hud-captions" aria-live="polite">
+          <div className={`calmon-hud-captions ${styles.transcript}`} aria-live="polite">
             {liveUserTranscript && (
-              <p className="calmon-hud-caption-user">Você: {liveUserTranscript}</p>
+              <p className={`calmon-hud-caption-user ${styles.transcriptLine}`} data-role="user">
+                <span className={styles.transcriptRole}>Você</span>
+                <span className={styles.transcriptText}>{liveUserTranscript}</span>
+              </p>
             )}
-            <p className="calmon-hud-caption-assistant">
+            <p className={`calmon-hud-caption-assistant ${styles.transcriptLine}`} data-role="assistant">
+              <Presence size="sm" state={hudPresenceState} className={styles.transcriptPresence} />
               {voiceState === 'speaking' && (
                 <span className="calmon-hud-speaking-bars" aria-hidden="true">
                   <i />
@@ -2950,7 +2978,7 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
                   <i />
                 </span>
               )}
-              {liveAssistantCaption}
+              <span className={styles.transcriptText}>{liveAssistantCaption}</span>
             </p>
           </div>
         </main>
@@ -3268,13 +3296,15 @@ export const AssistantHudView: React.FC<AssistantHudViewProps> = ({
         >
           {micActive ? <Mic size={16} /> : <MicOff size={16} />}
         </Button>
-        <span
+        <Chip
+          tone="muted"
+          mono
           aria-live="polite"
           title="Transporte de voz em uso"
           className={styles.voiceTransport}
         >
           Voz: {voiceTransport === 'live' ? 'Live' : 'Navegador'}
-        </span>
+        </Chip>
 
 
 

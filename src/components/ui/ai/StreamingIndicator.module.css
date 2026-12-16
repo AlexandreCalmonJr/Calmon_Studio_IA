@@ -1,0 +1,81 @@
+/* Indicador de streaming do assistente: pulso + cursor. */
+
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.root[data-tone='muted'] {
+  color: var(--text-muted);
+}
+
+.dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-light);
+  animation: streamPulse 1.2s ease-in-out infinite;
+}
+
+.dots i:nth-child(2) {
+  animation-delay: 0.15s;
+  background: var(--info-color);
+}
+
+.dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cursor {
+  width: 6px;
+  height: 12px;
+  flex-shrink: 0;
+  border-radius: 1px;
+  background: var(--accent-color);
+  animation: streamBlink 1s steps(2, start) infinite;
+}
+
+@keyframes streamPulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes streamBlink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dots i,
+  .cursor {
+    animation: none;
+  }
+}

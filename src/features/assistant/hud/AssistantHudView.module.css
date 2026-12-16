@@ -334,6 +334,71 @@
   align-self: center;
 }
 
+.topbarStream {
+  margin-left: var(--space-2);
+}
+
+.coreStream {
+  margin-top: var(--space-2);
+}
+
+.transcript {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.transcriptLine {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  line-height: var(--line-height-normal);
+}
+
+.transcriptLine[data-role='user'] {
+  align-self: flex-end;
+  max-width: 82%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-tertiary);
+}
+
+.transcriptLine[data-role='assistant'] {
+  align-self: flex-start;
+  width: 100%;
+  border-left: 2px solid var(--accent-soft-hover);
+  background: transparent;
+}
+
+.transcriptRole {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.transcriptText {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.transcriptLine[data-role='user'] .transcriptText {
+  color: var(--text-secondary);
+}
+
+.transcriptPresence {
+  margin-top: 1px;
+}
+
 .hiddenInput {
   display: none;
 }

@@ -1,0 +1,70 @@
+/* Chip de metadado do AI Studio: pílula plana sobre tokens. */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  white-space: nowrap;
+}
+
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip[data-mono='true'] {
+  font-family: var(--font-mono);
+  letter-spacing: -0.01em;
+}
+
+.chip[data-tone='accent'] {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+  color: var(--accent-light);
+}
+
+.chip[data-tone='success'] {
+  border-color: var(--success-color);
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+
+.chip[data-tone='warning'] {
+  border-color: var(--warning-color);
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+
+.chip[data-tone='danger'] {
+  border-color: var(--danger-color);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.chip[data-tone='info'] {
+  border-color: var(--info-color);
+  background: var(--info-soft);
+  color: var(--info-text);
+}
+
+.chip[data-tone='muted'] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
