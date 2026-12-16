@@ -16,12 +16,10 @@ import {
   Package,
   Plug,
   Plus,
-  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   Wrench,
-  X,
 } from 'lucide-react';
 import {
   type ModulePackCategory,
@@ -61,7 +59,6 @@ import {
   type StoreAppItem,
   type StoreAppsUpdatedDetail,
 } from '../../services/store/storeAppsCatalog';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { Modal } from '../../shared/common/Modal';
 import { notify } from '../../shared/common/Toast';
 import { AgentCoreInspectorModal } from '../agents/AgentCoreInspectorModal';
@@ -69,7 +66,9 @@ import { AgentTemplateStoreGrid } from '../agents/AgentTemplateStoreGrid';
 import { SkillsCatalogPanel } from '../skills/SkillsCatalogPanel';
 import { IntegrationsHubPanel } from '../skills/IntegrationsHubPanel';
 import { StoreAppIcon } from './StoreAppIcon';
-import { Button } from '../../components/ui';
+import { Alert, Button, IconButton, Input, SearchField, Segmented, Select } from '../../components/ui';
+import { EmptyState, FormField, Grid, Page, PageHeader } from '../../components/ui/layout';
+import styles from './PackStoreView.module.css';
 
 interface PackStoreViewProps {
   onNavigate: (tab: string) => void;
@@ -97,43 +96,18 @@ const PACK_CATEGORY_SHORT: Record<ModulePackCategory, string> = {
   infrastructure: 'INFRA & VOZ',
 };
 
-function getPackVisual(category: ModulePackCategory) {
+function getPackIcon(category: ModulePackCategory) {
   switch (category) {
     case 'engineering':
-      return {
-        bg: 'var(--accent-soft)',
-        border: 'var(--border-accent)',
-        color: 'var(--accent-light)',
-        Icon: Compass,
-      };
+      return Compass;
     case 'development':
-      return {
-        bg: 'var(--info-soft)',
-        border: 'rgba(56, 189, 248, 0.32)',
-        color: 'var(--info-text)',
-        Icon: Code2,
-      };
+      return Code2;
     case 'security':
-      return {
-        bg: 'var(--success-soft)',
-        border: 'rgba(34, 197, 94, 0.32)',
-        color: 'var(--success-text)',
-        Icon: ShieldCheck,
-      };
+      return ShieldCheck;
     case 'productivity':
-      return {
-        bg: 'var(--purple-soft)',
-        border: 'rgba(139, 92, 246, 0.32)',
-        color: 'var(--purple-text)',
-        Icon: Sparkles,
-      };
+      return Sparkles;
     default:
-      return {
-        bg: 'var(--warning-soft)',
-        border: 'rgba(245, 158, 11, 0.32)',
-        color: 'var(--warning-text)',
-        Icon: Cpu,
-      };
+      return Cpu;
   }
 }
 
@@ -450,91 +424,73 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
   }, [packsList, skillsSnapshot, skillsCountOverride, connectedStoreApps.length, allStoreApps.length]);
 
   return (
-    <div className="calmon-settings-layout calmon-store-layout">
+    <div className={styles.layout}>
       {/* Navegação Lateral da Loja Unificada (Padrão Split-Pane) */}
-      <aside className="calmon-settings-nav" aria-label="Navegação da Loja Unificada">
-        <div className="calmon-settings-nav__header">
-          <h2 className="calmon-settings-nav__title">Loja Unificada</h2>
-        </div>
+      <aside className={styles.nav} aria-label="Navegação da Loja Unificada">
+        <PageHeader headingLevel={2} title="Loja Unificada" className={styles.navHeader} />
 
-        <nav className="calmon-settings-nav__list" aria-label="Departamentos da Loja Unificada">
-          <div className="calmon-settings-nav__group">
-            <div className="calmon-settings-nav__group-title">Explorar</div>
+        <nav className={styles.navList} aria-label="Departamentos da Loja Unificada">
+          <div className={styles.navGroup}>
+            <p className={styles.navGroupTitle}>Explorar</p>
 
             <button
               type="button"
               aria-current={activeSection === 'packs' ? 'page' : undefined}
               onClick={() => setActiveSection('packs')}
-              className={`calmon-subnav-btn ${activeSection === 'packs' ? 'is-active' : ''}`}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                <Package size={15} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  Pacotes & Núcleos
-                </span>
+              <span className={styles.navItemLabel}>
+                <Package size={15} aria-hidden="true" />
+                <span className={styles.navItemText}>Pacotes & Núcleos</span>
               </span>
-              <span className="calmon-tabular calmon-store-nav-count">
-                {unifiedSummary.totalPacks}
-              </span>
+              <span className={styles.navCount}>{unifiedSummary.totalPacks}</span>
             </button>
 
             <button
               type="button"
               aria-current={activeSection === 'apps' ? 'page' : undefined}
               onClick={() => setActiveSection('apps')}
-              className={`calmon-subnav-btn ${activeSection === 'apps' ? 'is-active' : ''}`}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                <LayoutGrid size={15} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  Apps & Conectores
-                </span>
+              <span className={styles.navItemLabel}>
+                <LayoutGrid size={15} aria-hidden="true" />
+                <span className={styles.navItemText}>Apps & Conectores</span>
               </span>
-              <span className="calmon-tabular calmon-store-nav-count">
-                {allStoreApps.length}
-              </span>
+              <span className={styles.navCount}>{allStoreApps.length}</span>
             </button>
 
             <button
               type="button"
               aria-current={activeSection === 'templates' ? 'page' : undefined}
               onClick={() => setActiveSection('templates')}
-              className={`calmon-subnav-btn ${activeSection === 'templates' ? 'is-active' : ''}`}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                <Bot size={15} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  Agentes
-                </span>
+              <span className={styles.navItemLabel}>
+                <Bot size={15} aria-hidden="true" />
+                <span className={styles.navItemText}>Agentes</span>
               </span>
-              <span className="calmon-tabular calmon-store-nav-count">
-                {unifiedSummary.totalTemplates}
-              </span>
+              <span className={styles.navCount}>{unifiedSummary.totalTemplates}</span>
             </button>
 
             <button
               type="button"
               aria-current={activeSection === 'skills' ? 'page' : undefined}
               onClick={() => setActiveSection('skills')}
-              className={`calmon-subnav-btn ${activeSection === 'skills' ? 'is-active' : ''}`}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                <BookOpen size={15} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  Habilidades
-                </span>
+              <span className={styles.navItemLabel}>
+                <BookOpen size={15} aria-hidden="true" />
+                <span className={styles.navItemText}>Habilidades</span>
               </span>
-              <span className="calmon-tabular calmon-store-nav-count">
-                {unifiedSummary.totalSkills}
-              </span>
+              <span className={styles.navCount}>{unifiedSummary.totalSkills}</span>
             </button>
           </div>
 
           {connectedStoreApps.length > 0 && (
-            <div className="calmon-settings-nav__group calmon-store-apps-group">
-              <div className="calmon-settings-nav__group-title">
+            <div className={styles.navGroup}>
+              <p className={styles.navGroupTitle}>
                 Seus apps ({connectedStoreApps.length})
-              </div>
+              </p>
               {connectedStoreApps.map((app) => (
                 <button
                   key={app.id}
@@ -543,13 +499,11 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                     setActiveSection('apps');
                     handleOpenAppModal(app);
                   }}
-                  className="calmon-subnav-btn"
+                  className={styles.navItem}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                  <span className={styles.navAppLabel}>
                     <StoreAppIcon iconType={app.iconType} size={18} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {app.name}
-                    </span>
+                    <span className={styles.navItemText}>{app.name}</span>
                   </span>
                 </button>
               ))}
@@ -558,35 +512,35 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
         </nav>
 
         {/* Rodapé da Sub-Navegação: Atalhos Rápidos */}
-        <div className="calmon-settings-nav__footer calmon-store-nav-footer">
+        <div className={styles.navFooter}>
           <button
             type="button"
-            className="calmon-subnav-btn"
+            className={styles.navItem}
             onClick={() => onNavigate('agents')}
           >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-              <Cpu size={14} />
+            <span className={styles.navItemLabel}>
+              <Cpu size={14} aria-hidden="true" />
               <span>Central de Agentes</span>
             </span>
           </button>
           <button
             type="button"
-            className="calmon-subnav-btn"
+            className={styles.navItem}
             onClick={() => onNavigate('architecture')}
           >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-              <Compass size={14} />
+            <span className={styles.navItemLabel}>
+              <Compass size={14} aria-hidden="true" />
               <span>Agente de Arquitetura</span>
             </span>
           </button>
           {canManagePacks && (
             <button
               type="button"
-              className="calmon-subnav-btn"
+              className={styles.navItem}
               onClick={() => onNavigate('pack_studio')}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px' }}>
-                <Wrench size={14} />
+              <span className={styles.navItemLabel}>
+                <Wrench size={14} aria-hidden="true" />
                 <span>Estúdio de Pacotes</span>
               </span>
             </button>
@@ -595,24 +549,23 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
       </aside>
 
       {/* Área Principal de Catálogo */}
-      <div className="calmon-settings-content">
-        <div className="calmon-store-container">
+      <div className={styles.content}>
+        <Page width="catalog">
           {/* DEPARTMENT 1: PACOTES & NÚCLEOS */}
           {activeSection === 'packs' && (
             <>
               <PageHeader
-                variant="flat"
-                icon={<Package size={16} />}
+                icon={<Package size={16} aria-hidden="true" />}
                 title="Pacotes & Núcleos Modulares"
                 subtitle="Instale pacotes modulares com telas exclusivas, agentes especialistas com núcleo próprio, habilidades e trilhas de estudo."
                 meta={[
-                  <span key="installed" className="calmon-tabular">
+                  <span key="installed">
                     {summary ? `${summary.installedCount}/${summary.totalPacks}` : `${unifiedSummary.installedPacks}/${unifiedSummary.totalPacks}`} instalados
                   </span>,
-                  <span key="cores" className="calmon-tabular">
+                  <span key="cores">
                     {summary?.bundledAgentsCount ?? 0} núcleos próprios
                   </span>,
-                  <span key="tracks" className="calmon-tabular">
+                  <span key="tracks">
                     {(summary?.unlockedModulesCount ?? 0) + (summary?.studyTracksCount ?? 0)} módulos & trilhas
                   </span>,
                 ]}
@@ -631,188 +584,151 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                 }
               />
 
-              <div className="calmon-store-controls">
-                <div className="calmon-store-search-row">
-                  <div className="calmon-search-box calmon-store-search-input">
-                    <Search size={15} />
-                    <input
-                      type="text"
-                      className="calmon-search-box__input"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Buscar pacote, agente (ex.: Arquiteto, Vetor), módulo ou trilha..."
-                      aria-label="Buscar pacotes modulares"
-                    />
-                    {search && (
-                      <Button
-                        type="button"
-                        onClick={() => setSearch('')}
-                        variant="ghost"
-                        size="xs"
-                        className="ds-btn--icon"
-                        aria-label="Limpar busca de pacotes"
-                        style={{ width: '24px', height: '24px' }}
-                      >
-                        <X size={13} />
-                      </Button>
-                    )}
-                  </div>
-                </div>
+              <div className={styles.controls}>
+                <SearchField
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onClear={() => setSearch('')}
+                  placeholder="Buscar pacote, agente (ex.: Arquiteto, Vetor), módulo ou trilha..."
+                  aria-label="Buscar pacotes modulares"
+                  containerClassName={styles.searchField}
+                />
 
-                <div
-                  className="calmon-segmented calmon-store-segmented"
-                  role="group"
+                <Segmented
+                  options={FILTER_OPTIONS.map((opt) => ({
+                    id: opt.id,
+                    label: `${opt.label} (${packFilterCounts[opt.id] ?? 0})`,
+                  }))}
+                  value={categoryFilter}
+                  onChange={setCategoryFilter}
                   aria-label="Filtrar pacotes por categoria"
-                >
-                  {FILTER_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={categoryFilter === opt.id}
-                      onClick={() => setCategoryFilter(opt.id)}
-                      className={`calmon-segmented-btn ${categoryFilter === opt.id ? 'is-active' : ''}`}
-                    >
-                      <span>
-                        {opt.label} ({packFilterCounts[opt.id] ?? 0})
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                  className={styles.storeSegmented}
+                />
               </div>
 
-              {error && (
-                <div className="calmon-inline-alert is-error" role="alert">
-                  <span>{error}</span>
-                </div>
-              )}
+              {error && <Alert tone="danger">{error}</Alert>}
 
-              {feedback && (
-                <div className="calmon-inline-alert is-success" role="status">
-                  <Check size={15} />
-                  <span>{feedback}</span>
-                </div>
-              )}
+              {feedback && <Alert tone="success">{feedback}</Alert>}
 
               {loading ? (
-                <div className="calmon-pack-loading">
-                  <Loader2 size={18} className="spin" />
-                  <span>Carregando catálogo modular...</span>
-                </div>
+                <EmptyState
+                  icon={<Loader2 size={18} className="spin" aria-hidden="true" />}
+                  title="Carregando catálogo"
+                  description="Carregando catálogo modular..."
+                />
               ) : filteredPacks.length === 0 ? (
-                <div className="calmon-pack-empty glass-panel">
-                  <Package size={24} />
-                  <h3>Nenhum pacote encontrado</h3>
-                  <p>Limpe a busca ou troque o filtro de categoria para ver todos os pacotes disponíveis.</p>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setSearch('');
-                      setCategoryFilter('all');
-                    }}
-                  >
-                    Mostrar todos os pacotes
-                  </Button>
-                </div>
+                <EmptyState
+                  icon={<Package size={24} aria-hidden="true" />}
+                  title="Nenhum pacote encontrado"
+                  description="Limpe a busca ou troque o filtro de categoria para ver todos os pacotes disponíveis."
+                  actions={
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setSearch('');
+                        setCategoryFilter('all');
+                      }}
+                    >
+                      Mostrar todos os pacotes
+                    </Button>
+                  }
+                />
               ) : (
-                <div className="calmon-store-grid">
+                <Grid minItemWidth="wide" gap="lg">
                   {filteredPacks.map((pack) => {
                     const isBusy = busyPackId === pack.id;
                     const isExpanded = Boolean(expandedPacks[pack.id]);
-                    const visual = getPackVisual(pack.category);
-                    const PackIcon = visual.Icon;
+                    const PackIcon = getPackIcon(pack.category);
 
                     return (
                       <article
                         key={pack.id}
-                        className={`calmon-store-card ${pack.installed ? 'is-installed' : ''}`}
+                        className={styles.storeCard}
+                        data-installed={pack.installed || undefined}
                         data-pack-id={pack.id}
                       >
                         {/* Cabeçalho do Card */}
-                        <div className="calmon-store-card__header">
-                          <div className="calmon-store-card__identity">
+                        <div className={styles.storeCardHeader}>
+                          <div className={styles.storeCardIdentity}>
                             <div
-                              className="calmon-store-icon-badge"
-                              style={{
-                                backgroundColor: visual.bg,
-                                borderColor: visual.border,
-                                color: visual.color,
-                              }}
+                              className={styles.storeIconBadge}
+                              data-category={pack.category}
                               aria-hidden="true"
                             >
                               <PackIcon size={18} />
                             </div>
-                            <div className="calmon-store-card__titles">
-                              <div className="calmon-store-card__title-row">
-                                <h3 className="calmon-store-card__title">{pack.name}</h3>
+                            <div className={styles.storeCardTitles}>
+                              <div className={styles.storeCardTitleRow}>
+                                <h3 className={styles.storeCardTitle}>{pack.name}</h3>
                                 {pack.is_custom && (
-                                  <span className="calmon-store-card__handle">custom</span>
+                                  <span className={styles.storeCardHandle}>custom</span>
                                 )}
                               </div>
-                              <div className="calmon-store-card__subtitle">
+                              <div className={styles.storeCardSubtitle}>
                                 v{pack.version} · {pack.agents.length} agente(s) · {pack.tabs.length} módulo(s)
                               </div>
                             </div>
                           </div>
 
                           <span
-                            className={`calmon-store-card__badge ${pack.installed ? 'is-active' : ''}`}
+                            className={styles.storeCardBadge}
+                            data-active={pack.installed || undefined}
                           >
                             {pack.installed ? 'INSTALADO' : PACK_CATEGORY_SHORT[pack.category]}
                           </span>
                         </div>
 
                         {/* Descrição */}
-                        <p className="calmon-store-card__desc">{pack.description || pack.tagline}</p>
+                        <p className={styles.storeCardDesc}>{pack.description || pack.tagline}</p>
 
                         {/* Meta compacta: Agentes + Trigger de Expansão */}
-                        <div className="calmon-store-card__meta-line">
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <div className={styles.storeCardMetaLine}>
+                          <span className={styles.ellipsis}>
                             {pack.agents.map((a) => `${a.proper_name} (${a.handle})`).join(' · ')}
                           </span>
 
                           <button
                             type="button"
-                            className="calmon-pack-expand-btn"
+                            className={styles.packExpandBtn}
                             aria-expanded={isExpanded}
                             onClick={() =>
                               setExpandedPacks((prev) => ({ ...prev, [pack.id]: !prev[pack.id] }))
                             }
-                            style={{ padding: 0, fontSize: '0.74rem' }}
                           >
                             <span>
                               {isExpanded ? 'Ocultar specs' : `${pack.study_tracks.length} trilhas · ${pack.skills.length} skills`}
                             </span>
-                            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                            {isExpanded ? <ChevronUp size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
                           </button>
                         </div>
 
                         {/* Detalhes Expandidos (Módulos, Inspeção de Núcleo, Trilhas e MCP) */}
                         {isExpanded && (
-                          <div className="calmon-store-card__expand">
-                            <div className="calmon-pack-spec-row">
-                              <span className="calmon-pack-spec-label">Módulos desbloqueados</span>
-                              <div className="calmon-pack-link-list">
+                          <div className={styles.storeCardExpand}>
+                            <div className={styles.packSpecRow}>
+                              <span className={styles.packSpecLabel}>Módulos desbloqueados</span>
+                              <div className={styles.packLinkList}>
                                 {pack.tabs.map((tabId, idx) => {
                                   const label = pack.tab_labels[tabId] || tabId;
                                   return (
                                     <React.Fragment key={tabId}>
                                       {idx > 0 && (
-                                        <span className="calmon-sep" aria-hidden="true">
+                                        <span className={styles.packSep} aria-hidden="true">
                                           ·
                                         </span>
                                       )}
                                       {pack.installed ? (
                                         <button
                                           type="button"
-                                          className="calmon-inline-link"
+                                          className={styles.inlineLink}
                                           onClick={() => onNavigate(tabId)}
                                         >
                                           {label}
                                         </button>
                                       ) : (
-                                        <span className="calmon-muted-item">{label}</span>
+                                        <span className={styles.mutedItem}>{label}</span>
                                       )}
                                     </React.Fragment>
                                   );
@@ -820,25 +736,25 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                               </div>
                             </div>
 
-                            <div className="calmon-pack-spec-row">
-                              <span className="calmon-pack-spec-label">
+                            <div className={styles.packSpecRow}>
+                              <span className={styles.packSpecLabel}>
                                 Agentes com núcleo próprio ({pack.agents.length})
                               </span>
-                              <div className="calmon-pack-agent-list">
+                              <div className={styles.packAgentList}>
                                 {pack.agents.map((ag) => (
-                                  <div key={ag.role} className="calmon-pack-agent-row">
+                                  <div key={ag.role} className={styles.packAgentRow}>
                                     <div>
                                       <strong>{ag.proper_name}</strong>{' '}
-                                      <span className="mono calmon-core-handle">{ag.handle}</span>
-                                      <span className="calmon-sep" aria-hidden="true">
+                                      <span className={styles.coreHandle}>{ag.handle}</span>
+                                      <span className={styles.packSep} aria-hidden="true">
                                         {' · '}
                                       </span>
-                                      <span className="calmon-muted-item">{ag.name}</span>
+                                      <span className={styles.mutedItem}>{ag.name}</span>
                                     </div>
                                     {pack.installed && (
                                       <button
                                         type="button"
-                                        className="calmon-inline-link"
+                                        className={styles.inlineLink}
                                         onClick={() =>
                                           setInspectingAgent({
                                             role: ag.role,
@@ -856,9 +772,9 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                             </div>
 
                             {pack.study_tracks.length > 0 && (
-                              <div className="calmon-pack-detail-group">
-                                <span className="calmon-pack-spec-label">Trilhas para Conhecimento</span>
-                                <ul className="calmon-pack-ul">
+                              <div className={styles.packDetailGroup}>
+                                <span className={styles.packSpecLabel}>Trilhas para Conhecimento</span>
+                                <ul className={styles.packUl}>
                                   {pack.study_tracks.map((track) => (
                                     <li key={track.id}>
                                       <strong>{track.title}</strong> — {track.summary}
@@ -868,10 +784,10 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                               </div>
                             )}
 
-                            <div className="calmon-pack-detail-group">
-                              <span className="calmon-pack-spec-label">Habilidades & Presets MCP</span>
-                              <p className="calmon-pack-inline-prose">{pack.skills.join(' · ')}</p>
-                              <p className="calmon-pack-inline-prose mono">
+                            <div className={styles.packDetailGroup}>
+                              <span className={styles.packSpecLabel}>Habilidades & Presets MCP</span>
+                              <p className={styles.packInlineProse}>{pack.skills.join(' · ')}</p>
+                              <p className={styles.packInlineProse}>
                                 MCP: {pack.mcp_presets.join(', ')}
                               </p>
                             </div>
@@ -879,28 +795,28 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                         )}
 
                         {/* Rodapé de Ações */}
-                        <div className="calmon-store-card__footer">
+                        <div className={styles.storeCardFooter}>
                           {pack.installed ? (
                             <>
                               <Button
                                 type="button"
                                 variant="secondary"
                                 size="sm"
-                                className="calmon-store-card__primary-btn"
+                                className={styles.storeCardPrimaryBtn}
                                 onClick={() => onNavigate(pack.tabs[0] || 'agents')}
                               >
-                                <ArrowUpRight size={14} />
+                                <ArrowUpRight size={14} aria-hidden="true" />
                                 <span>Abrir {pack.tab_labels[pack.tabs[0]] || 'módulo'}</span>
                               </Button>
                               <Button
                                 type="button"
-                                variant="ghost"
+                                variant="danger-ghost"
                                 size="sm"
-                                className="calmon-danger-text-btn calmon-store-card__secondary-btn"
+                                className={styles.storeCardSecondaryBtn}
                                 disabled={isBusy}
                                 onClick={() => void handleUninstall(pack)}
                               >
-                                {isBusy ? <Loader2 size={14} className="spin" /> : <Trash2 size={13} />}
+                                {isBusy ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <Trash2 size={13} aria-hidden="true" />}
                                 <span>{isBusy ? 'Removendo...' : 'Remover'}</span>
                               </Button>
                             </>
@@ -910,18 +826,18 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                                 type="button"
                                 variant="secondary"
                                 size="sm"
-                                className="calmon-store-card__primary-btn"
+                                className={styles.storeCardPrimaryBtn}
                                 disabled={isBusy}
                                 onClick={() => void handleInstall(pack)}
                               >
-                                {isBusy ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                                {isBusy ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
                                 <span>{isBusy ? 'Instalando...' : `Instalar ${pack.name}`}</span>
                               </Button>
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                className="calmon-store-card__secondary-btn"
+                                className={styles.storeCardSecondaryBtn}
                                 onClick={() =>
                                   setExpandedPacks((prev) => ({ ...prev, [pack.id]: !prev[pack.id] }))
                                 }
@@ -934,10 +850,10 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                       </article>
                     );
                   })}
-                </div>
+                </Grid>
               )}
 
-              <div style={{ marginTop: '16px' }}>
+              <div className={styles.registryBlock}>
                 <PackRegistryPanel />
               </div>
             </>
@@ -947,17 +863,12 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
           {activeSection === 'apps' && (
             <>
               <PageHeader
-                variant="flat"
-                icon={<LayoutGrid size={16} />}
+                icon={<LayoutGrid size={16} aria-hidden="true" />}
                 title="Apps & Conectores MCP"
                 subtitle="Conecte ferramentas, cofres, repositórios GitHub, tokens do Figma, Context Sets e servidores MCP com que seus agentes trabalham."
                 meta={[
-                  <span key="conn" className="calmon-tabular">
-                    {connectedStoreApps.length} conectados
-                  </span>,
-                  <span key="total" className="calmon-tabular">
-                    {allStoreApps.length} disponíveis
-                  </span>,
+                  <span key="conn">{connectedStoreApps.length} conectados</span>,
+                  <span key="total">{allStoreApps.length} disponíveis</span>,
                 ]}
                 actions={
                   <Button
@@ -966,168 +877,135 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                     variant="primary"
                     size="sm"
                   >
-                    <Plus size={14} />
+                    <Plus size={14} aria-hidden="true" />
                     <span>Adicionar personalizado</span>
                   </Button>
                 }
               />
 
-              <div className="calmon-store-controls">
-                <div className="calmon-store-search-row">
-                  <div className="calmon-search-box calmon-store-search-input">
-                    <Search size={15} />
-                    <input
-                      type="text"
-                      value={appSearch}
-                      onChange={(e) => setAppSearch(e.target.value)}
-                      placeholder="Buscar apps, integrações e servidores MCP..."
-                      aria-label="Buscar apps e conectores"
-                      className="calmon-search-box__input"
-                    />
-                    {appSearch && (
-                      <Button
-                        type="button"
-                        onClick={() => setAppSearch('')}
-                        variant="ghost"
-                        size="xs"
-                        className="ds-btn--icon"
-                        aria-label="Limpar busca de apps"
-                        style={{ width: '24px', height: '24px' }}
-                      >
-                        <X size={13} />
-                      </Button>
-                    )}
-                  </div>
-                </div>
+              <div className={styles.controls}>
+                <SearchField
+                  value={appSearch}
+                  onChange={(e) => setAppSearch(e.target.value)}
+                  onClear={() => setAppSearch('')}
+                  placeholder="Buscar apps, integrações e servidores MCP..."
+                  aria-label="Buscar apps e conectores"
+                  containerClassName={styles.searchField}
+                />
 
-                <div
-                  className="calmon-segmented calmon-store-segmented"
-                  role="tablist"
+                <Segmented
+                  options={[
+                    { id: 'all' as const, label: `Todos (${appCategoryCounts.all})` },
+                    { id: 'productivity' as const, label: `Produtividade (${appCategoryCounts.productivity})` },
+                    { id: 'documents' as const, label: `Documentos (${appCategoryCounts.documents})` },
+                    { id: 'development' as const, label: `Desenvolvimento (${appCategoryCounts.development})` },
+                    { id: 'ai' as const, label: `IA & MCP (${appCategoryCounts.ai})` },
+                    { id: 'live' as const, label: 'Integrações ao Vivo' },
+                  ]}
+                  value={appCategory}
+                  onChange={setAppCategory}
                   aria-label="Categorias de apps e conectores"
-                >
-                  {(
-                    [
-                      { id: 'all', label: `Todos (${appCategoryCounts.all})` },
-                      { id: 'productivity', label: `Produtividade (${appCategoryCounts.productivity})` },
-                      { id: 'documents', label: `Documentos (${appCategoryCounts.documents})` },
-                      { id: 'development', label: `Desenvolvimento (${appCategoryCounts.development})` },
-                      { id: 'ai', label: `IA & MCP (${appCategoryCounts.ai})` },
-                      { id: 'live', label: 'Integrações ao Vivo' },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={appCategory === tab.id}
-                      onClick={() => setAppCategory(tab.id)}
-                      className={`calmon-segmented-btn ${appCategory === tab.id ? 'is-active' : ''}`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                  className={styles.storeSegmented}
+                />
               </div>
 
               {appCategory !== 'live' && (
                 <>
                   {filteredApps.length === 0 ? (
-                    <div className="calmon-empty-state">
-                      <LayoutGrid size={24} color="var(--text-muted)" />
-                      <div style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        Nenhum conector encontrado
-                      </div>
-                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                        Ajuste o termo de busca ou adicione um conector MCP/REST personalizado.
-                      </p>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="xs"
-                        onClick={() => {
-                          setAppSearch('');
-                          setAppCategory('all');
-                        }}
-                      >
-                        Mostrar todos os apps
-                      </Button>
-                    </div>
+                    <EmptyState
+                      icon={<LayoutGrid size={24} aria-hidden="true" />}
+                      title="Nenhum conector encontrado"
+                      description="Ajuste o termo de busca ou adicione um conector MCP/REST personalizado."
+                      actions={
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="xs"
+                          onClick={() => {
+                            setAppSearch('');
+                            setAppCategory('all');
+                          }}
+                        >
+                          Mostrar todos os apps
+                        </Button>
+                      }
+                    />
                   ) : (
-                    <div className="calmon-store-grid">
+                    <Grid minItemWidth="wide" gap="lg">
                       {filteredApps.map((app) => {
                         const isConnected = connectedAppIds.includes(app.id);
                         return (
                           <article
                             key={app.id}
-                            className={`calmon-store-card ${isConnected ? 'is-installed' : ''}`}
+                            className={styles.storeCard}
+                            data-installed={isConnected || undefined}
                           >
-                            <div className="calmon-store-card__header">
-                              <div className="calmon-store-card__identity">
+                            <div className={styles.storeCardHeader}>
+                              <div className={styles.storeCardIdentity}>
                                 <StoreAppIcon iconType={app.iconType} size={40} />
-                                <div className="calmon-store-card__titles">
-                                  <div className="calmon-store-card__title-row">
-                                    <h3 className="calmon-store-card__title">{app.name}</h3>
+                                <div className={styles.storeCardTitles}>
+                                  <div className={styles.storeCardTitleRow}>
+                                    <h3 className={styles.storeCardTitle}>{app.name}</h3>
                                     {app.isCustom && (
-                                      <span className="calmon-store-card__handle">
+                                      <span className={styles.storeCardHandle}>
                                         {app.connectionType?.toUpperCase() || 'MCP'}
                                       </span>
                                     )}
                                   </div>
-                                  <div className="calmon-store-card__subtitle">
+                                  <div className={styles.storeCardSubtitle}>
                                     {APP_CATEGORY_LABELS[app.category]}
                                   </div>
                                 </div>
                               </div>
 
                               <span
-                                className={`calmon-store-card__badge ${isConnected ? 'is-active' : ''}`}
+                                className={styles.storeCardBadge}
+                                data-active={isConnected || undefined}
                               >
                                 {isConnected ? 'CONECTADO' : APP_CATEGORY_SHORT_LABELS[app.category]}
                               </span>
                             </div>
 
-                            <p className="calmon-store-card__desc">{app.description}</p>
+                            <p className={styles.storeCardDesc}>{app.description}</p>
 
-                            <div className="calmon-store-card__footer">
+                            <div className={styles.storeCardFooter}>
                               <Button
                                 type="button"
                                 onClick={() => handleOpenAppModal(app)}
                                 variant="secondary"
                                 size="sm"
-                                className="calmon-store-card__primary-btn"
+                                className={styles.storeCardPrimaryBtn}
                               >
                                 {isConnected ? (
                                   <>
-                                    <Check size={13} color="var(--success-color)" strokeWidth={2.5} />
+                                    <Check size={13} className={styles.successIcon} strokeWidth={2.5} aria-hidden="true" />
                                     <span>Configurar</span>
                                   </>
                                 ) : (
                                   <>
-                                    <Plus size={14} />
+                                    <Plus size={14} aria-hidden="true" />
                                     <span>Conectar</span>
                                   </>
                                 )}
                               </Button>
 
                               {app.isCustom ? (
-                                <Button
+                                <IconButton
                                   type="button"
                                   onClick={() => removeCustomApp(app)}
                                   variant="danger-ghost"
                                   size="xs"
-                                  className="ds-btn--icon"
+                                  icon={<Trash2 size={13} aria-hidden="true" />}
                                   title={`Remover conector ${app.name}`}
                                   aria-label={`Remover conector ${app.name}`}
-                                >
-                                  <Trash2 size={13} />
-                                </Button>
+                                />
                               ) : isConnected ? (
                                 <Button
                                   type="button"
                                   onClick={() => disconnectApp(app.id)}
                                   variant="ghost"
                                   size="sm"
-                                  className="calmon-store-card__secondary-btn"
+                                  className={styles.storeCardSecondaryBtn}
                                 >
                                   <span>Desconectar</span>
                                 </Button>
@@ -1136,13 +1014,13 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                           </article>
                         );
                       })}
-                    </div>
+                    </Grid>
                   )}
                 </>
               )}
 
               {(appCategory === 'all' || appCategory === 'live') && (
-                <div className={appCategory === 'all' && filteredApps.length > 0 ? 'calmon-store-section-divider' : ''}>
+                <div className={appCategory === 'all' && filteredApps.length > 0 ? styles.sectionDivider : undefined}>
                   <IntegrationsHubPanel
                     embedded
                     onSkillImported={() => {
@@ -1167,17 +1045,12 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
           {activeSection === 'templates' && (
             <>
               <PageHeader
-                variant="flat"
-                icon={<Bot size={16} />}
+                icon={<Bot size={16} aria-hidden="true" />}
                 title="Catálogo de Agentes IA"
                 subtitle="Agentes autônomos com papéis formais, habilidades configuradas e personalidades prontas para instalar na sua equipe em 1 clique."
                 meta={[
-                  <span key="tpl" className="calmon-tabular">
-                    {AGENT_TEMPLATE_LIBRARY.length} especialistas prontos
-                  </span>,
-                  <span key="inst" className="calmon-tabular">
-                    {installedAgents.length} instalados na equipe
-                  </span>,
+                  <span key="tpl">{AGENT_TEMPLATE_LIBRARY.length} especialistas prontos</span>,
+                  <span key="inst">{installedAgents.length} instalados na equipe</span>,
                 ]}
                 actions={
                   <Button
@@ -1186,7 +1059,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
                     size="sm"
                     onClick={() => onNavigate('agents')}
                   >
-                    <Cpu size={14} />
+                    <Cpu size={14} aria-hidden="true" />
                     <span>Central de Agentes</span>
                   </Button>
                 }
@@ -1220,7 +1093,7 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
               onSkillsCountChange={handleSkillsCountChange}
             />
           )}
-        </div>
+        </Page>
       </div>
 
       {/* Inspetor de Núcleo de Agente */}
@@ -1248,16 +1121,16 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
         maxWidth="sm"
         footer={
           selectedAppForModal ? (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', width: '100%', flexWrap: 'wrap' }}>
+            <div className={styles.modalFooter}>
               {connectedAppIds.includes(selectedAppForModal.id) && (
                 <Button
                   type="button"
                   onClick={() => disconnectApp(selectedAppForModal.id)}
                   variant="danger"
                   size="sm"
-                  style={{ marginRight: 'auto' }}
+                  className={styles.modalFooterStart}
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={14} aria-hidden="true" />
                   <span>Desconectar</span>
                 </Button>
               )}
@@ -1289,38 +1162,36 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
         }
       >
         {selectedAppForModal && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.55 }}>
+          <div className={styles.modalContent}>
+            <p className={styles.modalText}>
               {selectedAppForModal.description}. Autorize o Calmon Studio a interagir com este serviço através das suas chaves de API ou webhook seguro.
             </p>
 
             {selectedAppForModal.isCustom && selectedAppForModal.endpoint && (
-              <div className="calmon-settings-subcard">
-                <div className="calmon-pack-spec-label" style={{ marginBottom: '4px' }}>
+              <div className={styles.endpointCard}>
+                <div className={styles.endpointLabel}>
                   Endpoint / Comando ({selectedAppForModal.connectionType?.toUpperCase() || 'MCP'})
                 </div>
-                <code className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                <code className={styles.endpointCode}>
                   {selectedAppForModal.endpoint}
                 </code>
               </div>
             )}
 
-            <div>
-              <label htmlFor="store-app-token-input" className="user-profile-field-label">
-                Token de Acesso / Chave de API / Webhook URL
-              </label>
-              <input
+            <FormField
+              id="store-app-token-input"
+              label="Token de Acesso / Chave de API / Webhook URL"
+              hint="As credenciais são criptografadas e persistidas no cofre isolado da sua conta."
+            >
+              <Input
                 id="store-app-token-input"
                 type="password"
                 placeholder="Insira o token ou webhook..."
                 value={appTokenInput}
                 onChange={(e) => setAppTokenInput(e.target.value)}
-                className="calmon-input"
+                aria-describedby="store-app-token-input-hint"
               />
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                As credenciais são criptografadas e persistidas no cofre isolado da sua conta.
-              </div>
-            </div>
+            </FormField>
           </div>
         )}
       </Modal>
@@ -1331,58 +1202,46 @@ export const PackStoreView: React.FC<PackStoreViewProps> = ({
         onClose={closeCustomAppModal}
         title="Adicionar Conector Personalizado"
         subtitle="Integre servidores MCP externos, webhooks customizados ou APIs REST aos seus agentes."
-        icon={<Plug size={18} color="var(--accent-light)" />}
+        icon={<Plug size={18} aria-hidden="true" />}
         maxWidth="sm"
       >
-        <form onSubmit={handleSaveCustomConnector} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label htmlFor="custom-app-name" className="user-profile-field-label">
-              Nome da Ferramenta *
-            </label>
-            <input
+        <form onSubmit={handleSaveCustomConnector} className={styles.connectorForm}>
+          <FormField id="custom-app-name" label="Nome da Ferramenta" required>
+            <Input
               id="custom-app-name"
               type="text"
               placeholder="Ex: Minha API Interna, Notion MCP..."
               value={customAppName}
               onChange={(e) => setCustomAppName(e.target.value)}
-              className="calmon-input"
               required
             />
-          </div>
+          </FormField>
 
-          <div>
-            <label htmlFor="custom-app-type" className="user-profile-field-label">
-              Tipo de Conexão
-            </label>
-            <select
+          <FormField id="custom-app-type" label="Tipo de Conexão">
+            <Select
               id="custom-app-type"
               value={customAppType}
               onChange={(e) => setCustomAppType(e.target.value as 'mcp' | 'webhook' | 'custom_tool')}
-              className="calmon-select"
             >
               <option value="mcp">Servidor MCP (Model Context Protocol via Stdio / SSE)</option>
               <option value="webhook">Webhook / Endpoint REST</option>
               <option value="custom_tool">Script Python / Shell Sandboxed</option>
-            </select>
-          </div>
+            </Select>
+          </FormField>
 
-          <div>
-            <label htmlFor="custom-app-endpoint" className="user-profile-field-label">
-              Comando de Inicialização ou Endpoint URL *
-            </label>
-            <input
+          <FormField id="custom-app-endpoint" label="Comando de Inicialização ou Endpoint URL" required>
+            <Input
               id="custom-app-endpoint"
               type="text"
               placeholder="Ex: npx -y @modelcontextprotocol/server-postgres ou https://api.exemplo.com/mcp"
               value={customAppEndpoint}
               onChange={(e) => setCustomAppEndpoint(e.target.value)}
-              className="calmon-input"
-              style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+              className={styles.monoInput}
               required
             />
-          </div>
+          </FormField>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+          <div className={styles.formActions}>
             <Button
               type="button"
               onClick={closeCustomAppModal}

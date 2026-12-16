@@ -20,7 +20,6 @@ import {
 import { fetchTasks, deleteTask, purgeTasks } from '../../api';
 import { notify } from '../../shared/common/Toast';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { API_BASE } from '../../services/api/client';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { humanizeLabel } from '../../types';
@@ -31,7 +30,6 @@ import {
   Card,
   CardBody,
   CardHeader,
-  EmptyState,
   IconButton,
   SearchField,
   Segmented,
@@ -44,6 +42,8 @@ import {
   TableRow,
   TableWrap,
 } from '../../components/ui';
+import { EmptyState, Page, PageHeader } from '../../components/ui/layout';
+import styles from './TaskManagerView.module.css';
 
 type ViewMode = 'hub' | 'list' | 'kanban' | 'table';
 type StatusFilter = 'ALL' | 'COMPLETED' | 'PENDING';
@@ -78,12 +78,15 @@ const STATUS_OPTIONS: Array<{ id: StatusFilter; label: string }> = [
 const agentDotStyle = (color: string) => ({ '--agent-color': color }) as React.CSSProperties;
 
 const IntentLabel: React.FC<{ info: { label: string; tone: IntentTone } }> = ({ info }) => (
-  <span className={`tasks-intent tasks-intent--${info.tone}`}>{info.label}</span>
+  <span className={styles.intent} data-tone={info.tone}>
+    {info.label}
+  </span>
 );
 
 const TaskStatusIcon: React.FC<{ completed: boolean }> = ({ completed }) => (
   <span
-    className={`tasks-status ${completed ? 'tasks-status--done' : 'tasks-status--pending'}`}
+    className={styles.status}
+    data-tone={completed ? 'done' : 'pending'}
     role="img"
     aria-label={completed ? 'Concluída' : 'Em andamento'}
   >
@@ -344,12 +347,12 @@ export const TaskManagerView: React.FC = () => {
     const intentInfo = getIntentInfo(selectedTask.intent);
 
     return (
-      <Card className="tasks-inspector" aria-label="Detalhes da tarefa selecionada">
+      <Card className={styles.inspector} aria-label="Detalhes da tarefa selecionada">
         <CardHeader
           title={
-            <span className="tasks-inspector__heading">
+            <span className={styles.inspectorHeading}>
               Detalhes da Tarefa
-              <span className="tasks-inspector__id">#{String(selectedTask.id || '').slice(0, 8)}</span>
+              <span className={styles.inspectorId}>#{String(selectedTask.id || '').slice(0, 8)}</span>
             </span>
           }
           actions={
@@ -358,7 +361,7 @@ export const TaskManagerView: React.FC = () => {
                 size="sm"
                 icon={
                   copiedId === `tsk-${selectedTask.id}` ? (
-                    <Check size={13} className="tasks-copy-ok" aria-hidden="true" />
+                    <Check size={13} className={styles.copyOk} aria-hidden="true" />
                   ) : (
                     <Copy size={13} aria-hidden="true" />
                   )
@@ -377,49 +380,52 @@ export const TaskManagerView: React.FC = () => {
             </>
           }
         />
-        <CardBody className="tasks-inspector__body">
-          <div className="tasks-meta-list">
-            <div className="tasks-meta-row">
-              <span className="tasks-meta-label">Status</span>
-              <span className={`tasks-status ${selectedTask.is_completed ? 'tasks-status--done' : 'tasks-status--pending'}`}>
+        <CardBody className={styles.inspectorBody}>
+          <div className={styles.metaList}>
+            <div className={styles.metaRow}>
+              <span className={styles.metaLabel}>Status</span>
+              <span
+                className={styles.status}
+                data-tone={selectedTask.is_completed ? 'done' : 'pending'}
+              >
                 {selectedTask.is_completed ? <CheckCircle2 size={13} /> : <Clock size={13} />}
                 {selectedTask.is_completed ? 'Concluída' : 'Em andamento'}
               </span>
             </div>
 
-            <div className="tasks-meta-row">
-              <span className="tasks-meta-label">Especialista</span>
-              <span className="tasks-agent-inline tasks-meta-value">
-                <span className="tasks-agent-dot" style={agentDotStyle(ag.color)} />
+            <div className={styles.metaRow}>
+              <span className={styles.metaLabel}>Especialista</span>
+              <span className={`${styles.agentInline} ${styles.metaValue}`}>
+                <span className={styles.agentDot} style={agentDotStyle(ag.color)} />
                 {ag.name}
               </span>
             </div>
 
-            <div className="tasks-meta-row">
-              <span className="tasks-meta-label">Intenção</span>
+            <div className={styles.metaRow}>
+              <span className={styles.metaLabel}>Intenção</span>
               <IntentLabel info={intentInfo} />
             </div>
 
             {selectedTask.project_id && (
-              <div className="tasks-meta-row">
-                <span className="tasks-meta-label">Projeto</span>
-                <span className="tasks-meta-value tasks-intent--accent">
+              <div className={styles.metaRow}>
+                <span className={styles.metaLabel}>Projeto</span>
+                <span className={`${styles.metaValue} ${styles.accentText}`}>
                   {humanizeLabel(selectedTask.project_id)}
                 </span>
               </div>
             )}
 
-            <div className="tasks-meta-row">
-              <span className="tasks-meta-label">Registrado em</span>
-              <span className="tasks-meta-value tasks-list-item__date">
+            <div className={styles.metaRow}>
+              <span className={styles.metaLabel}>Registrado em</span>
+              <span className={`${styles.metaValue} ${styles.listItemDate}`}>
                 {formatDate(selectedTask.created_at)}
               </span>
             </div>
           </div>
 
-          <div className="tasks-field-stack">
-            <div className="tasks-prompt-head">
-              <span className="tasks-label">Instrução / Prompt</span>
+          <div className={styles.fieldStack}>
+            <div className={styles.promptHead}>
+              <span className={styles.label}>Instrução / Prompt</span>
               <Button
                 size="sm"
                 variant={copiedId === `prm-${selectedTask.id}` ? 'secondary' : 'ghost'}
@@ -428,21 +434,21 @@ export const TaskManagerView: React.FC = () => {
                 {copiedId === `prm-${selectedTask.id}` ? 'Copiado' : 'Copiar'}
               </Button>
             </div>
-            <div className="tasks-prompt-block">{selectedTask.prompt}</div>
+            <div className={styles.promptBlock}>{selectedTask.prompt}</div>
           </div>
 
           {selectedTask.session_id && (
-            <div className="tasks-field-stack">
-              <span className="tasks-label">Sessão de Conversa</span>
-              <div className="tasks-session">
-                <code className="tasks-session__code">
+            <div className={styles.fieldStack}>
+              <span className={styles.label}>Sessão de Conversa</span>
+              <div className={styles.session}>
+                <code className={styles.sessionCode}>
                   {String(selectedTask.session_id).slice(0, 16)}…
                 </code>
                 <IconButton
                   size="sm"
                   icon={
                     copiedId === `ses-${selectedTask.session_id}` ? (
-                      <Check size={11} className="tasks-copy-ok" aria-hidden="true" />
+                      <Check size={11} className={styles.copyOk} aria-hidden="true" />
                     ) : (
                       <Copy size={11} aria-hidden="true" />
                     )
@@ -455,7 +461,7 @@ export const TaskManagerView: React.FC = () => {
             </div>
           )}
 
-          <div className="tasks-inspector__actions">
+          <div className={styles.inspectorActions}>
             {selectedTask.session_id && (
               <Button
                 variant="primary"
@@ -496,17 +502,21 @@ export const TaskManagerView: React.FC = () => {
   ) => {
     const visible = typeof limit === 'number' ? items.slice(0, limit) : items;
     return (
-      <Card className="tasks-column">
+      <Card className={styles.column}>
         <CardHeader
           title={
-            <span className="tasks-column__title">
+            <span className={styles.columnTitle}>
               {icon}
               {title}
             </span>
           }
-          actions={<span className={`tasks-count tasks-count--${tone}`}>{count}</span>}
+          actions={
+            <span className={styles.count} data-tone={tone}>
+              {count}
+            </span>
+          }
         />
-        <CardBody className="tasks-column__body">
+        <CardBody className={styles.columnBody}>
           {items.length === 0 ? (
             <EmptyState compact title={emptyLabel} />
           ) : (
@@ -519,15 +529,16 @@ export const TaskManagerView: React.FC = () => {
                   key={taskKey}
                   type="button"
                   onClick={() => setSelectedTask(task)}
-                  className={`tasks-card-item ${isSelected ? 'is-active' : ''}`.trim()}
+                  className={styles.cardItem}
+                  data-active={isSelected || undefined}
                 >
-                  <span className="tasks-card-item__main">
+                  <span className={styles.cardItemMain}>
                     {tone === 'pending' ? (
                       <RefreshCw size={13} className="spin" aria-hidden="true" />
                     ) : (
-                      <CheckCircle2 size={13} className="tasks-copy-ok" aria-hidden="true" />
+                      <CheckCircle2 size={13} className={styles.copyOk} aria-hidden="true" />
                     )}
-                    <span className="tasks-card-item__prompt">{task.prompt}</span>
+                    <span className={styles.cardItemPrompt}>{task.prompt}</span>
                   </span>
                   <IntentLabel info={intentInfo} />
                 </button>
@@ -540,24 +551,24 @@ export const TaskManagerView: React.FC = () => {
   };
 
   return (
-    <div className="calmon-page-shell tasks-view">
+    <Page className={styles.view} data-view="tasks">
       <PageHeader
         title="Tarefas"
         subtitle="Delegue objetivos em paralelo aos especialistas e acompanhe a execução em tempo real."
-        icon={<ListTodo size={16} />}
+        icon={<ListTodo size={16} aria-hidden="true" />}
         meta={[
-          <span key="total" className="tasks-meta-item">
+          <span key="total" className={styles.metaItem}>
             {totalCount} total
           </span>,
-          <span key="pending" className="tasks-meta-item">
+          <span key="pending" className={styles.metaItem}>
             <RefreshCw size={11} className={pendingCount > 0 ? 'spin' : ''} aria-hidden="true" />
             <strong>{pendingCount}</strong> em andamento
           </span>,
-          <span key="done" className="tasks-meta-item">
+          <span key="done" className={styles.metaItem}>
             <CheckCircle2 size={11} aria-hidden="true" />
             <strong>{completedCount}</strong> concluídas
           </span>,
-          <span key="rate" className="tasks-meta-item">
+          <span key="rate" className={styles.metaItem}>
             <Sparkles size={11} aria-hidden="true" />
             Taxa: <strong>{completionRate === null ? '—' : `${completionRate}%`}</strong>
           </span>,
@@ -613,33 +624,33 @@ export const TaskManagerView: React.FC = () => {
 
       {/* HUB: central de delegação e acompanhamento */}
       {viewMode === 'hub' && (
-        <div className="tasks-hub">
-          <div className="tasks-hero">
-            <h2 className="tasks-hero__title">
-              Delegue o trabalho. <span className="tasks-hero__accent">Volte para uma resposta.</span>
+        <div className={styles.hub}>
+          <div className={styles.hero}>
+            <h2 className={styles.heroTitle}>
+              Delegue o trabalho. <span className={styles.heroAccent}>Volte para uma resposta.</span>
             </h2>
-            <p className="tasks-hero__subtitle">
+            <p className={styles.heroSubtitle}>
               Seus agentes trabalham em tarefas em paralelo. Cada resposta espera por você aqui.
             </p>
           </div>
 
-          <div className="tasks-delegation-wrap">
-            <form onSubmit={handleDelegateTask} className="tasks-delegation">
-              <div className="tasks-agent-wrap">
+          <div className={styles.delegationWrap}>
+            <form onSubmit={handleDelegateTask} className={styles.delegation}>
+              <div className={styles.agentWrap}>
                 <Button
                   variant="secondary"
                   size="sm"
-                  className="tasks-agent-trigger"
+                  className={styles.agentTrigger}
                   aria-expanded={agentDropdownOpen}
                   onClick={() => setAgentDropdownOpen((open) => !open)}
-                  leftIcon={<span className="tasks-agent-dot" style={agentDotStyle(selectedAgent.color)} />}
+                  leftIcon={<span className={styles.agentDot} style={agentDotStyle(selectedAgent.color)} />}
                   rightIcon={<ChevronDown size={12} aria-hidden="true" />}
                 >
-                  <span className="tasks-agent-trigger__label">{selectedAgent.name}</span>
+                  <span className={styles.agentTriggerLabel}>{selectedAgent.name}</span>
                 </Button>
 
                 {agentDropdownOpen && (
-                  <div className="tasks-agent-menu" role="listbox" aria-label="Escolher especialista">
+                  <div className={styles.agentMenu} role="listbox" aria-label="Escolher especialista">
                     {ALL_26_AGENTS.map((ag) => (
                       <Button
                         key={ag.id}
@@ -647,14 +658,15 @@ export const TaskManagerView: React.FC = () => {
                         size="sm"
                         role="option"
                         aria-selected={selectedAgentRole === ag.id}
-                        className={`tasks-agent-option ${selectedAgentRole === ag.id ? 'is-active' : ''}`.trim()}
+                        className={styles.agentOption}
+                        data-active={selectedAgentRole === ag.id || undefined}
                         onClick={() => {
                           setSelectedAgentRole(ag.id);
                           setAgentDropdownOpen(false);
                         }}
-                        leftIcon={<span className="tasks-agent-dot tasks-agent-dot--sm" style={agentDotStyle(ag.color)} />}
+                        leftIcon={<span className={`${styles.agentDot} ${styles.agentDotSm}`} style={agentDotStyle(ag.color)} />}
                       >
-                        <span className="tasks-agent-option__label">{ag.name}</span>
+                        <span className={styles.agentOptionLabel}>{ag.name}</span>
                       </Button>
                     ))}
                   </div>
@@ -667,7 +679,7 @@ export const TaskManagerView: React.FC = () => {
                 onChange={(e) => setDelegationPrompt(e.target.value)}
                 placeholder="O que você quer que seja feito?"
                 aria-label="Descrição da tarefa a delegar"
-                className="tasks-delegation__input"
+                className={styles.delegationInput}
               />
 
               <IconButton
@@ -682,14 +694,14 @@ export const TaskManagerView: React.FC = () => {
             </form>
 
             {roleLoaded && !canDelegate && (
-              <p className="tasks-hub__hint">
+              <p className={styles.hubHint}>
                 A delegação de tarefas exige a permissão <code>agents:use</code>. Peça acesso ao administrador.
               </p>
             )}
           </div>
 
-          <div className="tasks-hub__body">
-            <div className="tasks-hub__columns">
+          <div className={styles.hubBody}>
+            <div className={styles.hubColumns}>
               {renderHubColumn(
                 'Em andamento',
                 <RefreshCw size={14} className={pendingTasks.length > 0 ? 'spin' : ''} aria-hidden="true" />,
@@ -716,17 +728,17 @@ export const TaskManagerView: React.FC = () => {
       {/* LISTA, QUADRO E TABELA */}
       {viewMode !== 'hub' && (
         <div className="ds-stack">
-          <div className="tasks-filters">
+          <div className={styles.filters}>
             <SearchField
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
               onClear={() => setSearchFilter('')}
               placeholder="Filtrar tarefas, IDs, intenções ou projetos..."
               aria-label="Buscar tarefas"
-              containerClassName="tasks-filters__search"
+              containerClassName={styles.filtersSearch}
             />
 
-            <div className="tasks-filters__row">
+            <div className={styles.filtersRow}>
               <Segmented
                 options={STATUS_OPTIONS}
                 value={statusFilter}
@@ -740,7 +752,7 @@ export const TaskManagerView: React.FC = () => {
                   value={intentFilter}
                   onChange={(e) => setIntentFilter(e.target.value)}
                   aria-label="Filtrar por intenção"
-                  containerClassName="tasks-intent-select"
+                  containerClassName={styles.intentSelect}
                 >
                   <option value="ALL">Todas as Intenções</option>
                   {uniqueIntents.map((intentKey) => (
@@ -753,8 +765,8 @@ export const TaskManagerView: React.FC = () => {
             </div>
           </div>
 
-          <div className="tasks-content">
-            <div className="tasks-content__main">
+          <div className={styles.content}>
+            <div className={styles.contentMain}>
               {loading ? (
                 <EmptyState
                   icon={<RefreshCw size={22} className="spin" />}
@@ -786,11 +798,11 @@ export const TaskManagerView: React.FC = () => {
                   />
                 )
               ) : viewMode === 'kanban' ? (
-                <div className="tasks-kanban">
+                <div className={styles.kanban}>
                   <Card>
                     <CardHeader
                       title={
-                        <span className="tasks-column__title">
+                        <span className={styles.columnTitle}>
                           <RefreshCw
                             size={13}
                             className={filteredPendingTasks.length > 0 ? 'spin' : ''}
@@ -799,9 +811,13 @@ export const TaskManagerView: React.FC = () => {
                           Em andamento
                         </span>
                       }
-                      actions={<span className="tasks-count tasks-count--pending">{filteredPendingTasks.length}</span>}
+                      actions={
+                        <span className={styles.count} data-tone="pending">
+                          {filteredPendingTasks.length}
+                        </span>
+                      }
                     />
-                    <CardBody className="tasks-kanban__body">
+                    <CardBody className={styles.kanbanBody}>
                       {filteredPendingTasks.length === 0 ? (
                         <EmptyState compact title="Nenhuma tarefa em andamento." />
                       ) : (
@@ -813,22 +829,23 @@ export const TaskManagerView: React.FC = () => {
                             <button
                               key={task.id}
                               type="button"
-                              className={`tasks-kanban-card ${isSelected ? 'is-active' : ''}`.trim()}
+                              className={styles.kanbanCard}
+                              data-active={isSelected || undefined}
                               onClick={() => setSelectedTask(task)}
                             >
-                              <div className="tasks-kanban-card__top">
+                              <div className={styles.kanbanCardTop}>
                                 <IntentLabel info={intentInfo} />
-                                <span className="tasks-kanban-card__id">
+                                <span className={styles.kanbanCardId}>
                                   #{String(task.id || '').slice(0, 8)}
                                 </span>
                               </div>
-                              <p className="tasks-kanban-card__prompt">{task.prompt}</p>
-                              <div className="tasks-kanban-card__footer">
-                                <span className="tasks-kanban-card__agent">
-                                  <span className="tasks-agent-dot tasks-agent-dot--sm" style={agentDotStyle(agent.color)} />
+                              <p className={styles.kanbanCardPrompt}>{task.prompt}</p>
+                              <div className={styles.kanbanCardFooter}>
+                                <span className={styles.kanbanCardAgent}>
+                                  <span className={`${styles.agentDot} ${styles.agentDotSm}`} style={agentDotStyle(agent.color)} />
                                   <span>{agent.name}</span>
                                 </span>
-                                <span className="tasks-kanban-card__date">{formatDate(task.created_at)}</span>
+                                <span className={styles.kanbanCardDate}>{formatDate(task.created_at)}</span>
                               </div>
                             </button>
                           );
@@ -840,14 +857,18 @@ export const TaskManagerView: React.FC = () => {
                   <Card>
                     <CardHeader
                       title={
-                        <span className="tasks-column__title">
+                        <span className={styles.columnTitle}>
                           <CheckCircle2 size={13} aria-hidden="true" />
                           Concluídas
                         </span>
                       }
-                      actions={<span className="tasks-count tasks-count--done">{filteredCompletedTasks.length}</span>}
+                      actions={
+                        <span className={styles.count} data-tone="done">
+                          {filteredCompletedTasks.length}
+                        </span>
+                      }
                     />
-                    <CardBody className="tasks-kanban__body">
+                    <CardBody className={styles.kanbanBody}>
                       {filteredCompletedTasks.length === 0 ? (
                         <EmptyState compact title="Nenhuma tarefa concluída ainda." />
                       ) : (
@@ -859,22 +880,23 @@ export const TaskManagerView: React.FC = () => {
                             <button
                               key={task.id}
                               type="button"
-                              className={`tasks-kanban-card ${isSelected ? 'is-active' : ''}`.trim()}
+                              className={styles.kanbanCard}
+                              data-active={isSelected || undefined}
                               onClick={() => setSelectedTask(task)}
                             >
-                              <div className="tasks-kanban-card__top">
+                              <div className={styles.kanbanCardTop}>
                                 <IntentLabel info={intentInfo} />
-                                <span className="tasks-kanban-card__id">
+                                <span className={styles.kanbanCardId}>
                                   #{String(task.id || '').slice(0, 8)}
                                 </span>
                               </div>
-                              <p className="tasks-kanban-card__prompt">{task.prompt}</p>
-                              <div className="tasks-kanban-card__footer">
-                                <span className="tasks-kanban-card__agent">
-                                  <span className="tasks-agent-dot tasks-agent-dot--sm" style={agentDotStyle(agent.color)} />
+                              <p className={styles.kanbanCardPrompt}>{task.prompt}</p>
+                              <div className={styles.kanbanCardFooter}>
+                                <span className={styles.kanbanCardAgent}>
+                                  <span className={`${styles.agentDot} ${styles.agentDotSm}`} style={agentDotStyle(agent.color)} />
                                   <span>{agent.name}</span>
                                 </span>
-                                <span className="tasks-kanban-card__date">{formatDate(task.created_at)}</span>
+                                <span className={styles.kanbanCardDate}>{formatDate(task.created_at)}</span>
                               </div>
                             </button>
                           );
@@ -939,7 +961,7 @@ export const TaskManagerView: React.FC = () => {
                   </Table>
                 </TableWrap>
               ) : (
-                <div className="tasks-list">
+                <div className={styles.list}>
                   {paginatedTasks.map((task) => {
                     const intentInfo = getIntentInfo(task.intent);
                     const agent = getAgentForTask(task);
@@ -950,7 +972,8 @@ export const TaskManagerView: React.FC = () => {
                         key={task.id}
                         role="button"
                         tabIndex={0}
-                        className={`tasks-list-item ${isSelected ? 'is-selected' : ''}`.trim()}
+                        className={styles.listItem}
+                        data-selected={isSelected || undefined}
                         onClick={() => setSelectedTask(task)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
@@ -959,40 +982,39 @@ export const TaskManagerView: React.FC = () => {
                           }
                         }}
                       >
-                        <div className="tasks-list-item__main">
+                        <div className={styles.listItemMain}>
                           <TaskStatusIcon completed={task.is_completed} />
-                          <div className="tasks-list-item__content">
-                            <div className="tasks-list-item__meta">
+                          <div className={styles.listItemContent}>
+                            <div className={styles.listItemMeta}>
                               <IntentLabel info={intentInfo} />
-                              <span aria-hidden="true" className="tasks-list-item__meta-dot">·</span>
+                              <span aria-hidden="true" className={styles.listItemMetaDot}>·</span>
                               <span
-                                className={`tasks-list-item__severity ${
-                                  task.is_completed ? 'tasks-status--done' : 'tasks-status--pending'
-                                }`}
+                                className={styles.listItemSeverity}
+                                data-tone={task.is_completed ? 'done' : 'pending'}
                               >
                                 {task.is_completed ? 'Concluída' : 'Em andamento'}
                               </span>
                               {task.project_id && (
                                 <>
-                                  <span aria-hidden="true" className="tasks-list-item__meta-dot">·</span>
-                                  <span className="tasks-intent--accent">{humanizeLabel(task.project_id)}</span>
+                                  <span aria-hidden="true" className={styles.listItemMetaDot}>·</span>
+                                  <span className={styles.accentText}>{humanizeLabel(task.project_id)}</span>
                                 </>
                               )}
-                              <span aria-hidden="true" className="tasks-list-item__meta-dot">·</span>
-                              <span className="tasks-list-item__id">
+                              <span aria-hidden="true" className={styles.listItemMetaDot}>·</span>
+                              <span className={styles.listItemId}>
                                 #{String(task.id || '').slice(0, 10)}
                               </span>
                             </div>
-                            <p className="tasks-list-item__prompt">{task.prompt}</p>
+                            <p className={styles.listItemPrompt}>{task.prompt}</p>
                           </div>
                         </div>
 
-                        <div className="tasks-list-item__side">
-                          <span className="tasks-list-item__agent">
-                            <span className="tasks-agent-dot tasks-agent-dot--sm" style={agentDotStyle(agent.color)} />
+                        <div className={styles.listItemSide}>
+                          <span className={styles.listItemAgent}>
+                            <span className={`${styles.agentDot} ${styles.agentDotSm}`} style={agentDotStyle(agent.color)} />
                             <span>{agent.name}</span>
                           </span>
-                          <span className="tasks-list-item__date">{formatDate(task.created_at)}</span>
+                          <span className={styles.listItemDate}>{formatDate(task.created_at)}</span>
                           {canManageTasks && (
                             <IconButton
                               size="sm"
@@ -1014,12 +1036,12 @@ export const TaskManagerView: React.FC = () => {
               )}
 
               {filteredTasks.length > PAGE_SIZE && (
-                <div className="tasks-pagination">
-                  <span className="tasks-pagination__label">
+                <div className={styles.pagination}>
+                  <span className={styles.paginationLabel}>
                     Mostrando {(currentPage - 1) * PAGE_SIZE + 1}–
                     {Math.min(currentPage * PAGE_SIZE, filteredTasks.length)} de {filteredTasks.length} tarefas
                   </span>
-                  <div className="tasks-pagination__controls">
+                  <div className={styles.paginationControls}>
                     <Button
                       variant="secondary"
                       size="sm"
@@ -1028,7 +1050,7 @@ export const TaskManagerView: React.FC = () => {
                     >
                       Anterior
                     </Button>
-                    <span className="tasks-pagination__page">
+                    <span className={styles.paginationPage}>
                       {currentPage} / {totalPages}
                     </span>
                     <Button
@@ -1078,6 +1100,6 @@ export const TaskManagerView: React.FC = () => {
         onCancel={() => setShowPurgeModal(false)}
         onConfirm={handlePurgeOldTasks}
       />
-    </div>
+    </Page>
   );
 };

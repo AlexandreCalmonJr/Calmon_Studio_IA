@@ -1,0 +1,12 @@
+/* SecurityCenterView — layout da tela sobre o kit v2 e tokens. */
+
+.view {
+  min-height: 100%;
+}
+
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+  min-width: 0;
+}

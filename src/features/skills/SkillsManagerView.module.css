@@ -1,0 +1,336 @@
+/* SkillsManagerView — split-pane da Loja/Habilidades sobre o kit v2 e tokens. */
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(216px, var(--subnav-width)) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: 100%;
+}
+
+/* ==================== Sub-navegação ==================== */
+.nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--topbar-height) - (var(--page-padding-y) * 2));
+  overflow: hidden;
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.navHeader {
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  border-bottom: none;
+}
+
+.navHeader h2 {
+  font-size: var(--font-size-lg);
+}
+
+.navList {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-2);
+  overflow-y: auto;
+}
+
+.navGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.navGroupTitle {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.navItem svg {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+
+.navItem:hover {
+  background: var(--bg-hover);
+  color: var(--color-text);
+}
+
+.navItem:focus-visible {
+  outline: none;
+  border-color: var(--accent-light);
+  box-shadow: var(--focus-ring-subtle);
+}
+
+.navItem[aria-current='page'] {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+
+.navItem[aria-current='page'] svg {
+  color: var(--accent-light);
+}
+
+.navItemLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.navCount {
+  flex-shrink: 0;
+  font-size: var(--font-size-2xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.navAppLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.navAppName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ==================== Conteúdo ==================== */
+.content {
+  min-width: 0;
+}
+
+.skillsContainer {
+  gap: var(--space-5);
+}
+
+.searchField {
+  flex: 1 1 320px;
+  min-width: min(100%, 220px);
+}
+
+.sectionCount {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.appCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-subtle);
+}
+
+.appCardIdentity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.appCardText {
+  min-width: 0;
+}
+
+.appName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.appDesc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.shrink0 {
+  flex-shrink: 0;
+}
+
+.metaStrong {
+  color: var(--color-text);
+}
+
+/* ==================== Política Ponytail ==================== */
+.ponytailBadge {
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.ponytailBadge[data-active] {
+  color: var(--success-color);
+}
+
+.settingRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.controlLabel {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.ponytailSelect {
+  width: auto;
+  min-width: 220px;
+}
+
+.ponytailValue {
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}
+
+/* ==================== Filtros ==================== */
+.categoryTabs {
+  max-width: 100%;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.filtersGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.filterSelect {
+  width: auto;
+  min-width: 150px;
+}
+
+/* ==================== Modais ==================== */
+.modalFooter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.modalFooterStart {
+  margin-right: auto;
+}
+
+.modalContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.modalText {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-snug);
+  color: var(--color-text-secondary);
+}
+
+.connectorForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.monoInput {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+/* ==================== Responsivo ==================== */
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nav {
+    position: static;
+    max-height: none;
+  }
+
+  .navList {
+    flex-direction: row;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .navGroup {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-1);
+    flex-shrink: 0;
+  }
+
+  .navGroupTitle {
+    display: none;
+  }
+
+  .navItem {
+    width: auto;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}

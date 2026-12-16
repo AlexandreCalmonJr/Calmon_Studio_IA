@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { emitAppEvent } from '../../shared/state/appBus';
 import {
   GitBranch,
-  Search,
   Sparkles,
   ShieldCheck,
   Star,
@@ -15,13 +14,11 @@ import {
   Folder,
   FileCode2,
   Loader2,
-  AlertCircle,
   ArrowRight,
   Terminal,
   Package,
   Clock,
 } from 'lucide-react';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import {
   CURATED_GITHUB_EXAMPLES,
   CuratedGitHubExample,
@@ -36,7 +33,9 @@ import {
 import { fetchAgents } from '../../api';
 import { AgentInfo, getAgentLabel } from '../../types';
 import { notify } from '../../shared/common/Toast';
-import { Button } from '../../components/ui';
+import { Alert, Button, SearchField } from '../../components/ui';
+import { FormField, Grid, Page, PageHeader, Section } from '../../components/ui/layout';
+import styles from './GitHubImporterView.module.css';
 
 interface GitHubImporterViewProps {
   onNavigate?: (tab: string) => void;
@@ -173,7 +172,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
       notify(res.message, 'success');
 
       if (mode === 'agent' || mode === 'skill') {
-        emitAppEvent("calmon:agents-updated");
+        emitAppEvent('calmon:agents-updated');
       }
     } catch (err: any) {
       const msg = err?.message || 'Não foi possível concluir a incorporação.';
@@ -185,87 +184,56 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
   };
 
   return (
-    <div className="calmon-settings-container is-wide" style={{ paddingBottom: '36px' }}>
+    <Page className={styles.view}>
       <PageHeader
-        icon={<GitBranch size={18} />}
+        icon={<GitBranch size={18} aria-hidden="true" />}
         title="Importador de Repositórios do GitHub"
         subtitle="Cole o link de qualquer repositório público do GitHub. O Calmon IA lê a estrutura e a documentação em português e permite incorporar com 1 clique como Habilidade, Novo Agente ou Base de Conhecimento."
         meta={[
-          <span key="readonly-pill" className="calmon-status-pill is-ok">
-            <ShieldCheck size={14} />
+          <span key="readonly-pill" className={styles.statusPill}>
+            <ShieldCheck size={14} aria-hidden="true" />
             <span>Análise somente leitura · aprovação obrigatória</span>
           </span>,
         ]}
       />
 
       {/* Formulário de Leitura do Repositório */}
-      <section className="calmon-settings-card" style={{ padding: '20px 22px' }}>
-        <form onSubmit={handleInspectSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label
-              htmlFor="github-repo-url"
-              style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}
-            >
-              Link ou nome do repositório público no GitHub
-            </label>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-              <div style={{ position: 'relative', flex: '1 1 340px' }}>
-                <Search
-                  size={15}
-                  style={{
-                    position: 'absolute',
-                    left: '12px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    color: 'var(--text-muted)',
-                    pointerEvents: 'none',
-                  }}
-                />
-                <input
-                  id="github-repo-url"
-                  type="text"
-                  className="calmon-input"
-                  style={{ paddingLeft: '36px', width: '100%' }}
-                  placeholder="https://github.com/usuario/projeto ou usuario/projeto"
-                  value={repoUrl}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                />
-              </div>
+      <Section panel aria-label="Ler repositório do GitHub" className={styles.formSection}>
+        <form onSubmit={handleInspectSubmit} className={styles.inspectForm}>
+          <FormField id="github-repo-url" label="Link ou nome do repositório público no GitHub">
+            <div className={styles.inspectRow}>
+              <SearchField
+                id="github-repo-url"
+                placeholder="https://github.com/usuario/projeto ou usuario/projeto"
+                value={repoUrl}
+                onChange={(e) => setRepoUrl(e.target.value)}
+                containerClassName={styles.urlField}
+              />
               <Button
                 type="submit"
                 disabled={inspecting}
                 variant="primary"
-                style={{ minWidth: '195px', justifyContent: 'center' }}
+                className={styles.submitBtn}
               >
                 {inspecting ? (
                   <>
-                    <Loader2 size={15} className="spin" />
+                    <Loader2 size={15} className="spin" aria-hidden="true" />
                     <span>Analisando repositório...</span>
                   </>
                 ) : (
                   <>
-                    <GitBranch size={15} />
+                    <GitBranch size={15} aria-hidden="true" />
                     <span>Ler e Analisar</span>
                   </>
                 )}
               </Button>
             </div>
-          </div>
+          </FormField>
 
           {/* Exemplos rápidos + opção Gemini */}
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-            }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                Testar com 1 clique:
-              </span>
+          <div className={styles.examplesRow}>
+            <div className={styles.examplesGroup}>
+              <span className={styles.examplesLabel}>Testar com 1 clique:</span>
               {examples.map((ex) => (
                 <Button
                   key={ex.label}
@@ -278,158 +246,62 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                   variant="secondary"
                   size="xs"
                   title={ex.hint}
-                  style={{ fontFamily: 'var(--font-mono)', fontSize: '0.73rem' }}
+                  className={styles.exampleBtn}
                 >
                   {ex.label}
                 </Button>
               ))}
             </div>
 
-            <label
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                fontSize: '0.79rem',
-                color: 'var(--text-secondary)',
-                cursor: 'pointer',
-              }}
-            >
+            <label className={styles.aiToggle}>
               <input
                 type="checkbox"
                 checked={useAi}
                 onChange={(e) => setUseAi(e.target.checked)}
-                style={{ accentColor: '#f97316' }}
+                className={styles.aiCheckbox}
               />
-              <Sparkles size={14} color="var(--accent-light)" />
+              <Sparkles size={14} aria-hidden="true" />
               <span>Enriquecer resumo com IA (Gemini)</span>
             </label>
           </div>
 
           {errorMsg && (
-            <div
-              role="alert"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 12px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                color: '#fca5a5',
-                fontSize: '0.82rem',
-              }}
-            >
-              <AlertCircle size={15} />
-              <span>{errorMsg}</span>
-            </div>
+            <Alert tone="danger" title="Não foi possível analisar o repositório">
+              {errorMsg}
+            </Alert>
           )}
         </form>
-      </section>
+      </Section>
 
       {/* Relatório da Análise + Painel de Incorporação */}
       {activeInspection && (
         <section
           ref={reportSectionRef}
-          className="calmon-settings-card"
-          style={{
-            padding: '0',
-            overflow: 'hidden',
-            borderColor: 'rgba(249, 115, 22, 0.28)',
-          }}
+          className={styles.reportCard}
+          aria-label="Relatório da análise do repositório"
         >
           {/* Cabeçalho do Repositório Analisado */}
-          <div
-            style={{
-              padding: '18px 22px',
-              borderBottom: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-elevated)',
-              display: 'flex',
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '14px',
-            }}
-          >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 420px', minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  {activeInspection.fullName}
-                </h2>
-                <span
-                  style={{
-                    fontSize: '0.72rem',
-                    fontFamily: 'var(--font-mono)',
-                    color: 'var(--accent-light)',
-                    backgroundColor: 'var(--accent-soft)',
-                    border: '1px solid var(--border-accent)',
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                  }}
-                >
-                  {activeInspection.primaryLanguage}
-                </span>
-                <span
-                  style={{
-                    fontSize: '0.72rem',
-                    color: 'var(--text-secondary)',
-                    backgroundColor: 'var(--bg-primary)',
-                    border: '1px solid var(--border-color)',
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                  }}
-                >
-                  {activeInspection.license}
-                </span>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '0.75rem',
-                    color: 'var(--warning-color)',
-                    fontFamily: 'var(--font-mono)',
-                  }}
-                >
-                  <Star size={13} />
+          <div className={styles.reportHeader}>
+            <div className={styles.reportHeaderMain}>
+              <div className={styles.reportTitleRow}>
+                <h2 className={styles.reportTitle}>{activeInspection.fullName}</h2>
+                <span className={styles.langBadge}>{activeInspection.primaryLanguage}</span>
+                <span className={styles.licenseBadge}>{activeInspection.license}</span>
+                <span className={styles.stars}>
+                  <Star size={13} aria-hidden="true" />
                   {activeInspection.stars.toLocaleString('pt-BR')}
                 </span>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '0.75rem',
-                    color: 'var(--text-muted)',
-                    fontFamily: 'var(--font-mono)',
-                  }}
-                >
-                  <GitFork size={13} />
+                <span className={styles.forks}>
+                  <GitFork size={13} aria-hidden="true" />
                   {activeInspection.forks.toLocaleString('pt-BR')}
                 </span>
               </div>
 
               {activeInspection.incorporatedModes.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <div className={styles.incorporatedRow}>
                   {activeInspection.incorporatedModes.map((m) => (
-                    <span
-                      key={m}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '0.71rem',
-                        fontWeight: 600,
-                        color: 'var(--success-text)',
-                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                        border: '1px solid rgba(16, 185, 129, 0.3)',
-                        padding: '2px 8px',
-                        borderRadius: '6px',
-                      }}
-                    >
-                      <CheckCircle2 size={12} />
+                    <span key={m} className={styles.incorporatedBadge}>
+                      <CheckCircle2 size={12} aria-hidden="true" />
                       <span>Incorporado como {MODE_LABELS[m]}</span>
                     </span>
                   ))}
@@ -441,122 +313,71 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
               href={activeInspection.canonicalUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="ds-btn ds-btn--secondary ds-btn--sm"
-              style={{ textDecoration: 'none' }}
+              className={`ds-btn ds-btn--secondary ds-btn--sm ${styles.githubLink}`}
             >
-              <ExternalLink size={14} />
+              <ExternalLink size={14} aria-hidden="true" />
               <span>Abrir no GitHub</span>
             </a>
           </div>
 
           {/* Corpo da Análise */}
-          <div style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div className={styles.reportBody}>
             {/* Resumo + Como turbina o calmon */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                gap: '14px',
-              }}
-            >
-              <div className="calmon-settings-subcard" style={{ padding: '16px', gap: '6px' }}>
-                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-light)', textTransform: 'uppercase' }}>
-                  O que este projeto faz
-                </div>
-                <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-primary)', lineHeight: 1.55 }}>
-                  {activeInspection.summaryPtBr}
-                </p>
+            <Grid minItemWidth="wide">
+              <div className={styles.subcard}>
+                <div className={styles.eyebrowAccent}>O que este projeto faz</div>
+                <p className={styles.summaryText}>{activeInspection.summaryPtBr}</p>
               </div>
-              <div className="jarvis-settings-subcard" style={{ padding: '16px', gap: '6px' }}>
-                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--info-color)', textTransform: 'uppercase' }}>
-                  Como pode turbinar o JARVIS
-                </div>
-                <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                  {activeInspection.howItBoostscalmon}
-                </p>
+              <div className={styles.subcard}>
+                <div className={styles.eyebrowInfo}>Como pode turbinar o JARVIS</div>
+                <p className={styles.summaryMuted}>{activeInspection.howItBoostscalmon}</p>
               </div>
-            </div>
+            </Grid>
 
             {/* Capacidades Detectadas + Estrutura de Arquivos */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                gap: '14px',
-              }}
-            >
-              <div className="calmon-settings-subcard" style={{ padding: '16px', gap: '10px' }}>
-                <h3 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <Grid minItemWidth="wide">
+              <div className={styles.subcard}>
+                <h3 className={styles.subcardTitle}>
                   Funções e capacidades detectadas ({activeInspection.detectedCapabilities.length})
                 </h3>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div className={styles.capabilityList}>
                   {activeInspection.detectedCapabilities.map((cap) => (
-                    <div
-                      key={cap.id}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: '8px',
-                        backgroundColor: 'var(--bg-primary)',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        {cap.title}
-                      </div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '2px', lineHeight: 1.45 }}>
-                        {cap.description}
-                      </div>
+                    <div key={cap.id} className={styles.capabilityItem}>
+                      <div className={styles.capabilityTitle}>{cap.title}</div>
+                      <div className={styles.capabilityDesc}>{cap.description}</div>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="calmon-settings-subcard" style={{ padding: '16px', gap: '10px' }}>
-                <h3 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Estrutura inspecionada (raiz)
-                </h3>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              <div className={styles.subcard}>
+                <h3 className={styles.subcardTitle}>Estrutura inspecionada (raiz)</h3>
+                <div className={styles.fileList}>
                   {activeInspection.filesPreview.slice(0, 18).map((file) => (
                     <span
                       key={file.path}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        padding: '3px 8px',
-                        borderRadius: '6px',
-                        fontSize: '0.73rem',
-                        fontFamily: 'var(--font-mono)',
-                        backgroundColor: 'var(--bg-primary)',
-                        border: '1px solid var(--border-subtle)',
-                        color: file.type === 'dir' ? 'var(--accent-light)' : 'var(--text-secondary)',
-                      }}
+                      className={styles.fileChip}
+                      data-kind={file.type === 'dir' ? 'dir' : 'file'}
                     >
-                      {file.type === 'dir' ? <Folder size={12} /> : <FileCode2 size={12} />}
+                      {file.type === 'dir' ? (
+                        <Folder size={12} aria-hidden="true" />
+                      ) : (
+                        <FileCode2 size={12} aria-hidden="true" />
+                      )}
                       <span>{file.name}</span>
                     </span>
                   ))}
                 </div>
 
                 {activeInspection.detectedScripts.length > 0 && (
-                  <div style={{ marginTop: '4px' }}>
-                    <div style={{ fontSize: '0.73rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                      <Terminal size={12} />
+                  <div className={styles.metaBlock}>
+                    <div className={styles.miniLabel}>
+                      <Terminal size={12} aria-hidden="true" />
                       <span>Scripts encontrados no package.json:</span>
                     </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                    <div className={styles.scriptList}>
                       {activeInspection.detectedScripts.map((script) => (
-                        <code
-                          key={script}
-                          style={{
-                            fontSize: '0.71rem',
-                            padding: '2px 7px',
-                            borderRadius: '5px',
-                            backgroundColor: '#090c12',
-                            border: '1px solid var(--border-color)',
-                            color: '#e2e8f0',
-                          }}
-                        >
+                        <code key={script} className={styles.scriptCode}>
                           {script}
                         </code>
                       ))}
@@ -565,39 +386,24 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                 )}
 
                 {activeInspection.topDependencies.length > 0 && (
-                  <div style={{ marginTop: '2px' }}>
-                    <div style={{ fontSize: '0.73rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                      <Package size={12} />
+                  <div className={styles.metaBlock}>
+                    <div className={styles.miniLabel}>
+                      <Package size={12} aria-hidden="true" />
                       <span>Principais dependências:</span>
                     </div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', lineHeight: 1.5 }}>
+                    <div className={styles.depsText}>
                       {activeInspection.topDependencies.slice(0, 10).join(' · ')}
                     </div>
                   </div>
                 )}
               </div>
-            </div>
+            </Grid>
 
             {/* Banner de Sucesso após Incorporação com Atalho */}
             {lastResultMessage && (
-              <div
-                role="status"
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                  padding: '12px 16px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                  border: '1px solid rgba(16, 185, 129, 0.32)',
-                  color: 'var(--success-text)',
-                  fontSize: '0.83rem',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <CheckCircle2 size={16} />
+              <div role="status" className={styles.successBanner}>
+                <div className={styles.successBannerText}>
+                  <CheckCircle2 size={16} aria-hidden="true" />
                   <span>{lastResultMessage.text}</span>
                 </div>
                 {onNavigate && (
@@ -623,76 +429,47 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                           ? 'Meus Agentes'
                           : 'Base de Conhecimento'}
                     </span>
-                    <ArrowRight size={13} />
+                    <ArrowRight size={13} aria-hidden="true" />
                   </Button>
                 )}
               </div>
             )}
 
             {/* 3 Opções de Incorporação com Aprovação Explícita */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div className={styles.incorporateBlock}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                <h3 className={styles.incorporateTitle}>
                   Incorporar à Calmon IA (escolha como deseja usar)
                 </h3>
-                <p style={{ margin: '2px 0 0', fontSize: '0.79rem', color: 'var(--text-muted)' }}>
+                <p className={styles.incorporateHint}>
                   Nenhuma alteração é aplicada automaticamente — clique abaixo para aprovar e incorporar o modo desejado.
                 </p>
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                  gap: '14px',
-                }}
-              >
+              <Grid minItemWidth="wide">
                 {/* Card 1: Habilidade */}
-                <div
-                  className="calmon-settings-subcard"
-                  style={{
-                    padding: '16px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Layers size={16} color="var(--accent-light)" />
-                      <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-                        1. Incorporar como Habilidade
-                      </strong>
+                <div className={styles.modeCard}>
+                  <div className={styles.modeCardStack}>
+                    <div className={styles.modeCardHead} data-tone="accent">
+                      <Layers size={16} aria-hidden="true" />
+                      <strong className={styles.modeTitle}>1. Incorporar como Habilidade</strong>
                     </div>
-                    <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.48 }}>
+                    <p className={styles.modeDesc}>
                       Transforma os recursos e instruções deste repositório em uma Habilidade vinculada aos agentes escolhidos.
                     </p>
                     <input
                       type="text"
-                      className="calmon-input"
+                      className={`ds-control ${styles.modeInput}`}
                       aria-label="Nome da habilidade"
                       value={customSkillName}
                       onChange={(e) => setCustomSkillName(e.target.value)}
                       placeholder="Nome da habilidade"
                     />
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                    <div className={styles.agentPicker}>
+                      <span className={styles.agentPickerLabel}>
                         Vincular aos agentes ({selectedSkillAgents.length} selecionado(s)):
                       </span>
-                      <div
-                        style={{
-                          maxHeight: '112px',
-                          overflowY: 'auto',
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          gap: '5px',
-                          padding: '6px',
-                          borderRadius: '8px',
-                          backgroundColor: 'var(--bg-primary)',
-                          border: '1px solid var(--border-subtle)',
-                        }}
-                      >
+                      <div className={styles.agentChips}>
                         {agents.slice(0, 12).map((ag) => {
                           const checked = selectedSkillAgents.includes(ag.role);
                           return (
@@ -703,7 +480,7 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                               variant={checked ? 'primary' : 'ghost'}
                               size="xs"
                               aria-pressed={checked}
-                              style={{ fontSize: '0.71rem' }}
+                              className={styles.agentChip}
                             >
                               {ag.proper_name || getAgentLabel(ag.role)}
                             </Button>
@@ -720,58 +497,37 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     variant="primary"
                     size="sm"
                     block
-                    style={{ justifyContent: 'center' }}
                   >
                     {incorporatingMode === 'skill' ? (
-                      <Loader2 size={14} className="spin" />
+                      <Loader2 size={14} className="spin" aria-hidden="true" />
                     ) : (
-                      <Layers size={14} />
+                      <Layers size={14} aria-hidden="true" />
                     )}
                     <span>Aprovar e Criar Habilidade</span>
                   </Button>
                 </div>
 
                 {/* Card 2: Novo Agente */}
-                <div
-                  className="calmon-settings-subcard"
-                  style={{
-                    padding: '16px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Bot size={16} color="var(--info-color)" />
-                      <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-                        2. Incorporar como Novo Agente
-                      </strong>
+                <div className={styles.modeCard}>
+                  <div className={styles.modeCardStack}>
+                    <div className={styles.modeCardHead} data-tone="info">
+                      <Bot size={16} aria-hidden="true" />
+                      <strong className={styles.modeTitle}>2. Incorporar como Novo Agente</strong>
                     </div>
-                    <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.48 }}>
+                    <p className={styles.modeDesc}>
                       Cria um especialista dedicado pronto no Dock inferior e no Chat com a documentação deste projeto.
                     </p>
                     <input
                       type="text"
-                      className="calmon-input"
+                      className={`ds-control ${styles.modeInput}`}
                       aria-label="Nome do especialista"
                       value={customAgentName}
                       onChange={(e) => setCustomAgentName(e.target.value)}
                       placeholder="Nome do especialista"
                     />
-                    <div
-                      style={{
-                        fontSize: '0.75rem',
-                        color: 'var(--text-muted)',
-                        padding: '8px 10px',
-                        borderRadius: '8px',
-                        backgroundColor: 'var(--bg-primary)',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
+                    <div className={styles.monoNote}>
                       Atalho no chat:{' '}
-                      <strong style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                      <strong className={styles.monoValue}>
                         {activeInspection.suggestedAgentHandle}
                       </strong>
                     </div>
@@ -784,49 +540,27 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     variant="secondary"
                     size="sm"
                     block
-                    style={{ justifyContent: 'center' }}
                   >
                     {incorporatingMode === 'agent' ? (
-                      <Loader2 size={14} className="spin" />
+                      <Loader2 size={14} className="spin" aria-hidden="true" />
                     ) : (
-                      <Bot size={14} />
+                      <Bot size={14} aria-hidden="true" />
                     )}
                     <span>Aprovar e Criar Agente</span>
                   </Button>
                 </div>
 
                 {/* Card 3: Base de Conhecimento */}
-                <div
-                  className="calmon-settings-subcard"
-                  style={{
-                    padding: '16px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Database size={16} color="var(--success-color)" />
-                      <strong style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-                        3. Salvar na Base de Conhecimento
-                      </strong>
+                <div className={styles.modeCard}>
+                  <div className={styles.modeCardStack}>
+                    <div className={styles.modeCardHead} data-tone="success">
+                      <Database size={16} aria-hidden="true" />
+                      <strong className={styles.modeTitle}>3. Salvar na Base de Conhecimento</strong>
                     </div>
-                    <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.48 }}>
+                    <p className={styles.modeDesc}>
                       Indexa o resumo técnico, arquitetura, scripts e trecho do README no Cofre de Conhecimento para qualquer agente consultar.
                     </p>
-                    <div
-                      style={{
-                        fontSize: '0.74rem',
-                        fontFamily: 'var(--font-mono)',
-                        color: 'var(--text-muted)',
-                        padding: '8px 10px',
-                        borderRadius: '8px',
-                        backgroundColor: 'var(--bg-primary)',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
+                    <div className={styles.monoNote}>
                       github-{activeInspection.owner}-{activeInspection.repo}.md
                     </div>
                   </div>
@@ -838,17 +572,16 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                     variant="secondary"
                     size="sm"
                     block
-                    style={{ justifyContent: 'center' }}
                   >
                     {incorporatingMode === 'knowledge' ? (
-                      <Loader2 size={14} className="spin" />
+                      <Loader2 size={14} className="spin" aria-hidden="true" />
                     ) : (
-                      <Database size={14} />
+                      <Database size={14} aria-hidden="true" />
                     )}
                     <span>Aprovar e Indexar Conhecimento</span>
                   </Button>
                 </div>
-              </div>
+              </Grid>
             </div>
           </div>
         </section>
@@ -856,17 +589,11 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
 
       {/* Histórico de Repositórios Analisados */}
       {history.length > 0 && (
-        <section style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <h2 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-            Repositórios analisados recentemente ({history.length})
-          </h2>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-              gap: '12px',
-            }}
-          >
+        <Section
+          title={`Repositórios analisados recentemente (${history.length})`}
+          aria-label="Histórico de repositórios analisados"
+        >
+          <Grid minItemWidth="panel">
             {history.map((item) => {
               const selected = activeInspection?.id === item.id;
               return (
@@ -881,48 +608,22 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                       setActiveInspectionId(item.id);
                     }
                   }}
-                  className="calmon-settings-subcard"
-                  style={{
-                    padding: '14px',
-                    cursor: 'pointer',
-                    borderColor: selected ? 'var(--accent-color)' : 'var(--border-color)',
-                    backgroundColor: selected ? 'rgba(249, 115, 22, 0.06)' : undefined,
-                    gap: '8px',
-                  }}
+                  className={styles.historyCard}
+                  aria-pressed={selected}
+                  data-selected={selected || undefined}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                    <strong
-                      style={{
-                        fontSize: '0.86rem',
-                        color: 'var(--text-primary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {item.fullName}
-                    </strong>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                      {item.primaryLanguage}
-                    </span>
+                  <div className={styles.historyCardTop}>
+                    <strong className={styles.historyName}>{item.fullName}</strong>
+                    <span className={styles.historyLang}>{item.primaryLanguage}</span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <div className={styles.historyModes}>
                     {item.incorporatedModes.length === 0 ? (
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                        <Clock size={11} /> Somente analisado
+                      <span className={styles.historyMuted}>
+                        <Clock size={11} aria-hidden="true" /> Somente analisado
                       </span>
                     ) : (
                       item.incorporatedModes.map((m) => (
-                        <span
-                          key={m}
-                          style={{
-                            fontSize: '0.68rem',
-                            color: 'var(--success-text)',
-                            backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                            padding: '1px 6px',
-                            borderRadius: '5px',
-                          }}
-                        >
+                        <span key={m} className={styles.historyModeBadge}>
                           {MODE_LABELS[m]}
                         </span>
                       ))
@@ -931,9 +632,9 @@ export const GitHubImporterView: React.FC<GitHubImporterViewProps> = ({ onNaviga
                 </div>
               );
             })}
-          </div>
-        </section>
+          </Grid>
+        </Section>
       )}
-    </div>
+    </Page>
   );
 };

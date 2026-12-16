@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
@@ -24,14 +25,30 @@ import {
   saveConnectedAppIds,
   saveCustomStoreApps,
 } from './storeAppsCatalog';
-import { PackStoreView } from '../../features/store/PackStoreView';
 import { StoreAppIcon } from '../../features/store/StoreAppIcon';
 import { SkillsCatalogPanel } from '../../features/skills/SkillsCatalogPanel';
 import { SkillCard } from '../../features/skills/SkillCard';
-import { SkillsManagerView } from '../../features/skills/SkillsManagerView';
 import { AgentTemplateStoreGrid } from '../../features/agents/AgentTemplateStoreGrid';
 import type { SkillInfo } from '../../types';
 import type { ModulePackWithState } from './modulePackEngine';
+
+/**
+ * Os testes SSR rodam no Node, que não importa CSS. O hook resolve
+ * `.module.css` como um objeto de classes legível para os componentes
+ * migrados poderem ser renderizados sem bundler.
+ */
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith('.css')) {
+      return {
+        format: 'module',
+        source: 'export default new Proxy({}, { get: (_, key) => String(key) });',
+        shortCircuit: true,
+      };
+    }
+    return nextLoad(url, context);
+  },
+});
 
 const makeSkill = (overrides: Partial<SkillInfo>): SkillInfo => ({
   id: 'skill_default',
@@ -333,7 +350,10 @@ test('storeAppsCatalog filters apps, counts categories, creates custom connector
   }
 });
 
-test('Unified Store UI components render cleanly via SSR across all sections without nested main landmarks', () => {
+test('Unified Store UI components render cleanly via SSR across all sections without nested main landmarks', async () => {
+  const { PackStoreView } = await import('../../features/store/PackStoreView');
+  const { SkillsManagerView } = await import('../../features/skills/SkillsManagerView');
+
   for (const section of ['packs', 'apps', 'templates', 'skills'] as const) {
     const html = renderToStaticMarkup(
       React.createElement(PackStoreView, {
@@ -342,7 +362,7 @@ test('Unified Store UI components render cleanly via SSR across all sections wit
         initialSection: section,
       })
     );
-    assert.ok(html.includes('calmon-store-layout'), `section ${section} must render split-pane layout`);
+    assert.ok(html.includes('class="layout"'), `section ${section} must render split-pane layout`);
     assert.ok(html.includes('aria-current="page"'), `section ${section} must mark active nav item`);
     assert.ok(!html.includes('<main'), `section ${section} must not render nested <main>`);
   }

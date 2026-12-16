@@ -5,11 +5,8 @@ import {
   Bot,
   BookOpen,
   RefreshCw,
-  Search,
-  Filter,
   Check,
   Plus,
-  X,
   Trash2,
   Upload,
   Plug,
@@ -32,7 +29,6 @@ import { IntegrationsHubPanel } from './IntegrationsHubPanel';
 import { notify } from '../../shared/common/Toast';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { Modal } from '../../shared/common/Modal';
-import { PageHeader } from '../../shared/layout/PageHeader';
 import { API_BASE } from '../../services/api/client';
 import { apiFetch } from '../../services/chat/sessionTransport';
 import { AGENT_TEMPLATE_LIBRARY } from '../../services/agents/agentTemplates';
@@ -49,7 +45,9 @@ import {
   type StoreAppsUpdatedDetail,
 } from '../../services/store/storeAppsCatalog';
 import { StoreAppIcon } from '../store/StoreAppIcon';
-import { Button } from '../../components/ui';
+import { Alert, Button, Input, SearchField, Segmented, Select } from '../../components/ui';
+import { EmptyState, FormField, Grid, Page, PageHeader, Section, Toolbar } from '../../components/ui/layout';
+import styles from './SkillsManagerView.module.css';
 
 export type { StoreAppItem };
 
@@ -387,110 +385,100 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
   );
 
   return (
-    <div className="calmon-settings-layout">
+    <div className={styles.layout}>
       {/* Sub-navegação lateral responsiva da Loja */}
-      <aside className="calmon-settings-nav" aria-label="Navegação da Loja e Habilidades">
-        <div className="calmon-settings-nav__header">
-          <h2 className="calmon-settings-nav__title">Loja & Habilidades</h2>
-        </div>
+      <aside className={styles.nav} aria-label="Navegação da Loja e Habilidades">
+        <PageHeader headingLevel={2} title="Loja & Habilidades" className={styles.navHeader} />
 
-        <div className="calmon-settings-nav__list">
-          <div className="calmon-settings-nav__group">
-            <div className="calmon-settings-nav__group-title">Explorar</div>
+        <nav className={styles.navList} aria-label="Seções da Loja e Habilidades">
+          <div className={styles.navGroup}>
+            <p className={styles.navGroupTitle}>Explorar</p>
             <button
               type="button"
               onClick={() => setActiveStoreTab('apps')}
-              className={`calmon-subnav-btn ${activeStoreTab === 'apps' ? 'is-active' : ''}`}
+              aria-current={activeStoreTab === 'apps' ? 'page' : undefined}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
-                <LayoutGrid size={15} />
+              <span className={styles.navItemLabel}>
+                <LayoutGrid size={15} aria-hidden="true" />
                 <span>Apps</span>
               </span>
-              <span className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                {allStoreApps.length}
-              </span>
+              <span className={styles.navCount}>{allStoreApps.length}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveStoreTab('agents')}
-              className={`calmon-subnav-btn ${activeStoreTab === 'agents' ? 'is-active' : ''}`}
+              aria-current={activeStoreTab === 'agents' ? 'page' : undefined}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
-                <Bot size={15} />
+              <span className={styles.navItemLabel}>
+                <Bot size={15} aria-hidden="true" />
                 <span>Agentes</span>
               </span>
-              <span className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                {AGENT_TEMPLATE_LIBRARY.length}
-              </span>
+              <span className={styles.navCount}>{AGENT_TEMPLATE_LIBRARY.length}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveStoreTab('skills')}
-              className={`calmon-subnav-btn ${activeStoreTab === 'skills' ? 'is-active' : ''}`}
+              aria-current={activeStoreTab === 'skills' ? 'page' : undefined}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
-                <BookOpen size={15} />
+              <span className={styles.navItemLabel}>
+                <BookOpen size={15} aria-hidden="true" />
                 <span>Habilidades</span>
               </span>
-              <span className="calmon-tabular" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                {skills.length}
-              </span>
+              <span className={styles.navCount}>{skills.length}</span>
             </button>
 
             <button
               type="button"
               data-testid="store-tab-integrations"
               onClick={() => setActiveStoreTab('integrations')}
-              className={`calmon-subnav-btn ${activeStoreTab === 'integrations' ? 'is-active' : ''}`}
+              aria-current={activeStoreTab === 'integrations' ? 'page' : undefined}
+              className={styles.navItem}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
-                <Plug size={15} />
+              <span className={styles.navItemLabel}>
+                <Plug size={15} aria-hidden="true" />
                 <span>Integrações & Context Sets</span>
               </span>
             </button>
           </div>
 
           {connectedStoreApps.length > 0 && (
-            <div className="calmon-settings-nav__group">
-              <div className="calmon-settings-nav__group-title">Seus apps ({connectedStoreApps.length})</div>
+            <div className={styles.navGroup}>
+              <p className={styles.navGroupTitle}>Seus apps ({connectedStoreApps.length})</p>
               {connectedStoreApps.map((app) => (
                 <button
                   key={app.id}
                   type="button"
                   onClick={() => setSelectedAppForModal(app)}
-                  className="calmon-subnav-btn"
+                  className={styles.navItem}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
+                  <span className={styles.navAppLabel}>
                     {renderAppIcon(app.iconType, 18)}
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {app.name}
-                    </span>
+                    <span className={styles.navAppName}>{app.name}</span>
                   </span>
                 </button>
               ))}
             </div>
           )}
-        </div>
+        </nav>
       </aside>
 
       {/* Área Principal */}
-      <div className="calmon-settings-content">
+      <div className={styles.content}>
         {/* VIEW 1: APPS */}
         {activeStoreTab === 'apps' && (
-          <div className="calmon-settings-container is-wide">
+          <Page width="catalog">
             <PageHeader
               title="Apps & Conectores"
               subtitle="Conecte as ferramentas, cofres e servidores MCP com que seus agentes trabalham."
-              icon={<LayoutGrid size={16} />}
+              icon={<LayoutGrid size={16} aria-hidden="true" />}
               meta={[
-                <span key="conn" className="calmon-tabular">
-                  {connectedStoreApps.length} conectados
-                </span>,
-                <span key="total" className="calmon-tabular">
-                  {allStoreApps.length} disponíveis
-                </span>,
+                <span key="conn">{connectedStoreApps.length} conectados</span>,
+                <span key="total">{allStoreApps.length} disponíveis</span>,
               ]}
               actions={
                 <Button
@@ -499,103 +487,50 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                   variant="primary"
                   size="sm"
                 >
-                  <Plus size={14} />
+                  <Plus size={14} aria-hidden="true" />
                   <span>Adicionar personalizado</span>
                 </Button>
               }
             />
 
-            <div className="calmon-filter-bar">
-              <div className="calmon-search-box" style={{ flex: 1, maxWidth: '460px', minWidth: 'min(100%, 220px)' }}>
-                <Search size={15} />
-                <input
-                  type="text"
-                  value={appSearchQuery}
-                  onChange={(e) => setAppSearchQuery(e.target.value)}
-                  placeholder="Buscar apps e conectores..."
-                  aria-label="Buscar apps e conectores"
-                  className="calmon-search-box__input"
-                />
-                {appSearchQuery && (
-                  <Button
-                    type="button"
-                    onClick={() => setAppSearchQuery('')}
-                    variant="ghost"
-                    size="xs"
-                    className="ds-btn--icon"
-                    aria-label="Limpar busca de apps"
-                    style={{ width: '24px', height: '24px' }}
-                  >
-                    <X size={13} />
-                  </Button>
-                )}
-              </div>
-            </div>
+            <Toolbar label="Buscar apps e conectores">
+              <SearchField
+                value={appSearchQuery}
+                onChange={(e) => setAppSearchQuery(e.target.value)}
+                onClear={() => setAppSearchQuery('')}
+                placeholder="Buscar apps e conectores..."
+                aria-label="Buscar apps e conectores"
+                containerClassName={styles.searchField}
+              />
+            </Toolbar>
 
             {appSections.length === 0 ? (
-              <div className="calmon-empty-state">
-                <LayoutGrid size={26} color="var(--text-muted)" />
-                <div style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Nenhum conector encontrado
-                </div>
-                <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  Ajuste o termo de busca ou adicione um conector MCP/REST personalizado.
-                </p>
-              </div>
+              <EmptyState
+                icon={<LayoutGrid size={26} aria-hidden="true" />}
+                title="Nenhum conector encontrado"
+                description="Ajuste o termo de busca ou adicione um conector MCP/REST personalizado."
+              />
             ) : (
               appSections.map((section) => (
-                <section key={section.id} className="calmon-settings-section">
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                    <h2 className="calmon-settings-section__title">
-                      <span>{section.title}</span>
-                      <span className="calmon-tabular" style={{ color: 'var(--text-secondary)' }}>
-                        · {section.items.length}
-                      </span>
-                    </h2>
-                  </div>
-
-                  <div className="calmon-card-grid">
+                <Section
+                  key={section.id}
+                  title={
+                    <>
+                      {section.title}
+                      <span className={styles.sectionCount}>· {section.items.length}</span>
+                    </>
+                  }
+                >
+                  <Grid minItemWidth="card">
                     {section.items.map((app) => {
                       const isConnected = connectedApps.includes(app.id);
                       return (
-                        <div
-                          key={app.id}
-                          className="calmon-settings-card"
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '12px 14px',
-                            gap: '12px',
-                            minWidth: 0,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                        <div key={app.id} className={styles.appCard}>
+                          <div className={styles.appCardIdentity}>
                             {renderAppIcon(app.iconType, 38)}
-                            <div style={{ minWidth: 0 }}>
-                              <div
-                                style={{
-                                  fontSize: '0.88rem',
-                                  fontWeight: 600,
-                                  color: 'var(--text-primary)',
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                }}
-                              >
-                                {app.name}
-                              </div>
-                              <div
-                                style={{
-                                  fontSize: '0.76rem',
-                                  color: 'var(--text-secondary)',
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                }}
-                              >
-                                {app.description}
-                              </div>
+                            <div className={styles.appCardText}>
+                              <div className={styles.appName}>{app.name}</div>
+                              <div className={styles.appDesc}>{app.description}</div>
                             </div>
                           </div>
 
@@ -605,9 +540,9 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                               onClick={() => handleToggleConnect(app)}
                               variant="success"
                               size="xs"
-                              style={{ flexShrink: 0 }}
+                              className={styles.shrink0}
                             >
-                              <Check size={13} strokeWidth={2.5} />
+                              <Check size={13} strokeWidth={2.5} aria-hidden="true" />
                               <span>Conectado</span>
                             </Button>
                           ) : (
@@ -616,36 +551,32 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                               onClick={() => handleToggleConnect(app)}
                               variant="secondary"
                               size="xs"
-                              style={{ flexShrink: 0 }}
+                              className={styles.shrink0}
                             >
-                              <Plus size={13} />
+                              <Plus size={13} aria-hidden="true" />
                               <span>Conectar</span>
                             </Button>
                           )}
                         </div>
                       );
                     })}
-                  </div>
-                </section>
+                  </Grid>
+                </Section>
               ))
             )}
-          </div>
+          </Page>
         )}
 
         {/* VIEW 2: AGENTES (Biblioteca Unificada Pronta em 1 Clique) */}
         {activeStoreTab === 'agents' && (
-          <div className="calmon-settings-container is-wide">
+          <Page width="catalog">
             <PageHeader
               title="Loja de Agentes IA Prontos"
               subtitle="Todos os agentes — do dia a dia à engenharia, dados e segurança — já prontos com habilidades configuradas. Instale em 1 clique e desinstale os que não usar."
-              icon={<Bot size={16} />}
+              icon={<Bot size={16} aria-hidden="true" />}
               meta={[
-                <span key="tpl" className="calmon-tabular">
-                  {AGENT_TEMPLATE_LIBRARY.length} templates prontos
-                </span>,
-                <span key="active" className="calmon-tabular">
-                  {agents.length} instalados na sua equipe
-                </span>,
+                <span key="tpl">{AGENT_TEMPLATE_LIBRARY.length} templates prontos</span>,
+                <span key="active">{agents.length} instalados na sua equipe</span>,
               ]}
             />
 
@@ -656,32 +587,28 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                 emitAppEvent("calmon:open-agent-chat", { agentId: ag.role, agentName: ag.proper_name || ag.name });
               }}
             />
-          </div>
+          </Page>
         )}
 
         {/* VIEW 3: HABILIDADES DOS AGENTES */}
         {activeStoreTab === 'skills' && (
-          <div className="calmon-settings-container is-wide" style={{ gap: '20px' }}>
+          <Page width="catalog" className={styles.skillsContainer}>
             {!roleLoaded && (
-              <div role="status" className="calmon-callout calmon-callout--info">
-                A verificar permissões do Gestor de Habilidades…
-              </div>
+              <Alert tone="info">A verificar permissões do Gestor de Habilidades…</Alert>
             )}
 
             <PageHeader
               title="Habilidades dos Agentes"
               subtitle="Capacidades modulares, ferramentas e diretrizes especializadas que você pode anexar diretamente aos seus agentes instalados."
-              icon={<BookOpen size={16} />}
+              icon={<BookOpen size={16} aria-hidden="true" />}
               meta={[
-                <span key="active" className="calmon-tabular">
-                  <strong style={{ color: 'var(--text-primary)' }}>
+                <span key="active">
+                  <strong className={styles.metaStrong}>
                     {activeCount}/{skills.length}
                   </strong>{' '}
                   ativas
                 </span>,
-                <span key="spec" className="calmon-tabular">
-                  {agents.length} agentes instalados
-                </span>,
+                <span key="spec">{agents.length} agentes instalados</span>,
               ]}
               actions={
                 <>
@@ -696,7 +623,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                         variant="primary"
                         size="sm"
                       >
-                        <Plus size={14} />
+                        <Plus size={14} aria-hidden="true" />
                         <span>Nova Habilidade</span>
                       </Button>
 
@@ -709,7 +636,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                         variant="secondary"
                         size="sm"
                       >
-                        <Upload size={14} />
+                        <Upload size={14} aria-hidden="true" />
                         <span>Importar Habilidade</span>
                       </Button>
                     </>
@@ -722,7 +649,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                       variant="secondary"
                       size="sm"
                     >
-                      <GitBranch size={14} />
+                      <GitBranch size={14} aria-hidden="true" />
                       <span>Importar do GitHub</span>
                     </Button>
                   )}
@@ -733,7 +660,7 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                     variant="secondary"
                     size="sm"
                   >
-                    <RefreshCw size={13} className={loading ? 'spin' : ''} />
+                    <RefreshCw size={13} className={loading ? 'spin' : ''} aria-hidden="true" />
                     <span>{loading ? 'Atualizando...' : 'Atualizar'}</span>
                   </Button>
                 </>
@@ -741,169 +668,116 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
             />
 
             {catalogError && (
-              <div role="alert" className="calmon-error-banner">
+              <Alert tone="danger" title="Catálogo de habilidades indisponível">
                 {catalogError}
-              </div>
+              </Alert>
             )}
             {agentsError && (
-              <div role="alert" className="calmon-callout calmon-callout--warning">
-                Agentes indisponíveis: {agentsError}
-              </div>
+              <Alert tone="warning">Agentes indisponíveis: {agentsError}</Alert>
             )}
             {ponytailError && (
-              <div role="alert" className="calmon-callout calmon-callout--warning">
-                Política Ponytail indisponível: {ponytailError}
-              </div>
+              <Alert tone="warning">Política Ponytail indisponível: {ponytailError}</Alert>
             )}
 
             {/* Política Ponytail */}
-            <div className="calmon-settings-card">
-              <div className="calmon-setting-row">
-                <div className="calmon-setting-row__info">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span className="calmon-setting-row__title">
-                      Modo Ponytail (The Laziest Senior Developer)
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '0.7rem',
-                        fontWeight: 600,
-                        letterSpacing: '0.04em',
-                        textTransform: 'uppercase',
-                        color: ponytailLevel !== 'off' ? 'var(--success-color)' : 'var(--text-muted)',
-                      }}
-                    >
-                      · {ponytailLevel !== 'off' ? 'YAGNI Ativo' : 'Desativado'}
-                    </span>
-                  </div>
-                  <div className="calmon-setting-row__desc">
-                    Política global de minimalismo técnico: reaproveitar código existente, usar standard library e evitar dependências redundantes.
-                  </div>
-                </div>
-
-                <div className="calmon-setting-row__control">
-                  <label
-                    htmlFor="ponytail-level-select"
-                    style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 500 }}
-                  >
-                    Nível:
-                  </label>
-                  {isAdmin ? (
-                    <select
-                      id="ponytail-level-select"
-                      value={ponytailLevel}
-                      disabled={savingPonytail}
-                      onChange={(e) => handlePonytailChange(e.target.value)}
-                      aria-label="Nível do modo Ponytail"
-                      className="calmon-select"
-                      style={{ width: 'auto', minWidth: '220px' }}
-                    >
-                      <option value="off">Desativado (Criação Livre)</option>
-                      <option value="lite">Ponytail Leve (Evita Pacotes)</option>
-                      <option value="senior">Ponytail Sênior (YAGNI & DRY Padrão)</option>
-                      <option value="ultra">Ponytail Ultra (Minimalismo Radical)</option>
-                    </select>
-                  ) : (
-                    <span style={{ color: 'var(--text-primary)', fontSize: '0.8rem' }}>
-                      {ponytailLevel.toUpperCase()} · definido pelo administrador
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Categorias de Skills */}
-            <div
-              className="calmon-segmented"
-              style={{ overflowX: 'auto', flexWrap: 'nowrap', maxWidth: '100%' }}
-              role="tablist"
-              aria-label="Categorias de habilidades"
-            >
-              {[
-                { id: 'all' as const, label: `Todas (${skills.length})` },
-                { id: 'arch' as const, label: 'Arquitetura & Clean Code' },
-                { id: 'sec' as const, label: 'Cibersegurança & OWASP' },
-                { id: 'qa' as const, label: 'QA & Testes' },
-                { id: 'custom' as const, label: 'Customizadas' },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={categoryTab === tab.id}
-                  onClick={() => setCategoryTab(tab.id)}
-                  className={`calmon-segmented-btn ${categoryTab === tab.id ? 'is-active' : ''}`}
-                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            <Section
+              panel
+              title="Modo Ponytail (The Laziest Senior Developer)"
+              subtitle="Política global de minimalismo técnico: reaproveitar código existente, usar standard library e evitar dependências redundantes."
+              actions={
+                <span
+                  className={styles.ponytailBadge}
+                  data-active={ponytailLevel !== 'off' || undefined}
                 >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Barra de Filtros e Busca de Skills */}
-            <div className="calmon-filter-bar">
-              <div className="calmon-search-box" style={{ flex: 1, minWidth: 'min(100%, 220px)' }}>
-                <Search size={15} />
-                <input
-                  type="text"
-                  placeholder="Buscar por nome, ID ou descrição da skill..."
-                  aria-label="Buscar habilidades"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="calmon-search-box__input"
-                />
-                {searchQuery && (
-                  <Button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    variant="ghost"
-                    size="xs"
-                    className="ds-btn--icon"
-                    aria-label="Limpar busca de habilidades"
-                    style={{ width: '24px', height: '24px' }}
+                  · {ponytailLevel !== 'off' ? 'YAGNI Ativo' : 'Desativado'}
+                </span>
+              }
+            >
+              <div className={styles.settingRow}>
+                <label htmlFor="ponytail-level-select" className={styles.controlLabel}>
+                  Nível:
+                </label>
+                {isAdmin ? (
+                  <Select
+                    id="ponytail-level-select"
+                    value={ponytailLevel}
+                    disabled={savingPonytail}
+                    onChange={(e) => handlePonytailChange(e.target.value)}
+                    aria-label="Nível do modo Ponytail"
+                    className={styles.ponytailSelect}
                   >
-                    <X size={13} />
-                  </Button>
+                    <option value="off">Desativado (Criação Livre)</option>
+                    <option value="lite">Ponytail Leve (Evita Pacotes)</option>
+                    <option value="senior">Ponytail Sênior (YAGNI & DRY Padrão)</option>
+                    <option value="ultra">Ponytail Ultra (Minimalismo Radical)</option>
+                  </Select>
+                ) : (
+                  <span className={styles.ponytailValue}>
+                    {ponytailLevel.toUpperCase()} · definido pelo administrador
+                  </span>
                 )}
               </div>
+            </Section>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Filter size={14} color="var(--text-muted)" />
-                  <select
-                    value={domainFilter}
-                    onChange={(e) => setDomainFilter(e.target.value)}
-                    aria-label="Filtrar por domínio"
-                    className="calmon-select"
-                    style={{ width: 'auto', minWidth: '150px', fontSize: '0.8rem', padding: '7px 10px' }}
-                  >
-                    <option value="all">Todos os Domínios</option>
-                    {domains.map((dom) => (
-                      <option key={dom} value={dom}>
-                        {dom.toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+            {/* Categorias de Skills */}
+            <Toolbar label="Categorias de habilidades">
+              <Segmented
+                options={[
+                  { id: 'all' as const, label: `Todas (${skills.length})` },
+                  { id: 'arch' as const, label: 'Arquitetura & Clean Code' },
+                  { id: 'sec' as const, label: 'Cibersegurança & OWASP' },
+                  { id: 'qa' as const, label: 'QA & Testes' },
+                  { id: 'custom' as const, label: 'Customizadas' },
+                ]}
+                value={categoryTab}
+                onChange={setCategoryTab}
+                aria-label="Categorias de habilidades"
+                className={styles.categoryTabs}
+              />
+            </Toolbar>
 
-                <select
+            {/* Barra de Filtros e Busca de Skills */}
+            <Toolbar label="Filtros de habilidades" align="between">
+              <SearchField
+                placeholder="Buscar por nome, ID ou descrição da skill..."
+                aria-label="Buscar habilidades"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onClear={() => setSearchQuery('')}
+                containerClassName={styles.searchField}
+              />
+
+              <div className={styles.filtersGroup}>
+                <Select
+                  value={domainFilter}
+                  onChange={(e) => setDomainFilter(e.target.value)}
+                  aria-label="Filtrar por domínio"
+                  className={styles.filterSelect}
+                >
+                  <option value="all">Todos os Domínios</option>
+                  {domains.map((dom) => (
+                    <option key={dom} value={dom}>
+                      {dom.toUpperCase()}
+                    </option>
+                  ))}
+                </Select>
+
+                <Select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
                   aria-label="Filtrar por status"
-                  className="calmon-select"
-                  style={{ width: 'auto', minWidth: '140px', fontSize: '0.8rem', padding: '7px 10px' }}
+                  className={styles.filterSelect}
                 >
                   <option value="all">Todos os Status</option>
                   <option value="active">Apenas Ativas</option>
                   <option value="inactive">Apenas Desativadas</option>
-                </select>
+                </Select>
 
-                <select
+                <Select
                   value={skillAgentFilter}
                   onChange={(e) => setSkillAgentFilter(e.target.value)}
                   aria-label="Filtrar por agente"
-                  className="calmon-select"
-                  style={{ width: 'auto', minWidth: '160px', fontSize: '0.8rem', padding: '7px 10px' }}
+                  className={styles.filterSelect}
                 >
                   <option value="all">Todos os Agentes</option>
                   {agents.map((ag) => (
@@ -911,34 +785,29 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                       {ag.proper_name || ag.name || ag.role}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
-            </div>
+            </Toolbar>
 
             {/* Grid de Skills */}
             {loading ? (
-              <div className="calmon-empty-state">
-                <RefreshCw size={22} className="spin" color="var(--text-muted)" />
-                <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                  Carregando catálogo de skills e vinculações...
-                </span>
-              </div>
+              <EmptyState
+                icon={<RefreshCw size={22} className="spin" aria-hidden="true" />}
+                title="Carregando catálogo"
+                description="Carregando catálogo de skills e vinculações..."
+              />
             ) : catalogError ? (
-              <div role="alert" className="calmon-error-banner">
+              <Alert tone="danger">
                 O catálogo não pôde ser carregado. Atualize a página ou tente novamente.
-              </div>
+              </Alert>
             ) : filteredSkills.length === 0 ? (
-              <div className="calmon-empty-state">
-                <BookOpen size={28} color="var(--text-muted)" />
-                <div style={{ fontSize: '0.94rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Nenhuma skill encontrada com os filtros selecionados
-                </div>
-                <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  Limpe a busca ou altere a categoria para visualizar outras habilidades disponíveis.
-                </p>
-              </div>
+              <EmptyState
+                icon={<BookOpen size={28} aria-hidden="true" />}
+                title="Nenhuma skill encontrada com os filtros selecionados"
+                description="Limpe a busca ou altere a categoria para visualizar outras habilidades disponíveis."
+              />
             ) : (
-              <div className="calmon-store-grid">
+              <Grid minItemWidth="card">
                 {filteredSkills.map((skill) => (
                   <SkillCard
                     key={skill.id}
@@ -952,9 +821,9 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
                     isAdmin={isAdmin}
                   />
                 ))}
-              </div>
+              </Grid>
             )}
-          </div>
+          </Page>
         )}
 
         {/* VIEW 4: INTEGRAÇÕES REAIS & CONTEXT SETS */}
@@ -977,16 +846,16 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
         maxWidth="sm"
         footer={
           selectedAppForModal ? (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', width: '100%', flexWrap: 'wrap' }}>
+            <div className={styles.modalFooter}>
               {connectedApps.includes(selectedAppForModal.id) && (
                 <Button
                   type="button"
                   onClick={() => disconnectApp(selectedAppForModal.id)}
                   variant="danger"
                   size="sm"
-                  style={{ marginRight: 'auto' }}
+                  className={styles.modalFooterStart}
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={14} aria-hidden="true" />
                   <span>Desconectar</span>
                 </Button>
               )}
@@ -1014,27 +883,25 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
         }
       >
         {selectedAppForModal && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.55 }}>
+          <div className={styles.modalContent}>
+            <p className={styles.modalText}>
               {selectedAppForModal.description}. Autorize o Calmon Studio a interagir com este serviço através das suas chaves de API ou webhook seguro.
             </p>
 
-            <div>
-              <label htmlFor="store-app-token-input" className="user-profile-field-label">
-                Token de Acesso / Chave de API / Webhook URL
-              </label>
-              <input
+            <FormField
+              id="store-app-token-input"
+              label="Token de Acesso / Chave de API / Webhook URL"
+              hint="As credenciais são criptografadas e persistidas no cofre isolado da sua conta."
+            >
+              <Input
                 id="store-app-token-input"
                 type="password"
                 placeholder="Insira o token ou webhook..."
                 value={appTokenInput}
                 onChange={(e) => setAppTokenInput(e.target.value)}
-                className="calmon-input"
+                aria-describedby="store-app-token-input-hint"
               />
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                As credenciais são criptografadas e persistidas no cofre isolado da sua conta.
-              </div>
-            </div>
+            </FormField>
           </div>
         )}
       </Modal>
@@ -1045,58 +912,46 @@ export const SkillsManagerView: React.FC<SkillsManagerViewProps> = ({
         onClose={closeCustomAppModal}
         title="Adicionar Conector Personalizado"
         subtitle="Integre servidores MCP externos, webhooks customizados ou APIs REST aos seus agentes."
-        icon={<Plug size={18} color="var(--accent-light)" />}
+        icon={<Plug size={18} aria-hidden="true" />}
         maxWidth="sm"
       >
-        <form onSubmit={handleSaveCustomConnector} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
-            <label htmlFor="custom-app-name" className="user-profile-field-label">
-              Nome da Ferramenta *
-            </label>
-            <input
+        <form onSubmit={handleSaveCustomConnector} className={styles.connectorForm}>
+          <FormField id="custom-app-name" label="Nome da Ferramenta" required>
+            <Input
               id="custom-app-name"
               type="text"
               placeholder="Ex: Minha API Interna, Notion MCP..."
               value={customAppName}
               onChange={(e) => setCustomAppName(e.target.value)}
-              className="calmon-input"
               required
             />
-          </div>
+          </FormField>
 
-          <div>
-            <label htmlFor="custom-app-type" className="user-profile-field-label">
-              Tipo de Conexão
-            </label>
-            <select
+          <FormField id="custom-app-type" label="Tipo de Conexão">
+            <Select
               id="custom-app-type"
               value={customAppType}
               onChange={(e) => setCustomAppType(e.target.value as 'mcp' | 'webhook' | 'custom_tool')}
-              className="calmon-select"
             >
               <option value="mcp">Servidor MCP (Model Context Protocol via Stdio / SSE)</option>
               <option value="webhook">Webhook / Endpoint REST</option>
               <option value="custom_tool">Script Python / Shell Sandboxed</option>
-            </select>
-          </div>
+            </Select>
+          </FormField>
 
-          <div>
-            <label htmlFor="custom-app-endpoint" className="user-profile-field-label">
-              Comando de Inicialização ou Endpoint URL *
-            </label>
-            <input
+          <FormField id="custom-app-endpoint" label="Comando de Inicialização ou Endpoint URL" required>
+            <Input
               id="custom-app-endpoint"
               type="text"
               placeholder="Ex: npx -y @modelcontextprotocol/server-postgres ou https://api.exemplo.com/mcp"
               value={customAppEndpoint}
               onChange={(e) => setCustomAppEndpoint(e.target.value)}
-              className="calmon-input"
-              style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+              className={styles.monoInput}
               required
             />
-          </div>
+          </FormField>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+          <div className={styles.formActions}>
             <Button
               type="button"
               onClick={closeCustomAppModal}

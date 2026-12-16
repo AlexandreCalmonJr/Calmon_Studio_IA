@@ -4,7 +4,9 @@ import { ContainmentAuditSection } from './ContainmentAuditSection';
 import { DevSecOpsSection } from './DevSecOpsSection';
 import { SentinelSocSection } from './SentinelSocSection';
 import { PermissionsMatrixSection } from './PermissionsMatrixSection';
-import { PageHeader } from '../../shared/layout/PageHeader';
+import { Segmented } from '../../components/ui';
+import { Page, PageHeader, Toolbar } from '../../components/ui/layout';
+import styles from './SecurityCenterView.module.css';
 
 interface SecurityCenterViewProps {
   onRefresh: () => void;
@@ -13,70 +15,48 @@ interface SecurityCenterViewProps {
 
 type SecurityTab = 'sentinel' | 'permissions' | 'containment' | 'devsecops';
 
+const SECURITY_TABS: Array<{ id: SecurityTab; label: string }> = [
+  { id: 'sentinel', label: 'Sentinela & Incidentes' },
+  { id: 'permissions', label: 'Matriz de Permissões' },
+  { id: 'containment', label: 'Contenção & Auditoria' },
+  { id: 'devsecops', label: 'DevSecOps & CVEs' },
+];
+
 export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({
   onRefresh,
   canManageNetworkIsolation = false,
 }) => {
   const [activeTab, setActiveTab] = useState<SecurityTab>('sentinel');
+  const activeLabel = SECURITY_TABS.find((tab) => tab.id === activeTab)?.label ?? '';
 
   return (
-    <div className="calmon-page-shell">
+    <Page className={styles.view}>
       <PageHeader
-        icon={<Shield size={18} />}
+        icon={<Shield size={18} aria-hidden="true" />}
         title="Sentinela & Segurança"
         subtitle="SOC pessoal com Kira Sentinela, Vault Lock, Escudo PII, matriz granular de permissões por pasta, contenção e auditoria."
-        actions={
-          <div className="calmon-segmented" role="tablist" aria-label="Módulos de segurança">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'sentinel'}
-              onClick={() => setActiveTab('sentinel')}
-              className={`calmon-segmented-btn ${activeTab === 'sentinel' ? 'is-active' : ''}`}
-            >
-              Sentinela & Incidentes
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'permissions'}
-              onClick={() => setActiveTab('permissions')}
-              className={`calmon-segmented-btn ${activeTab === 'permissions' ? 'is-active' : ''}`}
-            >
-              Matriz de Permissões
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'containment'}
-              onClick={() => setActiveTab('containment')}
-              className={`calmon-segmented-btn ${activeTab === 'containment' ? 'is-active' : ''}`}
-            >
-              Contenção & Auditoria
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'devsecops'}
-              onClick={() => setActiveTab('devsecops')}
-              className={`calmon-segmented-btn ${activeTab === 'devsecops' ? 'is-active' : ''}`}
-            >
-              DevSecOps & CVEs
-            </button>
-          </div>
-        }
       />
 
-      {activeTab === 'sentinel' && (
-        <SentinelSocSection
-          onRefresh={onRefresh}
-          canManageNetworkIsolation={canManageNetworkIsolation}
+      <Toolbar label="Módulos de segurança">
+        <Segmented
+          options={SECURITY_TABS}
+          value={activeTab}
+          onChange={setActiveTab}
+          aria-label="Módulos de segurança"
         />
-      )}
-      {activeTab === 'permissions' && <PermissionsMatrixSection />}
-      {activeTab === 'containment' && <ContainmentAuditSection onRefresh={onRefresh} />}
-      {activeTab === 'devsecops' && <DevSecOpsSection />}
-    </div>
+      </Toolbar>
+
+      <div className={styles.tabPanel} role="tabpanel" aria-label={activeLabel}>
+        {activeTab === 'sentinel' && (
+          <SentinelSocSection
+            onRefresh={onRefresh}
+            canManageNetworkIsolation={canManageNetworkIsolation}
+          />
+        )}
+        {activeTab === 'permissions' && <PermissionsMatrixSection />}
+        {activeTab === 'containment' && <ContainmentAuditSection onRefresh={onRefresh} />}
+        {activeTab === 'devsecops' && <DevSecOpsSection />}
+      </div>
+    </Page>
   );
 };
-
