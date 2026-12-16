@@ -2869,42 +2869,48 @@ export async function startServer() {
     app.post('/api/v1/offline-brain/sync', proxyMaestroWrite);
   }
 
-  // Fase 4 (Lote K): CALMON_RUST_WRITES contendo `remote-control` delega ao
-  // Axum a única rota do domínio sem estado insubstituível do Node:
-  // `POST /remote/wol` (magic packet UDP; nada é gravado no SQLite). SEM
-  // fallback para o Express: duas vias executando o domínio violariam o
-  // ADR-008. As 12 restantes seguem no Express (PowerShell/entrada/captura de
-  // tela, clipboard, upload, WS ou estado privado do router) e não são
-  // interceptadas. Não há memória do Node a recarregar após 2xx.
+  // Fase 4 (Lote K) + reabertura "execução no SO" (ADR-017):
+  // CALMON_RUST_WRITES contendo `remote-control` delega ao Axum as rotas do
+  // domínio que executam no host (mídia, entrada, slides, captura de tela,
+  // clipboard, status e wol) além de upload/notification. SEM fallback para o
+  // Express nas escritas: duas vias executando o domínio violariam o ADR-008.
+  // `system-action` (aprovações em serverState + WS) e ring/battery (WS)
+  // seguem no Express. O cache de clipboard agora vive no Axum; por isso
+  // status/clipboard só são proxiados quando a ponte de eventos existe (o
+  // mesmo gate do Axum). Leituras mantêm fallback para o Express.
   if (rustWriteDomains.has('remote-control')) {
     const axumWriterBaseUrl = `http://127.0.0.1:${process.env.CALMON_AXUM_PORT || '4310'}`;
     const AXUM_WRITER_TIMEOUT_MS = Number(process.env.CALMON_AXUM_WRITER_TIMEOUT_MS) || 15_000;
 
-    const proxyRemoteControlWrite = async (req: Request, res: Response): Promise<void> => {
+    const forwardRemoteControl = async (req: Request, res: Response): Promise<void> => {
       const body = await readRawBody(req);
+      const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
+        method: req.method,
+        headers: {
+          ...sessionForwardHeaders(req),
+          ...(req.headers['x-csrf-token']
+            ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
+            : {}),
+          ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
+          ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
+          ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
+          ...(body
+            ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
+            : {}),
+        },
+        body,
+        signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
+      });
+      const text = await upstream.text();
+      res.status(upstream.status);
+      const contentType = upstream.headers.get('content-type');
+      if (contentType) res.setHeader('Content-Type', contentType);
+      res.send(text);
+    };
+
+    const proxyRemoteControlWrite = async (req: Request, res: Response): Promise<void> => {
       try {
-        const upstream = await fetch(`${axumWriterBaseUrl}${req.path}`, {
-          method: req.method,
-          headers: {
-            ...sessionForwardHeaders(req),
-            ...(req.headers['x-csrf-token']
-              ? { 'x-csrf-token': String(req.headers['x-csrf-token']) }
-              : {}),
-            ...(req.headers.origin ? { origin: String(req.headers.origin) } : {}),
-            ...(req.headers.referer ? { referer: String(req.headers.referer) } : {}),
-            ...(req.headers.host ? { 'x-forwarded-host': String(req.headers.host) } : {}),
-            ...(body
-              ? { 'content-type': String(req.headers['content-type'] || 'application/json') }
-              : {}),
-          },
-          body,
-          signal: AbortSignal.timeout(AXUM_WRITER_TIMEOUT_MS),
-        });
-        const text = await upstream.text();
-        res.status(upstream.status);
-        const contentType = upstream.headers.get('content-type');
-        if (contentType) res.setHeader('Content-Type', contentType);
-        res.send(text);
+        await forwardRemoteControl(req, res);
       } catch (err) {
         console.warn(
           `[axum-writer] ${req.method} ${req.path} indisponível; a escrita NÃO cai no Express:`,
@@ -2918,14 +2924,37 @@ export async function startServer() {
       }
     };
 
+    // Leituras têm fallback: o Axum indisponível não pode derrubar o status.
+    const proxyRemoteControlRead = async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ): Promise<void> => {
+      try {
+        await forwardRemoteControl(req, res);
+      } catch (err) {
+        console.warn(
+          `[axum-proxy] ${req.method} ${req.path} indisponível no Axum; usando Express:`,
+          err instanceof Error ? err.message : err
+        );
+        next();
+      }
+    };
+
     app.post('/api/v1/remote/wol', proxyRemoteControlWrite);
-    // `notification` só é proxiada quando a ponte de eventos está configurada
-    // (o Axum só registra a rota nesse caso); sem token o Express atende.
+    app.post('/api/v1/remote/media', proxyRemoteControlWrite);
+    app.post('/api/v1/remote/input', proxyRemoteControlWrite);
+    app.post('/api/v1/remote/slides', proxyRemoteControlWrite);
+    app.get('/api/v1/remote/screen-peek', proxyRemoteControlRead);
+    // `notification`/`upload`/`clipboard`/`status` só são proxiados quando a
+    // ponte de eventos está configurada (o Axum só registra essas rotas nesse
+    // caso); sem token o Express atende e o cache de clipboard fica só nele.
     if (internalEventToken) {
       app.post('/api/v1/remote/notification', proxyRemoteControlWrite);
-      // `upload` grava arquivo em disco e emite o evento pela ponte: só é
-      // proxiada quando a ponte existe (o Axum só registra a rota nesse caso).
       app.post('/api/v1/remote/upload', proxyRemoteControlWrite);
+      app.get('/api/v1/remote/clipboard', proxyRemoteControlRead);
+      app.post('/api/v1/remote/clipboard', proxyRemoteControlWrite);
+      app.get('/api/v1/remote/status', proxyRemoteControlRead);
     }
   }
 

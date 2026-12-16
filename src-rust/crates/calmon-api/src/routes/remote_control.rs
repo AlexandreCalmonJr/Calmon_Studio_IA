@@ -1,4 +1,5 @@
-//! Domínio `remote-control` (server/routes/remoteControlRouter.ts) — Lote K.
+//! Domínio `remote-control` (server/routes/remoteControlRouter.ts) — Lote K
+//! e reabertura "execução no SO" (ADR-017).
 //!
 //! ## Enumeração das 13 rotas
 //!
@@ -7,53 +8,48 @@
 //!
 //! | # | Rota | Estado / SQLite / disco | Corpo / resposta | Situação |
 //! |---|---|---|---|---|
-//! | 1 | `GET /remote/status` | `os.*` + `serverState.pairedDevicesList` + cache de clipboard em variável de MÓDULO do router | JSON com 9 campos | adiada (estado insubstituível do Node: o clipboard não é exportado; o proxy não o lê sem editar o router) |
-//! | 2 | `POST /remote/media` | executa PowerShell (`keybd_event`) | `{ok, action, detail}` | adiada (execução no SO) |
-//! | 3 | `POST /remote/input` | executa PowerShell (mouse/teclado) | `{ok, kind}` | adiada (execução no SO) |
-//! | 4 | `GET /remote/clipboard` | executa PowerShell (`Get-Clipboard`) + cache do módulo | `{text, updated_at}` | adiada (execução no SO + estado do Node) |
-//! | 5 | `POST /remote/clipboard` | PowerShell (`Set-Clipboard`) + cache + WS `clipboard_sync` | `{ok, updated_at}` | adiada (SO + WS + estado do Node) |
-//! | 6 | `POST /remote/system-action` | PowerShell + `serverState.approvals` (SQLite) + WS + rate limit | `{ok, action, tier, ...}`; 202/400/403 | adiada (SO + aprovações + WS) |
-//! | 7 | `POST /remote/notification` | só memória (WS `mobile_notification`) | `{ok:true}` | **migrada sob a flag + ponte de eventos** |
-//! | 8 | `POST /remote/upload` | grava arquivo em `~/Downloads/CalmonReceive/<actor>` + WS | `{ok, filename, size_bytes, path}`; 201/400/429/500 | **migrada sob a flag + ponte de eventos** |
-//! | 9 | `GET /remote/screen-peek` | captura de tela (PowerShell) + rate limit | `{ok, mime_type, image_base64}`; 500 | adiada (binário + execução no SO) |
-//! | 10 | `POST /remote/slides` | executa PowerShell (`SendKeys`) | `{ok, action}`; 400 | adiada (execução no SO) |
-//! | 11 | `POST /remote/wol` | nenhum estado do Node; socket UDP | `{ok, mac}`; 400/500 | **migrada sob a flag `remote-control`** |
+//! | 1 | `GET /remote/status` | `os.*` + `serverState.pairedDevicesList` + cache de clipboard do router | JSON com 9 campos | **migrada sob a flag + ponte** (host nativo; dispositivos lidos do SQLite; cache no `AppState`) |
+//! | 2 | `POST /remote/media` | `keybd_event` | `{ok, action, detail}` | **migrada sob a flag** (Win32 nativo + allowlist) |
+//! | 3 | `POST /remote/input` | mouse/teclado | `{ok, kind}` | **migrada sob a flag** (Win32 nativo + limites do Express) |
+//! | 4 | `GET /remote/clipboard` | `Get-Clipboard` + cache | `{text, updated_at}` | **migrada sob a flag + ponte** (clipboard nativo) |
+//! | 5 | `POST /remote/clipboard` | `Set-Clipboard` + cache + WS `clipboard_sync` | `{ok, updated_at}` | **migrada sob a flag + ponte** (clipboard nativo, limite 16000) |
+//! | 6 | `POST /remote/system-action` | PowerShell + `serverState.approvals` (SQLite) + WS + rate limit | `{ok, action, tier, ...}`; 202/400/403 | adiada (aprovações em `serverState` + WS) |
+//! | 7 | `POST /remote/notification` | só memória (WS `mobile_notification`) | `{ok:true}` | **migrada sob a flag + ponte** |
+//! | 8 | `POST /remote/upload` | grava arquivo em `~/Downloads/CalmonReceive/<actor>` + WS | `{ok, filename, size_bytes, path}`; 201/400/429/500 | **migrada sob a flag + ponte** |
+//! | 9 | `GET /remote/screen-peek` | captura de tela + rate limit | `{ok, mime_type, image_base64}`; 500 | **migrada sob a flag** (script fixo, timeout 6 s) |
+//! | 10 | `POST /remote/slides` | `SendKeys` | `{ok, action}`; 400 | **migrada sob a flag** (Win32 nativo + allowlist) |
+//! | 11 | `POST /remote/wol` | nenhum estado do Node; socket UDP | `{ok, mac}`; 400/500 | **migrada sob a flag** |
 //! | 12 | `POST /remote/ring` | só memória (WS `ring_phone`) | `{ok, message}` | adiada (WebSocket) |
 //! | 13 | `POST /remote/battery` | só memória (WS `mobile_battery_updated`) | `{ok, level, charging}` | adiada (WebSocket) |
 //!
 //! ## Fronteira declarada
 //!
-//! As 10 restantes dependem de ao menos um dos itens do escopo: execução de
-//! comandos no SO (PowerShell/entrada/captura de tela), binário em memória
-//! (tela em base64) ou estado insubstituível do Node (cache de clipboard em
-//! variável privada do router, aprovações em `serverState`). Nenhuma delas
-//! grava estado do domínio no SQLite de forma que o Axum possa assumir como
-//! dono nesta fase.
+//! `system-action` continua adiada: as ações de nível 2 dependem de
+//! `serverState.approvals` (cache em memória sobre o SQLite), da auditoria e de
+//! eventos WS, e migrar só o nível 1 dividiria a mesma rota entre dois donos.
+//! `ring`/`battery` dependem do dono do WebSocket.
 //!
-//! A rota 11 (`wol`) é o único POST sem estado do Node: o Express monta o
-//! magic packet com `dgram` e o Axum faz o mesmo com `std::net::UdpSocket`.
-//! Nada é gravado no SQLite; a flag/lease existe porque o domínio passa a ter
-//! dono Rust durante a migração (um escritor por domínio, ADR-008) e o
-//! segundo escritor precisa ser recusado enquanto o lease estiver ocupado.
+//! As operações no SO rodam por [`crate::platform::HostControl`]: Win32 nativo
+//! (`keybd_event`, `mouse_event`, `SendInput`, cursor e clipboard) sem shell
+//! genérico nem interpolação de entrada do usuário. `screen-peek` usa o MESMO
+//! script PowerShell fixo do Express (sem nenhum valor da requisição) porque o
+//! workspace não tem encoder JPEG em Rust; o processo tem timeout de 6 s.
+//! Em SO não-Windows as operações respondem o texto do Express
+//! ("Controle Win32 disponível apenas no Windows.") preservando os envelopes.
 //!
-//! A rota 7 (`notification`) não tem estado: o efeito é o evento WS. O Axum
-//! não abre um segundo servidor WebSocket nem duplica `realtimeClients`; ele
-//! envia `{type, payload}` pela ponte interna (`event_bridge`) ao Express, que
-//! executa o mesmo `broadcastRealtimeEvent`. A rota só existe aqui quando a
-//! flag do domínio E a ponte estão configuradas; senão o Express atende.
-//!
-//! A rota 8 (`upload`) recebe JSON base64 e grava em disco (não no SQLite).
-//! O corpo é limitado pelo mesmo parser JSON do Express (2 MB efetivos), o
-//! arquivo é escrito com `create_new` no diretório do dono e o evento
-//! `mobile_file_received` sai pela ponte com `target.username`. O rate limit
-//! de 20/min por sessão roda no Axum quando a rota está migrada.
+//! O cache de clipboard (`latestClipboardText`/`UpdatedAt`, antes variáveis de
+//! MÓDULO do router) vive no `AppState` e é compartilhado por `status` e
+//! `clipboard`: as três rotas migram juntas (com a ponte) para não dessincronizar
+//! o preview. `paired_devices_count` do status lê a tabela `paired_devices` do
+//! SQLite (a mesma que hidrata a lista do Node) em modo somente leitura.
 //!
 //! ## Escrita
 //!
-//! `wol` e `upload` só com `CALMON_RUST_WRITES` contendo `remote-control`:
-//! lease → epoch → efeito → libera. `notification` e `upload` exigem a mesma
-//! flag (posse do domínio); `notification` não adquire lease (só evento) e
-//! `upload` adquire o lease para a gravação em disco. Sem a flag as rotas não
+//! Tudo que executa no host só existe no Axum com `CALMON_RUST_WRITES`
+//! contendo `remote-control` (posse do domínio, ADR-008). Os POSTs adquirem o
+//! lease (`media`, `input`, `slides`, `clipboard`, `wol`, `upload`); as leituras
+//! (`status`, `clipboard`, `screen-peek`) não. `status`/`clipboard`/`upload`/
+//! `notification` também exigem a ponte de eventos. Sem a flag as rotas não
 //! existem aqui e o Express atende como hoje.
 
 use std::fs::OpenOptions;
@@ -66,17 +62,19 @@ use axum::extract::{Extension, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{js_len, js_slice, js_string, js_trim, js_truthy, StorageError};
 use serde_json::{json, Map, Value};
+use sqlx::Row;
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
 use crate::error::ApiError;
 use crate::event_bridge::{RealtimeEvent, RealtimeTarget};
+use crate::platform::{HostControl, HostError};
 use crate::state::AppState;
 
 /// `requireRole('admin')` do Express: só o perfil `admin` acessa `/remote/*`.
@@ -86,18 +84,29 @@ pub const ADMIN_ONLY: &[Role] = &[Role::Admin];
 pub const INVALID_MAC_DETAIL: &str = "MAC Address inválido (esperado AA:BB:CC:DD:EE:FF).";
 
 pub fn router(state: AppState) -> Router<AppState> {
-    // As escritas do domínio só existem com o escritor habilitado
+    // As operações do domínio só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `remote-control`).
     if state.remote_control_writer.is_none() {
         return Router::new();
     }
-    let mut routes = Router::new().route("/api/v1/remote/wol", post(wake_on_lan));
-    // `notification` só existe quando a ponte de eventos está configurada: sem
-    // ela o Express continua atendendo a rota (a flag sozinha não basta).
+    let mut routes = Router::new()
+        .route("/api/v1/remote/wol", post(wake_on_lan))
+        .route("/api/v1/remote/media", post(remote_media))
+        .route("/api/v1/remote/input", post(remote_input))
+        .route("/api/v1/remote/slides", post(remote_slides))
+        .route("/api/v1/remote/screen-peek", get(screen_peek));
+    // `notification`/`upload`/`clipboard`/`status` só existem quando a ponte de
+    // eventos está configurada: sem ela o Express continua atendendo as rotas
+    // (a flag sozinha não basta) e o cache de clipboard não é dividido.
     if state.event_bridge.is_some() {
         routes = routes
             .route("/api/v1/remote/notification", post(mobile_notification))
-            .route("/api/v1/remote/upload", post(remote_upload));
+            .route("/api/v1/remote/upload", post(remote_upload))
+            .route(
+                "/api/v1/remote/clipboard",
+                get(remote_clipboard_get).post(remote_clipboard_post),
+            )
+            .route("/api/v1/remote/status", get(remote_status));
     }
     // Ordem do requireAuth do Express: sessão → CSRF/Origin → senha → papel.
     // No axum o ÚLTIMO route_layer aplicado é o mais externo.
@@ -314,6 +323,369 @@ async fn wake_on_lan(
             detail: err.to_string(),
             code: "internal_error",
         }),
+    }
+}
+
+// ------------------------------------------------ execução no SO (Win32)
+
+/// Allowlist de mídia: o mesmo `MEDIA_VK_MAP` do Express (ação → VK).
+pub const MEDIA_VK_MAP: &[(&str, u8)] = &[
+    ("play_pause", 0xb3),
+    ("next", 0xb0),
+    ("previous", 0xb1),
+    ("stop", 0xb2),
+    ("volume_up", 0xaf),
+    ("volume_down", 0xae),
+    ("volume_mute", 0xad),
+];
+
+/// Allowlist de apresentação: `{F5}`, `{RIGHT}`, `{LEFT}`, `{ESC}`.
+pub const SLIDES_VK_MAP: &[(&str, u8)] = &[
+    ("start", 0x74), // VK_F5
+    ("next", 0x27),  // VK_RIGHT
+    ("prev", 0x25),  // VK_LEFT
+    ("exit", 0x1b),  // VK_ESCAPE
+];
+
+/// Limite de `GET /remote/screen-peek` por sessão/janela (`expressRateLimit`).
+pub const SCREEN_PEEK_LIMIT: u32 = 12;
+/// Janela do rate limit em milissegundos.
+pub const REMOTE_WINDOW_MS: u64 = 60_000;
+/// `text` do clipboard é cortado em 16000 unidades UTF-16 (Express).
+pub const MAX_CLIPBOARD_UNITS: usize = 16_000;
+/// `text` do input é cortado em 200 unidades UTF-16 (Express).
+pub const MAX_INPUT_TEXT_UNITS: usize = 200;
+
+pub fn media_vk(action: &str) -> Option<u8> {
+    MEDIA_VK_MAP
+        .iter()
+        .find(|(name, _)| *name == action)
+        .map(|(_, vk)| *vk)
+}
+
+pub fn slides_vk(action: &str) -> Option<u8> {
+    SLIDES_VK_MAP
+        .iter()
+        .find(|(name, _)| *name == action)
+        .map(|(_, vk)| *vk)
+}
+
+/// `Number(value)`: número, string numérica (inclusive hex/Infinity), boolean
+/// 1/0, null/ausente 0 e o resto NaN.
+pub fn js_number(value: Option<&Value>) -> f64 {
+    match value {
+        Some(Value::Number(number)) => number.as_f64().unwrap_or(f64::NAN),
+        Some(Value::String(text)) => parse_js_number(text),
+        Some(Value::Bool(flag)) => {
+            if *flag {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Some(Value::Null) | None => 0.0,
+        Some(_) => f64::NAN,
+    }
+}
+
+fn parse_js_number(raw: &str) -> f64 {
+    let text = raw.trim();
+    if text.is_empty() {
+        return 0.0;
+    }
+    if let Some(hex) = text
+        .strip_prefix("0x")
+        .or_else(|| text.strip_prefix("0X"))
+    {
+        return u64::from_str_radix(hex, 16)
+            .map(|value| value as f64)
+            .unwrap_or(f64::NAN);
+    }
+    match text {
+        "Infinity" | "+Infinity" => f64::INFINITY,
+        "-Infinity" => f64::NEG_INFINITY,
+        _ => text.parse::<f64>().unwrap_or(f64::NAN),
+    }
+}
+
+/// `Number(value) || 0` seguido de `Math.round` e do clamp `[min, max]`.
+pub fn bounded_int(value: Option<&Value>, min: i64, max: i64) -> i32 {
+    let number = js_number(value);
+    let number = if number.is_nan() { 0.0 } else { number };
+    let rounded = js_round(number);
+    let clamped = if rounded < min as f64 {
+        min as f64
+    } else if rounded > max as f64 {
+        max as f64
+    } else {
+        rounded
+    };
+    clamped as i32
+}
+
+/// `Math.round` do JS: `floor(x + 0.5)` (metade para +∞, não para longe do 0).
+pub fn js_round(value: f64) -> f64 {
+    if value.is_finite() {
+        (value + 0.5).floor()
+    } else {
+        value
+    }
+}
+
+/// Executa uma operação no SO fora do runtime assíncrono (o processo de captura
+/// de tela e as chamadas Win32 podem bloquear).
+async fn run_host<T, F>(state: &AppState, op: F) -> Result<Result<T, HostError>, RemoteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&dyn HostControl) -> Result<T, HostError> + Send + 'static,
+{
+    let host = state.host.clone();
+    let result = tokio::task::spawn_blocking(move || op(host.as_ref()))
+        .await
+        .map_err(|err| ApiError::internal(format!("Tarefa de execução no SO falhou: {err}")))?;
+    Ok(result)
+}
+
+/// 2. `POST /remote/media`: allowlist → tecla de mídia.
+async fn remote_media(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, RemoteError> {
+    let body = body_value(body);
+    let action = js_trim(&string_or(body.get("action"), "")).to_owned();
+    let Some(vk) = media_vk(&action) else {
+        return Err(RemoteError::Express {
+            status: StatusCode::BAD_REQUEST,
+            detail: "Ação de mídia inválida.".to_owned(),
+            code: "api_error",
+        });
+    };
+    let host = state.host.clone();
+    let outcome = run_write(&state, move |_db_path| Ok(host.media_key(vk))).await?;
+    let (ok, detail) = match outcome {
+        Ok(()) => (true, "Comando de mídia enviado.".to_owned()),
+        Err(err) => (false, err.to_string()),
+    };
+    Ok(Json(json!({ "ok": ok, "action": action, "detail": detail })))
+}
+
+/// 3. `POST /remote/input`: mesmos limites/allowlist do `executeRemoteInput`.
+async fn remote_input(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, RemoteError> {
+    let body = body_value(body);
+    let kind = string_or(body.get("kind"), "move");
+    if !matches!(kind.as_str(), "move" | "scroll" | "click" | "text") {
+        return Err(RemoteError::Express {
+            status: StatusCode::BAD_REQUEST,
+            detail: "Tipo de entrada inválido.".to_owned(),
+            code: "api_error",
+        });
+    }
+    if kind == "text" && js_trim(&string_or(body.get("text"), "")).is_empty() {
+        return Err(RemoteError::Express {
+            status: StatusCode::BAD_REQUEST,
+            detail: "Texto vazio.".to_owned(),
+            code: "api_error",
+        });
+    }
+
+    // `Math.max(-250, Math.min(250, Math.round(Number(dx) || 0)))`.
+    let dx = bounded_int(body.get("dx"), -250, 250);
+    let dy = bounded_int(body.get("dy"), -250, 250);
+    // Roda do mouse: `Math.max(-600, Math.min(600, Math.round(Number(dy) || 0)))`.
+    let wheel = bounded_int(body.get("dy"), -600, 600);
+    // `String(payload.button || 'left') === 'right'`.
+    let right = string_or(body.get("button"), "left") == "right";
+    // `String(payload.text || '').slice(0, 200)` em unidades UTF-16.
+    let text = js_slice(&string_or(body.get("text"), ""), MAX_INPUT_TEXT_UNITS);
+
+    let text_is_empty = text.is_empty();
+    let host = state.host.clone();
+    let kind_for_task = kind.clone();
+    let outcome = run_write(&state, move |_db_path| {
+        let result = match kind_for_task.as_str() {
+            "move" => host.mouse_move(dx, dy),
+            "scroll" => host.mouse_wheel(wheel),
+            "click" => host.mouse_click(right),
+            "text" if text.is_empty() => Ok(()),
+            "text" => host.send_text(&text),
+            _ => Ok(()),
+        };
+        Ok(result)
+    })
+    .await?;
+    let ok = outcome.is_ok() && !(kind == "text" && text_is_empty);
+    Ok(Json(json!({ "ok": ok, "kind": kind })))
+}
+
+/// 10. `POST /remote/slides`: allowlist → tecla fixa.
+async fn remote_slides(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, RemoteError> {
+    let body = body_value(body);
+    let action = js_trim(&string_or(body.get("action"), "")).to_owned();
+    let Some(vk) = slides_vk(&action) else {
+        return Err(RemoteError::Express {
+            status: StatusCode::BAD_REQUEST,
+            detail: "Ação de apresentação inválida.".to_owned(),
+            code: "api_error",
+        });
+    };
+    let host = state.host.clone();
+    let outcome = run_write(&state, move |_db_path| Ok(host.send_keys(vk))).await?;
+    Ok(Json(json!({ "ok": outcome.is_ok(), "action": action })))
+}
+
+/// 9. `GET /remote/screen-peek`: captura de tela em JPEG/base64.
+async fn screen_peek(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, RemoteError> {
+    let decision = state.rate_limiter.check(
+        "remote/screen-peek",
+        &session.session_id,
+        SCREEN_PEEK_LIMIT,
+        REMOTE_WINDOW_MS,
+    );
+    if !decision.allowed {
+        let seconds = ((decision.retry_after_ms as f64) / 1000.0).ceil() as u64;
+        return Err(RemoteError::Express {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            detail: format!(
+                "Limite de requisições atingido em remote/screen-peek. Tente novamente em {seconds}s."
+            ),
+            code: "rate_limited",
+        });
+    }
+    let capture = run_host(&state, |host| host.screen_jpeg_base64()).await?;
+    match capture {
+        Ok(image) if !image.is_empty() => Ok(Json(json!({
+            "ok": true,
+            "mime_type": "image/jpeg",
+            "image_base64": image,
+        }))),
+        Ok(_) => Err(RemoteError::Express {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            detail: "Falha ao capturar tela do PC.".to_owned(),
+            code: "internal_error",
+        }),
+        Err(err) => Err(RemoteError::Express {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            detail: err.to_string(),
+            code: "internal_error",
+        }),
+    }
+}
+
+/// 4. `GET /remote/clipboard`: lê o SO e atualiza o cache (só se não vazio).
+async fn remote_clipboard_get(
+    State(state): State<AppState>,
+) -> Result<Json<Value>, RemoteError> {
+    let read = run_host(&state, |host| host.clipboard_read()).await?;
+    if let Ok(text) = read {
+        let text = text.trim().to_owned();
+        if !text.is_empty() {
+            let mut cache = state
+                .remote_clipboard
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            cache.text = text;
+            cache.updated_at = Some(crate::routes::auth::now_iso());
+        }
+    }
+    let cache = state
+        .remote_clipboard
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    Ok(Json(json!({ "text": cache.text, "updated_at": cache.updated_at })))
+}
+
+/// 5. `POST /remote/clipboard`: grava no SO, atualiza o cache e emite
+/// `clipboard_sync` pela ponte (o alvo mantém `sessionId`/`username`).
+async fn remote_clipboard_post(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, RemoteError> {
+    let body = body_value(body);
+    let text = js_slice(&string_or(body.get("text"), ""), MAX_CLIPBOARD_UNITS);
+    let target_session_id = body
+        .get("target_session_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let updated_at = crate::routes::auth::now_iso();
+    {
+        let mut cache = state
+            .remote_clipboard
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        cache.text = text.clone();
+        cache.updated_at = Some(updated_at.clone());
+    }
+    let host = state.host.clone();
+    let text_for_write = text.clone();
+    // O Express aguarda a execução e ignora o resultado dela.
+    let _ = run_write(&state, move |_db_path| Ok(host.clipboard_write(&text_for_write))).await?;
+    if let Some(bridge) = state.event_bridge.clone() {
+        let event = RealtimeEvent::targeted(
+            "clipboard_sync",
+            json!({ "text": text, "updated_at": updated_at }),
+            RealtimeTarget {
+                session_id: target_session_id,
+                username: Some(session.username),
+            },
+        );
+        if let Err(err) = bridge.send(&event).await {
+            tracing::warn!(error = %err, "ponte de eventos indisponível em POST /remote/clipboard");
+        }
+    }
+    Ok(Json(json!({ "ok": true, "updated_at": updated_at })))
+}
+
+/// 1. `GET /remote/status`: host nativo, dispositivos pareados do SQLite e
+/// preview do cache de clipboard.
+async fn remote_status(State(state): State<AppState>) -> Result<Json<Value>, RemoteError> {
+    let paired_devices_count = count_paired_devices(&state).await;
+    let cache = state
+        .remote_clipboard
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let host = &state.host;
+    Ok(Json(json!({
+        "online": true,
+        "hostname": host.hostname(),
+        "platform": host.platform(),
+        "arch": host.arch(),
+        "uptime_seconds": host.uptime_seconds(),
+        "paired_devices_count": paired_devices_count,
+        "clipboard_preview": js_slice(&cache.text, 120),
+        "clipboard_updated_at": cache.updated_at,
+        "capabilities": ["touchpad", "keyboard", "media", "clipboard", "admin_actions"],
+    })))
+}
+
+/// `serverState.pairedDevicesList.length` sem duplicar a lista em memória: a
+/// tabela `paired_devices` é a fonte durável hidratada pelo Node (só leitura).
+async fn count_paired_devices(state: &AppState) -> i64 {
+    let Some(storage) = state.storage.as_ref() else {
+        return 0;
+    };
+    match storage
+        .fetch_optional(
+            "SELECT COUNT(*) AS total FROM paired_devices WHERE revoked_at IS NULL",
+            &[],
+        )
+        .await
+    {
+        Ok(Some(row)) => row.get::<i64, _>("total"),
+        _ => 0,
     }
 }
 
@@ -648,8 +1020,12 @@ mod tests {
     use tokio::net::TcpListener;
     use tower::ServiceExt;
 
+    use calmon_storage::js_len;
+
+    use super::MAX_CLIPBOARD_UNITS;
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::event_bridge::{EventBridge, InternalToken};
+    use crate::platform::{HostControl, HostError, UNSUPPORTED_DETAIL};
     use crate::{build_app, state::AppState};
 
     const ADMIN: &str = "sess-ana";
@@ -1200,6 +1576,534 @@ mod tests {
                 "status": 413,
             })
         );
+    }
+
+    // ------------------------------------------------ execução no SO (dublê)
+
+    /// Host gravador: registra as chamadas em vez de tocar no SO real.
+    #[derive(Debug)]
+    struct FakeHost {
+        calls: std::sync::Mutex<Vec<String>>,
+        clipboard: std::sync::Mutex<String>,
+        screen: Result<String, HostError>,
+    }
+
+    impl Default for FakeHost {
+        fn default() -> Self {
+            Self {
+                calls: std::sync::Mutex::new(Vec::new()),
+                clipboard: std::sync::Mutex::new(String::new()),
+                screen: Ok("QUJD".to_owned()),
+            }
+        }
+    }
+
+    impl FakeHost {
+        fn with_clipboard(text: &str) -> Self {
+            let host = Self::default();
+            *host.clipboard.lock().unwrap() = text.to_owned();
+            host
+        }
+
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+
+        fn record(&self, call: String) {
+            self.calls.lock().unwrap().push(call);
+        }
+    }
+
+    impl HostControl for FakeHost {
+        fn media_key(&self, vk: u8) -> Result<(), HostError> {
+            self.record(format!("media:{vk}"));
+            Ok(())
+        }
+
+        fn mouse_move(&self, dx: i32, dy: i32) -> Result<(), HostError> {
+            self.record(format!("move:{dx},{dy}"));
+            Ok(())
+        }
+
+        fn mouse_wheel(&self, delta: i32) -> Result<(), HostError> {
+            self.record(format!("wheel:{delta}"));
+            Ok(())
+        }
+
+        fn mouse_click(&self, right: bool) -> Result<(), HostError> {
+            self.record(format!("click:{}", if right { "right" } else { "left" }));
+            Ok(())
+        }
+
+        fn send_text(&self, text: &str) -> Result<(), HostError> {
+            self.record(format!("text:{text}"));
+            Ok(())
+        }
+
+        fn send_keys(&self, vk: u8) -> Result<(), HostError> {
+            self.record(format!("keys:{vk}"));
+            Ok(())
+        }
+
+        fn clipboard_read(&self) -> Result<String, HostError> {
+            self.record("clipboard:read".to_owned());
+            Ok(self.clipboard.lock().unwrap().clone())
+        }
+
+        fn clipboard_write(&self, text: &str) -> Result<(), HostError> {
+            self.record(format!("clipboard:write:{}", js_len(text)));
+            *self.clipboard.lock().unwrap() = text.to_owned();
+            Ok(())
+        }
+
+        fn screen_jpeg_base64(&self) -> Result<String, HostError> {
+            self.record("screen".to_owned());
+            self.screen.clone()
+        }
+
+        fn hostname(&self) -> String {
+            "fake-host".to_owned()
+        }
+
+        fn platform(&self) -> String {
+            "win32".to_owned()
+        }
+
+        fn arch(&self) -> String {
+            "x64".to_owned()
+        }
+
+        fn uptime_seconds(&self) -> u64 {
+            42
+        }
+    }
+
+    /// Host sem suporte (simula SO não-Windows): mesmas mensagens do Express.
+    #[derive(Debug)]
+    struct UnsupportedHost;
+
+    impl HostControl for UnsupportedHost {
+        fn media_key(&self, _vk: u8) -> Result<(), HostError> {
+            Err(HostError::Unsupported)
+        }
+        fn mouse_move(&self, _dx: i32, _dy: i32) -> Result<(), HostError> {
+            Err(HostError::Unsupported)
+        }
+        fn mouse_wheel(&self, _delta: i32) -> Result<(), HostError> {
+            Err(HostError::Unsupported)
+        }
+        fn mouse_click(&self, _right: bool) -> Result<(), HostError> {
+            Err(HostError::Unsupported)
+        }
+        fn send_text(&self, _text: &str) -> Result<(), HostError> {
+            Err(HostError::Unsupported)
+        }
+        fn send_keys(&self, _vk: u8) -> Result<(), HostError> {
+            Err(HostError::Unsupported)
+        }
+        fn clipboard_read(&self) -> Result<String, HostError> {
+            Err(HostError::Unsupported)
+        }
+        fn clipboard_write(&self, _text: &str) -> Result<(), HostError> {
+            Err(HostError::Unsupported)
+        }
+        fn screen_jpeg_base64(&self) -> Result<String, HostError> {
+            Err(HostError::Unsupported)
+        }
+        fn hostname(&self) -> String {
+            "host".to_owned()
+        }
+        fn platform(&self) -> String {
+            "linux".to_owned()
+        }
+        fn arch(&self) -> String {
+            "x64".to_owned()
+        }
+        fn uptime_seconds(&self) -> u64 {
+            1
+        }
+    }
+
+    async fn app_with_host(host: std::sync::Arc<dyn HostControl>) -> (AppState, Fixture) {
+        let fixture = FixtureBuilder::new().await.finish().await;
+        (
+            AppState::new("4.4.0")
+                .with_storage(fixture.db.clone())
+                .with_host(host),
+            fixture,
+        )
+    }
+
+    const MEDIA: &str = "/api/v1/remote/media";
+    const INPUT: &str = "/api/v1/remote/input";
+    const SLIDES: &str = "/api/v1/remote/slides";
+    const CLIPBOARD: &str = "/api/v1/remote/clipboard";
+    const STATUS: &str = "/api/v1/remote/status";
+    const SCREEN: &str = "/api/v1/remote/screen-peek";
+
+    #[tokio::test]
+    async fn media_valida_executa_a_tecla_e_responde_o_corpo_do_express() {
+        let host = std::sync::Arc::new(FakeHost::default());
+        let (state, fixture) = app_with_host(host.clone()).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let response = send(
+            state,
+            Method::POST,
+            MEDIA,
+            &[("x-calmon-session", ADMIN)],
+            Some(r#"{"action":" play_pause "}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.json,
+            json!({"ok": true, "action": "play_pause", "detail": "Comando de mídia enviado."})
+        );
+        assert_eq!(host.calls(), vec!["media:179"]);
+    }
+
+    #[tokio::test]
+    async fn media_invalida_responde_400_sem_tocar_no_host() {
+        let host = std::sync::Arc::new(FakeHost::default());
+        let (state, fixture) = app_with_host(host.clone()).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        for body in [r#"{"action":"inexistente"}"#, "{}", r#"{"action":123}"#] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                MEDIA,
+                &[("x-calmon-session", ADMIN)],
+                Some(body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(
+                response.json,
+                json!({"detail": "Ação de mídia inválida.", "code": "api_error"}),
+                "{body}"
+            );
+        }
+        assert!(host.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn input_move_arredonda_e_limita_como_o_express() {
+        let host = std::sync::Arc::new(FakeHost::default());
+        let (state, fixture) = app_with_host(host.clone()).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let cases = [
+            (r#"{"kind":"move","dx":999,"dy":-999}"#, "move:250,-250"),
+            (r#"{"kind":"move","dx":12.6,"dy":"-12.5"}"#, "move:13,-12"),
+            (r#"{"kind":"move","dx":"abc","dy":null}"#, "move:0,0"),
+            (r#"{"kind":"move"}"#, "move:0,0"),
+        ];
+        for (body, expected) in cases {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                INPUT,
+                &[("x-calmon-session", ADMIN)],
+                Some(body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::OK, "{body}");
+            assert_eq!(response.json, json!({"ok": true, "kind": "move"}), "{body}");
+            assert_eq!(host.calls().last().unwrap(), expected, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn input_scroll_click_e_texto_seguem_os_limites_do_express() {
+        let host = std::sync::Arc::new(FakeHost::default());
+        let (state, fixture) = app_with_host(host.clone()).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let auth = [("x-calmon-session", ADMIN)];
+
+        let scroll = send(
+            state.clone(),
+            Method::POST,
+            INPUT,
+            &auth,
+            Some(r#"{"kind":"scroll","dy":9999}"#),
+        )
+        .await;
+        assert_eq!(scroll.json, json!({"ok": true, "kind": "scroll"}));
+        let click = send(
+            state.clone(),
+            Method::POST,
+            INPUT,
+            &auth,
+            Some(r#"{"kind":"click","button":"right"}"#),
+        )
+        .await;
+        assert_eq!(click.json, json!({"ok": true, "kind": "click"}));
+        let click_default = send(
+            state.clone(),
+            Method::POST,
+            INPUT,
+            &auth,
+            Some(r#"{"kind":"click","button":"meio"}"#),
+        )
+        .await;
+        assert_eq!(click_default.json, json!({"ok": true, "kind": "click"}));
+        let long_text = "é".repeat(250);
+        let text = send(
+            state,
+            Method::POST,
+            INPUT,
+            &auth,
+            Some(&format!(r#"{{"kind":"text","text":"{long_text}"}}"#)),
+        )
+        .await;
+        assert_eq!(text.json, json!({"ok": true, "kind": "text"}));
+
+        assert_eq!(
+            host.calls(),
+            vec![
+                "wheel:600".to_owned(),
+                "click:right".to_owned(),
+                "click:left".to_owned(),
+                format!("text:{}", "é".repeat(200)),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn input_invalido_e_texto_vazio_responde_400_sem_tocar_no_host() {
+        let host = std::sync::Arc::new(FakeHost::default());
+        let (state, fixture) = app_with_host(host.clone()).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let cases = [
+            (r#"{"kind":"inexistente"}"#, "Tipo de entrada inválido."),
+            (r#"{"kind":"text","text":"   "}"#, "Texto vazio."),
+            (r#"{"kind":"text"}"#, "Texto vazio."),
+        ];
+        for (body, detail) in cases {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                INPUT,
+                &[("x-calmon-session", ADMIN)],
+                Some(body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(
+                response.json,
+                json!({"detail": detail, "code": "api_error"}),
+                "{body}"
+            );
+        }
+        assert!(host.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn slides_mapeia_apenas_as_acoes_da_allowlist() {
+        let host = std::sync::Arc::new(FakeHost::default());
+        let (state, fixture) = app_with_host(host.clone()).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let auth = [("x-calmon-session", ADMIN)];
+        for (action, vk) in [("start", 116), ("next", 39), ("prev", 37), ("exit", 27)] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                SLIDES,
+                &auth,
+                Some(&format!(r#"{{"action":"{action}"}}"#)),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::OK, "{action}");
+            assert_eq!(response.json, json!({"ok": true, "action": action}));
+            assert_eq!(host.calls().last().unwrap(), &format!("keys:{vk}"));
+        }
+        let invalid = send(
+            state,
+            Method::POST,
+            SLIDES,
+            &auth,
+            Some(r#"{"action":"inexistente"}"#),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            invalid.json,
+            json!({"detail": "Ação de apresentação inválida.", "code": "api_error"})
+        );
+    }
+
+    #[tokio::test]
+    async fn sem_suporte_no_so_preserva_os_envelopes_do_express() {
+        let host = std::sync::Arc::new(UnsupportedHost);
+        let (state, fixture) = app_with_host(host).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, _captured) = fake_event_endpoint(200).await;
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let auth = [("x-calmon-session", ADMIN)];
+
+        let media = send(state.clone(), Method::POST, MEDIA, &auth, Some(r#"{"action":"next"}"#)).await;
+        assert_eq!(media.status, StatusCode::OK);
+        assert_eq!(
+            media.json,
+            json!({"ok": false, "action": "next", "detail": UNSUPPORTED_DETAIL})
+        );
+
+        let slides = send(state.clone(), Method::POST, SLIDES, &auth, Some(r#"{"action":"start"}"#)).await;
+        assert_eq!(slides.json, json!({"ok": false, "action": "start"}));
+
+        let input = send(
+            state.clone(),
+            Method::POST,
+            INPUT,
+            &auth,
+            Some(r#"{"kind":"click"}"#),
+        )
+        .await;
+        assert_eq!(input.json, json!({"ok": false, "kind": "click"}));
+
+        let clipboard = send(state.clone(), Method::GET, CLIPBOARD, &auth, None).await;
+        assert_eq!(clipboard.status, StatusCode::OK);
+        assert_eq!(clipboard.json, json!({"text": "", "updated_at": null}));
+
+        let screen = send(state, Method::GET, SCREEN, &auth, None).await;
+        assert_eq!(screen.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            screen.json,
+            json!({"detail": UNSUPPORTED_DETAIL, "code": "internal_error"})
+        );
+    }
+
+    #[tokio::test]
+    async fn screen_peek_responde_jpeg_e_limita_12_por_minuto_por_sessao() {
+        let host = std::sync::Arc::new(FakeHost::default());
+        let (state, fixture) = app_with_host(host.clone()).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let auth = [("x-calmon-session", ADMIN)];
+        for attempt in 0..12 {
+            let response = send(state.clone(), Method::GET, SCREEN, &auth, None).await;
+            assert_eq!(response.status, StatusCode::OK, "tentativa {attempt}");
+            assert_eq!(
+                response.json,
+                json!({"ok": true, "mime_type": "image/jpeg", "image_base64": "QUJD"})
+            );
+        }
+        let refused = send(state, Method::GET, SCREEN, &auth, None).await;
+        assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.json["code"], "rate_limited");
+        assert!(refused.json["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Limite de requisições atingido em remote/screen-peek."));
+    }
+
+    #[tokio::test]
+    async fn clipboard_le_grava_com_limite_e_emite_evento_com_alvo() {
+        let host = std::sync::Arc::new(FakeHost::with_clipboard("  do SO  "));
+        let (state, fixture) = app_with_host(host.clone()).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, captured) = fake_event_endpoint(200).await;
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let auth = [("x-calmon-session", ADMIN)];
+
+        let read = send(state.clone(), Method::GET, CLIPBOARD, &auth, None).await;
+        assert_eq!(read.status, StatusCode::OK);
+        assert_eq!(read.json["text"], "do SO");
+        assert!(read.json["updated_at"].as_str().unwrap().ends_with('Z'));
+
+        let long_text = "a".repeat(20_000);
+        let written = send(
+            state,
+            Method::POST,
+            CLIPBOARD,
+            &auth,
+            Some(&format!(r#"{{"text":"{long_text}","target_session_id":" sess-1 "}}"#)),
+        )
+        .await;
+        assert_eq!(written.status, StatusCode::OK);
+        assert_eq!(written.json["ok"], true);
+        assert!(written.json["updated_at"].as_str().unwrap().ends_with('Z'));
+        assert_eq!(host.clipboard.lock().unwrap().len(), MAX_CLIPBOARD_UNITS);
+
+        let raw = captured.await.unwrap();
+        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let event: Value = serde_json::from_slice(&raw[split..]).unwrap();
+        assert_eq!(event["type"], "clipboard_sync");
+        assert_eq!(event["payload"]["text"].as_str().unwrap().len(), MAX_CLIPBOARD_UNITS);
+        assert_eq!(event["target"]["sessionId"], "sess-1");
+        assert_eq!(event["target"]["username"], "ana");
+    }
+
+    #[tokio::test]
+    async fn status_usa_host_nativo_e_preview_de_120() {
+        let host = std::sync::Arc::new(FakeHost::default());
+        let (state, fixture) = app_with_host(host).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, _captured) = fake_event_endpoint(200).await;
+        {
+            let mut cache = state.remote_clipboard.lock().unwrap();
+            cache.text = "x".repeat(200);
+            cache.updated_at = Some("2026-12-16T00:00:00.000Z".to_owned());
+        }
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let response = send(state, Method::GET, STATUS, &[("x-calmon-session", ADMIN)], None).await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["online"], true);
+        assert_eq!(response.json["hostname"], "fake-host");
+        assert_eq!(response.json["platform"], "win32");
+        assert_eq!(response.json["arch"], "x64");
+        assert_eq!(response.json["uptime_seconds"], 42);
+        assert_eq!(response.json["paired_devices_count"], 0);
+        assert_eq!(response.json["clipboard_preview"].as_str().unwrap().len(), 120);
+        assert_eq!(response.json["clipboard_updated_at"], "2026-12-16T00:00:00.000Z");
+        assert_eq!(
+            response.json["capabilities"],
+            json!(["touchpad", "keyboard", "media", "clipboard", "admin_actions"])
+        );
+    }
+
+    #[tokio::test]
+    async fn status_e_clipboard_sem_ponte_continuam_404_mesmo_com_a_flag() {
+        let host = std::sync::Arc::new(FakeHost::default());
+        let (state, fixture) = app_with_host(host).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let auth = [("x-calmon-session", ADMIN)];
+        for (method, uri) in [
+            (Method::GET, STATUS),
+            (Method::GET, CLIPBOARD),
+            (Method::POST, CLIPBOARD),
+        ] {
+            let response = send(state.clone(), method.clone(), uri, &auth, Some("{}")).await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND, "{method} {uri}");
+        }
+    }
+
+    #[test]
+    fn clamp_e_arredondamento_replicam_o_math_do_js() {
+        assert_eq!(super::js_round(2.5), 3.0);
+        assert_eq!(super::js_round(-2.5), -2.0);
+        assert_eq!(super::js_round(-2.6), -3.0);
+        assert_eq!(super::bounded_int(Some(&json!(999)), -250, 250), 250);
+        assert_eq!(super::bounded_int(Some(&json!(-999)), -250, 250), -250);
+        assert_eq!(super::bounded_int(Some(&json!("12.5")), -250, 250), 13);
+        assert_eq!(super::bounded_int(Some(&json!("abc")), -250, 250), 0);
+        assert_eq!(super::bounded_int(None, -250, 250), 0);
+        assert_eq!(super::bounded_int(Some(&json!(true)), -250, 250), 1);
+        assert_eq!(super::media_vk("volume_mute"), Some(0xad));
+        assert_eq!(super::media_vk("Volume_Mute"), None);
+        assert_eq!(super::slides_vk("next"), Some(0x27));
     }
 
     #[tokio::test]

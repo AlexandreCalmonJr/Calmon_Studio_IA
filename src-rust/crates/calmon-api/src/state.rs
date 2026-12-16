@@ -5,6 +5,7 @@ use calmon_storage::ReadOnlyDb;
 
 use crate::event_bridge::EventBridge;
 use crate::frontdoor::FrontdoorConfig;
+use crate::platform::{ClipboardSnapshot, HostControl, NativeHost, SharedClipboard};
 use crate::rate_limit::RateLimiter;
 use crate::writer::DomainWriter;
 
@@ -81,6 +82,12 @@ pub struct AppState {
     pub event_bridge: Option<Arc<EventBridge>>,
     /// Buckets do rate limit das rotas migradas (janela fixa por sessão).
     pub rate_limiter: Arc<RateLimiter>,
+    /// Operações no SO do `remote-control` (Windows nativo). Os testes
+    /// injetam um dublê para não tocar no host real.
+    pub host: Arc<dyn HostControl>,
+    /// Cache de clipboard compartilhado por `GET/POST /remote/clipboard` e
+    /// `GET /remote/status` (antes, variáveis de módulo do router Express).
+    pub remote_clipboard: SharedClipboard,
 }
 
 impl AppState {
@@ -109,6 +116,8 @@ impl AppState {
             frontdoor: None,
             event_bridge: None,
             rate_limiter: Arc::new(RateLimiter::new()),
+            host: Arc::new(NativeHost),
+            remote_clipboard: Arc::new(Mutex::new(ClipboardSnapshot::default())),
         }
     }
 
@@ -224,6 +233,12 @@ impl AppState {
     /// emitir eventos WS, como `POST /remote/notification`).
     pub fn with_event_bridge(mut self, bridge: Arc<EventBridge>) -> Self {
         self.event_bridge = Some(bridge);
+        self
+    }
+
+    /// Substitui o host de operações no SO (testes usam um dublê gravador).
+    pub fn with_host(mut self, host: Arc<dyn HostControl>) -> Self {
+        self.host = host;
         self
     }
 
