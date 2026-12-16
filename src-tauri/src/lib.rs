@@ -33,6 +33,7 @@ pub fn run() {
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_global_shortcut::Builder::new().build())
     .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_updater::Builder::new().build())
     .plugin(tauri_plugin_opener::init())
     .setup(|app| {
       if cfg!(debug_assertions) {
@@ -54,6 +55,7 @@ pub fn run() {
       // Tray, ciclo de vida das janelas e atalho global do Spotlight. Falhas
       // aqui degradam a experiência (ex.: atalho já em uso), mas não impedem
       // o app de abrir.
+      commands::updater::log_updater_status(app.handle());
       if let Err(err) = commands::system::setup_tray(app.handle()) {
         log::error!("Tray indisponível: {err}");
       }
@@ -74,6 +76,7 @@ pub fn run() {
       commands::media::media_key,
       commands::media::set_system_volume,
       commands::media::set_audio_ducking,
+      commands::updater::check_for_updates,
       commands::window::sync_spotlight_url,
       commands::window::is_main_window_hidden,
       commands::system::show_notification

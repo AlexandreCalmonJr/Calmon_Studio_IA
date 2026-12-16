@@ -10,7 +10,8 @@
 - Scaffold `src-tauri/` criado, `cargo check` verde e `tauri dev` abrindo a UI React no WebView nativo.
 - Watcher do Vite corrigido para ignorar `src-tauri/target` (EBUSY no Windows).
 - Concluídos: runtime do sidecar Node (Rust), ponte desktop tipada (TS), tray, Spotlight, atalho global, notificações, capabilities por janela, comandos nativos com PathGuard/IpcGuard e empacotamento do sidecar (`externalBin`/`asarUnpack`).
-- Pendências reais: validação visual manual (tray/Spotlight), updater (Fase 8), driver de UI WebView2 e re-medição de RAM/startup após as Fases 3–5.
+- Updater (scaffolding, 2026-12-16): `tauri-plugin-updater` registrado, `createUpdaterArtifacts`, comando `check_for_updates` com consentimento, item no tray condicional, capability mínima (`updater:allow-check`) e testes puros de versão/manifest. Fica **desligado** enquanto `plugins.updater.pubkey` estiver vazia; assinatura real, endpoint e teste ponta a ponta seguem pendentes (ver `UPDATER_TAURI.md`).
+- Pendências reais: validação visual manual (tray/Spotlight), assinatura/teste real do updater (Fase 8), driver de UI WebView2 e re-medição de RAM/startup após as Fases 3–5.
 
 ## 1. Objetivo
 

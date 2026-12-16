@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Janela principal (SPA completa). core:default = app/event/image/menu/path/resources/tray/webview/window padrão do Tauri, o mínimo para a janela principal funcionar. Comandos próprios (get_backend_endpoint, sync_spotlight_url, is_main_window_hidden, show_notification, open_allowed_app, reveal_in_explorer, open_validated_file, lock_workstation, read_clipboard_text, run_uac_update, run_winget_install, media_key, set_system_volume, set_audio_ducking) são do app, não passam pelo ACL de plugins, e são gated no Rust para a janela 'main'. Sem shell, fs, dialog ou notification do plugin expostos ao frontend.",
+  "description": "Janela principal (SPA completa). core:default = app/event/image/menu/path/resources/tray/webview/window padrão do Tauri, o mínimo para a janela principal funcionar. updater:allow-check permite apenas consultar atualizações pelo frontend; baixar/instalar (updater:allow-download/install) NÃO é exposto — quem instala é o comando Rust check_for_updates, com consentimento em diálogo. Comandos próprios (get_backend_endpoint, check_for_updates, sync_spotlight_url, is_main_window_hidden, show_notification, open_allowed_app, reveal_in_explorer, open_validated_file, lock_workstation, read_clipboard_text, run_uac_update, run_winget_install, media_key, set_system_volume, set_audio_ducking) são do app, não passam pelo ACL de plugins, e são gated no Rust para a janela 'main'. Sem shell, fs, dialog ou notification do plugin expostos ao frontend.",
   "windows": [
     "main"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "updater:allow-check"
   ]
 }

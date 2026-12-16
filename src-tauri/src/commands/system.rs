@@ -6,12 +6,14 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 
+use crate::commands::updater;
 use crate::commands::window::{request_quit, show_main_window, toggle_spotlight};
 use crate::platform;
 
 const TRAY_ID: &str = "calmon-tray";
 const TRAY_OPEN: &str = "tray-open";
 const TRAY_SPOTLIGHT: &str = "tray-spotlight";
+const TRAY_UPDATE: &str = "tray-update";
 const TRAY_QUIT: &str = "tray-quit";
 
 /// Limites de tamanho da notificação (contados em caracteres, não bytes).
@@ -102,7 +104,26 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, TRAY_QUIT, "Sair", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &spotlight, &separator, &quit])?;
+
+    // O item de atualização só aparece quando há chave pública real: com a
+    // pubkey vazia o updater fica desligado e o menu não oferece a ação.
+    let update = if updater::is_enabled(app) {
+        Some(MenuItem::with_id(
+            app,
+            TRAY_UPDATE,
+            "Verificar atualizações",
+            true,
+            None::<&str>,
+        )?)
+    } else {
+        None
+    };
+    let menu = match &update {
+        Some(update) => {
+            Menu::with_items(app, &[&open, &spotlight, update, &separator, &quit])?
+        }
+        None => Menu::with_items(app, &[&open, &spotlight, &separator, &quit])?,
+    };
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Calmon Studio · Controle & IA")
@@ -112,6 +133,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             TRAY_OPEN => show_main_window(app),
             TRAY_SPOTLIGHT => toggle_spotlight(app),
+            TRAY_UPDATE => updater::check_for_updates_from_tray(app),
             TRAY_QUIT => request_quit(app),
             other => log::debug!("Item de menu do tray sem ação: {other}"),
         });

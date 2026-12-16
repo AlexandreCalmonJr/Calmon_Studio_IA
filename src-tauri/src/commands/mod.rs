@@ -10,6 +10,7 @@ pub mod files;
 pub mod maintenance;
 pub mod media;
 pub mod system;
+pub mod updater;
 pub mod window;
 
 use std::process::Stdio;
