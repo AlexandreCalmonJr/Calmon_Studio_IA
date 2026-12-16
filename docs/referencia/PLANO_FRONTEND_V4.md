@@ -47,6 +47,21 @@
 - Rodar a bateria Playwright completa, contraste, teclado e responsivo.
 - `knip`/`jscpd` para código morto e duplicação.
 
+## Regras de engenharia do frontend novo
+
+Critérios obrigatórios em toda fatia do frontend 4.0:
+
+- **Estrutura feature-sliced:** `src/app` (shell/bootstrap), `src/pages`, `src/features/<feature>/{ui,model,api,lib}`, `src/shared/{ui,lib,api,config}`. Nada de pastas por tipo de arquivo misturando domínios.
+- **Tamanho controlado:** componente ≤ ~200 linhas, arquivo ≤ ~300 linhas, hook ≤ ~120. Acima disso, quebrar em subcomponentes, hooks ou helpers.
+- **Um componente por arquivo**, export nomeado, props tipadas, sem `any`.
+- **Reutilização obrigatória:** a segunda ocorrência de um padrão vira primitiva em `shared/ui`. Duplicação detectada por `jscpd` no gate.
+- **Separação clara:** componente só apresenta; lógica em hooks (`model/`); acesso a dados em `api/`; utilitários puros em `lib/`.
+- **Estilo:** CSS Modules colocalizados + tokens; zero estilo inline novo, zero cor literal, zero regra nova no CSS global.
+- **Acessibilidade:** foco visível, labels, landmarks, contraste AA, teclado em todo componente interativo.
+- **Testes:** todo componente compartilhado com teste; toda rota com spec Playwright de a11y e responsivo.
+- **Sem código morto:** `knip` limpo; nenhum export sem consumidor.
+- **Documentação curta:** cada feature com README de 5 linhas explicando responsabilidade e contratos.
+
 ## Portas de aprovação (cada fase)
 
 - [ ] Typecheck e build verdes.
