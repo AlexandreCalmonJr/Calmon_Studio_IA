@@ -339,6 +339,16 @@ mod tests {
         assert_eq!(super::parse_write_domains("notebooks"), vec!["notebooks"]);
     }
 
+    /// `control-plane` não tem escrita migrada (as mutações são estado volátil
+    /// do Node ou do executor): a flag é inerte, nunca um domínio escritor.
+    #[test]
+    fn control_plane_nao_e_dominio_escritor() {
+        assert!(super::parse_write_domains("control-plane").is_empty());
+        assert!(super::parse_write_domains("skills,control-plane")
+            .iter()
+            .all(|domain| domain != "control-plane"));
+    }
+
     fn writer(db: &Path, dir: &Path, timeout_ms: u64) -> DomainWriter {
         DomainWriter::new(
             "skills",

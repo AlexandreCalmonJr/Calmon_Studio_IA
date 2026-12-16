@@ -2243,3 +2243,20 @@ opera��o).
 - **Rollback:** remover `integrations` de `CALMON_RUST_WRITES` e reiniciar
   Express e Axum; o Express volta a ser o único escritor do domínio. Sem
   reconciliação: mesmos namespaces e mesmas transações.
+
+## Lote V (domínio `control-plane`, 2026-12-16)
+
+- **Nenhuma escrita migrada:** as 41 rotas do control-plane leem/mutam estado
+  volátil do processo Node (live, proatividade, métricas, autonomia, resumos,
+  contexto, ledger de undo) ou executam capabilities/MCP (executor com
+  aprovações, auditoria e WebSocket). Não há escrita persistida que o lease
+  possa proteger, então `control-plane` não entra em `CALMON_RUST_WRITES` e a
+  flag `control-plane` é ignorada com log.
+- **Leituras migradas (8):** health, capabilities, commands, commands/help,
+  undo, approvals, context/redact e mcp GET rodam no Axum com a cadeia
+  sessão → CSRF → senha; o estado vivo vem por headers internos (kill switch,
+  ledger de undo e approvals), com omissão acima do teto e fallback Express.
+- **Contrato (`contract:axum:control-plane`):** PASS no plano da Fase 4
+  (8 migradas × 3 backends; 33 adiadas com 401 off/on e Axum 404/405).
+- **Rollback:** `CALMON_USE_AXUM=0` e reiniciar o Express; não há lease nem
+  dado a reconciliar.

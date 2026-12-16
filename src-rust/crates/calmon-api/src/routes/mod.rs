@@ -4,6 +4,7 @@ pub mod agents;
 pub mod assistant;
 pub mod brain;
 pub mod chat;
+pub mod control_plane;
 pub mod knowledge;
 pub mod maestro;
 pub mod media;

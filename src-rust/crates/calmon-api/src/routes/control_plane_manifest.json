@@ -1,0 +1,3667 @@
+{
+  "capabilities": [
+    {
+      "id": "studio.navigation.list",
+      "namespace": "studio.navigation",
+      "title": "Listar módulos do Studio",
+      "description": "Lista todos os módulos navegáveis e o módulo ativo.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "navigation"
+      ]
+    },
+    {
+      "id": "studio.navigation.open",
+      "namespace": "studio.navigation",
+      "title": "Abrir módulo do Studio",
+      "description": "Abre um módulo do Studio por id e opcionalmente o foca.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "module_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "focus": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "module_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "navigation"
+      ]
+    },
+    {
+      "id": "studio.navigation.focus",
+      "namespace": "studio.navigation",
+      "title": "Focar módulo do Studio",
+      "description": "Traz um módulo já aberto para o primeiro plano.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "module_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "module_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "navigation"
+      ]
+    },
+    {
+      "id": "studio.navigation.close",
+      "namespace": "studio.navigation",
+      "title": "Fechar módulo do Studio",
+      "description": "Fecha o módulo ativo, preservando o histórico de navegação.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "navigation"
+      ]
+    },
+    {
+      "id": "studio.navigation.back",
+      "namespace": "studio.navigation",
+      "title": "Voltar no Studio",
+      "description": "Volta para o módulo anterior do histórico.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "navigation"
+      ]
+    },
+    {
+      "id": "studio.navigation.deep_link",
+      "namespace": "studio.navigation",
+      "title": "Deep link do Studio",
+      "description": "Abre um módulo com parâmetros de deep link.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "module_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "module_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "navigation"
+      ]
+    },
+    {
+      "id": "studio.creative.list",
+      "namespace": "studio.creative",
+      "title": "Listar jobs criativos",
+      "description": "Lista jobs de imagem, vídeo e planilha e seus status.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video",
+              "spreadsheet",
+              "music"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "creative"
+      ]
+    },
+    {
+      "id": "studio.creative.generate_image",
+      "namespace": "studio.creative",
+      "title": "Gerar imagem",
+      "description": "Cria um job de geração de imagem e devolve job_id imediatamente.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 4000
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "style": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "creative",
+        "media"
+      ]
+    },
+    {
+      "id": "studio.creative.generate_video",
+      "namespace": "studio.creative",
+      "title": "Gerar vídeo",
+      "description": "Cria um job de vídeo com estimativa de custo e devolve job_id.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 4000
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 120
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "creative",
+        "media"
+      ]
+    },
+    {
+      "id": "studio.creative.generate_music",
+      "namespace": "studio.creative",
+      "title": "Gerar música",
+      "description": "Cria um job de geração de música e devolve job_id imediatamente.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 4000
+          },
+          "duration_seconds": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 300
+          },
+          "style": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "creative",
+        "media",
+        "music"
+      ]
+    },
+    {
+      "id": "studio.creative.create_spreadsheet",
+      "namespace": "studio.creative",
+      "title": "Criar planilha",
+      "description": "Cria uma planilha CSV a partir de linhas fornecidas.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "columns": {
+            "minItems": 1,
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "rows": {
+            "maxItems": 2000,
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "required": [
+          "title",
+          "columns",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "creative",
+        "spreadsheet"
+      ]
+    },
+    {
+      "id": "studio.creative.refine",
+      "namespace": "studio.creative",
+      "title": "Refinar job criativo",
+      "description": "Ajusta o prompt de um job existente e o recoloca na fila.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "job_id",
+          "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "creative"
+      ]
+    },
+    {
+      "id": "studio.creative.export",
+      "namespace": "studio.creative",
+      "title": "Exportar artefato",
+      "description": "Exporta um job concluído como artefato para download.",
+      "risk": "external",
+      "undoable": true,
+      "requiresApproval": true,
+      "scopes": [
+        "studio:execute"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "png",
+              "mp4",
+              "csv",
+              "pdf"
+            ]
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "creative",
+        "export"
+      ]
+    },
+    {
+      "id": "studio.design.get_tokens",
+      "namespace": "studio.design",
+      "title": "Ler tokens de design",
+      "description": "Retorna os token sets de marca disponíveis.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "token_set_id": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "design"
+      ]
+    },
+    {
+      "id": "studio.design.apply_tokens",
+      "namespace": "studio.design",
+      "title": "Aplicar tokens de design",
+      "description": "Aplica cores/tipografia a um token set com snapshot para undo.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "token_set_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "colors": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "typography": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          }
+        },
+        "required": [
+          "token_set_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "design",
+        "tokens"
+      ]
+    },
+    {
+      "id": "studio.design.check_contrast",
+      "namespace": "studio.design",
+      "title": "Verificar contraste WCAG",
+      "description": "Calcula o contraste entre duas cores e informa conformidade AA/AAA.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "foreground": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 20
+          },
+          "background": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "foreground",
+          "background"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "design",
+        "a11y"
+      ]
+    },
+    {
+      "id": "studio.design.create_variant",
+      "namespace": "studio.design",
+      "title": "Criar variante de tokens",
+      "description": "Cria uma variante de token set com overrides.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "base_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "overrides": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "base_id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "design",
+        "tokens"
+      ]
+    },
+    {
+      "id": "studio.design.export_spec",
+      "namespace": "studio.design",
+      "title": "Exportar spec de design",
+      "description": "Gera um artefato markdown com o token set atual.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "token_set_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "token_set_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "design",
+        "export"
+      ]
+    },
+    {
+      "id": "studio.app_builder.list",
+      "namespace": "studio.app_builder",
+      "title": "Listar apps gerados",
+      "description": "Lista blueprints de apps já gerados.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "app_builder"
+      ]
+    },
+    {
+      "id": "studio.app_builder.create_blueprint",
+      "namespace": "studio.app_builder",
+      "title": "Criar blueprint de app",
+      "description": "Gera blueprint + arquivos de um app e devolve preview.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "preset_id": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "windows",
+              "both"
+            ]
+          },
+          "accent_color": {
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "app_builder"
+      ]
+    },
+    {
+      "id": "studio.app_builder.add_screen",
+      "namespace": "studio.app_builder",
+      "title": "Adicionar tela ao app",
+      "description": "Adiciona uma tela HTML ao projeto e devolve a prévia.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "body_html": {
+            "type": "string",
+            "maxLength": 40000
+          }
+        },
+        "required": [
+          "app_id",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "app_builder"
+      ]
+    },
+    {
+      "id": "studio.app_builder.build_apk",
+      "namespace": "studio.app_builder",
+      "title": "Gerar pacote do app",
+      "description": "Empacota o app em .zip pronto para build Android/Windows.",
+      "risk": "external",
+      "undoable": true,
+      "requiresApproval": true,
+      "scopes": [
+        "studio:execute"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "android",
+              "windows",
+              "both"
+            ]
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "app_builder",
+        "build"
+      ]
+    },
+    {
+      "id": "studio.app_builder.preview",
+      "namespace": "studio.app_builder",
+      "title": "Prévia do app",
+      "description": "Retorna o HTML de prévia de um app gerado.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "app_builder"
+      ]
+    },
+    {
+      "id": "studio.backend.list_mocks",
+      "namespace": "studio.backend",
+      "title": "Listar mocks de API",
+      "description": "Lista endpoints mock do Backend Studio.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "backend"
+      ]
+    },
+    {
+      "id": "studio.backend.create_mock",
+      "namespace": "studio.backend",
+      "title": "Criar mock de API",
+      "description": "Cria um endpoint mock com status e latência.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "status_code": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "latency_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60000
+          },
+          "response_body": {}
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "backend"
+      ]
+    },
+    {
+      "id": "studio.backend.delete_mock",
+      "namespace": "studio.backend",
+      "title": "Excluir mock de API",
+      "description": "Remove um endpoint mock.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "backend"
+      ]
+    },
+    {
+      "id": "studio.backend.run_sql",
+      "namespace": "studio.backend",
+      "title": "Consultar SQL (somente leitura)",
+      "description": "Executa SELECT/EXPLAIN/PRAGMA no banco local, limitado a 200 linhas.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "backend",
+        "sql"
+      ]
+    },
+    {
+      "id": "studio.backend.execute_sql",
+      "namespace": "studio.backend",
+      "title": "Executar SQL de escrita",
+      "description": "Executa INSERT/UPDATE/DELETE com aprovação explícita.",
+      "risk": "destructive",
+      "undoable": false,
+      "requiresApproval": true,
+      "scopes": [
+        "studio:execute"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "backend",
+        "sql"
+      ]
+    },
+    {
+      "id": "studio.backend.explain_plan",
+      "namespace": "studio.backend",
+      "title": "Explicar plano de consulta",
+      "description": "Retorna o plano de execução (EXPLAIN QUERY PLAN) de um SELECT.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "backend",
+        "sql"
+      ]
+    },
+    {
+      "id": "studio.qa.run_suite",
+      "namespace": "studio.qa",
+      "title": "Rodar suíte de qualidade",
+      "description": "Executa verificações determinísticas de contrato, política e catálogo.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "suite": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "qa"
+      ]
+    },
+    {
+      "id": "studio.qa.compare_baseline",
+      "namespace": "studio.qa",
+      "title": "Comparar com a linha de base",
+      "description": "Compara a última execução com a anterior e reporta regressões.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "qa"
+      ]
+    },
+    {
+      "id": "studio.qa.list_runs",
+      "namespace": "studio.qa",
+      "title": "Listar execuções de QA",
+      "description": "Lista as últimas execuções de qualidade.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "qa"
+      ]
+    },
+    {
+      "id": "studio.agents.list",
+      "namespace": "studio.agents",
+      "title": "Listar agentes",
+      "description": "Lista o catálogo instalado com autonomia e ferramentas.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "agents"
+      ]
+    },
+    {
+      "id": "studio.agents.create",
+      "namespace": "studio.agents",
+      "title": "Criar agente",
+      "description": "Cria um agente pausado (somente leitura) no catálogo.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "proper_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "handle": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "mission": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "allowed_tools": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "proper_name",
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "agents"
+      ]
+    },
+    {
+      "id": "studio.agents.update_tools",
+      "namespace": "studio.agents",
+      "title": "Atualizar ferramentas do agente",
+      "description": "Substitui allowed_tools do agente com snapshot para rollback.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "allowed_tools": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        },
+        "required": [
+          "role",
+          "allowed_tools"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "agents"
+      ]
+    },
+    {
+      "id": "studio.agents.pause",
+      "namespace": "studio.agents",
+      "title": "Pausar agente",
+      "description": "Remove as ferramentas do agente (pausa efetiva) mantendo snapshot.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "agents"
+      ]
+    },
+    {
+      "id": "studio.agents.resume",
+      "namespace": "studio.agents",
+      "title": "Retomar agente",
+      "description": "Restaura a última versão de ferramentas do agente.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "agents"
+      ]
+    },
+    {
+      "id": "studio.agents.rollback",
+      "namespace": "studio.agents",
+      "title": "Rollback de agente",
+      "description": "Restaura uma versão anterior do agente.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "agents"
+      ]
+    },
+    {
+      "id": "studio.agents.versions",
+      "namespace": "studio.agents",
+      "title": "Listar versões do agente",
+      "description": "Lista o histórico de versões de um agente.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "agents"
+      ]
+    },
+    {
+      "id": "studio.workflows.list",
+      "namespace": "studio.workflows",
+      "title": "Listar workflows",
+      "description": "Lista fluxos salvos e execuções recentes.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "workflows"
+      ]
+    },
+    {
+      "id": "studio.workflows.create",
+      "namespace": "studio.workflows",
+      "title": "Criar workflow",
+      "description": "Cria um fluxo a partir de uma descrição em português.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 4000
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "workflows"
+      ]
+    },
+    {
+      "id": "studio.workflows.toggle",
+      "namespace": "studio.workflows",
+      "title": "Ativar/desativar workflow",
+      "description": "Liga ou desliga o agendamento de um fluxo.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "workflows"
+      ]
+    },
+    {
+      "id": "studio.workflows.run_now",
+      "namespace": "studio.workflows",
+      "title": "Executar workflow agora",
+      "description": "Dispara uma execução manual e registra o resultado.",
+      "risk": "write",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:execute"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "workflows"
+      ]
+    },
+    {
+      "id": "studio.knowledge.save_memory",
+      "namespace": "studio.knowledge",
+      "title": "Salvar memória",
+      "description": "Salva conhecimento reutilizável com tags e fonte.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "tags": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "knowledge"
+      ]
+    },
+    {
+      "id": "studio.knowledge.search",
+      "namespace": "studio.knowledge",
+      "title": "Buscar no conhecimento",
+      "description": "Busca por termos no conhecimento salvo, com citação da fonte.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "knowledge"
+      ]
+    },
+    {
+      "id": "studio.knowledge.forget",
+      "namespace": "studio.knowledge",
+      "title": "Esquecer memória",
+      "description": "Remove uma memória (ação destrutiva, exige aprovação).",
+      "risk": "destructive",
+      "undoable": true,
+      "requiresApproval": true,
+      "scopes": [
+        "studio:execute"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "memory_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "knowledge"
+      ]
+    },
+    {
+      "id": "studio.media.play",
+      "namespace": "studio.media",
+      "title": "Tocar mídia",
+      "description": "Inicia a reprodução de uma faixa ou playlist.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "media"
+      ]
+    },
+    {
+      "id": "studio.media.pause",
+      "namespace": "studio.media",
+      "title": "Pausar mídia",
+      "description": "Pausa a reprodução atual.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "media"
+      ]
+    },
+    {
+      "id": "studio.media.next",
+      "namespace": "studio.media",
+      "title": "Próxima faixa",
+      "description": "Avança para a próxima faixa da fila.",
+      "risk": "write",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "media"
+      ]
+    },
+    {
+      "id": "studio.media.set_voice",
+      "namespace": "studio.media",
+      "title": "Definir voz do assistente",
+      "description": "Troca a voz de saída do assistente.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "voice": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "voice"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "media",
+        "voice"
+      ]
+    },
+    {
+      "id": "studio.media.read_cards",
+      "namespace": "studio.media",
+      "title": "Ler cartões em voz alta",
+      "description": "Prepara o texto falado dos cartões visíveis.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cards": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "media",
+        "voice"
+      ]
+    },
+    {
+      "id": "studio.media.status",
+      "namespace": "studio.media",
+      "title": "Status da mídia",
+      "description": "Retorna reprodução, volume e voz atuais.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "media"
+      ]
+    },
+    {
+      "id": "studio.system.status",
+      "namespace": "studio.system",
+      "title": "Status do sistema",
+      "description": "Retorna uptime, modo, kill switch e contagens do catálogo.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "system"
+      ]
+    },
+    {
+      "id": "studio.system.kill_switch",
+      "namespace": "studio.system",
+      "title": "Kill switch",
+      "description": "Liga/desliga a contenção global. Ligar exige aprovação.",
+      "risk": "destructive",
+      "undoable": true,
+      "requiresApproval": true,
+      "scopes": [
+        "studio:execute"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "system",
+        "security"
+      ]
+    },
+    {
+      "id": "studio.system.undo",
+      "namespace": "studio.system",
+      "title": "Desfazer última ação",
+      "description": "Executa a operação inversa da última escrita reversível.",
+      "risk": "write",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "undo_id": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "system",
+        "undo"
+      ]
+    },
+    {
+      "id": "studio.system.set_mode",
+      "namespace": "studio.system",
+      "title": "Definir modo de performance",
+      "description": "Alterna entre balanced, performance e eco.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "balanced",
+              "performance",
+              "eco"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "system"
+      ]
+    },
+    {
+      "id": "studio.governance.pending_approvals",
+      "namespace": "studio.governance",
+      "title": "Aprovações pendentes",
+      "description": "Lista solicitações aguardando decisão humana.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "governance"
+      ]
+    },
+    {
+      "id": "studio.governance.audit_query",
+      "namespace": "studio.governance",
+      "title": "Consultar auditoria",
+      "description": "Retorna as entradas de auditoria mais recentes.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "audit:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "governance",
+        "audit"
+      ]
+    },
+    {
+      "id": "studio.governance.autonomy_status",
+      "namespace": "studio.governance",
+      "title": "Status de autonomia",
+      "description": "Mostra recomendações de promoção de autonomia por evidência.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "governance",
+        "autonomy"
+      ]
+    },
+    {
+      "id": "studio.governance.set_autonomy",
+      "namespace": "studio.governance",
+      "title": "Ajustar autonomia",
+      "description": "Define autonomia explícita de uma capacidade (com evidência).",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "capability_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "override": {
+            "type": "string",
+            "enum": [
+              "autonomous",
+              "ask_approval"
+            ]
+          }
+        },
+        "required": [
+          "capability_id",
+          "override"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "governance",
+        "autonomy"
+      ]
+    },
+    {
+      "id": "live.open",
+      "namespace": "live",
+      "title": "Abrir Modo Live",
+      "description": "Cria sessão de voz com token efêmero e fallback para texto.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "discreet",
+              "focus"
+            ]
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "webrtc",
+              "websocket",
+              "fallback"
+            ]
+          },
+          "resume_session_id": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "live",
+        "voice"
+      ]
+    },
+    {
+      "id": "live.close",
+      "namespace": "live",
+      "title": "Encerrar Modo Live",
+      "description": "Fecha a sessão de voz informada.",
+      "risk": "write",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "live"
+      ]
+    },
+    {
+      "id": "live.interrupt",
+      "namespace": "live",
+      "title": "Interromper fala (barge-in)",
+      "description": "Registra barge-in e devolve o ponto de truncamento.",
+      "risk": "write",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "live"
+      ]
+    },
+    {
+      "id": "live.mute",
+      "namespace": "live",
+      "title": "Mutar/desmutar Live",
+      "description": "Muda o estado de microfone da sessão.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "muted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "muted"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "live"
+      ]
+    },
+    {
+      "id": "live.set_mode",
+      "namespace": "live",
+      "title": "Definir modo da sessão",
+      "description": "Alterna entre live, discreto e foco.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "discreet",
+              "focus"
+            ]
+          }
+        },
+        "required": [
+          "session_id",
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "live"
+      ]
+    },
+    {
+      "id": "live.status",
+      "namespace": "live",
+      "title": "Status do Modo Live",
+      "description": "Lista sessões e o estado da sessão informada.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "live"
+      ]
+    },
+    {
+      "id": "memory.read",
+      "namespace": "memory",
+      "title": "Ler memória de sessão",
+      "description": "Retorna as memórias de curto prazo da sessão.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "memory"
+      ]
+    },
+    {
+      "id": "memory.write",
+      "namespace": "memory",
+      "title": "Escrever memória de sessão",
+      "description": "Guarda um fato curto da sessão com chave e valor.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "memory"
+      ]
+    },
+    {
+      "id": "memory.forget",
+      "namespace": "memory",
+      "title": "Esquecer memória de sessão",
+      "description": "Remove uma chave da memória da sessão.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "memory"
+      ]
+    },
+    {
+      "id": "memory.summarize",
+      "namespace": "memory",
+      "title": "Resumir memória longa",
+      "description": "Compacta turnos recentes em um resumo durável por sessão.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "min_turns": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 50
+          },
+          "turns": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "content": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 8000
+                }
+              },
+              "required": [
+                "role",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "memory"
+      ]
+    },
+    {
+      "id": "context.snapshot",
+      "namespace": "context",
+      "title": "Capturar contexto de tela",
+      "description": "Registra um recorte explícito de tela com PII redigida.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "window_title": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 40000
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "context",
+        "privacy"
+      ]
+    },
+    {
+      "id": "context.describe",
+      "namespace": "context",
+      "title": "Descrever contexto",
+      "description": "Resume o último contexto com PII já redigida.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "focus": {
+            "type": "string",
+            "maxLength": 240
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "context"
+      ]
+    },
+    {
+      "id": "context.redact",
+      "namespace": "context",
+      "title": "Redigir PII",
+      "description": "Remove CPF, e-mail, telefone, cartão e chaves de um texto.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60000
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "context",
+        "privacy"
+      ]
+    },
+    {
+      "id": "proactivity.suggest",
+      "namespace": "proactivity",
+      "title": "Sugerir proativamente",
+      "description": "Propõe uma sugestão respeitando quiet hours e orçamento.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 800
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "proactivity"
+      ]
+    },
+    {
+      "id": "proactivity.snooze",
+      "namespace": "proactivity",
+      "title": "Silenciar proatividade",
+      "description": "Pausa sugestões por N minutos.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          }
+        },
+        "required": [
+          "minutes"
+        ],
+        "additionalProperties": false
+      },
+      "tags": [
+        "proactivity"
+      ]
+    },
+    {
+      "id": "proactivity.configure",
+      "namespace": "proactivity",
+      "title": "Configurar proatividade",
+      "description": "Ajusta intervalo, quiet hours e ativação.",
+      "risk": "write",
+      "undoable": true,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:write"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "min_interval_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          },
+          "quiet_hours_start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23
+          },
+          "quiet_hours_end": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "proactivity"
+      ]
+    },
+    {
+      "id": "proactivity.status",
+      "namespace": "proactivity",
+      "title": "Status da proatividade",
+      "description": "Mostra preferências e se uma sugestão seria permitida agora.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "proactivity"
+      ]
+    },
+    {
+      "id": "metrics.read",
+      "namespace": "metrics",
+      "title": "Ler métricas",
+      "description": "Agrega latência, falhas e aprovações pendentes.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "capability_id": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "since": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "observability"
+      ]
+    },
+    {
+      "id": "cost.read",
+      "namespace": "cost",
+      "title": "Ler custo",
+      "description": "Estima custo e tokens a partir da telemetria.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "observability",
+        "cost"
+      ]
+    },
+    {
+      "id": "trace.read",
+      "namespace": "trace",
+      "title": "Ler trace",
+      "description": "Retorna as execuções recentes por capacidade/sessão.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "capability_id": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "tags": [
+        "observability"
+      ]
+    },
+    {
+      "id": "regression.read",
+      "namespace": "regression",
+      "title": "Ler regressões",
+      "description": "Compara as duas últimas execuções de QA.",
+      "risk": "read",
+      "undoable": false,
+      "requiresApproval": false,
+      "scopes": [
+        "studio:read"
+      ],
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "tags": [
+        "observability",
+        "qa"
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "nav.open",
+      "title": "Abrir módulo",
+      "description": "Abre um módulo do Studio pelo nome.",
+      "capabilityId": "studio.navigation.open",
+      "examples": [
+        "Abre o Design Studio",
+        "Mostra o Backend Studio",
+        "Vai para Agentes"
+      ],
+      "universal": false
+    },
+    {
+      "id": "nav.close",
+      "title": "Fechar módulo",
+      "description": "Fecha o módulo ativo.",
+      "capabilityId": "studio.navigation.close",
+      "examples": [
+        "Fecha o módulo",
+        "Fecha o Studio"
+      ],
+      "universal": false
+    },
+    {
+      "id": "nav.back",
+      "title": "Voltar",
+      "description": "Volta ao módulo anterior.",
+      "capabilityId": "studio.navigation.back",
+      "examples": [
+        "Volta",
+        "Voltar para o assistente"
+      ],
+      "universal": false
+    },
+    {
+      "id": "nav.list",
+      "title": "Listar módulos",
+      "description": "Lista os módulos disponíveis.",
+      "capabilityId": "studio.navigation.list",
+      "examples": [
+        "Quais módulos existem?",
+        "Lista os estúdios"
+      ],
+      "universal": false
+    },
+    {
+      "id": "creative.image",
+      "title": "Gerar imagem",
+      "description": "Cria uma imagem a partir de uma descrição.",
+      "capabilityId": "studio.creative.generate_image",
+      "examples": [
+        "Gera uma capa 16:9 sobre produtividade",
+        "Cria uma arte de lançamento"
+      ],
+      "universal": false
+    },
+    {
+      "id": "creative.video",
+      "title": "Gerar vídeo",
+      "description": "Cria um vídeo a partir de uma descrição.",
+      "capabilityId": "studio.creative.generate_video",
+      "examples": [
+        "Gera um vídeo de 15 segundos sobre o mar",
+        "Cria uma animação do produto"
+      ],
+      "universal": false
+    },
+    {
+      "id": "creative.spreadsheet",
+      "title": "Criar planilha",
+      "description": "Transforma dados em planilha.",
+      "capabilityId": "studio.creative.create_spreadsheet",
+      "examples": [
+        "Cria uma planilha de despesas"
+      ],
+      "universal": false
+    },
+    {
+      "id": "design.tokens",
+      "title": "Aplicar tokens",
+      "description": "Aplica a identidade visual da marca.",
+      "capabilityId": "studio.design.apply_tokens",
+      "examples": [
+        "Aplica os tokens da marca",
+        "Aplica a identidade visual"
+      ],
+      "universal": false
+    },
+    {
+      "id": "design.contrast",
+      "title": "Verificar contraste",
+      "description": "Checa contraste WCAG entre duas cores.",
+      "capabilityId": "studio.design.check_contrast",
+      "examples": [
+        "Verifica o contraste entre #fff e #000"
+      ],
+      "universal": false
+    },
+    {
+      "id": "design.variant",
+      "title": "Criar variante",
+      "description": "Cria uma variante de tokens.",
+      "capabilityId": "studio.design.create_variant",
+      "examples": [
+        "Cria a variante escura"
+      ],
+      "universal": false
+    },
+    {
+      "id": "app.create",
+      "title": "Criar app",
+      "description": "Gera blueprint e telas de um aplicativo.",
+      "capabilityId": "studio.app_builder.create_blueprint",
+      "examples": [
+        "Cria um app de despesas",
+        "Cria um aplicativo de tarefas"
+      ],
+      "universal": false
+    },
+    {
+      "id": "app.build",
+      "title": "Gerar pacote do app",
+      "description": "Empacota o app para build.",
+      "capabilityId": "studio.app_builder.build_apk",
+      "examples": [
+        "Gera o APK do app",
+        "Gera o pacote do aplicativo"
+      ],
+      "universal": false
+    },
+    {
+      "id": "agents.list",
+      "title": "Listar agentes",
+      "description": "Lista os agentes instalados.",
+      "capabilityId": "studio.agents.list",
+      "examples": [
+        "Lista os agentes",
+        "Quais agentes eu tenho?"
+      ],
+      "universal": false
+    },
+    {
+      "id": "agents.create",
+      "title": "Criar agente",
+      "description": "Cria um agente em modo somente leitura.",
+      "capabilityId": "studio.agents.create",
+      "examples": [
+        "Cria um agente de contratos"
+      ],
+      "universal": false
+    },
+    {
+      "id": "agents.pause",
+      "title": "Pausar agente",
+      "description": "Pausa um agente pelo nome.",
+      "capabilityId": "studio.agents.pause",
+      "examples": [
+        "Pausa a Kira",
+        "Pausa o agente Atlas"
+      ],
+      "universal": false
+    },
+    {
+      "id": "agents.resume",
+      "title": "Retomar agente",
+      "description": "Retoma um agente pausado.",
+      "capabilityId": "studio.agents.resume",
+      "examples": [
+        "Retoma a Kira",
+        "Ativa o agente Atlas"
+      ],
+      "universal": false
+    },
+    {
+      "id": "workflows.create",
+      "title": "Criar rotina",
+      "description": "Cria um fluxo a partir de uma descrição.",
+      "capabilityId": "studio.workflows.create",
+      "examples": [
+        "Cria uma rotina todo dia às 8",
+        "Cria um fluxo para revisar pull requests"
+      ],
+      "universal": false
+    },
+    {
+      "id": "workflows.toggle",
+      "title": "Ativar/desativar rotina",
+      "description": "Liga ou desliga um fluxo.",
+      "capabilityId": "studio.workflows.toggle",
+      "examples": [
+        "Desativa esse fluxo",
+        "Ativa a rotina de estudos"
+      ],
+      "universal": false
+    },
+    {
+      "id": "workflows.run",
+      "title": "Rodar rotina agora",
+      "description": "Executa um fluxo imediatamente.",
+      "capabilityId": "studio.workflows.run_now",
+      "examples": [
+        "Roda a rotina agora",
+        "Executa esse fluxo"
+      ],
+      "universal": false
+    },
+    {
+      "id": "knowledge.save",
+      "title": "Salvar no conhecimento",
+      "description": "Guarda um conhecimento no Segundo Cérebro.",
+      "capabilityId": "studio.knowledge.save_memory",
+      "examples": [
+        "Salva isso no cérebro",
+        "Guarda essa informação"
+      ],
+      "universal": false
+    },
+    {
+      "id": "knowledge.search",
+      "title": "Buscar no conhecimento",
+      "description": "Busca no conhecimento salvo.",
+      "capabilityId": "studio.knowledge.search",
+      "examples": [
+        "Busca nos meus documentos sobre LGPD"
+      ],
+      "universal": false
+    },
+    {
+      "id": "knowledge.forget",
+      "title": "Esquecer memória",
+      "description": "Remove um conhecimento salvo.",
+      "capabilityId": "studio.knowledge.forget",
+      "examples": [
+        "Esquece esse fato",
+        "Apaga essa memória"
+      ],
+      "universal": false
+    },
+    {
+      "id": "media.play",
+      "title": "Tocar música",
+      "description": "Inicia reprodução de música.",
+      "capabilityId": "studio.media.play",
+      "examples": [
+        "Toca lofi",
+        "Coloca uma playlist de foco"
+      ],
+      "universal": false
+    },
+    {
+      "id": "media.pause",
+      "title": "Pausar música",
+      "description": "Pausa a reprodução.",
+      "capabilityId": "studio.media.pause",
+      "examples": [
+        "Pausa a música",
+        "Para o áudio"
+      ],
+      "universal": false
+    },
+    {
+      "id": "media.voice",
+      "title": "Trocar voz",
+      "description": "Define a voz do assistente.",
+      "capabilityId": "studio.media.set_voice",
+      "examples": [
+        "Usa a voz da Clara",
+        "Troca a voz para Calmon"
+      ],
+      "universal": false
+    },
+    {
+      "id": "media.read_cards",
+      "title": "Ler cartões",
+      "description": "Lê os cartões visíveis em voz alta.",
+      "capabilityId": "studio.media.read_cards",
+      "examples": [
+        "Lê os cartões",
+        "Lê o que está na tela"
+      ],
+      "universal": false
+    },
+    {
+      "id": "live.open",
+      "title": "Abrir Modo Live",
+      "description": "Inicia sessão de voz em tempo real.",
+      "capabilityId": "live.open",
+      "examples": [
+        "Abre o modo live",
+        "Ativa o modo mãos-livres"
+      ],
+      "universal": false
+    },
+    {
+      "id": "live.close",
+      "title": "Encerrar Modo Live",
+      "description": "Fecha a sessão de voz.",
+      "capabilityId": "live.close",
+      "examples": [
+        "Fecha o modo live",
+        "Sai do ao vivo"
+      ],
+      "universal": false
+    },
+    {
+      "id": "live.mute",
+      "title": "Mutar microfone",
+      "description": "Muta ou desmuta o microfone.",
+      "capabilityId": "live.mute",
+      "examples": [
+        "Muta o microfone",
+        "Silencia o microfone"
+      ],
+      "universal": false
+    },
+    {
+      "id": "live.discreet",
+      "title": "Modo discrição",
+      "description": "Coloca o assistente em modo discreto.",
+      "capabilityId": "live.set_mode",
+      "examples": [
+        "Modo discrição",
+        "Fica discreto"
+      ],
+      "universal": false
+    },
+    {
+      "id": "memory.remember",
+      "title": "Lembrar fato",
+      "description": "Guarda uma preferência/fato da sessão.",
+      "capabilityId": "memory.write",
+      "examples": [
+        "Lembra que prefiro respostas curtas"
+      ],
+      "universal": false
+    },
+    {
+      "id": "memory.read",
+      "title": "Ler memória",
+      "description": "Mostra o que foi lembrado na sessão.",
+      "capabilityId": "memory.read",
+      "examples": [
+        "O que eu pedi antes?",
+        "O que você lembra?"
+      ],
+      "universal": false
+    },
+    {
+      "id": "memory.forget",
+      "title": "Esquecer sessão",
+      "description": "Esquece o fato lembrado na sessão.",
+      "capabilityId": "memory.forget",
+      "examples": [
+        "Esquece isso"
+      ],
+      "universal": false
+    },
+    {
+      "id": "context.look",
+      "title": "Olhar a tela",
+      "description": "Pede contexto do que está na tela.",
+      "capabilityId": "context.describe",
+      "examples": [
+        "Olha isso e me diz o que está errado",
+        "Explica essa tela"
+      ],
+      "universal": false
+    },
+    {
+      "id": "proactivity.snooze",
+      "title": "Silenciar sugestões",
+      "description": "Pausa sugestões por N minutos.",
+      "capabilityId": "proactivity.snooze",
+      "examples": [
+        "Fica quieto por 1 hora",
+        "Silencia por 30 minutos"
+      ],
+      "universal": false
+    },
+    {
+      "id": "proactivity.status",
+      "title": "Status da proatividade",
+      "description": "Mostra se sugestões estão permitidas.",
+      "capabilityId": "proactivity.status",
+      "examples": [
+        "Posso ser interrompido?",
+        "Status da proatividade"
+      ],
+      "universal": false
+    },
+    {
+      "id": "metrics.cost",
+      "title": "Consultar custo",
+      "description": "Mostra custo e tokens da sessão.",
+      "capabilityId": "cost.read",
+      "examples": [
+        "Quanto custou essa sessão?"
+      ],
+      "universal": false
+    },
+    {
+      "id": "metrics.latency",
+      "title": "Consultar latência",
+      "description": "Mostra latência p50/p95.",
+      "capabilityId": "metrics.read",
+      "examples": [
+        "Mostra a latência",
+        "Como está a performance?"
+      ],
+      "universal": false
+    },
+    {
+      "id": "governance.approvals",
+      "title": "Aprovações pendentes",
+      "description": "Lista o que aguarda aprovação.",
+      "capabilityId": "studio.governance.pending_approvals",
+      "examples": [
+        "O que está pendente?",
+        "Mostra as aprovações"
+      ],
+      "universal": false
+    },
+    {
+      "id": "governance.kill",
+      "title": "Parar tudo",
+      "description": "Ativa o kill switch imediatamente.",
+      "capabilityId": "studio.system.kill_switch",
+      "examples": [
+        "Para tudo",
+        "Kill switch"
+      ],
+      "universal": false
+    },
+    {
+      "id": "universal.undo",
+      "title": "Desfazer",
+      "description": "Desfaz a última ação reversível.",
+      "capabilityId": "studio.system.undo",
+      "examples": [
+        "Desfaz",
+        "Desfaz isso"
+      ],
+      "universal": true
+    },
+    {
+      "id": "universal.cancel",
+      "title": "Cancelar",
+      "description": "Cancela a operação em andamento.",
+      "capabilityId": "",
+      "examples": [
+        "Cancela",
+        "Cancelar"
+      ],
+      "universal": true
+    },
+    {
+      "id": "universal.stop_all",
+      "title": "Interromper tudo",
+      "description": "Interrompe qualquer execução em andamento.",
+      "capabilityId": "studio.system.kill_switch",
+      "examples": [
+        "Interrompe tudo"
+      ],
+      "universal": true
+    },
+    {
+      "id": "universal.repeat",
+      "title": "Repetir",
+      "description": "Repete a última resposta.",
+      "capabilityId": "",
+      "examples": [
+        "Repete",
+        "Repete isso"
+      ],
+      "universal": true
+    },
+    {
+      "id": "universal.help",
+      "title": "Ajuda",
+      "description": "Lista os comandos disponíveis.",
+      "capabilityId": "",
+      "examples": [
+        "Ajuda",
+        "O que você pode fazer?"
+      ],
+      "universal": true
+    }
+  ],
+  "command_groups": [
+    {
+      "group": "nav",
+      "commands": [
+        {
+          "id": "nav.open",
+          "title": "Abrir módulo",
+          "description": "Abre um módulo do Studio pelo nome.",
+          "examples": [
+            "Abre o Design Studio",
+            "Mostra o Backend Studio",
+            "Vai para Agentes"
+          ],
+          "universal": false
+        },
+        {
+          "id": "nav.close",
+          "title": "Fechar módulo",
+          "description": "Fecha o módulo ativo.",
+          "examples": [
+            "Fecha o módulo",
+            "Fecha o Studio"
+          ],
+          "universal": false
+        },
+        {
+          "id": "nav.back",
+          "title": "Voltar",
+          "description": "Volta ao módulo anterior.",
+          "examples": [
+            "Volta",
+            "Voltar para o assistente"
+          ],
+          "universal": false
+        },
+        {
+          "id": "nav.list",
+          "title": "Listar módulos",
+          "description": "Lista os módulos disponíveis.",
+          "examples": [
+            "Quais módulos existem?",
+            "Lista os estúdios"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "creative",
+      "commands": [
+        {
+          "id": "creative.image",
+          "title": "Gerar imagem",
+          "description": "Cria uma imagem a partir de uma descrição.",
+          "examples": [
+            "Gera uma capa 16:9 sobre produtividade",
+            "Cria uma arte de lançamento"
+          ],
+          "universal": false
+        },
+        {
+          "id": "creative.video",
+          "title": "Gerar vídeo",
+          "description": "Cria um vídeo a partir de uma descrição.",
+          "examples": [
+            "Gera um vídeo de 15 segundos sobre o mar",
+            "Cria uma animação do produto"
+          ],
+          "universal": false
+        },
+        {
+          "id": "creative.spreadsheet",
+          "title": "Criar planilha",
+          "description": "Transforma dados em planilha.",
+          "examples": [
+            "Cria uma planilha de despesas"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "design",
+      "commands": [
+        {
+          "id": "design.tokens",
+          "title": "Aplicar tokens",
+          "description": "Aplica a identidade visual da marca.",
+          "examples": [
+            "Aplica os tokens da marca",
+            "Aplica a identidade visual"
+          ],
+          "universal": false
+        },
+        {
+          "id": "design.contrast",
+          "title": "Verificar contraste",
+          "description": "Checa contraste WCAG entre duas cores.",
+          "examples": [
+            "Verifica o contraste entre #fff e #000"
+          ],
+          "universal": false
+        },
+        {
+          "id": "design.variant",
+          "title": "Criar variante",
+          "description": "Cria uma variante de tokens.",
+          "examples": [
+            "Cria a variante escura"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "app",
+      "commands": [
+        {
+          "id": "app.create",
+          "title": "Criar app",
+          "description": "Gera blueprint e telas de um aplicativo.",
+          "examples": [
+            "Cria um app de despesas",
+            "Cria um aplicativo de tarefas"
+          ],
+          "universal": false
+        },
+        {
+          "id": "app.build",
+          "title": "Gerar pacote do app",
+          "description": "Empacota o app para build.",
+          "examples": [
+            "Gera o APK do app",
+            "Gera o pacote do aplicativo"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "agents",
+      "commands": [
+        {
+          "id": "agents.list",
+          "title": "Listar agentes",
+          "description": "Lista os agentes instalados.",
+          "examples": [
+            "Lista os agentes",
+            "Quais agentes eu tenho?"
+          ],
+          "universal": false
+        },
+        {
+          "id": "agents.create",
+          "title": "Criar agente",
+          "description": "Cria um agente em modo somente leitura.",
+          "examples": [
+            "Cria um agente de contratos"
+          ],
+          "universal": false
+        },
+        {
+          "id": "agents.pause",
+          "title": "Pausar agente",
+          "description": "Pausa um agente pelo nome.",
+          "examples": [
+            "Pausa a Kira",
+            "Pausa o agente Atlas"
+          ],
+          "universal": false
+        },
+        {
+          "id": "agents.resume",
+          "title": "Retomar agente",
+          "description": "Retoma um agente pausado.",
+          "examples": [
+            "Retoma a Kira",
+            "Ativa o agente Atlas"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "workflows",
+      "commands": [
+        {
+          "id": "workflows.create",
+          "title": "Criar rotina",
+          "description": "Cria um fluxo a partir de uma descrição.",
+          "examples": [
+            "Cria uma rotina todo dia às 8",
+            "Cria um fluxo para revisar pull requests"
+          ],
+          "universal": false
+        },
+        {
+          "id": "workflows.toggle",
+          "title": "Ativar/desativar rotina",
+          "description": "Liga ou desliga um fluxo.",
+          "examples": [
+            "Desativa esse fluxo",
+            "Ativa a rotina de estudos"
+          ],
+          "universal": false
+        },
+        {
+          "id": "workflows.run",
+          "title": "Rodar rotina agora",
+          "description": "Executa um fluxo imediatamente.",
+          "examples": [
+            "Roda a rotina agora",
+            "Executa esse fluxo"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "knowledge",
+      "commands": [
+        {
+          "id": "knowledge.save",
+          "title": "Salvar no conhecimento",
+          "description": "Guarda um conhecimento no Segundo Cérebro.",
+          "examples": [
+            "Salva isso no cérebro",
+            "Guarda essa informação"
+          ],
+          "universal": false
+        },
+        {
+          "id": "knowledge.search",
+          "title": "Buscar no conhecimento",
+          "description": "Busca no conhecimento salvo.",
+          "examples": [
+            "Busca nos meus documentos sobre LGPD"
+          ],
+          "universal": false
+        },
+        {
+          "id": "knowledge.forget",
+          "title": "Esquecer memória",
+          "description": "Remove um conhecimento salvo.",
+          "examples": [
+            "Esquece esse fato",
+            "Apaga essa memória"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "media",
+      "commands": [
+        {
+          "id": "media.play",
+          "title": "Tocar música",
+          "description": "Inicia reprodução de música.",
+          "examples": [
+            "Toca lofi",
+            "Coloca uma playlist de foco"
+          ],
+          "universal": false
+        },
+        {
+          "id": "media.pause",
+          "title": "Pausar música",
+          "description": "Pausa a reprodução.",
+          "examples": [
+            "Pausa a música",
+            "Para o áudio"
+          ],
+          "universal": false
+        },
+        {
+          "id": "media.voice",
+          "title": "Trocar voz",
+          "description": "Define a voz do assistente.",
+          "examples": [
+            "Usa a voz da Clara",
+            "Troca a voz para Calmon"
+          ],
+          "universal": false
+        },
+        {
+          "id": "media.read_cards",
+          "title": "Ler cartões",
+          "description": "Lê os cartões visíveis em voz alta.",
+          "examples": [
+            "Lê os cartões",
+            "Lê o que está na tela"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "live",
+      "commands": [
+        {
+          "id": "live.open",
+          "title": "Abrir Modo Live",
+          "description": "Inicia sessão de voz em tempo real.",
+          "examples": [
+            "Abre o modo live",
+            "Ativa o modo mãos-livres"
+          ],
+          "universal": false
+        },
+        {
+          "id": "live.close",
+          "title": "Encerrar Modo Live",
+          "description": "Fecha a sessão de voz.",
+          "examples": [
+            "Fecha o modo live",
+            "Sai do ao vivo"
+          ],
+          "universal": false
+        },
+        {
+          "id": "live.mute",
+          "title": "Mutar microfone",
+          "description": "Muta ou desmuta o microfone.",
+          "examples": [
+            "Muta o microfone",
+            "Silencia o microfone"
+          ],
+          "universal": false
+        },
+        {
+          "id": "live.discreet",
+          "title": "Modo discrição",
+          "description": "Coloca o assistente em modo discreto.",
+          "examples": [
+            "Modo discrição",
+            "Fica discreto"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "memory",
+      "commands": [
+        {
+          "id": "memory.remember",
+          "title": "Lembrar fato",
+          "description": "Guarda uma preferência/fato da sessão.",
+          "examples": [
+            "Lembra que prefiro respostas curtas"
+          ],
+          "universal": false
+        },
+        {
+          "id": "memory.read",
+          "title": "Ler memória",
+          "description": "Mostra o que foi lembrado na sessão.",
+          "examples": [
+            "O que eu pedi antes?",
+            "O que você lembra?"
+          ],
+          "universal": false
+        },
+        {
+          "id": "memory.forget",
+          "title": "Esquecer sessão",
+          "description": "Esquece o fato lembrado na sessão.",
+          "examples": [
+            "Esquece isso"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "context",
+      "commands": [
+        {
+          "id": "context.look",
+          "title": "Olhar a tela",
+          "description": "Pede contexto do que está na tela.",
+          "examples": [
+            "Olha isso e me diz o que está errado",
+            "Explica essa tela"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "proactivity",
+      "commands": [
+        {
+          "id": "proactivity.snooze",
+          "title": "Silenciar sugestões",
+          "description": "Pausa sugestões por N minutos.",
+          "examples": [
+            "Fica quieto por 1 hora",
+            "Silencia por 30 minutos"
+          ],
+          "universal": false
+        },
+        {
+          "id": "proactivity.status",
+          "title": "Status da proatividade",
+          "description": "Mostra se sugestões estão permitidas.",
+          "examples": [
+            "Posso ser interrompido?",
+            "Status da proatividade"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "metrics",
+      "commands": [
+        {
+          "id": "metrics.cost",
+          "title": "Consultar custo",
+          "description": "Mostra custo e tokens da sessão.",
+          "examples": [
+            "Quanto custou essa sessão?"
+          ],
+          "universal": false
+        },
+        {
+          "id": "metrics.latency",
+          "title": "Consultar latência",
+          "description": "Mostra latência p50/p95.",
+          "examples": [
+            "Mostra a latência",
+            "Como está a performance?"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "governance",
+      "commands": [
+        {
+          "id": "governance.approvals",
+          "title": "Aprovações pendentes",
+          "description": "Lista o que aguarda aprovação.",
+          "examples": [
+            "O que está pendente?",
+            "Mostra as aprovações"
+          ],
+          "universal": false
+        },
+        {
+          "id": "governance.kill",
+          "title": "Parar tudo",
+          "description": "Ativa o kill switch imediatamente.",
+          "examples": [
+            "Para tudo",
+            "Kill switch"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "universal",
+      "commands": [
+        {
+          "id": "universal.undo",
+          "title": "Desfazer",
+          "description": "Desfaz a última ação reversível.",
+          "examples": [
+            "Desfaz",
+            "Desfaz isso"
+          ],
+          "universal": true
+        },
+        {
+          "id": "universal.cancel",
+          "title": "Cancelar",
+          "description": "Cancela a operação em andamento.",
+          "examples": [
+            "Cancela",
+            "Cancelar"
+          ],
+          "universal": true
+        },
+        {
+          "id": "universal.stop_all",
+          "title": "Interromper tudo",
+          "description": "Interrompe qualquer execução em andamento.",
+          "examples": [
+            "Interrompe tudo"
+          ],
+          "universal": true
+        },
+        {
+          "id": "universal.repeat",
+          "title": "Repetir",
+          "description": "Repete a última resposta.",
+          "examples": [
+            "Repete",
+            "Repete isso"
+          ],
+          "universal": true
+        },
+        {
+          "id": "universal.help",
+          "title": "Ajuda",
+          "description": "Lista os comandos disponíveis.",
+          "examples": [
+            "Ajuda",
+            "O que você pode fazer?"
+          ],
+          "universal": true
+        }
+      ]
+    }
+  ]
+}

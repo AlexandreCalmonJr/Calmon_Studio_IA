@@ -831,3 +831,38 @@ Passos por domínio:
 - **Resultado:** `cargo test --workspace` verde (435: 250 da API + 26 de contratos + 159 de storage), `npm.cmd run typecheck` verde, os 3 contratos novos PASS (15 rotas no contrato: 6 migradas com 401/403/sucesso/400/404 idênticos off/on/Axum, 9 adiadas com Axum 404 e OAuth 400 off/on; equivalência 2 cenários/15 operações em cópias do banco; escrita com 4 rotas confirmadas por leitura Express, lease recusado, Axum morto sem fallback e flag desligada) e, com a flag desligada, `contract:axum:skills` e `contract:rust-writes:skills` PASS.
 - **Rollback:** remover `integrations` de `CALMON_RUST_WRITES` (ou esvaziar a flag) e reiniciar Express e Axum; o Express volta a atender as 4 escritas e o Axum deixa de registrá-las. As leituras voltam ao Express com `CALMON_USE_AXUM=0`. Nada precisa de reconciliação (mesmos namespaces, mesmas transações, lease liberado por operação).
 - **Pendências:** G10 e 72 h de monitoramento; as 9 adiadas exigem contrato próprio de OAuth/rede externa, IA ou dono do estado multi-namespace no Axum; `GET /github/history` com inspeções reais acima de 12 KB cai no Express (estado omitido, nunca truncado).
+
+### 2026-12-16 — Lote V: domínio `control-plane` (41 rotas: 8 leituras migradas, 0 escritas, 33 adiadas)
+
+- **Rotas** (`server/control-plane/controlPlaneRouter.ts`, montadas em `/api/v1`, TODAS com `requireAuth`). A tabela completa das 41 está no cabeçalho de `routes/control_plane.rs`:
+  | # | Rota | Estado / motor | Situação |
+  |---|---|---|---|
+  | 1 | `GET /control-plane/health` | `killSwitchActive` + contagens estáticas | **migrada** (header) |
+  | 2 | `GET /control-plane/capabilities` | manifesto estático + filtros | **migrada** |
+  | 3 | `GET /control-plane/commands` | registro estático | **migrada** |
+  | 4 | `GET /control-plane/commands/help` | registro estático | **migrada** |
+  | 5 | `POST /control-plane/commands/resolve` | motor `matchCommands` | adiada (motor de comandos) |
+  | 6–7 | `POST /control-plane/commands/execute`, `POST /control-plane/invoke` | executor de capabilities + aprovações | adiadas (executor) |
+  | 8 | `GET /control-plane/undo` | ledger em memória | **migrada** (header) |
+  | 9–10 | `POST /control-plane/undo/latest`, `POST /control-plane/undo/:id` | executa undo + auditoria | adiadas (efeito real) |
+  | 11 | `GET /control-plane/approvals` | `serverState.approvals` | **migrada** (header) |
+  | 12 | `POST /control-plane/approvals/:id/decide` | aprova e executa | adiada (executor/aprovações) |
+  | 13–19 | `POST /live/session`, `GET /live/sessions`, `GET/DELETE /live/session/:id`, `interrupt`, `mute`, `mode` | live sessions | adiadas (live transport) |
+  | 20–21 | `POST /context/snapshot`, `GET /context` | snapshots em memória por usuário | adiadas (muta estado; estado por usuário) |
+  | 22 | `POST /context/redact` | `redactPii` puro | **migrada** |
+  | 23–29 | `GET /proactivity`, `suggest`, `snooze`, `configure`, `GET/POST /proactivity/queue`, `tick` | preferências (semeia/muta) + relógio | adiadas (muta estado) |
+  | 30–32 | `GET /memory/summaries`, `GET /memory/summaries/:sessionId`, `POST /memory/summarize` | store de resumos (SQLite + memória) | adiadas (estado/limite) |
+  | 33–37 | `GET /metrics/summary`, `trace`, `loops`, `export`, `cost` | métricas em memória + SQLite + telemetria | adiadas (estado do Node; export com dois donos) |
+  | 38–39 | `GET/POST /autonomy` | overrides em memória + métricas | adiadas (estado do Node) |
+  | 40 | `GET /control-plane/mcp` | estático | **migrada** |
+  | 41 | `POST /control-plane/mcp` | executor MCP | adiada (executor) |
+- **Fronteira declarada:** as 33 adiadas dependem do executor de capabilities/MCP (com aprovações, auditoria e WS), de live transport, de estado volátil do processo mutado pelos próprios handlers (proatividade, summaries, métricas, autonomia, contexto por usuário, ledger de undo) ou do motor de comandos. O modelo de aprovações/capabilities não foi reimplementado: nenhuma capacidade executa no Axum.
+- **Escritas:** nenhuma migrada. As mutações do domínio vivem na memória do processo Node ou no executor; um escritor Axum sem dono desse estado criaria uma segunda fonte da verdade, e não há escrita persistida que o lease proteja. `control-plane` NÃO entra em `CALMON_RUST_WRITES`; a flag `control-plane` é ignorada com log (nada a leasear), então não há lease/epoch deste domínio e o Node continua atendendo as 33 rotas.
+- **src-rust:** `routes/control_plane.rs` monta as 8 rotas com a cadeia do `requireAuth` (sessão → CSRF/Origin → senha). `calmon-contracts`/manifesto: `control_plane_manifest.json` é gerado das fontes do Node (`capabilityManifest()`, `listCommands()`, `commandHelp()`) por `npm run gen:control-plane-manifest` e validado byte a byte pelo contrato. O filtro de capabilities reproduz `listCapabilities(namespace)` (namespace exato OU prefixo `id`) + `risk` + `tag`. `redactPii` foi portado com o crate `regex` (`(?-u)` para a semântica ASCII de `\b`/`\d` do JS) e o 422 do `parseBody` reproduz as mensagens do zod v4.
+- **Estado via headers internos:** `X-Calmon-Kill-Switch` (`0|1`), `X-Calmon-Undo-Ledger` (12.288 B) e `X-Calmon-Approvals` (32.768 B). Ausente → **503**; inválido/acima do teto → **400**; o proxy OMITE (nunca trunca) e o Express atende.
+- **Envelopes:** 401 `{detail, code}`; 403 CSRF/senha `{detail, code}`; 422 `{error:{code:"validation_error", fields}}`; estado ausente/inválido `{detail, error, code}`.
+- **Normalizações declaradas:** `?limit` não decimal (`0x10`) cai em 20 no Axum (o `Number()` do JS aceita hex); query repetida responde 400 no Axum (o Express vê array e ignora o filtro); `namespaces` ordena por code point (idêntico para os ASCII atuais); JSON malformado no redact é normalizado (não exercitado).
+- **Como rodar:** `npm run gen:control-plane-manifest` e `npm run contract:axum:control-plane`.
+- **Resultado:** `cargo test --workspace` verde (450: 265 da API + 26 de contratos + 159 de storage), `npm.cmd run typecheck` verde e `contract:axum:control-plane` PASS (41 rotas: 8 migradas com 200/401/403/422/400/503 idênticos off/on/Axum; 33 adiadas com 401 off/on e Axum 404, 405 no POST /mcp; flag `control-plane` inerte com log de domínio desconhecido e sem `writer.lock`/epoch; sem aviso `[axum-proxy]`). Regressão com a flag desligada: `contract:axum:skills` e `contract:rust-writes:skills` PASS.
+- **Rollback:** `CALMON_USE_AXUM=0` (ou remover a variável) e reiniciar o Express; as 8 leituras voltam ao handler Express. Não há flag/lease nem dado a reconciliar (nenhuma escrita migrou).
+- **Pendências:** G10 e 72 h de monitoramento; o executor de capabilities/MCP, as aprovações, o live transport e as mutações de estado exigem contrato próprio (dono do estado no Axum ou Fase 5) antes de sair do Express.

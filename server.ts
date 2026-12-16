@@ -92,6 +92,7 @@ import { createAssistantRouter } from './server/routes/assistantRouter.ts';
 import { createControlPlaneRouter } from './server/control-plane/controlPlaneRouter.ts';
 import { attachMetricsStore } from './server/control-plane/metricsStore.ts';
 import { attachSummaryStore } from './server/control-plane/memorySummarizer.ts';
+import { listUndo } from './server/control-plane/undoLedger.ts';
 import { startProactivityScheduler } from './server/control-plane/proactivityScheduler.ts';
 import { handleLiveMessage } from './server/control-plane/liveTransport.ts';
 import { startAssistantNotificationScheduler } from './server/routes/assistantIntents/notifier.ts';
@@ -771,6 +772,7 @@ export async function startServer() {
       proxyStateRoute('/api/v1/github/history', githubHistoryStateHeaders)
     );
 
+
     // --- Domínio notebooks (Lote B): 4 leituras migradas ---
     // Os GETs não têm corpo; a consulta (POST) é somente leitura no Axum, mas
     // exige repassar o corpo e os headers do guard CSRF para cookie-only.
@@ -844,6 +846,62 @@ export async function startServer() {
     app.post('/api/v1/maestro/excel-dashboard', proxyNotebooksRoute('POST'));
     app.post('/api/v1/offline-brain/query', proxyNotebooksRoute('POST'));
     app.get('/api/v1/offline-brain/queue', proxyStateRoute('/api/v1/offline-brain/queue', () => ({})));
+
+    // --- Domínio control-plane (Lote V): 8 leituras migradas ---
+    // O manifesto de capabilities/comandos é estático no Axum
+    // (control_plane_manifest.json); só o estado vivo do Node vai por header.
+    // Acima do teto o header é OMITIDO (nunca truncado) e o Axum responde 503
+    // para o Express atender. Nenhuma escrita é interceptada: as 33 restantes
+    // mutam estado do processo ou executam capabilities (sem dono em Rust).
+    const MAX_UNDO_LEDGER_HEADER_BYTES = 12_288;
+    const MAX_APPROVALS_HEADER_BYTES = 32_768;
+    const controlPlaneKillSwitchHeaders = (): Record<string, string> => ({
+      'X-Calmon-Kill-Switch': serverState.killSwitchActive ? '1' : '0',
+    });
+    const controlPlaneUndoHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const ledger = boundedHeaderSafeJsonOrNull(listUndo(100), MAX_UNDO_LEDGER_HEADER_BYTES);
+      if (ledger) headers['X-Calmon-Undo-Ledger'] = ledger;
+      return headers;
+    };
+    const controlPlaneApprovalsHeaders = (): Record<string, string> => {
+      const headers: Record<string, string> = {};
+      const approvals = boundedHeaderSafeJsonOrNull(
+        serverState.approvals,
+        MAX_APPROVALS_HEADER_BYTES
+      );
+      if (approvals) headers['X-Calmon-Approvals'] = approvals;
+      return headers;
+    };
+    app.get(
+      '/api/v1/control-plane/health',
+      proxyStateRoute('/api/v1/control-plane/health', controlPlaneKillSwitchHeaders)
+    );
+    app.get(
+      '/api/v1/control-plane/capabilities',
+      proxyStateRoute('/api/v1/control-plane/capabilities', () => ({}), true)
+    );
+    app.get(
+      '/api/v1/control-plane/commands',
+      proxyStateRoute('/api/v1/control-plane/commands', () => ({}))
+    );
+    app.get(
+      '/api/v1/control-plane/commands/help',
+      proxyStateRoute('/api/v1/control-plane/commands/help', () => ({}))
+    );
+    app.get(
+      '/api/v1/control-plane/undo',
+      proxyStateRoute('/api/v1/control-plane/undo', controlPlaneUndoHeaders, true)
+    );
+    app.get(
+      '/api/v1/control-plane/approvals',
+      proxyStateRoute('/api/v1/control-plane/approvals', controlPlaneApprovalsHeaders, true)
+    );
+    app.post('/api/v1/control-plane/context/redact', proxyNotebooksRoute('POST'));
+    app.get(
+      '/api/v1/control-plane/mcp',
+      proxyStateRoute('/api/v1/control-plane/mcp', () => ({}))
+    );
 
     // --- Domínio studios (Lote L): 15 leituras migradas ---
     // `GET /mock-server/endpoints` lê `serverState.mockEndpoints` no Node (fonte
