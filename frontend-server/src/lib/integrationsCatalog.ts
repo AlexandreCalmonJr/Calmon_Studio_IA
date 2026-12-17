@@ -1,0 +1,50 @@
+/**
+ * Mapa de onde cada integração vive no produto.
+ * `surface`: novo frontend, app legado, ou ambos.
+ */
+export type IntegrationSurface = 'novo' | 'legado' | 'ambos';
+
+export interface IntegrationEntry {
+  id: string;
+  name: string;
+  category: string;
+  location: string;
+  surface: IntegrationSurface;
+  note?: string;
+}
+
+export const INTEGRATIONS_CATALOG: readonly IntegrationEntry[] = [
+  // Modelos & IA
+  { id: 'ollama', name: 'Ollama', category: 'Modelos & IA', location: 'Hardware & Modelos', surface: 'ambos' },
+  { id: 'lmstudio', name: 'LM Studio', category: 'Modelos & IA', location: 'Chaves & Provedores › Base URL', surface: 'novo' },
+  { id: 'gemini', name: 'Gemini', category: 'Modelos & IA', location: 'Chave gerida no servidor (GEMINI_API_KEY)', surface: 'ambos' },
+  { id: 'openai', name: 'OpenAI', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
+  { id: 'anthropic', name: 'Anthropic', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
+  { id: 'groq', name: 'Groq', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
+  { id: 'openrouter', name: 'OpenRouter', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
+  { id: 'xai', name: 'xAI', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
+  { id: 'deepseek', name: 'DeepSeek', category: 'Modelos & IA', location: 'Chaves & Provedores', surface: 'ambos' },
+  { id: 'huggingface', name: 'Hugging Face', category: 'Modelos & IA', location: 'Hardware & Modelos › Disponíveis para baixar', surface: 'ambos' },
+
+  // Desenvolvimento
+  { id: 'github-import', name: 'GitHub (importar repo)', category: 'Desenvolvimento', location: 'Git & Repositórios / Importar GitHub', surface: 'ambos' },
+  { id: 'github-oauth', name: 'GitHub (OAuth)', category: 'Desenvolvimento', location: 'App principal › Integrações', surface: 'legado' },
+  { id: 'mcp', name: 'Servidores MCP', category: 'Desenvolvimento', location: 'App principal › Cérebro & Servidor › MCP', surface: 'legado' },
+
+  // Notificações
+  { id: 'discord', name: 'Discord (webhook)', category: 'Notificações', location: 'Integrações › Webhooks', surface: 'ambos' },
+  { id: 'telegram-bot', name: 'Telegram (bot)', category: 'Notificações', location: 'Integrações › Webhooks', surface: 'ambos' },
+
+  // Dispositivos & voz
+  { id: 'mobile', name: 'Mobile Companion', category: 'Dispositivos & Voz', location: 'Rota própria /mobile-companion', surface: 'ambos' },
+  { id: 'voice-live', name: 'Voz Live', category: 'Dispositivos & Voz', location: 'Modo Live (frontend novo)', surface: 'ambos' },
+
+  // Apps legados até portar
+  { id: 'google', name: 'Google', category: 'Apps', location: 'App principal › Integrações', surface: 'legado' },
+  { id: 'whatsapp', name: 'WhatsApp Business', category: 'Apps', location: 'App principal › Integrações', surface: 'legado' },
+  { id: 'music', name: 'Música (YouTube)', category: 'Apps', location: 'App principal › Integrações', surface: 'legado' },
+] as const;
+
+export const INTEGRATION_CATEGORIES: readonly string[] = [
+  ...new Set(INTEGRATIONS_CATALOG.map((item) => item.category)),
+];

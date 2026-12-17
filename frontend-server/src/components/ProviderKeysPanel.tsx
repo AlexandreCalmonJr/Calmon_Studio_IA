@@ -1,0 +1,273 @@
+import { useCallback, useEffect, useState } from 'react';
+import { KeyRound } from 'lucide-react';
+import {
+  PROVIDER_OPTIONS,
+  deleteVaultKey,
+  listVaultKeys,
+  saveVaultKey,
+  setDefaultVaultKey,
+  testVaultKey,
+  type VaultKey,
+} from '../lib/providerKeys';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  Page,
+  SelectInput,
+  Spinner,
+  TextInput,
+} from './ui';
+
+type Feedback = { tone: 'success' | 'warning'; message: string } | null;
+
+/**
+ * Página do cofre de chaves de provedores: listar mascaradas, adicionar,
+ * testar, definir padrão e remover. A chave em texto nunca é exibida de volta.
+ */
+export function ProviderKeysPanel() {
+  const [keys, setKeys] = useState<VaultKey[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [provider, setProvider] = useState<string>(PROVIDER_OPTIONS[0].id);
+  const [apiKey, setApiKey] = useState('');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [defaultModel, setDefaultModel] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await listVaultKeys();
+      setKeys(data.keys);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao carregar o cofre.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!apiKey.trim()) return;
+    setSaving(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      await saveVaultKey({ provider, apiKey, baseUrl, defaultModel });
+      setApiKey('');
+      setBaseUrl('');
+      setDefaultModel('');
+      setFeedback({ tone: 'success', message: 'Chave salva no cofre com sucesso.' });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao salvar a chave.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const runKeyAction = async (keyId: string, action: () => Promise<unknown>, done: string) => {
+    setBusyKey(keyId);
+    setError(null);
+    setFeedback(null);
+    try {
+      await action();
+      setFeedback({ tone: 'success', message: done });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha na operação do cofre.');
+    } finally {
+      setBusyKey(null);
+      setConfirmRemove(null);
+    }
+  };
+
+  return (
+    <Page>
+      <div className="shrink-0 border-b border-[#EAE6DF] px-7 py-3.5 text-[13px]">
+        <span className="text-[#7A756C]">Configurações</span>
+        <span className="mx-2 text-[#B8B2A6]">/</span>
+        <span className="font-semibold text-[#1E1D1B]">Chaves &amp; Provedores</span>
+      </div>
+
+      <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-7 py-5">
+        <div>
+          <h1 className="m-0 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-[#1E1D1B]">
+            Chaves de provedores
+          </h1>
+          <p className="m-0 mt-1 text-[12.5px] text-[#7A756C]">
+            Cofre criptografado no backend. A chave é salva mascarada e nunca volta em texto.
+          </p>
+        </div>
+
+        {error ? (
+          <Alert tone="danger" title="Cofre de chaves">
+            {error}
+          </Alert>
+        ) : null}
+        {feedback ? <Alert tone={feedback.tone}>{feedback.message}</Alert> : null}
+
+        <Card
+          title="Chaves configuradas"
+          description="Por provedor: chave mascarada, modelo padrão e último teste."
+          actions={<Badge tone="neutral">{keys.length}</Badge>}
+        >
+          {loading ? (
+            <div className="flex items-center gap-2 text-[12px] text-[#6E6A63]">
+              <Spinner /> Carregando chaves…
+            </div>
+          ) : keys.length === 0 ? (
+            <EmptyState
+              icon={<KeyRound size={22} aria-hidden="true" />}
+              title="Nenhuma chave configurada"
+              description="Adicione a primeira chave no formulário abaixo para habilitar provedores externos."
+            />
+          ) : (
+            <div className="flex flex-col gap-2">
+              {keys.map((key) => (
+                <div
+                  key={key.key_id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EAE6DF] bg-white px-3 py-2"
+                >
+                  <div className="min-w-0 text-[12px]">
+                    <p className="m-0 flex flex-wrap items-center gap-1.5 font-medium text-[#1E1D1B]">
+                      {key.provider_name || key.provider}
+                      {key.is_default ? <Badge tone="accent">padrão</Badge> : null}
+                      {key.last_test_status ? (
+                        <Badge tone={key.last_test_status === 'ok' ? 'success' : 'warning'}>
+                          {key.last_test_status}
+                        </Badge>
+                      ) : null}
+                    </p>
+                    <p className="m-0 mt-0.5 truncate font-mono text-[11px] text-[#7A756C]">
+                      {key.masked_key || key.key_id}
+                      {key.default_model ? ` · ${key.default_model}` : ''}
+                      {key.base_url ? ` · ${key.base_url}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busyKey === key.key_id}
+                      onClick={() =>
+                        void runKeyAction(key.key_id, () => testVaultKey(key.key_id), 'Teste concluído.')
+                      }
+                    >
+                      Testar
+                    </Button>
+                    {!key.is_default ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busyKey === key.key_id}
+                        onClick={() =>
+                          void runKeyAction(
+                            key.key_id,
+                            () => setDefaultVaultKey(key.key_id),
+                            'Chave definida como padrão.'
+                          )
+                        }
+                      >
+                        Padrão
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant={confirmRemove === key.key_id ? 'primary' : 'ghost'}
+                      size="sm"
+                      disabled={busyKey === key.key_id}
+                      onClick={() => {
+                        if (confirmRemove !== key.key_id) {
+                          setConfirmRemove(key.key_id);
+                          return;
+                        }
+                        void runKeyAction(
+                          key.key_id,
+                          () => deleteVaultKey(key.key_id),
+                          'Chave removida do cofre.'
+                        );
+                      }}
+                    >
+                      {confirmRemove === key.key_id ? 'Confirmar?' : 'Remover'}
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card
+          title="Adicionar ou atualizar chave"
+          description="A mesma combinação provedor + chave sobrescreve a credencial existente."
+        >
+          <form onSubmit={handleSave} className="flex flex-col gap-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <Field label="Provedor" htmlFor="vault-provider">
+                <SelectInput
+                  id="vault-provider"
+                  value={provider}
+                  onChange={(event) => setProvider(event.target.value)}
+                >
+                  {PROVIDER_OPTIONS.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </SelectInput>
+              </Field>
+              <Field label="Chave de API" htmlFor="vault-key">
+                <TextInput
+                  id="vault-key"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="sk-..."
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                />
+              </Field>
+              <Field
+                label="Base URL (opcional)"
+                htmlFor="vault-base-url"
+                hint="Para endpoints próprios ou LM Studio (ex.: http://127.0.0.1:1234/v1)."
+              >
+                <TextInput
+                  id="vault-base-url"
+                  placeholder="https://api.provedor.com/v1"
+                  value={baseUrl}
+                  onChange={(event) => setBaseUrl(event.target.value)}
+                />
+              </Field>
+              <Field label="Modelo padrão (opcional)" htmlFor="vault-model">
+                <TextInput
+                  id="vault-model"
+                  placeholder="gpt-4o-mini"
+                  value={defaultModel}
+                  onChange={(event) => setDefaultModel(event.target.value)}
+                />
+              </Field>
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" size="sm" disabled={saving || !apiKey.trim()}>
+                {saving ? 'Salvando…' : 'Salvar chave'}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      </div>
+    </Page>
+  );
+}

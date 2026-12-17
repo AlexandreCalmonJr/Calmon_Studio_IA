@@ -1,13 +1,10 @@
 import {
-  Activity,
   BookMarked,
   BookOpen,
   Bot,
   Columns2,
-  Cpu,
   Folder,
   GitFork,
-  HardDriveDownload,
   HelpCircle,
   Image as ImageIcon,
   LayoutGrid,
@@ -32,9 +29,6 @@ export type NavSectionId =
   | 'biblioteca-prompts'
   | 'modo-comparar'
   | 'workspace-artefatos'
-  | 'backups-sincronizacao'
-  | 'auditoria-logs'
-  | 'monitor-hardware'
   | 'tarefas'
   | 'fluxos'
   | 'agentes'
@@ -59,17 +53,14 @@ const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[]
 const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'agentes', label: 'Agentes', icon: Bot },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
+  { id: 'biblioteca-prompts', label: 'Biblioteca de Prompts', icon: BookMarked },
+  { id: 'modo-comparar', label: 'Modo Comparar', icon: Columns2 },
 ];
 
 const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [
   { id: 'estudio-midias', label: 'Estúdio de Mídias', icon: ImageIcon },
   { id: 'estudio-pacotes', label: 'Estúdio de Pacotes', icon: Package },
   { id: 'loja-unificada', label: 'Loja Unificada', icon: Puzzle },
-  { id: 'biblioteca-prompts', label: 'Biblioteca de Prompts', icon: BookMarked },
-  { id: 'modo-comparar', label: 'Modo Comparar', icon: Columns2 },
-  { id: 'backups-sincronizacao', label: 'Backups & Sincron...', icon: HardDriveDownload },
-  { id: 'auditoria-logs', label: 'Auditoria & Logs', icon: Activity },
-  { id: 'monitor-hardware', label: 'Monitor de Hardware', icon: Cpu },
 ];
 
 export function SidebarNav({

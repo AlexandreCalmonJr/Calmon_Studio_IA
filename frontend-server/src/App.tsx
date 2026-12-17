@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AgentItem } from './data/agents';
+import { streamChat } from './lib/chat';
 import { ChatTab, ChatWorkspace } from './components/ChatWorkspace';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
@@ -9,9 +10,6 @@ import { UnifiedStorePage } from './components/UnifiedStorePage';
 import { PromptsLibraryPage } from './components/PromptsLibraryPage';
 import { CompareModelsPage } from './components/CompareModelsPage';
 import { ArtifactsWorkspacePage } from './components/ArtifactsWorkspacePage';
-import { BackupsPage } from './components/BackupsPage';
-import { AuditLogsPage } from './components/AuditLogsPage';
-import { HardwareMonitorPage } from './components/HardwareMonitorPage';
 import { TasksPage } from './components/TasksPage';
 import { FlowsPage } from './components/FlowsPage';
 import { AgentsPage } from './components/AgentsPage';
@@ -39,6 +37,24 @@ export function App() {
   const [tabs, setTabs] = useState<ChatTab[]>(() => [createTab(1)]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const [selectedAgentPrompt, setSelectedAgentPrompt] = useState<string | null>(null);
+  // Sessão do backend por aba (histórico fica no servidor) e cancelamento do stream.
+  const sessionsRef = useRef(new Map<string, string>());
+  const controllersRef = useRef(new Map<string, AbortController>());
+
+  const updateMessage = (tabId: string, messageId: string, content: string) => {
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id !== tabId
+          ? tab
+          : {
+              ...tab,
+              messages: tab.messages.map((message) =>
+                message.id === messageId ? { ...message, content } : message
+              ),
+            }
+      )
+    );
+  };
 
   const handleNewTab = () => {
     const next = createTab(tabs.length + 1);
@@ -47,6 +63,9 @@ export function App() {
   };
 
   const handleCloseTab = (id: string) => {
+    controllersRef.current.get(id)?.abort();
+    controllersRef.current.delete(id);
+    sessionsRef.current.delete(id);
     setTabs((prev) => {
       if (prev.length <= 1) return prev;
       const filtered = prev.filter((t) => t.id !== id);
@@ -65,26 +84,58 @@ export function App() {
   };
 
   const handleSendMessage = (tabId: string, content: string) => {
+    const prompt = content.trim();
+    if (!prompt) return;
+
+    let sessionId = sessionsRef.current.get(tabId);
+    if (!sessionId) {
+      sessionId = `sess_ui_${crypto.randomUUID()}`;
+      sessionsRef.current.set(tabId, sessionId);
+    }
+    controllersRef.current.get(tabId)?.abort();
+    const controller = new AbortController();
+    controllersRef.current.set(tabId, controller);
+
+    const userId = `u-${Date.now()}`;
+    const assistantId = `a-${Date.now() + 1}`;
     setTabs((prev) =>
-      prev.map((tab) => {
-        if (tab.id !== tabId) return tab;
-        const nextTitle =
-          tab.messages.length === 0 ? content.slice(0, 28) : tab.title;
-        return {
-          ...tab,
-          title: nextTitle,
-          messages: [
-            ...tab.messages,
-            { id: `u-${Date.now()}`, role: 'user', content },
-            {
-              id: `a-${Date.now() + 1}`,
-              role: 'assistant',
-              content: `Entendido. Processando sua solicitação no Calmon Studio: "${content}"`,
-            },
-          ],
-        };
-      })
+      prev.map((tab) =>
+        tab.id !== tabId
+          ? tab
+          : {
+              ...tab,
+              title: tab.messages.length === 0 ? prompt.slice(0, 28) : tab.title,
+              messages: [
+                ...tab.messages,
+                { id: userId, role: 'user', content: prompt },
+                { id: assistantId, role: 'assistant', content: '' },
+              ],
+            }
+      )
     );
+
+    void streamChat({
+      prompt,
+      sessionId,
+      signal: controller.signal,
+      onDelta: (text) => updateMessage(tabId, assistantId, text),
+      onDone: (text) => {
+        controllersRef.current.delete(tabId);
+        updateMessage(tabId, assistantId, text || 'Sem resposta do assistente.');
+      },
+      onError: (message) => {
+        controllersRef.current.delete(tabId);
+        updateMessage(tabId, assistantId, `⚠️ ${message}`);
+      },
+    }).catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      controllersRef.current.delete(tabId);
+      updateMessage(
+        tabId,
+        assistantId,
+        `⚠️ ${error instanceof Error ? error.message : 'Falha de rede ao falar com o backend.'}`
+      );
+    });
   };
 
   if (showSetup) {
@@ -153,12 +204,6 @@ export function App() {
         <CompareModelsPage />
       ) : activeNav === 'workspace-artefatos' ? (
         <ArtifactsWorkspacePage />
-      ) : activeNav === 'backups-sincronizacao' ? (
-        <BackupsPage />
-      ) : activeNav === 'auditoria-logs' ? (
-        <AuditLogsPage />
-      ) : activeNav === 'monitor-hardware' ? (
-        <HardwareMonitorPage />
       ) : activeNav === 'tarefas' ? (
         <TasksPage />
       ) : activeNav === 'fluxos' ? (

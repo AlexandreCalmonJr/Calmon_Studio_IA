@@ -12,6 +12,20 @@ import {
   Sun,
   UserCheck,
 } from 'lucide-react';
+import { AuditLogsPage } from './AuditLogsPage';
+import { BackupsPage } from './BackupsPage';
+import { HardwareMonitorPage } from './HardwareMonitorPage';
+import { ProviderKeysPanel } from './ProviderKeysPanel';
+import { GeneralSettingsPanel } from './GeneralSettingsPanel';
+import { ProfileAccountPanel } from './ProfileAccountPanel';
+import { PreferencesPanel } from './PreferencesPanel';
+import { AssistantLivePanel } from './AssistantLivePanel';
+import { AgentsApiPanel } from './AgentsApiPanel';
+import { NotificationsPanel } from './NotificationsPanel';
+import { IntegrationsPanel } from './IntegrationsPanel';
+import { SecurityKeysPanel } from './SecurityKeysPanel';
+import { BillingPanel } from './BillingPanel';
+import { Button, Switch } from './ui';
 
 interface SettingsPageProps {
   onOpenSetup?: () => void;
@@ -21,22 +35,42 @@ type SettingsSection =
   | 'Geral'
   | 'Perfil & Conta'
   | 'Preferências'
+  | 'Assistente & Live'
   | 'Agentes & API'
+  | 'Hardware & Modelos'
+  | 'Chaves & Provedores'
   | 'Planos & Faturamento'
-  | 'Segurança & Chaves'
+  | 'Segurança'
   | 'Notificações'
-  | 'Integrações';
+  | 'Integrações'
+  | 'Backups & Sincronização'
+  | 'Auditoria & Logs'
+  ;
 
 const SETTINGS_MENU: SettingsSection[] = [
   'Geral',
   'Perfil & Conta',
   'Preferências',
+  'Assistente & Live',
   'Agentes & API',
+  'Hardware & Modelos',
+  'Chaves & Provedores',
   'Planos & Faturamento',
-  'Segurança & Chaves',
+  'Segurança',
   'Notificações',
   'Integrações',
+  'Backups & Sincronização',
+  'Auditoria & Logs',
 ];
+
+/** Seções que renderizam a página real já existente em vez do formulário. */
+function embeddedPageFor(section: SettingsSection) {
+  if (section === 'Hardware & Modelos') return <HardwareMonitorPage />;
+  if (section === 'Chaves & Provedores') return <ProviderKeysPanel />;
+  if (section === 'Backups & Sincronização') return <BackupsPage />;
+  if (section === 'Auditoria & Logs') return <AuditLogsPage />;
+  return null;
+}
 
 export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('Geral');
@@ -118,7 +152,8 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
         )}
       </aside>
 
-      {/* Main Content */}
+      {/* Conteúdo: página embutida (Backups/Auditoria/Hardware) ou formulário */}
+      {embeddedPageFor(activeSection) ?? (
       <main className="flex-1 min-w-0 h-full bg-[#F7F5F0] flex flex-col overflow-hidden">
         {/* Header */}
         <header className="px-8 pt-5 pb-4 border-b border-[#EAE6DF] flex items-center justify-between gap-4 flex-wrap shrink-0">
@@ -145,6 +180,43 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
 
         {/* Scrollable Form */}
         <div className="flex-1 overflow-y-auto thin-scroll px-8 py-6">
+          {activeSection === 'Geral' ? (
+            <div className="max-w-[920px]">
+              <GeneralSettingsPanel />
+            </div>
+          ) : activeSection === 'Preferências' ? (
+            <div className="max-w-[920px]">
+              <PreferencesPanel />
+            </div>
+          ) : activeSection === 'Assistente & Live' ? (
+            <div className="max-w-[920px]">
+              <AssistantLivePanel />
+            </div>
+          ) : activeSection === 'Perfil & Conta' ? (
+            <div className="max-w-[920px]">
+              <ProfileAccountPanel />
+            </div>
+          ) : activeSection === 'Agentes & API' ? (
+            <div className="max-w-[920px]">
+              <AgentsApiPanel />
+            </div>
+          ) : activeSection === 'Planos & Faturamento' ? (
+            <div className="max-w-[920px]">
+              <BillingPanel />
+            </div>
+          ) : activeSection === 'Segurança' ? (
+            <div className="max-w-[920px]">
+              <SecurityKeysPanel />
+            </div>
+          ) : activeSection === 'Notificações' ? (
+            <div className="max-w-[920px]">
+              <NotificationsPanel />
+            </div>
+          ) : activeSection === 'Integrações' ? (
+            <div className="max-w-[920px]">
+              <IntegrationsPanel />
+            </div>
+          ) : (
           <div className="max-w-[920px] flex flex-col gap-7">
             {/* Section 1: Perfil do Estúdio */}
             <section className="pb-6 border-b border-[#EAE6DF]">
@@ -281,21 +353,11 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
                   </label>
                   <div className="md:col-span-8 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={storeHistory}
-                        onClick={() => setStoreHistory((v) => !v)}
-                        className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
-                          storeHistory ? 'bg-[#D6B8A5]' : 'bg-[#D6D0C4]'
-                        }`}
-                      >
-                        <span
-                          className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                            storeHistory ? 'translate-x-4' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
+                      <Switch
+                        checked={storeHistory}
+                        onChange={setStoreHistory}
+                        label="Armazenar histórico e artefatos de projetos"
+                      />
                       <span className="text-[12px] text-[#4A4640]">
                         Armazenar histórico e artefatos de projetos
                       </span>
@@ -443,21 +505,11 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
                     Compartilhamento de dados
                   </label>
                   <div className="md:col-span-8 flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={shareAnonymous}
-                      onClick={() => setShareAnonymous((v) => !v)}
-                      className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
-                        shareAnonymous ? 'bg-[#D6B8A5]' : 'bg-[#D6D0C4]'
-                      }`}
-                    >
-                      <span
-                        className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                          shareAnonymous ? 'translate-x-4' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
+                    <Switch
+                      checked={shareAnonymous}
+                      onChange={setShareAnonymous}
+                      label="Compartilhar dados anônimos para melhoria do modelo"
+                    />
                     <span className="text-[12px] text-[#4A4640]">
                       Compartilhar dados anônimos para melhoria do modelo
                     </span>
@@ -466,17 +518,26 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
               </div>
             </section>
           </div>
+          )}
         </div>
 
         {/* Sticky Footer Actions */}
+        {activeSection !== 'Geral' &&
+          activeSection !== 'Perfil & Conta' &&
+          activeSection !== 'Preferências' &&
+          activeSection !== 'Assistente & Live' &&
+          activeSection !== 'Agentes & API' &&
+          activeSection !== 'Planos & Faturamento' &&
+          activeSection !== 'Segurança' &&
+          activeSection !== 'Notificações' &&
+          activeSection !== 'Integrações' && (
         <footer className="px-8 py-3.5 border-t border-[#EAE6DF] bg-[#F7F5F0] flex items-center justify-end gap-2.5 shrink-0">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={handleDiscard}
-            className="px-4 py-2 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer"
           >
             Descartar
-          </button>
+          </Button>
           <button
             type="button"
             onClick={() => {
@@ -488,7 +549,9 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
             {savedNotice ? 'Alterações salvas!' : 'Salvar alterações'}
           </button>
         </footer>
+        )}
       </main>
+      )}
     </div>
   );
 }
