@@ -22,11 +22,14 @@ import styles from './GeneralAndAccountSection.module.css';
 export interface GeneralAndAccountSectionProps {
   activeSubTab: 'general' | 'profile' | 'notifications' | 'billing';
   onNavigate?: (tab: string) => void;
+  /** Abre Settings > Provedores (chaves e cofre) sem sair da tela. */
+  onOpenProviders?: () => void;
 }
 
 export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> = ({
   activeSubTab,
   onNavigate,
+  onOpenProviders,
 }) => {
   const { settings, updateGeneralSettings } = useGeneralSettings();
   const identity = useAssistantIdentity();
@@ -596,15 +599,22 @@ export const GeneralAndAccountSection: React.FC<GeneralAndAccountSectionProps> =
           </div>
         </Grid>
 
-        {onNavigate && (
+        {(onOpenProviders || onNavigate) && (
           <div className={styles.actionsRow}>
-            <Button type="button" onClick={() => onNavigate('models')} variant="secondary" size="sm">
+            <Button
+              type="button"
+              onClick={() => (onOpenProviders ? onOpenProviders() : onNavigate?.('models'))}
+              variant="secondary"
+              size="sm"
+            >
               <CreditCard size={14} aria-hidden />
               <span>Gerenciar Provedores & Chaves Privadas</span>
             </Button>
-            <Button type="button" onClick={() => onNavigate('usage')} variant="ghost" size="sm">
-              <span>Abrir Relatório de Uso & Custos</span>
-            </Button>
+            {onNavigate ? (
+              <Button type="button" onClick={() => onNavigate('usage')} variant="ghost" size="sm">
+                <span>Abrir Relatório de Uso & Custos</span>
+              </Button>
+            ) : null}
           </div>
         )}
       </Section>

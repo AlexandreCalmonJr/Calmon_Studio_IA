@@ -25,7 +25,7 @@ import {
   resolveVisibleNavModules,
 } from './services/system/navigationShell';
 import { ErrorBanner } from './shared/layout/StateFeedback';
-import { pathForTab, tabFromLocation, updateDocumentTitle } from './router';
+import { isSubRoutePath, pathForTab, tabFromLocation, updateDocumentTitle } from './router';
 import { API_BASE } from './services/api/client';
 import { apiFetch } from './services/chat/sessionTransport';
 import { consumeAssistantStream } from './services/assistant/sessions/assistantStream';
@@ -130,9 +130,6 @@ const ArchitectureAgentView = lazy(() =>
     default: m.ArchitectureAgentView,
   }))
 );
-const SecurityCenterView = lazy(() =>
-  import('./features/security/SecurityCenterView').then((m) => ({ default: m.SecurityCenterView }))
-);
 const ServerLogsView = lazy(() =>
   import('./features/logs/ServerLogsView').then((m) => ({ default: m.ServerLogsView }))
 );
@@ -165,6 +162,9 @@ const AgentOfficeView = lazy(() =>
 );
 const SettingsView = lazy(() =>
   import('./features/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const ModelManagerView = lazy(() =>
+  import('./features/models/ModelManagerView').then((m) => ({ default: m.ModelManagerView }))
 );
 const WorkflowCanvasView = lazy(() =>
   import('./features/workflows/WorkflowCanvasView').then((m) => ({ default: m.WorkflowCanvasView }))
@@ -233,6 +233,21 @@ const AboutView = lazy(() =>
     default: m.AboutView,
   }))
 );
+const FilesView = lazy(() =>
+  import('./features/files/FilesView').then((m) => ({
+    default: m.FilesView,
+  }))
+);
+const GitRepositoriesView = lazy(() =>
+  import('./features/git/GitRepositoriesView').then((m) => ({
+    default: m.GitRepositoriesView,
+  }))
+);
+const ExecutionsView = lazy(() =>
+  import('./features/executions/ExecutionsView').then((m) => ({
+    default: m.ExecutionsView,
+  }))
+);
 
 /**
  * Telas que ocupam toda a área útil com layout e cabeçalho internos próprios.
@@ -247,11 +262,11 @@ const TAB_LABELS: Record<string, { section: string; title: string }> = {
   tasks: { section: 'Produtividade', title: 'Tarefas' },
   workflows: { section: 'Produtividade', title: 'Monitor de Fluxo de Tarefas' },
   workspace: { section: 'Principal', title: 'Projetos & Biblioteca' },
-  coding: { section: 'Engenharia', title: 'IDE & Código' },
+  coding: { section: 'Engenharia', title: 'Code Studio' },
   agents: { section: 'Inteligência', title: 'Central de Agentes' },
   architecture: { section: 'Engenharia', title: 'Agente de Arquitetura' },
   models: { section: 'Inteligência', title: 'Central de Modelos & Hardware' },
-  knowledge: { section: 'Inteligência', title: 'Base de Conhecimento' },
+  knowledge: { section: 'Inteligência', title: 'Conhecimento & RAG' },
   skills: { section: 'Inteligência', title: 'Habilidades & Ferramentas' },
   store: { section: 'Loja Unificada', title: 'Loja de Pacotes, Núcleos & Habilidades' },
   pack_studio: { section: 'Admin & Dev', title: 'Estúdio de Pacotes' },
@@ -280,6 +295,9 @@ const TAB_LABELS: Record<string, { section: string; title: string }> = {
   services: { section: 'Sistema', title: 'Serviços' },
   storage: { section: 'Sistema', title: 'Armazenamento & Backup' },
   about: { section: 'Sistema', title: 'Sobre o Calmon Studio' },
+  files: { section: 'Engenharia', title: 'Arquivos do Workspace' },
+  git: { section: 'Engenharia', title: 'Git & Repositórios' },
+  executions: { section: 'Engenharia', title: 'Histórico de Execuções' },
   not_found: { section: 'calmon', title: 'Página não encontrada' },
 };
 
@@ -406,6 +424,9 @@ const DashboardApp: React.FC = () => {
       monitoring: 'system:read',
       services: 'system:read',
       storage: 'system:read',
+      files: 'workspace:read',
+      git: 'workspace:read',
+      executions: 'system:read',
     };
     return !required[tab] || hasPermission(required[tab]);
   };
@@ -624,7 +645,11 @@ const DashboardApp: React.FC = () => {
   useEffect(() => {
     const initialTab = tabFromLocation(window.location.pathname, window.location.search);
     const initialPath = pathForTab(initialTab);
-    if (initialTab !== 'not_found' && window.location.pathname !== initialPath) {
+    if (
+      initialTab !== 'not_found' &&
+      window.location.pathname !== initialPath &&
+      !isSubRoutePath(window.location.pathname)
+    ) {
       window.history.replaceState({ tab: initialTab }, '', initialPath);
     }
 
@@ -1112,21 +1137,16 @@ const DashboardApp: React.FC = () => {
                   {activeTab === 'quality' && <QualityStudioView />}
                   {activeTab === 'design' && <DesignStudioView />}
                   {activeTab === 'executive_report' && <ExecutiveReportView />}
-                  {activeTab === 'models' && (
+                  {activeTab === 'models' && <ModelManagerView />}
+                  {activeTab === 'knowledge' && <KnowledgeVaultView />}
+                  {activeTab === 'security' && (
                     <SettingsView
-                      initialSubTab="providers"
+                      initialSubTab="security"
                       onNavigate={navigate}
                       onOpenVoiceHud={() => setShowVoiceHud(true)}
                       onRefreshSecurity={loadData}
                       onAskArchitect={handleStartChatFromOverview}
                       canManagePacks={canManagePacks}
-                    />
-                  )}
-                  {activeTab === 'knowledge' && <KnowledgeVaultView />}
-                  {activeTab === 'security' && (
-                    <SecurityCenterView
-                      onRefresh={loadData}
-                      canManageNetworkIsolation={authRole === 'admin'}
                     />
                   )}
                   {activeTab === 'advisor' && <HardwareAdvisorView />}
@@ -1187,6 +1207,9 @@ const DashboardApp: React.FC = () => {
                     <StorageView systemResources={systemResources} onNavigate={navigate} />
                   )}
                   {activeTab === 'about' && <AboutView onNavigate={navigate} />}
+                  {activeTab === 'files' && <FilesView onNavigate={navigate} />}
+                  {activeTab === 'git' && <GitRepositoriesView onNavigate={navigate} />}
+                  {activeTab === 'executions' && <ExecutionsView onNavigate={navigate} />}
                 </Suspense>
               </ModuleErrorBoundary>
             </div>

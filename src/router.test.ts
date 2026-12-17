@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isKnownTab, pathForTab, tabFromLocation, TAB_PATHS, updateDocumentTitle } from './router';
+import { isKnownTab, isSubRoutePath, pathForTab, tabFromLocation, TAB_PATHS, updateDocumentTitle } from './router';
 import { NAV_MODULES_CATALOG } from './services/system/navigationShell';
 
 test('all domain tabs round-trip between tab id and canonical URL path', () => {
@@ -64,6 +64,10 @@ test('new aggregator routes keep stable ids and legacy aliases', () => {
   assert.equal(tabFromLocation('/logs'), 'server_logs');
   assert.equal(tabFromLocation('/brain-server'), 'brain_server');
   assert.equal(tabFromLocation('/settings'), 'settings');
+  // Sub-rota do terminal dentro da aba coding (deep link, sem tab novo).
+  assert.equal(tabFromLocation('/coding/terminal'), 'coding');
+  assert.equal(isSubRoutePath('/coding/terminal'), true);
+  assert.equal(isSubRoutePath('/coding'), false);
   assert.equal(pathForTab('monitoring'), '/monitoring');
   assert.equal(pathForTab('services'), '/services');
   assert.equal(pathForTab('storage'), '/settings/storage');

@@ -11,9 +11,11 @@ import {
   Cpu,
   FileBarChart2,
   FolderKanban,
+  FolderOpen,
   GitBranch,
   HardDrive,
   HelpCircle,
+  History,
   Info,
   Layers,
   LayoutDashboard,
@@ -75,6 +77,12 @@ export const NavIcon: React.FC<NavIconProps> = ({
       return <Sparkles size={size} color={color} className={className} />;
     case 'workspace':
       return <FolderKanban size={size} color={color} className={className} />;
+    case 'files':
+      return <FolderOpen size={size} color={color} className={className} />;
+    case 'git':
+      return <GitBranch size={size} color={color} className={className} />;
+    case 'executions':
+      return <History size={size} color={color} className={className} />;
     case 'coding':
       return <Code2 size={size} color={color} className={className} />;
     case 'architecture':

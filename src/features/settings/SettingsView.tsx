@@ -132,7 +132,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [logsSubMode, setLogsSubMode] = useState<'logs' | 'usage'>(() =>
     initialSubTab === 'usage' ? 'usage' : 'logs',
   );
-  const [providersSubMode, setProvidersSubMode] = useState<'models' | 'keys' | 'keyvault'>('models');
+  const [providersSubMode, setProvidersSubMode] = useState<'models' | 'keys' | 'keyvault'>('keys');
   const [searchTerm, setSearchTerm] = useState('');
   const [showAdvancedInSimple, setShowAdvancedInSimple] = useState(false);
 
@@ -302,7 +302,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               activeSubTab === 'profile' ||
               activeSubTab === 'notifications' ||
               activeSubTab === 'billing') && (
-              <GeneralAndAccountSection activeSubTab={activeSubTab} onNavigate={onNavigate} />
+              <GeneralAndAccountSection
+                activeSubTab={activeSubTab}
+                onNavigate={onNavigate}
+                onOpenProviders={() => setActiveSubTab('providers')}
+              />
             )}
 
             {activeSubTab === 'mobile' && (

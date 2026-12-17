@@ -152,7 +152,7 @@ test('resolveVisibleNavModules & resolveDockFavoriteItems respect simple mode, p
   });
   assert.deepEqual(
     simple.map((m) => m.id),
-    ['chat', 'assistant', 'overview', 'workflows', 'agents', 'workspace', 'settings']
+    ['chat', 'overview', 'workflows', 'agents', 'workspace', 'settings']
   );
   assert.ok(!simple.some((m) => m.id === 'coding'));
   assert.ok(!simple.some((m) => m.id === 'pack_studio'));
@@ -215,7 +215,8 @@ test('PrimaryRail, AgentDock, and LaunchpadOverlay render cleanly via SSR across
   assert.ok(!railHtml.includes('<main'));
   // O estúdio é a primeira entrada; agregadores ficam em grupos recolhidos.
   assert.ok(railHtml.includes('AI Studio'));
-  assert.ok(railHtml.includes('Assistente'));
+  // HUD absorvido: sem item de navegação, mas o orbe continua abrindo /assistente.
+  assert.ok(railHtml.includes('Falar com Calmon IA'));
   assert.ok(railHtml.includes('Sistema'));
   assert.ok(!railHtml.includes('Monitoramento'));
 
@@ -338,7 +339,7 @@ test('modo simples mantém o rail compacto com AI Studio e Assistente em destaqu
   );
 
   assert.ok(html.includes('AI Studio'));
-  assert.ok(html.includes('Assistente'));
+  assert.ok(html.includes('Falar com Calmon IA'));
   assert.ok(html.includes('Agentes'));
   assert.ok(html.includes('Projetos'));
   assert.ok(html.includes('Fluxos'));
@@ -355,16 +356,13 @@ test('modo simples mantém o rail compacto com AI Studio e Assistente em destaqu
   }
 });
 
-test('AI Studio e Assistente são as entradas principais do catálogo', () => {
+test('AI Studio é a entrada principal do catálogo e o HUD é rota direta', () => {
   const chat = NAV_MODULES_CATALOG.find((item) => item.id === 'chat');
   assert.equal(chat?.label, 'AI Studio');
   assert.equal(chat?.isSimpleCore, true);
 
-  const assistant = NAV_MODULES_CATALOG.find((item) => item.id === 'assistant');
-  assert.ok(assistant, 'assistant deve existir no catálogo');
-  assert.equal(assistant.groupId, 'principal');
-  assert.equal(assistant.iconKey, 'assistant');
-  assert.equal(assistant.isSimpleCore, true);
+  // Absorção do HUD: a navegação tem uma entrada só; /assistente segue roteável.
+  assert.equal(NAV_MODULES_CATALOG.find((item) => item.id === 'assistant'), undefined);
 });
 
 test('Central de Operações aparece no catálogo e respeita a permissão system:read', () => {

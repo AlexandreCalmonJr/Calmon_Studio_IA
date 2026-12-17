@@ -92,7 +92,7 @@ export const ALL_MODULAR_TABS_CATALOG: readonly SelectableModuleTab[] = [
   { id: 'design', label: 'Design Studio', group: 'Engenharia & Arquitetura' },
   { id: 'quality', label: 'Qualidade QA', group: 'Engenharia & Arquitetura' },
   { id: 'executive_report', label: 'Relatório ROI', group: 'Engenharia & Arquitetura' },
-  { id: 'coding', label: 'IDE & Código', group: 'Desenvolvimento' },
+  { id: 'coding', label: 'Code Studio', group: 'Desenvolvimento' },
   { id: 'workspace', label: 'Projetos', group: 'Desenvolvimento' },
   { id: 'github_import', label: 'Importar GitHub', group: 'Desenvolvimento' },
   { id: 'app_builder', label: 'Construtor de Apps', group: 'Desenvolvimento' },
@@ -143,6 +143,9 @@ export const CORE_ALWAYS_VISIBLE_TABS: readonly string[] = [
   'services',
   'storage',
   'about',
+  'files',
+  'git',
+  'executions',
   'not_found',
 ] as const;
 
@@ -278,7 +281,7 @@ export const MODULE_PACK_CATALOG: readonly ModulePackDefinition[] = [
     recommended: true,
     tabs: ['coding', 'workspace', 'github_import', 'app_builder'],
     tab_labels: {
-      coding: 'IDE & Código',
+      coding: 'Code Studio',
       workspace: 'Projetos',
       github_import: 'Importar GitHub',
       app_builder: 'Construtor de Apps',

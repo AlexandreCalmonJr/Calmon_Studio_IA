@@ -221,7 +221,7 @@ export const KnowledgeVaultView: React.FC<KnowledgeVaultViewProps> = ({
   return (
     <div className="calmon-page-shell">
       <PageHeader
-        title="Habilidades & Conhecimentos"
+        title="Conhecimento & RAG"
         subtitle="Gerencie as habilidades (Skills) dos seus agentes, o Segundo Cérebro em 3 camadas e a base de documentos RAG em um só espaço."
         meta={[
           skillsCount !== null ? <span key="skills" className="calmon-tabular">{skillsCount} habilidades</span> : null,

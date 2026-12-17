@@ -423,34 +423,6 @@
   background: var(--accent-soft);
 }
 
-.chat-message__thinking-dots {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.chat-message__thinking-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  animation: pulse 1.2s infinite ease-in-out;
-}
-
-.chat-message__thinking-dot--one {
-  background: var(--accent-color);
-}
-
-.chat-message__thinking-dot--two {
-  background: var(--accent-light);
-  animation-delay: 0.2s;
-}
-
-.chat-message__thinking-dot--three {
-  background: var(--info-color);
-  animation-delay: 0.4s;
-}
-
 .chat-message__thinking-copy {
   display: flex;
   flex-direction: column;

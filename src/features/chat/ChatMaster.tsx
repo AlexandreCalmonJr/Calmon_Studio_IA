@@ -1063,20 +1063,32 @@ export const ChatMaster: React.FC<ChatMasterProps> = ({
           activeAgentName={activeAgent?.name || null}
         />
 
-        {/* Flag da POC: abre a thread do assistant-ui sem alterar o chat clássico */}
-        {!assistantUiPocOpen && (
+        {/* AI Studio concentra as superfícies de IA: HUD e thread beta */}
+        {(onNavigateTab || !assistantUiPocOpen) && (
           <div className={assistantUiStyles.launcher}>
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              onClick={() => {
-                setAssistantUiPocSessionId(createPocSessionId());
-                setAssistantUiPocOpen(true);
-              }}
-            >
-              Nova thread (beta)
-            </Button>
+            {onNavigateTab ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => onNavigateTab('assistant')}
+              >
+                Abrir HUD
+              </Button>
+            ) : null}
+            {!assistantUiPocOpen && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={() => {
+                  setAssistantUiPocSessionId(createPocSessionId());
+                  setAssistantUiPocOpen(true);
+                }}
+              >
+                Nova thread (beta)
+              </Button>
+            )}
           </div>
         )}
 

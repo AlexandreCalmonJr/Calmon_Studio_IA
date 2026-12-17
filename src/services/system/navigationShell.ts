@@ -47,7 +47,10 @@ export type NavIconKey =
   | 'monitoring'
   | 'services'
   | 'storage'
-  | 'about';
+  | 'about'
+  | 'files'
+  | 'git'
+  | 'executions';
 
 export interface NavigationModuleItem {
   id: string;
@@ -91,17 +94,6 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Principal',
     iconKey: 'chat',
     color: '#6366f1',
-    isSimpleCore: true,
-  },
-  {
-    id: 'assistant',
-    label: 'Assistente',
-    shortLabel: 'Assistente',
-    description: 'HUD do assistente para voz, comandos rápidos e acompanhamento.',
-    groupId: 'principal',
-    groupTitle: 'Principal',
-    iconKey: 'assistant',
-    color: '#f97316',
     isSimpleCore: true,
   },
   {
@@ -186,7 +178,7 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
   },
   {
     id: 'knowledge',
-    label: 'Habilidades & Conhecimentos',
+    label: 'Conhecimento & RAG',
     shortLabel: 'Cadernos',
     description: 'Base de conhecimento RAG, documentos e memória semântica.',
     groupId: 'intelligence',
@@ -234,14 +226,38 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     collapsibleGroup: true,
   },
   {
+    id: 'files',
+    label: 'Arquivos',
+    shortLabel: 'Arquivos',
+    description: 'Navegue, pesquise e visualize os arquivos dos projetos do workspace.',
+    groupId: 'engineering',
+    groupTitle: 'Engenharia & Ecossistema',
+    iconKey: 'files',
+    color: '#14b8a6',
+    isSimpleCore: false,
+    collapsibleGroup: true,
+  },
+  {
     id: 'coding',
-    label: 'IDE & Código',
+    label: 'Code Studio',
     shortLabel: 'IDE',
     description: 'Editor assistido, diff visual, checkpoints e terminal.',
     groupId: 'engineering',
     groupTitle: 'Engenharia & Ecossistema',
     iconKey: 'coding',
     color: '#0ea5e9',
+    isSimpleCore: false,
+    collapsibleGroup: true,
+  },
+  {
+    id: 'executions',
+    label: 'Histórico de Execuções',
+    shortLabel: 'Execuções',
+    description: 'Execuções duráveis do agente com passos, artefatos e retomada.',
+    groupId: 'engineering',
+    groupTitle: 'Engenharia & Ecossistema',
+    iconKey: 'executions',
+    color: '#f97316',
     isSimpleCore: false,
     collapsibleGroup: true,
   },
@@ -278,6 +294,18 @@ export const NAV_MODULES_CATALOG: readonly NavigationModuleItem[] = [
     groupTitle: 'Engenharia & Ecossistema',
     iconKey: 'github_import',
     color: '#64748b',
+    isSimpleCore: false,
+    collapsibleGroup: true,
+  },
+  {
+    id: 'git',
+    label: 'Git & Repositórios',
+    shortLabel: 'Git',
+    description: 'Histórico Git por projeto, importação do GitHub e checkpoints do Coding.',
+    groupId: 'engineering',
+    groupTitle: 'Engenharia & Ecossistema',
+    iconKey: 'git',
+    color: '#f59e0b',
     isSimpleCore: false,
     collapsibleGroup: true,
   },

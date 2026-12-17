@@ -41,7 +41,7 @@ test('core tabs are always unlocked even with zero packs installed', () => {
 });
 
 test('agregadores do redesign são núcleo e seguem desbloqueados sem pacotes', () => {
-  for (const tab of ['monitoring', 'services', 'storage', 'about']) {
+  for (const tab of ['monitoring', 'services', 'storage', 'about', 'files', 'git', 'executions']) {
     assert.ok(CORE_ALWAYS_VISIBLE_TABS.includes(tab), `${tab} deve ser núcleo`);
     assert.equal(isTabUnlockedByPacks(tab, []), true);
     assert.equal(isTabUnlockedByPacks(tab, ['creative_productivity']), true);

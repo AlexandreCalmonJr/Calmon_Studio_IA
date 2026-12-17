@@ -40,7 +40,6 @@ import {
   GitBranch,
   EyeOff,
   Layers,
-  Sparkles,
 } from 'lucide-react';
 import {
   type WorkspaceExperienceMode,
@@ -251,10 +250,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
       title: 'Estúdio de IA',
       showTitle: false,
       collapsible: false,
-      items: [
-        { id: 'chat', label: 'AI Studio', icon: MessageSquare, emphasis: true },
-        { id: 'assistant', label: 'Assistente', icon: Sparkles, emphasis: true },
-      ],
+      items: [{ id: 'chat', label: 'AI Studio', icon: MessageSquare, emphasis: true }],
     },
     {
       title: 'Trabalho',
@@ -280,7 +276,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
       items: [
         { id: 'studios_hub', label: 'Hub de Estúdios', icon: Layers },
         { id: 'creative_studio', label: 'Estúdio Criativo', icon: Wand2 },
-        { id: 'coding', label: 'IDE & Código', icon: Code2 },
+        { id: 'coding', label: 'Code Studio', icon: Code2 },
         { id: 'approvals', label: 'Aprovações', icon: CheckSquare, badge: pendingApprovalsCount },
         { id: 'office', label: 'Escritório Isométrico', icon: Building2 },
         { id: 'app_builder', label: 'Construtor de Apps', icon: AppWindow },
@@ -311,10 +307,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
       title: 'Estúdio de IA',
       showTitle: false,
       collapsible: false,
-      items: [
-        { id: 'chat', label: 'AI Studio', icon: MessageSquare, emphasis: true },
-        { id: 'assistant', label: 'Assistente', icon: Sparkles, emphasis: true },
-      ],
+      items: [{ id: 'chat', label: 'AI Studio', icon: MessageSquare, emphasis: true }],
     },
     {
       title: 'Essenciais',

@@ -264,7 +264,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: 'nav-vault',
       category: 'Navegação',
-      title: 'Base de Conhecimento & RAG',
+      title: 'Conhecimento & RAG',
       subtitle: 'Indexe manuais, PDFs e código com busca semântica local',
       icon: Database,
       iconColor: 'var(--accent-color)',

@@ -8,11 +8,11 @@
 export const TAB_PATHS: Record<string, string> = {
   assistant: '/assistente',
   mobile_companion: '/mobile-companion',
-  chat: '/chat',
+  chat: '/ai-studio',
   office: '/office',
   coding: '/coding',
   overview: '/overview',
-  workspace: '/workspace',
+  workspace: '/projects',
   tasks: '/tasks',
   agents: '/agents',
   skills: '/skills',
@@ -46,6 +46,9 @@ export const TAB_PATHS: Record<string, string> = {
   services: '/services',
   storage: '/settings/storage',
   about: '/settings/about',
+  files: '/files',
+  git: '/git',
+  executions: '/executions',
 };
 
 const PATH_TABS: Record<string, string> = {
@@ -55,13 +58,18 @@ const PATH_TABS: Record<string, string> = {
   'mobile-companion': 'mobile_companion',
   mobile_companion: 'mobile_companion',
   chat: 'chat',
+  'ai-studio': 'chat',
+  ai_studio: 'chat',
   office: 'office',
   habbo: 'office',
   studio: 'chat',
   coding: 'coding',
   code: 'coding',
+  'coding/terminal': 'coding',
   overview: 'overview',
   workspace: 'workspace',
+  projects: 'workspace',
+  projetos: 'workspace',
   tasks: 'tasks',
   agents: 'agents',
   skills: 'skills',
@@ -146,9 +154,27 @@ const PATH_TABS: Record<string, string> = {
   about: 'about',
   sobre: 'about',
   'settings/about': 'about',
+  files: 'files',
+  arquivos: 'files',
+  git: 'git',
+  repositorios: 'git',
+  'git-repositories': 'git',
+  executions: 'executions',
+  execucoes: 'executions',
+  'execution-history': 'executions',
 };
 
 export const KNOWN_TABS = new Set(Object.keys(TAB_PATHS));
+
+/**
+ * Sub-rotas canônicas dentro de um tab: são deep links válidos e o App não
+ * deve normalizá-las para o path do tab no mount.
+ */
+export const SUB_ROUTE_PATHS: readonly string[] = [`${TAB_PATHS.coding}/terminal`];
+
+export function isSubRoutePath(pathname: string): boolean {
+  return SUB_ROUTE_PATHS.includes(pathname.replace(/\/+$/, ''));
+}
 
 export function isKnownTab(tab: string): boolean {
   return KNOWN_TABS.has(tab);

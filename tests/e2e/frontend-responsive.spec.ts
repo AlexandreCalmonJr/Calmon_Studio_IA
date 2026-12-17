@@ -105,6 +105,12 @@ async function settleDesktopPage(page: Page): Promise<void> {
     });
     await Promise.all(finiteAnimations.map((animation) => animation.finished.catch(() => undefined)));
   });
+  // Dados assíncronos podem remontar blocos e reiniciar animações de entrada
+  // entre o settle e o axe (ex.: hero do AI Studio): congela antes de medir.
+  await page.addStyleTag({
+    content:
+      '*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; transition-delay: 0s !important; }',
+  });
   await page.waitForTimeout(80);
 }
 

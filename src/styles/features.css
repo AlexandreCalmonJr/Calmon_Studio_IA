@@ -20,13 +20,6 @@
   flex-direction: column;
 }
 
-.calmon-card-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--section-gap);
-  align-items: stretch;
-}
-
 .calmon-page-header {
   display: flex;
   align-items: flex-start;
@@ -172,85 +165,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.calmon-settings-layout {
-  display: flex;
-  height: 100%;
-  width: 100%;
-  min-height: 0;
-  background: var(--bg-primary);
-  overflow: hidden;
-}
 
-.calmon-settings-nav {
-  width: var(--subnav-width);
-  height: calc(100% - 20px);
-  margin: 10px 0 10px 10px;
-  border-radius: var(--radius-lg);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  overflow: hidden;
-}
-
-@media (min-width: 901px) {
-  .calmon-settings-nav {
-    padding-bottom: var(--calmon-dock-clearance, 0px);
-  }
-}
-
-.calmon-settings-nav__header {
-  padding: 16px 14px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.calmon-settings-nav__title {
-  margin: 0;
-  font-size: 0.96rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  letter-spacing: -0.015em;
-}
-
-.calmon-settings-nav__list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 6px 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.calmon-settings-nav__group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.calmon-settings-nav__group-title {
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  padding: 4px 10px;
-}
-
-.calmon-settings-nav__footer {
-  padding: 10px;
-  border-top: 1px solid var(--border-color);
-}
-
-.calmon-settings-content {
-  flex: 1;
-  min-width: 0;
-  overflow-y: auto;
-  padding: clamp(20px, 3vw, 36px) clamp(20px, 4vw, 48px) calc(48px + var(--calmon-dock-clearance, 0px));
-  background: var(--bg-primary);
-}
 
 .calmon-settings-container {
   width: 100%;
@@ -302,14 +217,6 @@
   color: var(--text-primary);
   border-color: var(--border-color);
   box-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.12));
-}
-
-.calmon-status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.78rem;
-  font-weight: 500;
 }
 
 .calmon-status-pill.is-ok {
@@ -971,53 +878,13 @@
 /* ==========================================================================
    Responsive Helpers & Reduced Motion
    ========================================================================== */
-@media (max-width: 960px) {
-  .hide-tablet.hide-tablet {
-    display: none;
-  }
-}
+
 
 @media (max-width: 900px) {
-  .calmon-settings-layout {
-    flex-direction: column;
-    overflow-y: auto;
-  }
-  .calmon-settings-nav {
-    width: 100%;
-    height: auto;
-    margin: 0;
-    border-radius: 0;
-    border: none;
-    border-bottom: 1px solid var(--border-color);
-    box-shadow: none;
-  }
-  .calmon-settings-nav__list {
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-    gap: 6px;
-    padding: 4px 12px 10px;
-  }
-  .calmon-settings-nav__group {
-    flex-direction: row;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-  .calmon-settings-nav__group-title {
-    display: none;
-  }
   .calmon-settings-nav .calmon-subnav-btn {
     width: auto;
     white-space: nowrap;
     flex-shrink: 0;
-  }
-  .calmon-settings-nav__footer {
-    padding: 8px 12px;
-  }
-  .calmon-settings-content {
-    overflow-y: visible;
-    padding: 20px 16px calc(40px + var(--calmon-dock-clearance, 0px));
   }
 }
 
@@ -1044,93 +911,11 @@
   }
 }
 
-/* ==========================================================================
-   Pack & Agent Store + Individual Agent Core Inspector (Obsidian Studio)
-   ========================================================================== */
-
-.calmon-pack-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-right: 16px;
-  border-right: 1px solid var(--border-subtle);
-  min-width: 0;
-}
-
-.calmon-pack-stat:last-child {
-  border-right: none;
-  padding-right: 0;
-}
-
-.calmon-pack-stat-label {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-.calmon-pack-stat-value {
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-}
-
-.calmon-pack-filter-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  max-width: 100%;
-}
-
-.calmon-pack-filter-btn {
-  min-height: 34px;
-  padding: 6px 13px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-  background: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.calmon-pack-filter-btn:hover {
-  color: var(--text-primary);
-  border-color: var(--border-hover);
-}
-
-.calmon-pack-filter-btn:focus-visible {
-  outline: 2px solid var(--accent-light);
-  outline-offset: 2px;
-}
-
 .calmon-pack-filter-btn.is-active {
   background: var(--accent-soft);
   border-color: var(--border-accent);
   color: var(--accent-light);
   font-weight: 600;
-}
-
-.calmon-pack-card {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 22px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 18px;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  transition: border-color 0.18s ease, background-color 0.18s ease;
-}
-
-.calmon-pack-card:hover {
-  border-color: var(--border-hover);
-  background: var(--bg-tertiary);
 }
 
 .calmon-pack-card.is-installed {
@@ -1152,120 +937,16 @@
   font-weight: 600;
 }
 
-.calmon-pack-card-title {
-  font-size: 1.18rem;
-  font-weight: 700;
-  margin-bottom: 4px;
-}
-
-.calmon-pack-card-tagline {
-  font-size: 0.86rem;
-  color: var(--text-primary);
-  margin-bottom: 8px;
-}
-
-.calmon-pack-spec-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .calmon-pack-spec-label {
   font-size: 0.74rem;
   color: var(--text-secondary);
   font-weight: 600;
 }
 
-.calmon-pack-link-list {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 0.82rem;
-}
-
-.calmon-sep {
-  color: var(--text-muted);
-}
-
-.calmon-muted-item {
-  color: var(--text-secondary);
-}
-
-.calmon-inline-link {
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--accent-light);
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  white-space: nowrap;
-}
-
-.calmon-inline-link:hover {
-  color: var(--accent-hover);
-}
-
-.calmon-pack-agent-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.calmon-pack-agent-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 0.82rem;
-  flex-wrap: wrap;
-}
-
 .calmon-core-handle {
   color: var(--accent-light);
   font-size: 0.78rem;
   font-weight: 600;
-}
-
-.calmon-pack-expand-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  align-self: flex-start;
-  background: none;
-  border: none;
-  padding: 4px 0;
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.calmon-pack-expand-btn:hover {
-  color: var(--text-primary);
-}
-
-.calmon-pack-detail-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.calmon-pack-ul {
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 0.81rem;
-  color: var(--text-secondary);
-}
-
-.calmon-pack-inline-prose {
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
 }
 
 .btn.calmon-danger-text-btn,
@@ -1556,15 +1237,6 @@
   }
 }
 
-/* ==========================================================================
-   AuthGate Upgrades: Password Toggle, Strength Meter & Responsive Fields
-   ========================================================================== */
-
-.calmon-text-accent {
-  color: var(--accent-light);
-  font-weight: 600;
-}
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1677,36 +1349,6 @@
   color: var(--text-secondary);
 }
 
-/* ==========================================================================
-   Agente de Arquitetura & Estúdio de Pacotes (Obsidian Studio)
-   ========================================================================== */
-
-.calmon-arch-page {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  padding: 4px 0 40px;
-}
-
-.calmon-arch-kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-  border-top: 1px solid var(--border-color);
-  border-bottom: 1px solid var(--border-color);
-  padding: 16px 0;
-  gap: 16px;
-}
-
-.calmon-arch-two-col {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  min-width: 0;
-}
-
 .calmon-arch-panel {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
@@ -1718,20 +1360,6 @@
   min-width: 0;
 }
 
-.calmon-arch-panel-head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.calmon-arch-panel-head-row {
-  flex-direction: row;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
 .calmon-arch-panel-title {
   display: inline-flex;
   align-items: center;
@@ -1739,109 +1367,6 @@
   font-size: 1.02rem;
   font-weight: 700;
   color: var(--text-primary);
-}
-
-.calmon-arch-panel-sub {
-  font-size: 0.83rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.calmon-arch-layers-list,
-.calmon-arch-pillars-list,
-.calmon-arch-suggestions-list {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.calmon-arch-layer-row {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.calmon-arch-layer-row:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-
-.calmon-arch-layer-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 0.86rem;
-}
-
-.calmon-arch-layer-nums {
-  font-size: 0.78rem;
-  color: var(--text-secondary);
-}
-
-.calmon-arch-layer-desc {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.calmon-arch-bar-track {
-  height: 7px;
-  border-radius: 4px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border-subtle);
-  overflow: hidden;
-}
-
-.calmon-arch-bar-fill {
-  height: 100%;
-  background: var(--accent-color);
-  border-radius: 3px;
-}
-
-.calmon-arch-evidence-list {
-  font-size: 0.74rem;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.calmon-arch-pillar-card {
-  padding: 14px;
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.calmon-arch-pillar-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.calmon-arch-pillar-name {
-  font-size: 0.92rem;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.calmon-arch-pillar-runtime {
-  font-size: 0.76rem;
-  color: var(--accent-light);
-}
-
-.calmon-arch-status-label {
-  font-size: 0.74rem;
-  font-weight: 600;
-  font-family: var(--font-mono);
 }
 
 /* Dinâmica: is-${pillar.status} (ativo|preparado|planejado) em ArchitectureAgentView. */
@@ -1857,79 +1382,6 @@
   color: var(--text-secondary);
 }
 
-.calmon-arch-pillar-detail {
-  font-size: 0.82rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.calmon-arch-patterns-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
-  gap: 14px;
-}
-
-.calmon-arch-pattern-card {
-  padding: 16px;
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.calmon-arch-pattern-title {
-  font-size: 0.96rem;
-  font-weight: 700;
-}
-
-.calmon-arch-pattern-summary {
-  font-size: 0.83rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.calmon-arch-evidence-box {
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-subtle);
-  font-size: 0.74rem;
-  color: var(--text-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.calmon-arch-evidence-item {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.calmon-arch-suggestion-card {
-  padding: 18px;
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.calmon-arch-suggestion-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.calmon-arch-sev {
-  font-weight: 700;
-}
-
 /* Dinâmica: is-${severity} (alta|media|baixa) em ArchitectureAgentView. */
 .calmon-arch-sev.is-alta {
   color: var(--danger-text);
@@ -1941,55 +1393,6 @@
 
 .calmon-arch-sev.is-baixa {
   color: var(--success-text);
-}
-
-.calmon-arch-suggestion-title {
-  font-size: 1rem;
-  font-weight: 700;
-}
-
-.calmon-arch-suggestion-rationale {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  line-height: 1.55;
-}
-
-.calmon-arch-steps {
-  padding-left: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 0.83rem;
-  color: var(--text-primary);
-}
-
-.calmon-arch-targets {
-  font-size: 0.76rem;
-  color: var(--text-muted);
-  padding-top: 6px;
-  border-top: 1px solid var(--border-subtle);
-  word-break: break-word;
-}
-
-.calmon-arch-compact-list {
-  list-style: none;
-  padding: 0;
-  margin: 8px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.calmon-arch-compact-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 0.8rem;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-subtle);
 }
 
 /* ==========================================================================
@@ -2187,141 +1590,7 @@
   gap: 8px;
 }
 
-/* ==========================================================================
-   Estúdio de Pacotes (Dev & Admin)
-   ========================================================================== */
 
-.calmon-studio-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.95fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.calmon-studio-form,
-.calmon-studio-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-width: 0;
-}
-
-.calmon-studio-grid-2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.calmon-studio-tab-groups {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 14px;
-}
-
-.calmon-studio-tab-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.calmon-studio-check-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.calmon-studio-repeaters {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.calmon-studio-repeater-card {
-  padding: 14px;
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.calmon-studio-repeater-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.calmon-studio-submit-bar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-top: 6px;
-}
-
-.calmon-studio-preview-card {
-  padding: 16px;
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-accent);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.calmon-studio-preview-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  padding-top: 8px;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.calmon-studio-saved-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.calmon-studio-saved-item {
-  padding: 14px;
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.calmon-studio-saved-name {
-  font-size: 0.96rem;
-  font-weight: 700;
-}
-
-.calmon-studio-saved-meta {
-  font-size: 0.78rem;
-  color: var(--text-secondary);
-}
-
-.calmon-studio-saved-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 6px;
-}
-
-@media (max-width: 1080px) {
-  .calmon-arch-two-col,
-  .calmon-studio-layout {
-    grid-template-columns: 1fr;
-  }
-}
 
 @media (max-width: 680px) {
   .calmon-auth-two-col,
@@ -2500,66 +1769,16 @@
   }
 }
 
-/* ==========================================================================
-   Unified Store Split-Pane Catalog (Reference Split Navigation + 2-Col Grid)
-   ========================================================================== */
-.calmon-store-layout {
-  background: var(--bg-primary);
-}
-
-.calmon-store-layout .calmon-settings-content {
-  padding: clamp(20px, 2.5vw, 32px) clamp(20px, 3vw, 38px) calc(48px + var(--calmon-dock-clearance, 0px));
-}
-
-.calmon-store-nav-count {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
 .calmon-subnav-btn.is-active .calmon-store-nav-count {
   color: var(--text-primary);
 }
 
-.calmon-store-nav-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 @media (max-width: 900px) {
-  .calmon-store-layout .calmon-settings-nav {
-    width: 100%;
-  }
-  .calmon-store-layout .calmon-settings-content {
-    padding: 18px 16px calc(40px + var(--calmon-dock-clearance, 0px));
-  }
-  .calmon-store-apps-group {
-    border-left: 1px solid var(--border-color);
-    padding-left: 8px;
-    margin-left: 4px;
-  }
-  .calmon-store-nav-footer {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
   .calmon-store-nav-footer .calmon-subnav-btn {
     width: auto;
     padding: 6px 10px;
     font-size: 0.76rem;
   }
-}
-
-.calmon-store-container {
-  width: 100%;
-  max-width: var(--content-max-catalog);
-  display: flex;
-  flex-direction: column;
-  gap: var(--section-gap);
-  min-width: 0;
-  container-type: inline-size;
-  container-name: store-pane;
 }
 
 .calmon-store-controls {
@@ -2752,14 +1971,6 @@
   color: var(--text-muted);
 }
 
-.calmon-store-card__expand {
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .calmon-store-card__footer {
   display: flex;
   align-items: center;
@@ -2793,12 +2004,6 @@
   justify-content: center;
   flex-shrink: 0;
   border: 1px solid var(--border-color);
-}
-
-.calmon-store-section-divider {
-  margin-top: 4px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border-color);
 }
 
 /* ==========================================================================
@@ -3692,235 +2897,20 @@
   gap: 8px;
 }
 
-
-/* ==================== PASTAS INTELIGENTES (NOTEBOOKLM 3 PAINÉIS) ==================== */
-.calmon-nb-root {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.calmon-nb-folder-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 10px 12px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-}
-
-.calmon-nb-folder-pills {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.calmon-nb-folder-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 0.82rem;
-  cursor: pointer;
-}
-
 .calmon-nb-folder-pill.is-active {
   font-weight: 600;
   box-shadow: 0 0 0 1px currentColor;
-}
-
-.calmon-nb-color-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
-
-.calmon-nb-new-folder-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.calmon-nb-color-picker {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.calmon-nb-color-swatch {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  cursor: pointer;
 }
 
 .calmon-nb-color-swatch.is-selected {
   border-color: var(--text-primary);
 }
 
-.calmon-nb-3pane {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 290px;
-  gap: 12px;
-  align-items: start;
-}
 
-@media (max-width: 1080px) {
-  .calmon-nb-3pane {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.calmon-nb-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  min-height: 420px;
-}
-
-.calmon-nb-pane-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
-.calmon-nb-pane-head h3 {
-  margin: 0;
-  font-size: 0.92rem;
-}
-
-.calmon-nb-active-badge {
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.calmon-nb-source-form,
-.calmon-nb-query-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.calmon-nb-query-form {
-  flex-direction: row;
-}
-
-.calmon-nb-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow-y: auto;
-  max-height: 360px;
-  overscroll-behavior: contain;
-}
-
-.calmon-nb-source-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-primary);
-  cursor: pointer;
-}
-
-.calmon-nb-source-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 0.8rem;
-}
-
-.calmon-nb-source-info span {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
-.calmon-nb-chat-body {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.calmon-nb-answer-box {
-  padding: 12px;
-  border-radius: 10px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-}
-
-.calmon-nb-answer-text {
-  margin: 0;
-  white-space: pre-wrap;
-  font-family: inherit;
-  font-size: 0.86rem;
-  line-height: 1.5;
-}
-
-.calmon-nb-citations-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
-}
-
-.calmon-nb-citation-btn {
-  padding: 4px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-secondary);
-  color: var(--accent-light);
-  font-size: 0.74rem;
-  cursor: pointer;
-}
 
 .calmon-nb-citation-btn.is-active {
   border-color: var(--accent-color);
   font-weight: 600;
-}
-
-.calmon-nb-citation-preview,
-.calmon-nb-deliv-card {
-  padding: 10px;
-  border-radius: 8px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-  font-size: 0.8rem;
-}
-
-.calmon-nb-citation-preview p,
-.calmon-nb-deliv-card p {
-  margin: 4px 0 0;
-  color: var(--text-secondary);
-}
-
-.calmon-nb-empty-hint {
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  margin: 12px 0;
-}
-
-.calmon-nb-studio-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
 }
 
 /* ==========================================================================

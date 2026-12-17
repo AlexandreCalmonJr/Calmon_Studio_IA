@@ -37,9 +37,22 @@ import { getOperationLabel, getProjectTypeLabel, getRiskLabel, getToolLabel } fr
 import { IdeWorkspacePanel } from './IdeWorkspacePanel';
 import { Alert, Badge, Button, IconButton, Segmented, type BadgeTone } from '../../components/ui';
 import { EmptyState, FormField, Grid, Page, PageHeader, Section } from '../../components/ui/layout';
+import { TAB_PATHS } from '../../router';
 import styles from './CodingAgentView.module.css';
 
 type Mode = 'plan' | 'ask' | 'auto';
+
+type CodingSurface = 'ide' | 'terminal';
+
+/** Caminho canônico da sub-rota do terminal (deep link dentro da aba coding). */
+const CODING_TERMINAL_PATH = `${TAB_PATHS.coding}/terminal`;
+
+/** `/coding/terminal` abre direto a superfície do terminal. */
+function readInitialSurface(): CodingSurface {
+  if (typeof window === 'undefined') return 'ide';
+  const path = window.location.pathname.replace(/\/+$/, '');
+  return path === CODING_TERMINAL_PATH ? 'terminal' : 'ide';
+}
 
 interface Entry {
   id: string;
@@ -145,11 +158,22 @@ export const CodingAgentView: React.FC = () => {
   const [canDecideApproval, setCanDecideApproval] = useState(false);
   const [canReloadMcp, setCanReloadMcp] = useState(false);
   const [roleLoaded, setRoleLoaded] = useState(false);
-  const [activeSurface, setActiveSurface] = useState<'ide' | 'terminal'>('ide');
+  const [activeSurface, setActiveSurface] = useState<CodingSurface>(readInitialSurface);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [clearingHistory, setClearingHistory] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // A superfície ativa é refletida na sub-rota: /coding ↔ /coding/terminal.
+  // replaceState não cria entrada no histórico, então o voltar/avançar do
+  // App (que resolve ambas para a aba coding) continua consistente.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const target = activeSurface === 'terminal' ? CODING_TERMINAL_PATH : TAB_PATHS.coding;
+    if (window.location.pathname !== target) {
+      window.history.replaceState(window.history.state, '', target);
+    }
+  }, [activeSurface]);
 
   useEffect(() => {
     let cancelled = false;
@@ -572,7 +596,7 @@ export const CodingAgentView: React.FC = () => {
     <Page width="fluid" className={styles.page}>
       <PageHeader
         icon={<Terminal size={18} aria-hidden="true" />}
-        title="IDE & Código"
+        title="Code Studio"
         subtitle="Editor integrado com Diff visual lado a lado, checkpoints reversíveis em 1 clique e terminal de agente confinado ao projeto."
         actions={
           <div className={styles.headerActions}>

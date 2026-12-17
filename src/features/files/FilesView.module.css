@@ -1,0 +1,56 @@
+/* FilesView — agregador de arquivos sobre o kit de layout e tokens. */
+
+.page {
+  min-height: 0;
+}
+
+.split {
+  align-items: start;
+}
+
+.fileList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 520px;
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+}
+
+.fileItem {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.fileItem:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.fileItem[aria-selected='true'] {
+  border-color: var(--border-accent);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.fileItem:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-accent);
+}
+
+.preview {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
