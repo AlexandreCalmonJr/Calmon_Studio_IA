@@ -135,7 +135,7 @@ test('voz: microfone negado mostra aviso e mantém o fallback', async ({ page, r
   await openHud(page);
 
   await page.getByRole('button', { name: 'Ativar microfone' }).click();
-  await expect(page.getByText(/não foi possível acessar o microfone/i)).toBeVisible({
+  await expect(page.getByText(/microfone bloqueado/i)).toBeVisible({
     timeout: 20_000,
   });
   // O HUD não finge captura ativa e continua utilizável.
