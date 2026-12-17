@@ -35,20 +35,20 @@ test('Acessibilidade & Contraste WCAG AAA em src/index.css', () => {
     '--btn-primary-text should be set to high-contrast #0b0d12'
   );
 
-  // Verify .btn-primary has #0b0d12 and font-weight 600
-  const btnPrimaryMatch = css.match(/\.btn-primary\s*\{([^}]+)\}/);
-  assert.ok(btnPrimaryMatch, '.btn-primary block must exist in index.css');
+  // Verify .ds-btn--primary (substituto oficial do .btn-primary) has #0b0d12 e peso 600
+  const btnPrimaryMatch = css.match(/\.ds-btn--primary\s*\{([^}]+)\}/);
+  assert.ok(btnPrimaryMatch, '.ds-btn--primary block must exist in index.css');
   const btnPrimaryBody = btnPrimaryMatch[1];
 
   assert.match(
     btnPrimaryBody,
     /color:\s*(#0b0d12|var\(--btn-primary-text,\s*#0b0d12\))/,
-    '.btn-primary must have text color #0b0d12 for WCAG AAA compliance'
+    '.ds-btn--primary must have text color #0b0d12 for WCAG AAA compliance'
   );
   assert.match(
     btnPrimaryBody,
     /font-weight:\s*600/,
-    '.btn-primary must have font-weight: 600'
+    '.ds-btn--primary must have font-weight: 600'
   );
 });
 

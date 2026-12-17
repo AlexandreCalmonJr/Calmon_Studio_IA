@@ -598,7 +598,6 @@ textarea {
    ========================================================================== */
 button,
 [role='button'],
-.btn,
 .calmon-topbar,
 .nav-item {
   cursor: default;

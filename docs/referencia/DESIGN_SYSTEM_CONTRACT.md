@@ -281,9 +281,10 @@ Ele registra apenas arquivos com ocorrência. Arquivo novo tem limite zero.
 ### Próximos por valor
 
 1. Migração de botão concluída: 0 `<button>` com `.btn` em `src`.
-2. CSS legado: `base.css` mantém `.btn*` porque
-   `src/services/studios/appBuilderEngine.ts` gera HTML de app com
-   `class="btn btn-ghost"`. Não remover antes de trocar esse HTML para `ds-btn`.
+2. CSS legado: as regras `.btn*` globais foram removidas em 17/12/2026.
+   O `appBuilderEngine.ts` gera um app autocontido com o próprio CSS
+   embutido (`.btn` definido dentro do HTML exportado), então não depende
+   do `base.css`.
 3. Regras mortas de `chat.css` removidas
    (`.chat-message__deliverable-card button.btn-primary` e `button.btn-sm`).
 4. Criar tokens de tipografia, espaço e breakpoint.

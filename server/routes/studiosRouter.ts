@@ -568,9 +568,9 @@ export function createStudiosRouter(deps?: StudiosRouterDeps): Router {
         <span>Obsidian Studio</span>
       </div>
       <nav aria-label="Navegação principal" style={{ display: 'flex', gap: '8px' }}>
-        <button type="button" className="btn btn-ghost btn-sm">Visão Geral</button>
-        <button type="button" className="btn btn-ghost btn-sm">Projetos</button>
-        <button type="button" className="btn btn-primary btn-sm">Nova Ação</button>
+        <button type="button" className="ds-btn ds-btn--ghost ds-btn--sm">Visão Geral</button>
+        <button type="button" className="ds-btn ds-btn--ghost ds-btn--sm">Projetos</button>
+        <button type="button" className="ds-btn ds-btn--primary ds-btn--sm">Nova Ação</button>
       </nav>
     </header>
   );

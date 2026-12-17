@@ -949,11 +949,6 @@
   font-weight: 600;
 }
 
-.btn.calmon-danger-text-btn,
-.calmon-danger-text-btn {
-  color: var(--danger-text);
-}
-
 .calmon-pack-loading,
 .calmon-pack-empty,
 .calmon-core-loading {
@@ -1598,12 +1593,6 @@
   .calmon-studio-grid-2 {
     grid-template-columns: 1fr;
   }
-  .btn {
-    min-height: 44px;
-  }
-  .btn-sm {
-    min-height: 40px;
-  }
 }
 
 /* ==========================================================================
@@ -1667,11 +1656,6 @@
 .calmon-callout {
   border-radius: var(--radius-lg);
   padding: 14px 18px;
-}
-
-.btn-sm {
-  min-height: 36px;
-  padding: 7px 14px;
 }
 
 /* ==========================================================================

@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/knip/schema-json.json",
+  "$schema": "./node_modules/knip/schema.json",
   "entry": [
     "server.ts",
     "src/main.tsx",
@@ -24,7 +24,7 @@
     "electron/**/*.{mjs,cjs}"
   ],
   "ignore": ["public/**", "docs/**"],
-  "ignoreDependencies": ["jscpd", "tailwindcss"],
-  "ignoreBinaries": ["nvidia-smi", "lspci", "winget", "rundll32", "uvicorn", "esbuild"],
+  "ignoreDependencies": ["jscpd", "tailwindcss", "playwright"],
+  "ignoreBinaries": ["nvidia-smi", "lspci", "rundll32.exe", "winget.exe", "uvicorn", "esbuild"],
   "ignoreExportsUsedInFile": true
 }

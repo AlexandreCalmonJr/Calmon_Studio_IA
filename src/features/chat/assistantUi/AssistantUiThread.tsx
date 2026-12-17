@@ -1,6 +1,5 @@
 import React from 'react';
 import { ThreadList } from '../../../components/ui/ai';
-import '../../../styles/tailwind.css';
 import { AssistantUiThreadSession } from './AssistantUiThreadSession';
 import { useCalmonThreads } from './useCalmonThreads';
 import styles from './AssistantUiThread.module.css';

@@ -329,8 +329,9 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
 
               <div className={`${styles.panelBoxColumn}`}>
                 <div>
-                  <label className={styles.fieldLabel}>Nome de exibição</label>
+                  <label htmlFor="setup-display-name" className={styles.fieldLabel}>Nome de exibição</label>
                   <input
+                    id="setup-display-name"
                     type="text"
                     value={profile.displayName}
                     onChange={(e) => setProfile({ ...profile, displayName: e.target.value })}
@@ -340,8 +341,8 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                 </div>
 
                 <div>
-                  <label className={styles.fieldLabel}>Avatar</label>
-                  <div className={styles.avatarRow}>
+                  <span className={styles.fieldLabel} id="setup-avatar-label">Avatar</span>
+                  <div className={styles.avatarRow} role="group" aria-labelledby="setup-avatar-label">
                     {AVATAR_OPTIONS.map((a) => (
                       <button
                         key={a}
@@ -357,8 +358,9 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
                 </div>
 
                 <div>
-                  <label className={styles.fieldLabel}>Nome do assistente</label>
+                  <label htmlFor="setup-assistant-name" className={styles.fieldLabel}>Nome do assistente</label>
                   <input
+                    id="setup-assistant-name"
                     type="text"
                     value={profile.assistantName || ''}
                     onChange={(e) => setProfile({ ...profile, assistantName: e.target.value })}
@@ -622,8 +624,9 @@ export const SetupWizardModal: React.FC<SetupWizardModalProps> = ({ isOpen, onCl
               </div>
 
               <div>
-                <label className={styles.fieldLabel}>Segurança local (opcional)</label>
+                <label htmlFor="setup-security-method" className={styles.fieldLabel}>Segurança local (opcional)</label>
                 <select
+                  id="setup-security-method"
                   value={securityMethod}
                   onChange={(e) => setSecurityMethod(e.target.value as any)}
                   className={styles.selectInput}
