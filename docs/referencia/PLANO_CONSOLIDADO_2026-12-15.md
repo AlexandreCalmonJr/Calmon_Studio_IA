@@ -25,6 +25,13 @@ Tauri 2 (shell Rust) ──► API Axum (src-rust)  ──► SQLite local (dono
         └── Worker Python sob demanda (RAG/voz/embeddings, opcional)
 ```
 
+## Fonte de verdade
+
+- **Backend (convergência para Rust):** [ADR-017](./ADR-017-BACKEND-RUST.md) — grupos restantes e fatias do runtime de IA (3a/3b prontas em 2026-12-17; próxima: 3c aprovações/undo/auditoria).
+- **Frontend:** [PLANO_FRONTEND_V4](./PLANO_FRONTEND_V4.md).
+- **Fase 4 (estado e reaberturas parciais):** [FASE4_ENCERRAMENTO](./FASE4_ENCERRAMENTO.md).
+- **Este documento:** decisões de produto e ordem das fases.
+
 ## Estado por fase
 
 | Fase | Status |
@@ -33,7 +40,7 @@ Tauri 2 (shell Rust) ──► API Axum (src-rust)  ──► SQLite local (dono
 | 1 Baseline | ✅ Electron e Tauri (debug/release) |
 | 2 Shell Tauri | ✅ essencial; validação visual e driver de UI pendentes |
 | 3 Rust core | ✅ comandos nativos, guards, capabilities |
-| 4 Axum | 🟢 encerrada com adiamentos documentados |
+| 4 Axum | 🟢 encerrada com adiamentos documentados; grupos restantes seguem o ADR-017 |
 | 5 SQLite/SQLx | 🟡 G1–G9 aprovadas; G10 (72 h + remoção do Node) pendente |
 | 6 Python | 🟡 lazy loading + 56 testes; perfil completo não validado |
 | 7 Frontend | 🟡 otimizações feitas; redesign não iniciado |

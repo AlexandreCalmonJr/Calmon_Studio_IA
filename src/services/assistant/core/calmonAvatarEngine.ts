@@ -160,23 +160,4 @@ export function sanitizeCalmonAvatarConfig(raw: unknown): CalmonAvatarConfig {
   };
 }
 
-export function getCalmonAvatarStorage(): CalmonAvatarConfig {
-  try {
-    const raw = localStorage.getItem(getAccountStorageKey(CALMON_AVATAR_STORAGE_KEY));
-    if (!raw) return { ...DEFAULT_CALMON_AVATAR_CONFIG };
-    return sanitizeCalmonAvatarConfig(JSON.parse(raw));
-  } catch {
-    return { ...DEFAULT_CALMON_AVATAR_CONFIG };
-  }
-}
-
-export function saveCalmonAvatarStorage(config: CalmonAvatarConfig): CalmonAvatarConfig {
-  const safe = sanitizeCalmonAvatarConfig(config);
-  try {
-    localStorage.setItem(getAccountStorageKey(CALMON_AVATAR_STORAGE_KEY), JSON.stringify(safe));
-  } catch {
-    // ignore storage quota/SSR errors
-  }
-  return safe;
-}
 

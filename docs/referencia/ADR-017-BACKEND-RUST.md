@@ -62,3 +62,315 @@ panic. O loop não loga conteúdo. Nove testes de integração cobrem o ciclo co
 cancelamento, timeout, argumentos inválidos e resposta direta, contra um
 servidor SSE falso multi-rodada e um executor falso. Próximo passo: registry e
 executor reais das ferramentas do Studio.
+
+## Plano da fatia 3 — registry e executor reais
+
+**Objetivo.** Trocar o executor falso por um executor construído do catálogo real
+de capacidades, com os invariantes do `toolGateway` do Express: schema →
+política → aprovação → execução → undo → auditoria → métrica. O modelo continua
+só propondo; nada executa fora do gateway.
+
+**Onde fica.** Módulo `control_plane` em `calmon-api` (já depende de
+`calmon-storage` e `calmon-services`): `registry`, `policy`, `approvals`, `undo`,
+`gateway`, `executor`. O `run_tool_loop` segue genérico em `calmon-services`; o
+adapter `ToolExecutor` mora no módulo.
+
+**Golden files (gerados do Node, versionados).** Mapa nome-de-ferramenta ↔
+capability (sanitização + sufixo hex de colisão); declarações (`name`,
+`description`, `parameters`); decisões de política por cenário; hash canônico
+(`canonicalize` + sha256) para um corpus com chaves fora de ordem, números,
+`-0`, unicode e aninhamento; `ToolResult` e entrada de auditoria sem campos
+voláteis (`id`, timestamps, `durationMs`).
+
+**Fatias.**
+
+1. **3a Registro e declarações.** `CapabilityDescriptor` (id, namespace,
+   título, descrição, risco, `undoable`, `requiresApproval`, escopos, JSON
+   Schema, tags) + handler. Registro montado no boot por domínio
+   (`register(...)`); `MODEL_EXCLUDED_CAPABILITIES` portado. O manifesto do Node
+   continua a fonte única: teste compara descritor a descritor com
+   `control_plane_manifest.json`; um namespace só entra quando migra inteiro.
+2. **3b Política pura.** `normalize_scopes`, `has_scope` e `evaluate_policy` sem
+   estado global (kill switch e override de autonomia por parâmetro). Testes de
+   tabela espelhando `policyEngine` e os casos do `toolGateway`.
+3. **3c Aprovações, undo e auditoria.** Namespace `approvals` do SQLite
+   existente: TTL de 30 min, uso único atômico, vínculo capacidade + hash +
+   dono, decisão reexecutada com o contexto do solicitante. Ledger de undo em
+   memória com ação tipada (o Node usa closures), exposto por
+   `GET /control-plane/undo`. Auditoria em `audit_logs`. Nada de conteúdo em log.
+4. **3d Gateway e executor.** `invoke_capability(capability_id, input, ctx,
+   approval_id) -> ToolResult`. Validação com um validador do subconjunto de JSON
+   Schema usado pelo catálogo, reproduzindo as mensagens do zod v4 para os
+   domínios migrados (corpus de erros golden). `pending_approval` devolve resumo
+   + `approvalId` e não executa. O adapter `ToolExecutor` faz parse dos
+   argumentos: JSON inválido, ferramenta desconhecida ou falha do handler viram
+   `ToolOutcome::failure` para o modelo, nunca panic. Testes com capacidades
+   falsas + gateway real.
+5. **3e Primeiros domínios.** `studio.navigation` (estado em memória + módulos
+   estáticos), `studio.system` (kill switch), depois `context` e `memory`
+   (store). Cada domínio migra inteiro, com teste de paridade Express × Axum
+   (mesmo input, mesmo `ToolResult`) antes do flip. Live, mídia binária, voz,
+   rede externa, cofre e SO continuam adiados.
+6. **3f Ligação no runtime.** Executor injetado no loop do assistente sob flag,
+   declarações do registro e eventos de aprovação no SSE atual. Só então migram
+   as rotas adiadas do `control-plane`: `POST /invoke`, `commands/execute`,
+   `approvals/:id/decide` e undo real.
+
+**Invariantes (testados em toda fatia).**
+
+- O modelo nunca chama handler; só o gateway.
+- Kill switch ativo nega tudo (menos ativá-lo).
+- Aprovação `pending` nunca autoriza; só decisão humana, não consumida, não
+  expirada, mesma capacidade, mesmo hash e mesmo dono.
+- A decisão usa o contexto do solicitante, nunca um elevado.
+- Sem duplicação Express × Axum: namespace migra inteiro.
+- Nenhuma capacidade de autoelevação no catálogo do modelo.
+
+**Gate por fatia.** `cargo test` do crate; golden de equivalência verde; nenhum
+comportamento novo; nota de implementação ao final. Risco maior: mensagens de
+validação (zod × Rust) e estado global dos handlers; mitigação é corpus golden e
+portar o estado por domínio, um dono por vez.
+
+**Próximo passo.** 3a + 3b, que não tocam estado nem rotas.
+
+## Nota de implementação — fatia 3a: registro e declarações
+
+`calmon-api/src/control_plane/registry.rs` porta `capabilityRegistry.ts` e as
+regras de `assistantTools.ts`. `CapabilityRegistry::embedded()` lê o manifesto
+gerado pelo Node (81 capabilities) uma única vez e preserva a ordem do arquivo;
+o índice por id é `HashMap`, mas toda iteração (nomes, declarações, `ids()`) usa
+o `Vec`. `tool_name_map` reproduz `sanitizeToolName`/`buildToolNameMap`,
+inclusive o sufixo `_` + 6 dígitos hex dos bytes UTF-8 para colisão e o corte em
+64. `tool_declarations` aplica `MODEL_EXCLUDED_CAPABILITIES`, o limite de 128 e
+a descrição `"{title}. {description} {riskHint}"` cortada em 1024.
+
+`tests/golden/tool_names.golden.json` foi gerado executando o algoritmo JS real
+extraído verbatim de `assistantTools.ts` sobre os 81 ids; o teste compara o mapa
+inteiro. `tests/golden/tool_declarations.golden.json` faz o mesmo para as 78
+declarações finais (nome, descrição com `riskHint`, `parameters` = `inputSchema`
+do manifesto). A ponte `From<&CapabilityDescriptor> for PolicyCapability` liga o
+registro à política, pronta para o gateway. Diferença declarada: o corte de 1024
+conta `char`s (pontos de código) no Rust e unidades UTF-16 no Node — idêntico
+para o texto do manifesto.
+
+## Nota de implementação — fatia 3b: política
+
+`calmon-api/src/control_plane/policy.rs` porta `policyEngine.ts` sem estado
+global: kill switch e override de autonomia entram por `PolicyOptions`. Mesma
+ordem de decisões e mesmas mensagens do Node, incluindo ativação do kill switch
+sempre permitida e a truthiness do JS para `active`. `normalize_scopes` e
+`has_scope` (curinga `*`) são portes diretos; `denyUnscoped` não existe porque o
+Node nunca a lê. Testes de tabela cobrem todos os ramos (18 cenários) mais
+escopos e truthiness.
+
+`cargo test -p calmon-api`: 379 testes verdes, 0 falhas. Nenhuma rota mudou de
+dono. Próximo passo: 3c (aprovações, undo e auditoria).
+
+## Nota de implementação — fatia 3c: aprovações, undo e auditoria
+
+Módulos em `calmon-api/src/control_plane/`, todos puros e sem estado global:
+
+- `clock.rs`: `Clock` injetável (`SystemClock`, `FixedClock`), formatação e
+  parse de ISO-8601 com milissegundos (`YYYY-MM-DDTHH:mm:ss.sssZ`, igual a
+  `Date.prototype.toISOString`), `base36` igual a `Number.prototype.toString(36)`
+  e `IdSource` (`OsIdSource` com `getrandom`, `SequentialIdSource` para testes)
+  no formato `{prefix}_{base36(ms)}_{hex}` do Node.
+- `hash.rs`: `canonicalize` (chaves ordenadas por unidades UTF-16, como
+  `Object.keys().sort()`) + `hash_tool_input` (SHA-256 hex). Os números usam um
+  formatador dedicado que reproduz `Number::toString` do ECMAScript (`-0` → `0`,
+  decimal para `1e-6 ≤ |x| < 1e21`, exponencial fora disso), validado por
+  `tests/golden/tool_input_hash.golden.json` (50 entradas geradas do Node real).
+- `approvals.rs`: `ApprovalStore` com o teto de 500 e `unshift` do
+  `recordApprovalEntry`; `APPROVAL_TTL_MS` de 30 min; `validate` na ordem exata
+  do Node (existe → não consumida → não expirada, com fallback
+  `created_at + TTL` e data inválida contando como expirada → não recusada →
+  `approved` (pendente nunca autoriza) → capacidade → hash da entrada → dono);
+  `consume` síncrono antes do `await` do handler (uso único); `decide` só grava
+  a decisão, sem executar.
+- `undo.rs`: `UndoLedger` limitado a 100, mais novo primeiro, ação tipada
+  (`Pin<Box<dyn Future>>`, sem `async-trait`), retry após falha e
+  `already_undone` na segunda execução.
+- `audit.rs`: `AuditLog` limitado a 2.000 com os defaults do Node
+  (`system_event`, `recorded`, `info`), `AuditSink` opcional para persistência
+  futura.
+
+Diferenças declaradas: `summarize_input` corta em `char`s (o Node corta em
+unidades UTF-16) e a persistência em SQLite (`approvals`, `audit_logs`) fica
+para o gateway, sob lease de escrita. Testes: 5 de `clock`, 8 de `hash`
+(incluindo o golden), 14 de `approvals`, 13 de `undo` e 10 de `audit`.
+
+## Nota de implementação — fatia 3d: gateway e executor
+
+- `schema.rs`: validador do subconjunto de JSON Schema do catálogo
+  (`object`, `string`, `boolean`, `integer`, `number`, `array`, uniões,
+  `enum`, `items`, `properties`, `required`, `additionalProperties`,
+  `propertyNames` ignorado, limites inclusivos, schema vazio). Reproduz o zod
+  v4: objetos REMOVEM chaves extras (apesar de `additionalProperties: false` no
+  manifesto) e saem na ordem do schema; `record` preserva as chaves; strings
+  contam pontos de código (o zod v4 usa `Array.from(value).length`, não
+  `String.length`: 121 emojis passam em `max(240)`); `.int()` exige inteiro
+  seguro e não aborta antes de `minimum`/`maximum`; checks abortam na ordem da
+  cadeia (array checa comprimento antes dos itens); união falha com uma única
+  issue `invalid_union`. `format_issues` reproduz
+  `path.join('.') || 'input'` + mensagem, join `'; '` e corte em 500 unidades
+  UTF-16 (sem partir par substituto). `tests/golden/schema_validation.golden.json`
+  tem 695 casos gerados do zod REAL de `listCapabilities()` (via `tsx`),
+  cobrindo as 81 capabilities: dados parseados, issues (código, caminho,
+  mensagem) e a mensagem formatada.
+- `gateway.rs`: `ToolGateway` com o pipeline do `invokeCapability` (registro →
+  schema → aprovação → política → `pending_approval` sem executar → consumo
+  atômico → handler → undo → auditoria → métrica). Handlers são tipados
+  (`CapabilityHandler`) e recebem `CapabilityContext` com `register_undo`; o
+  kill switch, o override de autonomia, o relógio e a fonte de ids são
+  injetados. `decide_approval` porta `decideApproval`: aprovar reexecuta com o
+  contexto ORIGINAL do solicitante (papel, autonomia e escopos preservados; o
+  ator da decisão vira só o `actor`), nunca com contexto elevado. Estado em
+  memória com os tetos do Node (500 aprovações, 100 undo, 2.000 auditoria,
+  2.000 métricas). 15 testes com capacidades falsas e gateway real cobrem
+  schema, política, kill switch, aprovação pendente, expirada, reutilizada,
+  entrada/dono divergentes, undo e falha do handler.
+- `executor.rs`: `GatewayExecutor` implementa o `ToolExecutor` do loop
+  (`calmon-services`), resolve o nome pelo mapa invertido do registro, faz o
+  parse dos argumentos e devolve ao modelo o mesmo objeto `resultData` do Node
+  (`status`, `capabilityId`, `undoId`, `approvalId`, `error`, `output`). JSON
+  inválido vira `ToolOutcome::failure` (o Node trata como `{}`; diferença
+  declarada conforme o ADR), argumentos não-objeto viram `{}`. 6 testes.
+  `calmon-api` passou a depender de `calmon-services` (workspace).
+
+`cargo test -p calmon-api`: 454 testes verdes, 0 falhas. Pendências para as
+próximas fatias: persistência SQLite de aprovações/auditoria sob lease,
+`latencyBudgetMs` no manifesto (orçamento das métricas), resumos por domínio
+(`describeOutput`) junto com os domínios migrados e as rotas HTTP (`POST /invoke`, `approvals/:id/decide`,
+undo) na 3f. Para quando o gateway parsear corpos HTTP: o `serde_json` do
+workspace está sem a feature `float_roundtrip`, que parseia alguns decimais
+grandes 1 ULP abaixo do `JSON.parse` do Node; o hash da 3c já é fiel ao double do
+Node, mas o parse do corpo pode divergir nesses valores.
+
+## Nota de implementação — fatia 3e: primeiros domínios
+
+`studio.navigation` e `studio.system` migraram inteiros para
+`calmon-api/src/control_plane/domains/`, seguidos de `context` e `memory`:
+
+- `studio_modules.rs`: o catálogo de 32 módulos de `studioModules.ts` como
+  constantes Rust (fonte dos ids válidos de navegação).
+- `navigation.rs`: `NavigationState` (o `controlPlaneState.navigation`) com
+  histórico limitado a 30 e os seis handlers (`list`, `open`, `focus`, `close`,
+  `back`, `deep_link`). Cada escrita registra a operação inversa no ledger de
+  undo, como `ctx.registerUndo` no Node.
+- `system.rs`: `SystemState` (`performanceModeState`, contadores e início do
+  processo) e os quatro handlers (`status`, `kill_switch`, `undo`, `set_mode`).
+  O kill switch é o `AtomicBool` do gateway, compartilhado com o handler pelo
+  contexto; `undo` usa o ledger do gateway via contexto.
+- `context.rs`: `ContextService` com as seis regras de PII do Node (regexes
+  portadas verbatim, `\d` → `[0-9]`), snapshots por usuário limitados a 20 e os
+  handlers `snapshot`, `describe` e `redact`.
+- `memory.rs`: `MemoryState` com as memórias curtas por `usuario:sessao` e os
+  resumos duráveis, mais `summarizeTurns` portado (primeira frase, palavras
+  frequentes sem stopwords, truncamentos) e os handlers `read`, `write`,
+  `forget` e `summarize`. O undo de `memory.write` reproduz a cópia rasa do
+  Node (ver doc do módulo); `text.rs` concentra os cortes por UTF-16.
+
+O `CapabilityContext` passou a entregar explicitamente o que os handlers do
+Node importam de módulos globais: relógio, fonte de ids, ledger de undo, kill
+switch e store de aprovações (todos `Arc`), mantendo o control plane sem
+variável estática. Nenhum handler roda fora do gateway.
+
+Paridade medida contra o Node real:
+`tests/golden/domains_navigation_system.golden.json` tem 52 casos gerados
+executando o `invokeCapability` verdadeiro (ctx admin autônomo, auto-aprovação
+quando a política pede revisão) e capturando `ToolResult` sem campos voláteis,
+estado após a chamada (navegação, kill switch, modo, ledger de undo, último
+contexto, memórias de sessão e resumos) e estado após o undo. Cobre navegação
+completa (histórico cheio, módulo inválido, undo), contenção pelo kill switch
+(negação de leitura e escrita), status, ligar/desligar o kill switch (inclusive
+o caso travado de desligar com ele ativo), troca de modo, as três variações de
+`studio.system.undo`, redação de PII, captura/descrição de contexto, memória de
+sessão (criação, atualização, esquecimento, sessão explícita) e resumo durável
+(criação, atualização com undo, cerca de código, acentos e muitos turnos). O
+teste Rust reproduz cada caso no gateway real e compara tudo.
+
+`cargo test -p calmon-api`: 475 testes verdes, 0 falhas. Próximo passo: ligação
+no runtime (3f): executor no loop do assistente sob flag, eventos de aprovação
+no SSE e as rotas do control-plane.
+
+## Nota de implementação — fatia 3f: rotas do executor
+
+`AppState` passou a carregar o `ToolGateway` do processo (`state.gateway`),
+montado no boot com o registro embutido (`CapabilityRegistry::embedded`) e os
+domínios da 3e registrados; testes podem substituí-lo por um gateway de
+capacidades falsas (`with_gateway`).
+
+Em `routes/control_plane.rs`, as rotas adiadas do executor migraram para o
+Axum sobre esse gateway:
+
+- `POST /control-plane/invoke` (200 `executed`, 202 `pending_approval`, 400 nos
+  demais status). O corpo `InvokeSchema` é validado com as mensagens do zod v4
+  e o envelope `validation_error` do `parseBody`; o `ToolContext` do turno é
+  montado como `buildToolContext` (username da sessão como ator/dono, papel e
+  autonomia da sessão, escopos de `normalizeScopes`, `session_id` do corpo ou da
+  sessão e `approval_id`).
+- `POST /control-plane/approvals/:id/decide`, com `requireRole('admin')`
+  equivalente (403 para não-admin), 404 `approval_not_found` e 409 nos demais
+  erros.
+- `POST /control-plane/undo/latest` (com a auditoria `undo.latest` do Node) e
+  `POST /control-plane/undo/:id`, ambos 200 em sucesso e 409 na falha.
+
+`GET /undo` e `GET /approvals` passaram a ler o estado do gateway Rust (os
+headers internos antigos foram removidos). Também migraram para o gateway:
+`GET/POST /context` (2), resumos de memória (3), `GET/POST /autonomy` (2) e
+`GET /metrics/summary|trace|loops` (3), com `control_plane/observability.rs`
+portando `summarizeMetrics`, `readTrace`, `detectLoops` e `recommendAutonomy`.
+Restam 9 rotas no Express: proatividade (7) e exportação/custo de
+métricas (2, dependem da telemetria e do SQLite do Node). Também migraram para
+o gateway as sessões Live (7 rotas + o namespace `live` de capacidades em
+`domains/live.rs`) e o `POST /mcp` (JSON-RPC 2.0 em `control_plane/mcp.rs`).
+A proatividade migrou em seguida (7 rotas + 4 capacidades em
+`domains/proactivity.rs`, hora local via Win32), junto com
+`GET /metrics/export` (buffer do gateway; a persistência de métricas no SQLite
+ainda não foi portada) e `GET /metrics/cost` (zeros equivalentes à telemetria
+ainda não migrada). Com isso, **todas as 41 rotas do control-plane** estão no
+Axum.
+
+### Loop do assistente
+
+`control_plane/assistant_loop.rs` porta o núcleo de `assistantLlm.ts` para o
+caminho OpenAI-compatible: `build_system_instruction` (paridade exata com o
+Node, incluindo o plano multi-agente), `normalize_history` (turnos válidos,
+corte em 8.000 unidades UTF-16, últimos 12), `tool_specs` a partir das
+declarações do registro e `run_assistant_turn`, que roda o `run_tool_loop` real
+com o `GatewayExecutor`. O executor publica eventos por canal
+(`tool_start`, `tool_output`, `approval_required`, `token`, `done`, `error`);
+aprovações pendentes voltam também no resultado do turno.
+
+O `AssistantRuntime` (cliente do provedor + modelo + rodadas) entra no
+`AppState` por `CALMON_RUST_ASSISTANT_LOOP=1` com
+`CALMON_ASSISTANT_BASE_URL`, `CALMON_ASSISTANT_API_KEY` e
+`CALMON_ASSISTANT_MODEL` (opcional `CALMON_ASSISTANT_MAX_STEPS`). A rota
+transitória `POST /control-plane/assistant/stream` só é registrada com o
+runtime e responde SSE com os eventos acima; o texto é transmitido por delta
+(`ToolLoopOptions::on_text`) e ferramenta/aprovação saem ao vivo pelo executor.
+
+Diferenças declaradas em relação ao Node: provedor OpenAI-compatible injetado
+(sem a escolha Gemini/Ollama/externo), sem `turnContext`, anexos, memória ou
+orquestração automática, e sem o contrato completo do `/chat/stream`
+(autenticação, quota, runs duráveis). O `/chat/stream` do Express continua
+sendo o caminho de produção.
+
+### Motor de comandos
+
+`control_plane/commands.rs` porta `commandRegistry.ts`: normalização da fala
+(NFD aproximado por tabela de acentos), aliases de módulo, os 45 comandos da
+tabela com os `buildArgs`, pontuação de confiança, ordenação, desambiguação e
+`commandHelp`. Os padrões JS são compilados uma vez (`(?<nome>` → `(?P<nome>`);
+catálogo de agentes e refs "latest" entram por parâmetro, sem estado global.
+`POST /control-plane/commands/resolve` e `POST /control-plane/commands/execute`
+migraram para o Axum: o execute reproduz `command_not_found` (404),
+`disambiguation`, `handled_locally` e `{status, commandId, confidence, result}`,
+executando pelo gateway. Paridade medida por
+`tests/golden/commands.golden.json`: 57 frases cobrindo todos os grupos, casos
+de desambiguação ("abre o zz"), agente existente/ausente e o help completo (15
+grupos). Diferença declarada: o catálogo de agentes está vazio neste processo
+(o domínio `agents` ainda não foi migrado), então pausar/retomar por nome cai
+no chat até essa migração.
+
+`cargo test -p calmon-api`: 515 testes verdes, 0 falhas.

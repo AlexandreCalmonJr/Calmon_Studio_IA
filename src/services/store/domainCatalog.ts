@@ -300,14 +300,6 @@ export function resolveSkillDomainLabel(domainId?: string | null): string {
   return formatAreaSlugToTitle(domainId || 'Geral');
 }
 
-export function isKnownAgentCategory(categoryId?: string | null): boolean {
-  return AGENT_CATEGORY_MAP.has((categoryId || '').trim().toLowerCase());
-}
-
-export function isKnownSkillDomain(domainId?: string | null): boolean {
-  return SKILL_DOMAIN_MAP.has((domainId || '').trim().toLowerCase());
-}
-
 export function classifySkillBroadGroup(domainId?: string | null): 'operations' | 'personal' | 'tech' {
   const key = (domainId || '').trim().toLowerCase();
   const known = SKILL_DOMAIN_MAP.get(key);

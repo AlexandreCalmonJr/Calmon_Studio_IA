@@ -64,8 +64,3 @@ export function findIntentWithConfidence(text: string): {
   if (!intent) return null;
   return { intent, detection };
 }
-
-export function listCapabilitiesText(): string {
-  const total = ALL_INTENTS.length;
-  return `Tenho ${total} capacidades em ${INTENT_CATEGORIES.length} categorias. Posso detalhar uma categoria se pedir.`;
-}

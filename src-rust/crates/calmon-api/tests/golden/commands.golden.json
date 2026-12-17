@@ -1,0 +1,1476 @@
+{
+  "help": [
+    {
+      "group": "nav",
+      "commands": [
+        {
+          "id": "nav.open",
+          "title": "Abrir módulo",
+          "description": "Abre um módulo do Studio pelo nome.",
+          "examples": [
+            "Abre o Design Studio",
+            "Mostra o Backend Studio",
+            "Vai para Agentes"
+          ],
+          "universal": false
+        },
+        {
+          "id": "nav.close",
+          "title": "Fechar módulo",
+          "description": "Fecha o módulo ativo.",
+          "examples": [
+            "Fecha o módulo",
+            "Fecha o Studio"
+          ],
+          "universal": false
+        },
+        {
+          "id": "nav.back",
+          "title": "Voltar",
+          "description": "Volta ao módulo anterior.",
+          "examples": [
+            "Volta",
+            "Voltar para o assistente"
+          ],
+          "universal": false
+        },
+        {
+          "id": "nav.list",
+          "title": "Listar módulos",
+          "description": "Lista os módulos disponíveis.",
+          "examples": [
+            "Quais módulos existem?",
+            "Lista os estúdios"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "creative",
+      "commands": [
+        {
+          "id": "creative.image",
+          "title": "Gerar imagem",
+          "description": "Cria uma imagem a partir de uma descrição.",
+          "examples": [
+            "Gera uma capa 16:9 sobre produtividade",
+            "Cria uma arte de lançamento"
+          ],
+          "universal": false
+        },
+        {
+          "id": "creative.video",
+          "title": "Gerar vídeo",
+          "description": "Cria um vídeo a partir de uma descrição.",
+          "examples": [
+            "Gera um vídeo de 15 segundos sobre o mar",
+            "Cria uma animação do produto"
+          ],
+          "universal": false
+        },
+        {
+          "id": "creative.spreadsheet",
+          "title": "Criar planilha",
+          "description": "Transforma dados em planilha.",
+          "examples": [
+            "Cria uma planilha de despesas"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "design",
+      "commands": [
+        {
+          "id": "design.tokens",
+          "title": "Aplicar tokens",
+          "description": "Aplica a identidade visual da marca.",
+          "examples": [
+            "Aplica os tokens da marca",
+            "Aplica a identidade visual"
+          ],
+          "universal": false
+        },
+        {
+          "id": "design.contrast",
+          "title": "Verificar contraste",
+          "description": "Checa contraste WCAG entre duas cores.",
+          "examples": [
+            "Verifica o contraste entre #fff e #000"
+          ],
+          "universal": false
+        },
+        {
+          "id": "design.variant",
+          "title": "Criar variante",
+          "description": "Cria uma variante de tokens.",
+          "examples": [
+            "Cria a variante escura"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "app",
+      "commands": [
+        {
+          "id": "app.create",
+          "title": "Criar app",
+          "description": "Gera blueprint e telas de um aplicativo.",
+          "examples": [
+            "Cria um app de despesas",
+            "Cria um aplicativo de tarefas"
+          ],
+          "universal": false
+        },
+        {
+          "id": "app.build",
+          "title": "Gerar pacote do app",
+          "description": "Empacota o app para build.",
+          "examples": [
+            "Gera o APK do app",
+            "Gera o pacote do aplicativo"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "agents",
+      "commands": [
+        {
+          "id": "agents.list",
+          "title": "Listar agentes",
+          "description": "Lista os agentes instalados.",
+          "examples": [
+            "Lista os agentes",
+            "Quais agentes eu tenho?"
+          ],
+          "universal": false
+        },
+        {
+          "id": "agents.create",
+          "title": "Criar agente",
+          "description": "Cria um agente em modo somente leitura.",
+          "examples": [
+            "Cria um agente de contratos"
+          ],
+          "universal": false
+        },
+        {
+          "id": "agents.pause",
+          "title": "Pausar agente",
+          "description": "Pausa um agente pelo nome.",
+          "examples": [
+            "Pausa a Kira",
+            "Pausa o agente Atlas"
+          ],
+          "universal": false
+        },
+        {
+          "id": "agents.resume",
+          "title": "Retomar agente",
+          "description": "Retoma um agente pausado.",
+          "examples": [
+            "Retoma a Kira",
+            "Ativa o agente Atlas"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "workflows",
+      "commands": [
+        {
+          "id": "workflows.create",
+          "title": "Criar rotina",
+          "description": "Cria um fluxo a partir de uma descrição.",
+          "examples": [
+            "Cria uma rotina todo dia às 8",
+            "Cria um fluxo para revisar pull requests"
+          ],
+          "universal": false
+        },
+        {
+          "id": "workflows.toggle",
+          "title": "Ativar/desativar rotina",
+          "description": "Liga ou desliga um fluxo.",
+          "examples": [
+            "Desativa esse fluxo",
+            "Ativa a rotina de estudos"
+          ],
+          "universal": false
+        },
+        {
+          "id": "workflows.run",
+          "title": "Rodar rotina agora",
+          "description": "Executa um fluxo imediatamente.",
+          "examples": [
+            "Roda a rotina agora",
+            "Executa esse fluxo"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "knowledge",
+      "commands": [
+        {
+          "id": "knowledge.save",
+          "title": "Salvar no conhecimento",
+          "description": "Guarda um conhecimento no Segundo Cérebro.",
+          "examples": [
+            "Salva isso no cérebro",
+            "Guarda essa informação"
+          ],
+          "universal": false
+        },
+        {
+          "id": "knowledge.search",
+          "title": "Buscar no conhecimento",
+          "description": "Busca no conhecimento salvo.",
+          "examples": [
+            "Busca nos meus documentos sobre LGPD"
+          ],
+          "universal": false
+        },
+        {
+          "id": "knowledge.forget",
+          "title": "Esquecer memória",
+          "description": "Remove um conhecimento salvo.",
+          "examples": [
+            "Esquece esse fato",
+            "Apaga essa memória"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "media",
+      "commands": [
+        {
+          "id": "media.play",
+          "title": "Tocar música",
+          "description": "Inicia reprodução de música.",
+          "examples": [
+            "Toca lofi",
+            "Coloca uma playlist de foco"
+          ],
+          "universal": false
+        },
+        {
+          "id": "media.pause",
+          "title": "Pausar música",
+          "description": "Pausa a reprodução.",
+          "examples": [
+            "Pausa a música",
+            "Para o áudio"
+          ],
+          "universal": false
+        },
+        {
+          "id": "media.voice",
+          "title": "Trocar voz",
+          "description": "Define a voz do assistente.",
+          "examples": [
+            "Usa a voz da Clara",
+            "Troca a voz para Calmon"
+          ],
+          "universal": false
+        },
+        {
+          "id": "media.read_cards",
+          "title": "Ler cartões",
+          "description": "Lê os cartões visíveis em voz alta.",
+          "examples": [
+            "Lê os cartões",
+            "Lê o que está na tela"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "live",
+      "commands": [
+        {
+          "id": "live.open",
+          "title": "Abrir Modo Live",
+          "description": "Inicia sessão de voz em tempo real.",
+          "examples": [
+            "Abre o modo live",
+            "Ativa o modo mãos-livres"
+          ],
+          "universal": false
+        },
+        {
+          "id": "live.close",
+          "title": "Encerrar Modo Live",
+          "description": "Fecha a sessão de voz.",
+          "examples": [
+            "Fecha o modo live",
+            "Sai do ao vivo"
+          ],
+          "universal": false
+        },
+        {
+          "id": "live.mute",
+          "title": "Mutar microfone",
+          "description": "Muta ou desmuta o microfone.",
+          "examples": [
+            "Muta o microfone",
+            "Silencia o microfone"
+          ],
+          "universal": false
+        },
+        {
+          "id": "live.discreet",
+          "title": "Modo discrição",
+          "description": "Coloca o assistente em modo discreto.",
+          "examples": [
+            "Modo discrição",
+            "Fica discreto"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "memory",
+      "commands": [
+        {
+          "id": "memory.remember",
+          "title": "Lembrar fato",
+          "description": "Guarda uma preferência/fato da sessão.",
+          "examples": [
+            "Lembra que prefiro respostas curtas"
+          ],
+          "universal": false
+        },
+        {
+          "id": "memory.read",
+          "title": "Ler memória",
+          "description": "Mostra o que foi lembrado na sessão.",
+          "examples": [
+            "O que eu pedi antes?",
+            "O que você lembra?"
+          ],
+          "universal": false
+        },
+        {
+          "id": "memory.forget",
+          "title": "Esquecer sessão",
+          "description": "Esquece o fato lembrado na sessão.",
+          "examples": [
+            "Esquece isso"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "context",
+      "commands": [
+        {
+          "id": "context.look",
+          "title": "Olhar a tela",
+          "description": "Pede contexto do que está na tela.",
+          "examples": [
+            "Olha isso e me diz o que está errado",
+            "Explica essa tela"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "proactivity",
+      "commands": [
+        {
+          "id": "proactivity.snooze",
+          "title": "Silenciar sugestões",
+          "description": "Pausa sugestões por N minutos.",
+          "examples": [
+            "Fica quieto por 1 hora",
+            "Silencia por 30 minutos"
+          ],
+          "universal": false
+        },
+        {
+          "id": "proactivity.status",
+          "title": "Status da proatividade",
+          "description": "Mostra se sugestões estão permitidas.",
+          "examples": [
+            "Posso ser interrompido?",
+            "Status da proatividade"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "metrics",
+      "commands": [
+        {
+          "id": "metrics.cost",
+          "title": "Consultar custo",
+          "description": "Mostra custo e tokens da sessão.",
+          "examples": [
+            "Quanto custou essa sessão?"
+          ],
+          "universal": false
+        },
+        {
+          "id": "metrics.latency",
+          "title": "Consultar latência",
+          "description": "Mostra latência p50/p95.",
+          "examples": [
+            "Mostra a latência",
+            "Como está a performance?"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "governance",
+      "commands": [
+        {
+          "id": "governance.approvals",
+          "title": "Aprovações pendentes",
+          "description": "Lista o que aguarda aprovação.",
+          "examples": [
+            "O que está pendente?",
+            "Mostra as aprovações"
+          ],
+          "universal": false
+        },
+        {
+          "id": "governance.kill",
+          "title": "Parar tudo",
+          "description": "Ativa o kill switch imediatamente.",
+          "examples": [
+            "Para tudo",
+            "Kill switch"
+          ],
+          "universal": false
+        }
+      ]
+    },
+    {
+      "group": "universal",
+      "commands": [
+        {
+          "id": "universal.undo",
+          "title": "Desfazer",
+          "description": "Desfaz a última ação reversível.",
+          "examples": [
+            "Desfaz",
+            "Desfaz isso"
+          ],
+          "universal": true
+        },
+        {
+          "id": "universal.cancel",
+          "title": "Cancelar",
+          "description": "Cancela a operação em andamento.",
+          "examples": [
+            "Cancela",
+            "Cancelar"
+          ],
+          "universal": true
+        },
+        {
+          "id": "universal.stop_all",
+          "title": "Interromper tudo",
+          "description": "Interrompe qualquer execução em andamento.",
+          "examples": [
+            "Interrompe tudo"
+          ],
+          "universal": true
+        },
+        {
+          "id": "universal.repeat",
+          "title": "Repetir",
+          "description": "Repete a última resposta.",
+          "examples": [
+            "Repete",
+            "Repete isso"
+          ],
+          "universal": true
+        },
+        {
+          "id": "universal.help",
+          "title": "Ajuda",
+          "description": "Lista os comandos disponíveis.",
+          "examples": [
+            "Ajuda",
+            "O que você pode fazer?"
+          ],
+          "universal": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "text": "abre o design studio",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "nav.open",
+          "confidence": 0.93,
+          "args": {
+            "module_id": "design"
+          },
+          "matchedText": "abre o design studio",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "abre o módulo de agentes",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "nav.open",
+          "confidence": 0.55,
+          "args": {
+            "module_id": ""
+          },
+          "matchedText": "abre o modulo de agentes",
+          "needsDisambiguation": true,
+          "disambiguation": {
+            "questionPt": "Qual módulo você quer abrir?",
+            "options": [
+              "Design Studio",
+              "Creative Studio",
+              "Backend Studio",
+              "Agentes",
+              "Workflows",
+              "Conhecimento"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "text": "abre",
+      "agents": [],
+      "matches": []
+    },
+    {
+      "text": "abre o modo live",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "live.open",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "abre o modo live",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        },
+        {
+          "commandId": "nav.open",
+          "confidence": 0.55,
+          "args": {
+            "module_id": ""
+          },
+          "matchedText": "abre o modo live",
+          "needsDisambiguation": true,
+          "disambiguation": {
+            "questionPt": "Qual módulo você quer abrir?",
+            "options": [
+              "Design Studio",
+              "Creative Studio",
+              "Backend Studio",
+              "Agentes",
+              "Workflows",
+              "Conhecimento"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "text": "fecha o módulo",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "nav.close",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "fecha o modulo",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "volta",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "nav.back",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "volta",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "lista os módulos",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "nav.list",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "lista os modulos",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "gera uma imagem de um gato",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "creative.image",
+          "confidence": 0.93,
+          "args": {
+            "prompt": "de um gato"
+          },
+          "matchedText": "gera uma imagem de um gato",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "cria um vídeo do mar",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "creative.video",
+          "confidence": 0.93,
+          "args": {
+            "prompt": "do mar"
+          },
+          "matchedText": "cria um video do mar",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "cria uma planilha de despesas",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "creative.spreadsheet",
+          "confidence": 0.93,
+          "args": {
+            "title": "de despesas",
+            "columns": [
+              "Item"
+            ],
+            "rows": []
+          },
+          "matchedText": "cria uma planilha de despesas",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "aplica os tokens da marca",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "design.tokens",
+          "confidence": 0.93,
+          "args": {
+            "token_set_id": "brand_default"
+          },
+          "matchedText": "aplica os tokens da marca",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "verifica o contraste entre #fff e #000",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "design.contrast",
+          "confidence": 0.96,
+          "args": {
+            "foreground": "#fff",
+            "background": "#000"
+          },
+          "matchedText": "verifica o contraste entre #fff e #000",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "cria a variante escura",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "design.variant",
+          "confidence": 0.93,
+          "args": {
+            "base_id": "brand_default",
+            "name": "escura"
+          },
+          "matchedText": "cria a variante escura",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "cria um app de despesas",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "app.create",
+          "confidence": 0.93,
+          "args": {
+            "prompt": "de despesas"
+          },
+          "matchedText": "cria um app de despesas",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "gera o apk do app financeiro",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "app.build",
+          "confidence": 0.93,
+          "args": {
+            "app_id": "financeiro"
+          },
+          "matchedText": "gera o apk do app financeiro",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "lista os agentes",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "agents.list",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "lista os agentes",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "cria um agente de contratos",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "agents.create",
+          "confidence": 0.93,
+          "args": {
+            "role": "assist_contratos",
+            "name": "Agente de contratos",
+            "proper_name": "contratos",
+            "handle": "@contratos",
+            "mission": "Ajuda com contratos.",
+            "category": "custom"
+          },
+          "matchedText": "cria um agente de contratos",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "pausa a Kira",
+      "agents": [
+        {
+          "role": "kira",
+          "name": "Kira",
+          "properName": "Kira Assist",
+          "handle": "@kira"
+        },
+        {
+          "role": "atlas",
+          "name": "Atlas",
+          "properName": "Atlas Bot",
+          "handle": "@atlas"
+        }
+      ],
+      "matches": [
+        {
+          "commandId": "agents.pause",
+          "confidence": 0.93,
+          "args": {
+            "role": "kira"
+          },
+          "matchedText": "pausa a kira",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "pausa a Kira",
+      "agents": [],
+      "matches": []
+    },
+    {
+      "text": "retoma o Atlas",
+      "agents": [
+        {
+          "role": "kira",
+          "name": "Kira",
+          "properName": "Kira Assist",
+          "handle": "@kira"
+        },
+        {
+          "role": "atlas",
+          "name": "Atlas",
+          "properName": "Atlas Bot",
+          "handle": "@atlas"
+        }
+      ],
+      "matches": [
+        {
+          "commandId": "agents.resume",
+          "confidence": 0.93,
+          "args": {
+            "role": "atlas"
+          },
+          "matchedText": "retoma o atlas",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "para tudo",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "governance.kill",
+          "confidence": 0.93,
+          "args": {
+            "active": true,
+            "reason": "Comando de voz do usuário"
+          },
+          "matchedText": "para tudo",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "cria uma rotina de estudos",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "workflows.create",
+          "confidence": 0.93,
+          "args": {
+            "prompt": "de estudos"
+          },
+          "matchedText": "cria uma rotina de estudos",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "desativa esse fluxo",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "workflows.toggle",
+          "confidence": 0.93,
+          "args": {
+            "id": "latest",
+            "enabled": false
+          },
+          "matchedText": "desativa esse fluxo",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "roda a rotina agora",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "workflows.run",
+          "confidence": 0.93,
+          "args": {
+            "id": "agora"
+          },
+          "matchedText": "roda a rotina agora",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "salva isso no cérebro",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "knowledge.save",
+          "confidence": 0.93,
+          "args": {
+            "title": "salva isso no cérebro",
+            "content": "salva isso no cérebro",
+            "tags": [
+              "assistant"
+            ],
+            "source": "voice"
+          },
+          "matchedText": "salva isso no cerebro",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "busca nos documentos sobre LGPD",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "knowledge.search",
+          "confidence": 0.93,
+          "args": {
+            "query": "lgpd"
+          },
+          "matchedText": "busca nos documentos sobre lgpd",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "esquece esse fato",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "knowledge.forget",
+          "confidence": 0.93,
+          "args": {
+            "memory_id": "latest"
+          },
+          "matchedText": "esquece esse fato",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "esquece isso",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "memory.forget",
+          "confidence": 0.93,
+          "args": {
+            "key": "preferencia"
+          },
+          "matchedText": "esquece isso",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "toca lofi",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "media.play",
+          "confidence": 0.93,
+          "args": {
+            "query": "lofi"
+          },
+          "matchedText": "toca lofi",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "coloca uma playlist de foco",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "media.play",
+          "confidence": 0.93,
+          "args": {
+            "query": "de foco"
+          },
+          "matchedText": "coloca uma playlist de foco",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "pausa a música",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "media.pause",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "pausa a musica",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "usa a voz da Clara",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "media.voice",
+          "confidence": 0.93,
+          "args": {
+            "voice": "clara"
+          },
+          "matchedText": "usa a voz da clara",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "lê os cartões",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "media.read_cards",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "le os cartoes",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "abre o modo live",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "live.open",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "abre o modo live",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        },
+        {
+          "commandId": "nav.open",
+          "confidence": 0.55,
+          "args": {
+            "module_id": ""
+          },
+          "matchedText": "abre o modo live",
+          "needsDisambiguation": true,
+          "disambiguation": {
+            "questionPt": "Qual módulo você quer abrir?",
+            "options": [
+              "Design Studio",
+              "Creative Studio",
+              "Backend Studio",
+              "Agentes",
+              "Workflows",
+              "Conhecimento"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "text": "fecha o modo live",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "live.close",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "fecha o modo live",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "muta o microfone",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "live.mute",
+          "confidence": 0.93,
+          "args": {
+            "session_id": "latest",
+            "muted": true
+          },
+          "matchedText": "muta o microfone",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "modo discrição",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "live.discreet",
+          "confidence": 0.93,
+          "args": {
+            "session_id": "latest",
+            "mode": "discreet"
+          },
+          "matchedText": "modo discricao",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "fica discreto",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "live.discreet",
+          "confidence": 0.93,
+          "args": {
+            "session_id": "latest",
+            "mode": "discreet"
+          },
+          "matchedText": "fica discreto",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "lembra que prefiro respostas curtas",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "memory.remember",
+          "confidence": 0.93,
+          "args": {
+            "key": "preferencia",
+            "value": "prefiro respostas curtas"
+          },
+          "matchedText": "lembra que prefiro respostas curtas",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "o que eu pedi antes?",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "memory.read",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "o que eu pedi antes",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "olha isso e me diz o que está errado",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "context.look",
+          "confidence": 0.93,
+          "args": {
+            "focus": "e me diz o que esta errado"
+          },
+          "matchedText": "olha isso e me diz o que esta errado",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "olha a tela",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "context.look",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "olha a tela",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "fica quieto por 1 hora",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "proactivity.snooze",
+          "confidence": 0.93,
+          "args": {
+            "minutes": 60
+          },
+          "matchedText": "fica quieto por 1 hora",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "silencia por 30 minutos",
+      "agents": [],
+      "matches": []
+    },
+    {
+      "text": "status da proatividade",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "proactivity.status",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "status da proatividade",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "quanto custou essa sessão?",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "metrics.cost",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "quanto custou essa sessao",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "mostra a latência",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "metrics.latency",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "mostra a latencia",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        },
+        {
+          "commandId": "nav.open",
+          "confidence": 0.55,
+          "args": {
+            "module_id": ""
+          },
+          "matchedText": "mostra a latencia",
+          "needsDisambiguation": true,
+          "disambiguation": {
+            "questionPt": "Qual módulo você quer abrir?",
+            "options": [
+              "Design Studio",
+              "Creative Studio",
+              "Backend Studio",
+              "Agentes",
+              "Workflows",
+              "Conhecimento"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "text": "o que está pendente?",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "governance.approvals",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "o que esta pendente",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "mostra as aprovações",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "nav.open",
+          "confidence": 0.93,
+          "args": {
+            "module_id": "approvals"
+          },
+          "matchedText": "mostra as aprovacoes",
+          "needsDisambiguation": true,
+          "disambiguation": {
+            "questionPt": "Você quis dizer:",
+            "options": [
+              "Abrir módulo",
+              "Aprovações pendentes"
+            ]
+          }
+        },
+        {
+          "commandId": "governance.approvals",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "mostra as aprovacoes",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "kill switch",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "governance.kill",
+          "confidence": 0.93,
+          "args": {
+            "active": true,
+            "reason": "Comando de voz do usuário"
+          },
+          "matchedText": "kill switch",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "desfaz",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "universal.undo",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "desfaz",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "cancela",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "universal.cancel",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "cancela",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "interrompe tudo",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "universal.stop_all",
+          "confidence": 0.93,
+          "args": {
+            "active": true,
+            "reason": "Parar tudo"
+          },
+          "matchedText": "interrompe tudo",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "repete",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "universal.repeat",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "repete",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "ajuda",
+      "agents": [],
+      "matches": [
+        {
+          "commandId": "universal.help",
+          "confidence": 0.93,
+          "args": {},
+          "matchedText": "ajuda",
+          "needsDisambiguation": false,
+          "disambiguation": null
+        }
+      ]
+    },
+    {
+      "text": "",
+      "agents": [],
+      "matches": []
+    },
+    {
+      "text": "xyz aleatório",
+      "agents": [],
+      "matches": []
+    }
+  ]
+}

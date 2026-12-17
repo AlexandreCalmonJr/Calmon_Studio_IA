@@ -1,0 +1,35 @@
+//! Control plane em Rust (ADR-017, fatia 3).
+//!
+//! Contraparte de `server/control-plane/`. Estado atual:
+//!
+//! - `registry` (3a): catálogo de capabilities a partir do manifesto do Node,
+//!   nomes de ferramenta e declarações neutras;
+//! - `policy` (3b): política determinística, sem estado global;
+//! - `hash`, `approvals`, `undo`, `audit` (3c): aprovação humana com TTL e uso
+//!   único, ledger de undo e auditoria;
+//! - `schema`, `gateway`, `executor` (3d): validação do input, o único caminho
+//!   de execução de capacidades e o adapter do loop de ferramentas;
+//! - `domains` (3e): handlers reais dos primeiros domínios migrados
+//!   (`studio.navigation`, `studio.system`, `context` e `memory`);
+//! - `clock`: relógio e fonte de ids injetáveis, usados por todas as fatias.
+//!
+//! Nenhum handler de capacidade é executado fora do gateway.
+
+pub mod approvals;
+pub mod assistant_loop;
+pub mod audit;
+pub mod chat_guard;
+pub mod clock;
+pub mod commands;
+pub mod domains;
+pub mod executor;
+pub mod gateway;
+pub mod hash;
+pub mod mcp;
+pub mod observability;
+pub mod policy;
+pub mod registry;
+pub mod schema;
+pub mod turn_context;
+pub mod types;
+pub mod undo;

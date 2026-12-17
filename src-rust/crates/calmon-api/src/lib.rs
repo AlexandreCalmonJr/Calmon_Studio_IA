@@ -4,6 +4,7 @@
 //! escuta apenas em loopback e recebe os domínios já migrados via proxy.
 
 pub mod auth;
+pub mod control_plane;
 pub mod error;
 pub mod event_bridge;
 pub mod frontdoor;

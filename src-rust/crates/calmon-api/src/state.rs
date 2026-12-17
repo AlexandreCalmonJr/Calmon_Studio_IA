@@ -3,6 +3,11 @@ use std::sync::{Arc, Mutex};
 use calmon_contracts::PonytailState;
 use calmon_storage::ReadOnlyDb;
 
+use crate::control_plane::assistant_loop::AssistantRuntime;
+use crate::control_plane::clock::{OsIdSource, SystemClock};
+use crate::control_plane::domains::FirstDomainState;
+use crate::control_plane::gateway::ToolGateway;
+use crate::control_plane::registry::CapabilityRegistry;
 use crate::event_bridge::EventBridge;
 use crate::frontdoor::FrontdoorConfig;
 use crate::platform::{ClipboardSnapshot, HostControl, NativeHost, SharedClipboard};
@@ -17,6 +22,22 @@ pub fn default_ponytail() -> PonytailState {
         description: "Validação de contexto, integridade de patch e revisão de segurança antes de alterações críticas."
             .to_owned(),
     }
+}
+
+/// Gateway do control plane com o registro embutido e os domínios migrados.
+///
+/// É o executor padrão do processo: `POST /control-plane/invoke` e as rotas de
+/// aprovação/undo usam este gateway, e o loop de ferramentas do assistente o
+/// recebe quando a ligação no runtime for portada. O estado dos domínios é
+/// devolvido junto para as rotas que leem contexto, memória e autonomia.
+fn default_gateway() -> (Arc<ToolGateway>, FirstDomainState) {
+    let mut gateway = ToolGateway::new(
+        Arc::new(CapabilityRegistry::embedded().clone()),
+        Arc::new(SystemClock),
+        Arc::new(OsIdSource),
+    );
+    let domains = crate::control_plane::domains::register(&mut gateway);
+    (Arc::new(gateway), domains)
 }
 
 /// Estado compartilhado entre os handlers do processo Axum.
@@ -91,10 +112,22 @@ pub struct AppState {
     /// Cache de clipboard compartilhado por `GET/POST /remote/clipboard` e
     /// `GET /remote/status` (antes, variáveis de módulo do router Express).
     pub remote_clipboard: SharedClipboard,
+    /// Executor de capacidades do control plane (ADR-017, fatia 3f): o único
+    /// caminho de execução, também usado pelo loop de ferramentas. Substituível
+    /// nos testes por um gateway de capacidades falsas.
+    pub gateway: Arc<ToolGateway>,
+    /// Estado em memória dos domínios migrados (navegação, sistema, contexto e
+    /// memória), compartilhado com os handlers do gateway.
+    pub domains: FirstDomainState,
+    /// Runtime de inferência do assistente. `None` mantém a rota
+    /// `POST /control-plane/assistant/stream` fora do roteador (flag
+    /// `CALMON_RUST_ASSISTANT_LOOP`).
+    pub assistant_loop: Option<Arc<AssistantRuntime>>,
 }
 
 impl AppState {
     pub fn new(app_version: impl Into<String>) -> Self {
+        let (gateway, domains) = default_gateway();
         Self {
             app_version: app_version.into(),
             storage: None,
@@ -122,7 +155,23 @@ impl AppState {
             rate_limiter: Arc::new(RateLimiter::new()),
             host: Arc::new(NativeHost),
             remote_clipboard: Arc::new(Mutex::new(ClipboardSnapshot::default())),
+            gateway,
+            domains,
+            assistant_loop: None,
         }
+    }
+
+    /// Substitui o executor do control plane (testes usam capacidades falsas).
+    pub fn with_gateway(mut self, gateway: Arc<ToolGateway>) -> Self {
+        self.gateway = gateway;
+        self
+    }
+
+    /// Liga o runtime de inferência do assistente (flag do ambiente em
+    /// produção, injeção direta nos testes).
+    pub fn with_assistant_loop(mut self, runtime: Arc<AssistantRuntime>) -> Self {
+        self.assistant_loop = Some(runtime);
+        self
     }
 
     /// Anexa o acesso read-only ao SQLite compartilhado.
@@ -261,6 +310,7 @@ impl AppState {
         let mut state = Self::new(app_version);
         state.frontdoor = FrontdoorConfig::from_env().map(Arc::new);
         state.event_bridge = EventBridge::from_env().map(Arc::new);
+        state.assistant_loop = AssistantRuntime::from_env().map(Arc::new);
         // Um único coordenador por processo: epoch compartilhado entre os
         // domínios ligados pela flag.
         let coordinator = DomainWriter::coordinator_from_env();

@@ -1,0 +1,3299 @@
+[
+  {
+    "capabilityId": "studio.navigation.list",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": null,
+      "modules": [
+        {
+          "id": "overview",
+          "label": "Visão Geral",
+          "groupId": "principal"
+        },
+        {
+          "id": "chat",
+          "label": "Chat e Conversas",
+          "groupId": "principal"
+        },
+        {
+          "id": "creative_studio",
+          "label": "Estúdio Criativo",
+          "groupId": "principal"
+        },
+        {
+          "id": "office",
+          "label": "Escritório Isométrico",
+          "groupId": "principal"
+        },
+        {
+          "id": "tasks",
+          "label": "Tarefas",
+          "groupId": "principal"
+        },
+        {
+          "id": "workflows",
+          "label": "Monitor de Fluxos",
+          "groupId": "principal"
+        },
+        {
+          "id": "agents",
+          "label": "Central de Agentes",
+          "groupId": "intelligence"
+        },
+        {
+          "id": "models",
+          "label": "Modelos & Hardware",
+          "groupId": "intelligence"
+        },
+        {
+          "id": "knowledge",
+          "label": "Habilidades & Conhecimentos",
+          "groupId": "intelligence"
+        },
+        {
+          "id": "skills",
+          "label": "Catálogo de Habilidades",
+          "groupId": "intelligence"
+        },
+        {
+          "id": "studios_hub",
+          "label": "Hub de Estúdios",
+          "groupId": "engineering"
+        },
+        {
+          "id": "workspace",
+          "label": "Projetos",
+          "groupId": "engineering"
+        },
+        {
+          "id": "coding",
+          "label": "IDE & Código",
+          "groupId": "engineering"
+        },
+        {
+          "id": "architecture",
+          "label": "Agente de Arquitetura",
+          "groupId": "engineering"
+        },
+        {
+          "id": "app_builder",
+          "label": "Construtor de Apps",
+          "groupId": "engineering"
+        },
+        {
+          "id": "github_import",
+          "label": "Importar GitHub",
+          "groupId": "engineering"
+        },
+        {
+          "id": "android_app",
+          "label": "App Mobile Android",
+          "groupId": "engineering"
+        },
+        {
+          "id": "brain_server",
+          "label": "Cérebros & Servidor",
+          "groupId": "engineering"
+        },
+        {
+          "id": "companion",
+          "label": "Voz & Companion",
+          "groupId": "engineering"
+        },
+        {
+          "id": "advisor",
+          "label": "Diagnóstico de Hardware",
+          "groupId": "engineering"
+        },
+        {
+          "id": "security",
+          "label": "Sentinela & Segurança",
+          "groupId": "governance"
+        },
+        {
+          "id": "approvals",
+          "label": "Aprovações",
+          "groupId": "governance"
+        },
+        {
+          "id": "usage",
+          "label": "Uso & Custos",
+          "groupId": "governance"
+        },
+        {
+          "id": "backend_studio",
+          "label": "Backend Studio",
+          "groupId": "governance"
+        },
+        {
+          "id": "quality",
+          "label": "Qualidade QA",
+          "groupId": "governance"
+        },
+        {
+          "id": "design",
+          "label": "Design Studio",
+          "groupId": "governance"
+        },
+        {
+          "id": "executive_report",
+          "label": "Relatório ROI",
+          "groupId": "governance"
+        },
+        {
+          "id": "server_logs",
+          "label": "Logs do Servidor",
+          "groupId": "governance"
+        },
+        {
+          "id": "store",
+          "label": "Loja Unificada",
+          "groupId": "system"
+        },
+        {
+          "id": "pack_studio",
+          "label": "Estúdio de Pacotes",
+          "groupId": "system"
+        },
+        {
+          "id": "learning",
+          "label": "Ajuda & Guias",
+          "groupId": "system"
+        },
+        {
+          "id": "settings",
+          "label": "Configurações",
+          "groupId": "system"
+        }
+      ]
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.navigation.list",
+    "setup": {
+      "navigation": {
+        "activeModule": "design",
+        "history": [
+          "chat"
+        ]
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": "design",
+      "modules": [
+        {
+          "id": "overview",
+          "label": "Visão Geral",
+          "groupId": "principal"
+        },
+        {
+          "id": "chat",
+          "label": "Chat e Conversas",
+          "groupId": "principal"
+        },
+        {
+          "id": "creative_studio",
+          "label": "Estúdio Criativo",
+          "groupId": "principal"
+        },
+        {
+          "id": "office",
+          "label": "Escritório Isométrico",
+          "groupId": "principal"
+        },
+        {
+          "id": "tasks",
+          "label": "Tarefas",
+          "groupId": "principal"
+        },
+        {
+          "id": "workflows",
+          "label": "Monitor de Fluxos",
+          "groupId": "principal"
+        },
+        {
+          "id": "agents",
+          "label": "Central de Agentes",
+          "groupId": "intelligence"
+        },
+        {
+          "id": "models",
+          "label": "Modelos & Hardware",
+          "groupId": "intelligence"
+        },
+        {
+          "id": "knowledge",
+          "label": "Habilidades & Conhecimentos",
+          "groupId": "intelligence"
+        },
+        {
+          "id": "skills",
+          "label": "Catálogo de Habilidades",
+          "groupId": "intelligence"
+        },
+        {
+          "id": "studios_hub",
+          "label": "Hub de Estúdios",
+          "groupId": "engineering"
+        },
+        {
+          "id": "workspace",
+          "label": "Projetos",
+          "groupId": "engineering"
+        },
+        {
+          "id": "coding",
+          "label": "IDE & Código",
+          "groupId": "engineering"
+        },
+        {
+          "id": "architecture",
+          "label": "Agente de Arquitetura",
+          "groupId": "engineering"
+        },
+        {
+          "id": "app_builder",
+          "label": "Construtor de Apps",
+          "groupId": "engineering"
+        },
+        {
+          "id": "github_import",
+          "label": "Importar GitHub",
+          "groupId": "engineering"
+        },
+        {
+          "id": "android_app",
+          "label": "App Mobile Android",
+          "groupId": "engineering"
+        },
+        {
+          "id": "brain_server",
+          "label": "Cérebros & Servidor",
+          "groupId": "engineering"
+        },
+        {
+          "id": "companion",
+          "label": "Voz & Companion",
+          "groupId": "engineering"
+        },
+        {
+          "id": "advisor",
+          "label": "Diagnóstico de Hardware",
+          "groupId": "engineering"
+        },
+        {
+          "id": "security",
+          "label": "Sentinela & Segurança",
+          "groupId": "governance"
+        },
+        {
+          "id": "approvals",
+          "label": "Aprovações",
+          "groupId": "governance"
+        },
+        {
+          "id": "usage",
+          "label": "Uso & Custos",
+          "groupId": "governance"
+        },
+        {
+          "id": "backend_studio",
+          "label": "Backend Studio",
+          "groupId": "governance"
+        },
+        {
+          "id": "quality",
+          "label": "Qualidade QA",
+          "groupId": "governance"
+        },
+        {
+          "id": "design",
+          "label": "Design Studio",
+          "groupId": "governance"
+        },
+        {
+          "id": "executive_report",
+          "label": "Relatório ROI",
+          "groupId": "governance"
+        },
+        {
+          "id": "server_logs",
+          "label": "Logs do Servidor",
+          "groupId": "governance"
+        },
+        {
+          "id": "store",
+          "label": "Loja Unificada",
+          "groupId": "system"
+        },
+        {
+          "id": "pack_studio",
+          "label": "Estúdio de Pacotes",
+          "groupId": "system"
+        },
+        {
+          "id": "learning",
+          "label": "Ajuda & Guias",
+          "groupId": "system"
+        },
+        {
+          "id": "settings",
+          "label": "Configurações",
+          "groupId": "system"
+        }
+      ]
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "design",
+      "history": [
+        "chat"
+      ],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.navigation.open",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "module_id": "design"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": "design",
+      "label": "Design Studio",
+      "focused": true
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "design",
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.open",
+          "label": "Fechar Design Studio",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.open",
+            "label": "Fechar Design Studio",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.open",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "module_id": "design",
+      "focus": false
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": "design",
+      "label": "Design Studio",
+      "focused": false
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "design",
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.open",
+          "label": "Fechar Design Studio",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.open",
+            "label": "Fechar Design Studio",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.open",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "module_id": "nao_existe"
+    },
+    "status": "failed",
+    "ok": false,
+    "output": null,
+    "error": "Módulo inválido: nao_existe",
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.navigation.open",
+    "setup": {
+      "navigation": {
+        "activeModule": "design",
+        "history": [
+          "chat"
+        ]
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "module_id": "agents"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": "agents",
+      "label": "Central de Agentes",
+      "focused": true
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "agents",
+      "history": [
+        "chat",
+        "design"
+      ],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.open",
+          "label": "Fechar Central de Agentes",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": "design",
+        "history": [
+          "chat",
+          "design"
+        ],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.open",
+            "label": "Fechar Central de Agentes",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.open",
+    "setup": {
+      "navigation": {
+        "activeModule": "overview",
+        "history": [
+          "overview",
+          "chat",
+          "creative_studio",
+          "office",
+          "tasks",
+          "workflows",
+          "agents",
+          "models",
+          "knowledge",
+          "skills",
+          "studios_hub",
+          "workspace",
+          "coding",
+          "architecture",
+          "app_builder",
+          "github_import",
+          "android_app",
+          "brain_server",
+          "companion",
+          "advisor",
+          "security",
+          "approvals",
+          "usage",
+          "backend_studio",
+          "quality",
+          "design",
+          "executive_report",
+          "server_logs",
+          "store",
+          "pack_studio"
+        ]
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "module_id": "design"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": "design",
+      "label": "Design Studio",
+      "focused": true
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "design",
+      "history": [
+        "chat",
+        "creative_studio",
+        "office",
+        "tasks",
+        "workflows",
+        "agents",
+        "models",
+        "knowledge",
+        "skills",
+        "studios_hub",
+        "workspace",
+        "coding",
+        "architecture",
+        "app_builder",
+        "github_import",
+        "android_app",
+        "brain_server",
+        "companion",
+        "advisor",
+        "security",
+        "approvals",
+        "usage",
+        "backend_studio",
+        "quality",
+        "design",
+        "executive_report",
+        "server_logs",
+        "store",
+        "pack_studio",
+        "overview"
+      ],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.open",
+          "label": "Fechar Design Studio",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": "overview",
+        "history": [
+          "chat",
+          "creative_studio",
+          "office",
+          "tasks",
+          "workflows",
+          "agents",
+          "models",
+          "knowledge",
+          "skills",
+          "studios_hub",
+          "workspace",
+          "coding",
+          "architecture",
+          "app_builder",
+          "github_import",
+          "android_app",
+          "brain_server",
+          "companion",
+          "advisor",
+          "security",
+          "approvals",
+          "usage",
+          "backend_studio",
+          "quality",
+          "design",
+          "executive_report",
+          "server_logs",
+          "store",
+          "pack_studio",
+          "overview"
+        ],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.open",
+            "label": "Fechar Design Studio",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.focus",
+    "setup": {
+      "navigation": {
+        "activeModule": "chat",
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "module_id": "agents"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": "agents",
+      "label": "Central de Agentes",
+      "focused": true
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "agents",
+      "history": [
+        "chat"
+      ],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.focus",
+          "label": "Fechar Central de Agentes",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": "chat",
+        "history": [
+          "chat"
+        ],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.focus",
+            "label": "Fechar Central de Agentes",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.close",
+    "setup": {
+      "navigation": {
+        "activeModule": "design",
+        "history": [
+          "chat"
+        ]
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "closed": "design"
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [
+        "chat"
+      ],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.close",
+          "label": "Reabrir módulo fechado",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": "design",
+        "history": [
+          "chat"
+        ],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.close",
+            "label": "Reabrir módulo fechado",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.close",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "closed": null
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.close",
+          "label": "Reabrir módulo fechado",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.close",
+            "label": "Reabrir módulo fechado",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.back",
+    "setup": {
+      "navigation": {
+        "activeModule": "agents",
+        "history": [
+          "chat",
+          "design"
+        ]
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": "design"
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "design",
+      "history": [
+        "chat"
+      ],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.back",
+          "label": "Refazer navegação",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": "agents",
+        "history": [
+          "chat",
+          "agents"
+        ],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.back",
+            "label": "Refazer navegação",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.back",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": null
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.back",
+          "label": "Refazer navegação",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.back",
+            "label": "Refazer navegação",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.deep_link",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "module_id": "agents",
+      "params": {
+        "tab": "x",
+        "q": "y"
+      }
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": "agents",
+      "label": "Central de Agentes",
+      "focused": true,
+      "params": {
+        "tab": "x",
+        "q": "y"
+      }
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "agents",
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.deep_link",
+          "label": "Fechar Central de Agentes",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.deep_link",
+            "label": "Fechar Central de Agentes",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.deep_link",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "module_id": "design"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "active_module": "design",
+      "label": "Design Studio",
+      "focused": true,
+      "params": {}
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "design",
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.deep_link",
+          "label": "Fechar Design Studio",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.navigation.deep_link",
+            "label": "Fechar Design Studio",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.navigation.open",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "module_id": "design"
+    },
+    "status": "denied",
+    "ok": false,
+    "output": null,
+    "error": "Kill switch ativo: nenhuma ferramenta pode ser executada.",
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.navigation.list",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "denied",
+    "ok": false,
+    "output": null,
+    "error": "Kill switch ativo: nenhuma ferramenta pode ser executada.",
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.system.status",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "kill_switch_active": false,
+      "network_isolated": false,
+      "performance_mode": "balanced",
+      "agents": 0,
+      "workflows": 0,
+      "pending_approvals": 0
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.system.status",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "eco",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "kill_switch_active": false,
+      "network_isolated": false,
+      "performance_mode": "eco",
+      "agents": 0,
+      "workflows": 0,
+      "pending_approvals": 0
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "eco",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.system.status",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "denied",
+    "ok": false,
+    "output": null,
+    "error": "Kill switch ativo: nenhuma ferramenta pode ser executada.",
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.system.kill_switch",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "active": true
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "kill_switch_active": true,
+      "reason": null
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.system.kill_switch",
+          "label": "Restaurar kill switch (inativo)",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.system.kill_switch",
+            "label": "Restaurar kill switch (inativo)",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.system.kill_switch",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "active": false
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "kill_switch_active": false,
+      "reason": null
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.system.kill_switch",
+          "label": "Restaurar kill switch (inativo)",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.system.kill_switch",
+            "label": "Restaurar kill switch (inativo)",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.system.kill_switch",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "active": true,
+      "reason": "teste"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "kill_switch_active": true,
+      "reason": "teste"
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.system.kill_switch",
+          "label": "Restaurar kill switch (inativo)",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.system.kill_switch",
+            "label": "Restaurar kill switch (inativo)",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.system.kill_switch",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "active": false
+    },
+    "status": "denied",
+    "ok": false,
+    "output": null,
+    "error": "Kill switch ativo: nenhuma ferramenta pode ser executada.",
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.system.kill_switch",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "active": true
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "kill_switch_active": true,
+      "reason": null
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": true,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.system.kill_switch",
+          "label": "Restaurar kill switch (ativo)",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": true,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.system.kill_switch",
+            "label": "Restaurar kill switch (ativo)",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.system.set_mode",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "mode": "performance"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "mode": "performance"
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "performance",
+      "undo": [
+        {
+          "capabilityId": "studio.system.set_mode",
+          "label": "Restaurar modo balanced",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "studio.system.set_mode",
+            "label": "Restaurar modo balanced",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.system.set_mode",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "performance",
+      "priorInvocations": []
+    },
+    "input": {
+      "mode": "eco"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "mode": "eco"
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "eco",
+      "undo": [
+        {
+          "capabilityId": "studio.system.set_mode",
+          "label": "Restaurar modo performance",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "performance",
+        "undo": [
+          {
+            "capabilityId": "studio.system.set_mode",
+            "label": "Restaurar modo performance",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "studio.system.undo",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "ok": false,
+      "error": "undo_empty"
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.system.undo",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": [
+        {
+          "capabilityId": "studio.navigation.open",
+          "input": {
+            "module_id": "design"
+          }
+        }
+      ]
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "ok": true,
+      "entry": {
+        "capabilityId": "studio.navigation.open",
+        "actor": "tester",
+        "label": "Fechar Design Studio"
+      }
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.open",
+          "label": "Fechar Design Studio",
+          "undone": true
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "studio.system.undo",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": [
+        {
+          "capabilityId": "studio.navigation.open",
+          "input": {
+            "module_id": "design"
+          }
+        }
+      ]
+    },
+    "input": {
+      "undo_id": "undo_inexistente"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "ok": false,
+      "error": "undo_not_found"
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": "design",
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "studio.navigation.open",
+          "label": "Fechar Design Studio",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.redact",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "text": "CPF 123.456.789-09, e-mail foo@bar.com, telefone (11) 98765-4321, cartão 4111 1111 1111 1111, chave sk-abcdefghijklmnop12345"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "text": "CPF [CPF_REDACTED], e-mail [EMAIL_REDACTED], telefone [PHONE_REDACTED], cartão 41[PHONE_REDACTED] 1111, chave [API_KEY_REDACTED]",
+      "found": [
+        "cpf",
+        "email",
+        "phone",
+        "api_key"
+      ]
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.redact",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "text": "Nada sensível aqui."
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "text": "Nada sensível aqui.",
+      "found": []
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.redact",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "text": "a@b.com e c@d.com"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "text": "[EMAIL_REDACTED] e [EMAIL_REDACTED]",
+      "found": [
+        "email"
+      ]
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.snapshot",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "app": "VSCode",
+      "window_title": "main.ts",
+      "text": "email a@b.com e CPF 111.222.333-44"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "userId": "tester",
+      "app": "VSCode",
+      "windowTitle": "main.ts",
+      "text": "email [EMAIL_REDACTED] e CPF [CPF_REDACTED]",
+      "piiFound": [
+        "cpf",
+        "email"
+      ]
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": {
+        "app": "VSCode",
+        "windowTitle": "main.ts",
+        "text": "email [EMAIL_REDACTED] e CPF [CPF_REDACTED]",
+        "piiFound": [
+          "cpf",
+          "email"
+        ]
+      },
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.snapshot",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "userId": "tester",
+      "app": "",
+      "windowTitle": "",
+      "text": "",
+      "piiFound": []
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": {
+        "app": "",
+        "windowTitle": "",
+        "text": "",
+        "piiFound": []
+      },
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.snapshot",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "app": "App",
+      "window_title": "Janela",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "userId": "tester",
+      "app": "App",
+      "windowTitle": "Janela",
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "piiFound": []
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": {
+        "app": "App",
+        "windowTitle": "Janela",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "piiFound": []
+      },
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.describe",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "available": false,
+      "summary": "Nenhum contexto de tela capturado. Peça ao usuário para olhar a tela antes de continuar."
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.describe",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": [
+        {
+          "capabilityId": "context.snapshot",
+          "input": {
+            "app": "Editor",
+            "window_title": "nota.txt",
+            "text": "linha   um\nlinha dois"
+          }
+        }
+      ]
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "available": true,
+      "summary": "App: Editor | Janela: nota.txt. Conteúdo (redigido): linha um linha dois",
+      "snapshot": {
+        "userId": "tester",
+        "app": "Editor",
+        "windowTitle": "nota.txt",
+        "text": "linha   um\nlinha dois",
+        "piiFound": []
+      }
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": {
+        "app": "Editor",
+        "windowTitle": "nota.txt",
+        "text": "linha   um\nlinha dois",
+        "piiFound": []
+      },
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.describe",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": [
+        {
+          "capabilityId": "context.snapshot",
+          "input": {
+            "text": "conteúdo"
+          }
+        }
+      ]
+    },
+    "input": {
+      "focus": "editor"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "available": true,
+      "summary": "App: desconhecido | Janela: sem título. Foco solicitado: editor. Conteúdo (redigido): conteúdo",
+      "snapshot": {
+        "userId": "tester",
+        "app": "",
+        "windowTitle": "",
+        "text": "conteúdo",
+        "piiFound": []
+      }
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": {
+        "app": "",
+        "windowTitle": "",
+        "text": "conteúdo",
+        "piiFound": []
+      },
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "context.describe",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": [
+        {
+          "capabilityId": "context.snapshot",
+          "input": {
+            "text": "conteúdo"
+          }
+        }
+      ]
+    },
+    "input": {
+      "focus": ""
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "available": true,
+      "summary": "App: desconhecido | Janela: sem título. Conteúdo (redigido): conteúdo",
+      "snapshot": {
+        "userId": "tester",
+        "app": "",
+        "windowTitle": "",
+        "text": "conteúdo",
+        "piiFound": []
+      }
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": {
+        "app": "",
+        "windowTitle": "",
+        "text": "conteúdo",
+        "piiFound": []
+      },
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "memory.read",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "memories": []
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {
+        "tester:default": []
+      },
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "memory.read",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": [
+        {
+          "capabilityId": "memory.write",
+          "input": {
+            "key": "nome",
+            "value": "Ana"
+          }
+        }
+      ]
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "memories": [
+        {
+          "key": "nome",
+          "value": "Ana"
+        }
+      ]
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.write",
+          "label": "Reverter memória nome",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {
+        "tester:default": [
+          {
+            "key": "nome",
+            "value": "Ana"
+          }
+        ]
+      },
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "memory.read",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "session_id": "s1"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "memories": []
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {
+        "tester:s1": []
+      },
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "memory.write",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "key": "nome",
+      "value": "Ana"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "session_id": "default",
+      "key": "nome",
+      "memories": [
+        {
+          "key": "nome",
+          "value": "Ana"
+        }
+      ]
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.write",
+          "label": "Reverter memória nome",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {
+        "tester:default": [
+          {
+            "key": "nome",
+            "value": "Ana"
+          }
+        ]
+      },
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "memory.write",
+            "label": "Reverter memória nome",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {
+          "tester:default": []
+        },
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "memory.write",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": [
+        {
+          "capabilityId": "memory.write",
+          "input": {
+            "key": "nome",
+            "value": "Ana"
+          }
+        }
+      ]
+    },
+    "input": {
+      "key": "nome",
+      "value": "Beatriz"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "session_id": "default",
+      "key": "nome",
+      "memories": [
+        {
+          "key": "nome",
+          "value": "Beatriz"
+        }
+      ]
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.write",
+          "label": "Reverter memória nome",
+          "undone": false
+        },
+        {
+          "capabilityId": "memory.write",
+          "label": "Reverter memória nome",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {
+        "tester:default": [
+          {
+            "key": "nome",
+            "value": "Beatriz"
+          }
+        ]
+      },
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "memory.write",
+            "label": "Reverter memória nome",
+            "undone": true
+          },
+          {
+            "capabilityId": "memory.write",
+            "label": "Reverter memória nome",
+            "undone": false
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {
+          "tester:default": [
+            {
+              "key": "nome",
+              "value": "Beatriz"
+            }
+          ]
+        },
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "memory.write",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "key": "k",
+      "value": "v",
+      "session_id": "s1"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "session_id": "s1",
+      "key": "k",
+      "memories": [
+        {
+          "key": "k",
+          "value": "v"
+        }
+      ]
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.write",
+          "label": "Reverter memória k",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {
+        "tester:s1": [
+          {
+            "key": "k",
+            "value": "v"
+          }
+        ]
+      },
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "memory.write",
+            "label": "Reverter memória k",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {
+          "tester:s1": []
+        },
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "memory.forget",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": [
+        {
+          "capabilityId": "memory.write",
+          "input": {
+            "key": "nome",
+            "value": "Ana"
+          }
+        }
+      ]
+    },
+    "input": {
+      "key": "nome"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "forgotten": true,
+      "key": "nome"
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.forget",
+          "label": "Restaurar memória nome",
+          "undone": false
+        },
+        {
+          "capabilityId": "memory.write",
+          "label": "Reverter memória nome",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {
+        "tester:default": []
+      },
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "memory.forget",
+            "label": "Restaurar memória nome",
+            "undone": true
+          },
+          {
+            "capabilityId": "memory.write",
+            "label": "Reverter memória nome",
+            "undone": false
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {
+          "tester:default": [
+            {
+              "key": "nome",
+              "value": "Ana"
+            }
+          ]
+        },
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "memory.forget",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "key": "nao_existe"
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "forgotten": false,
+      "key": "nao_existe"
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.forget",
+          "label": "Restaurar memória nao_existe",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {
+        "tester:default": []
+      },
+      "summaries": {}
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "memory.forget",
+            "label": "Restaurar memória nao_existe",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {
+          "tester:default": []
+        },
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "memory.summarize",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "turns": [
+        {
+          "role": "user",
+          "content": "Preciso abrir o módulo de design do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Abrindo Design Studio. Algo mais?"
+        },
+        {
+          "role": "user",
+          "content": "Quero aplicar tokens de cor no design agora."
+        }
+      ]
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "session_id": "default",
+      "summary": "Sessão com 3 turno(s). Pedidos recentes: Preciso abrir o módulo de design do Studio. | Quero aplicar tokens de cor no design agora.. Respostas-chave: Abrindo Design Studio.. Termos frequentes: design, studio, abrindo, abrir, algo, aplicar, módulo, preciso. Último turno (user): Quero aplicar tokens de cor no design agora..",
+      "turn_count": 3
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.summarize",
+          "label": "Reverter resumo da sessão default",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {
+        "default": {
+          "summary": "Sessão com 3 turno(s). Pedidos recentes: Preciso abrir o módulo de design do Studio. | Quero aplicar tokens de cor no design agora.. Respostas-chave: Abrindo Design Studio.. Termos frequentes: design, studio, abrindo, abrir, algo, aplicar, módulo, preciso. Último turno (user): Quero aplicar tokens de cor no design agora..",
+          "turnCount": 3
+        }
+      }
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "memory.summarize",
+            "label": "Reverter resumo da sessão default",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "memory.summarize",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {},
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "session_id": "default",
+      "summary": null,
+      "turn_count": 0
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {}
+    },
+    "undoAfter": null
+  },
+  {
+    "capabilityId": "memory.summarize",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": [
+        {
+          "capabilityId": "memory.summarize",
+          "input": {
+            "turns": [
+              {
+                "role": "user",
+                "content": "Resumo anterior sobre agentes."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "input": {
+      "turns": [
+        {
+          "role": "user",
+          "content": "Novo resumo sobre workflows."
+        }
+      ]
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "session_id": "default",
+      "summary": "Sessão com 1 turno(s). Pedidos recentes: Novo resumo sobre workflows.. Termos frequentes: novo, resumo, workflows. Último turno (user): Novo resumo sobre workflows..",
+      "turn_count": 1
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.summarize",
+          "label": "Reverter resumo da sessão default",
+          "undone": false
+        },
+        {
+          "capabilityId": "memory.summarize",
+          "label": "Reverter resumo da sessão default",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {
+        "default": {
+          "summary": "Sessão com 1 turno(s). Pedidos recentes: Novo resumo sobre workflows.. Termos frequentes: novo, resumo, workflows. Último turno (user): Novo resumo sobre workflows..",
+          "turnCount": 1
+        }
+      }
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "memory.summarize",
+            "label": "Reverter resumo da sessão default",
+            "undone": true
+          },
+          {
+            "capabilityId": "memory.summarize",
+            "label": "Reverter resumo da sessão default",
+            "undone": false
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {
+          "default": {
+            "summary": "Sessão com 1 turno(s). Pedidos recentes: Resumo anterior sobre agentes.. Termos frequentes: agentes, anterior, resumo. Último turno (user): Resumo anterior sobre agentes..",
+            "turnCount": 1
+          }
+        }
+      }
+    }
+  },
+  {
+    "capabilityId": "memory.summarize",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "turns": [
+        {
+          "role": "user",
+          "content": "```código``` Olá! Como está a configuração do build?"
+        },
+        {
+          "role": "assistant",
+          "content": "A configuração estável, ação concluída. Tudo certo."
+        },
+        {
+          "role": "user",
+          "content": "Ação ação configuração: revise a documentação."
+        }
+      ]
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "session_id": "default",
+      "summary": "Sessão com 3 turno(s). Pedidos recentes: Olá! | Ação ação configuração: revise a documentação.. Respostas-chave: A configuração estável, ação concluída.. Termos frequentes: ação, configuração, build, certo, código, concluída, documentação, estável. Último turno (user): Ação ação configuração: revise a documentação..",
+      "turn_count": 3
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.summarize",
+          "label": "Reverter resumo da sessão default",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {
+        "default": {
+          "summary": "Sessão com 3 turno(s). Pedidos recentes: Olá! | Ação ação configuração: revise a documentação.. Respostas-chave: A configuração estável, ação concluída.. Termos frequentes: ação, configuração, build, certo, código, concluída, documentação, estável. Último turno (user): Ação ação configuração: revise a documentação..",
+          "turnCount": 3
+        }
+      }
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "memory.summarize",
+            "label": "Reverter resumo da sessão default",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  },
+  {
+    "capabilityId": "memory.summarize",
+    "setup": {
+      "navigation": {
+        "activeModule": null,
+        "history": []
+      },
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "priorInvocations": []
+    },
+    "input": {
+      "turns": [
+        {
+          "role": "user",
+          "content": "Turno 0 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 1 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 2 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 3 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 4 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 5 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 6 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 7 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 8 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 9 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 10 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 11 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 12 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 13 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 14 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 15 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 16 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 17 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 18 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 19 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 20 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 21 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 22 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 23 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 24 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 25 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 26 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 27 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "user",
+          "content": "Turno 28 com uma frase longa sobre configuração e documentação do Studio."
+        },
+        {
+          "role": "assistant",
+          "content": "Turno 29 com uma frase longa sobre configuração e documentação do Studio."
+        }
+      ],
+      "min_turns": 2
+    },
+    "status": "executed",
+    "ok": true,
+    "output": {
+      "session_id": "default",
+      "summary": "Sessão com 30 turno(s). Pedidos recentes: Turno 18 com uma frase longa sobre configuração e documentação do Studio. | Turno 20 com uma frase longa sobre configuração e documentação do Studio. | Turno 22 com uma frase longa sobre configuração e documentação do Studio. | Turno 24 com uma frase longa sobre configuração e documentação do Studio. | Turno 26 com uma frase longa sobre configuração e documentação do Studio. | Turno 28 com uma frase longa sobre configuração e documentação do Studio.. Respostas-chave: Turno 23 com uma frase longa sobre configuração e documentação do Studio. | Turno 25 com uma frase longa sobre configuração e documentação do Studio. | Turno 27 com uma frase longa sobre configuração e documentação do Studio. | Turno 29 com uma frase longa sobre configuração e documentação do Studio.. Termos frequentes: configuração, documentação, frase, longa, studio, turno. Último turno (assistant): Turno 29 com uma frase longa sobre configuração e documentação do Studio..",
+      "turn_count": 30
+    },
+    "error": null,
+    "code": null,
+    "stateAfter": {
+      "activeModule": null,
+      "history": [],
+      "killSwitchActive": false,
+      "performanceMode": "balanced",
+      "undo": [
+        {
+          "capabilityId": "memory.summarize",
+          "label": "Reverter resumo da sessão default",
+          "undone": false
+        }
+      ],
+      "latestContext": null,
+      "sessionMemory": {},
+      "summaries": {
+        "default": {
+          "summary": "Sessão com 30 turno(s). Pedidos recentes: Turno 18 com uma frase longa sobre configuração e documentação do Studio. | Turno 20 com uma frase longa sobre configuração e documentação do Studio. | Turno 22 com uma frase longa sobre configuração e documentação do Studio. | Turno 24 com uma frase longa sobre configuração e documentação do Studio. | Turno 26 com uma frase longa sobre configuração e documentação do Studio. | Turno 28 com uma frase longa sobre configuração e documentação do Studio.. Respostas-chave: Turno 23 com uma frase longa sobre configuração e documentação do Studio. | Turno 25 com uma frase longa sobre configuração e documentação do Studio. | Turno 27 com uma frase longa sobre configuração e documentação do Studio. | Turno 29 com uma frase longa sobre configuração e documentação do Studio.. Termos frequentes: configuração, documentação, frase, longa, studio, turno. Último turno (assistant): Turno 29 com uma frase longa sobre configuração e documentação do Studio..",
+          "turnCount": 30
+        }
+      }
+    },
+    "undoAfter": {
+      "ok": true,
+      "error": null,
+      "state": {
+        "activeModule": null,
+        "history": [],
+        "killSwitchActive": false,
+        "performanceMode": "balanced",
+        "undo": [
+          {
+            "capabilityId": "memory.summarize",
+            "label": "Reverter resumo da sessão default",
+            "undone": true
+          }
+        ],
+        "latestContext": null,
+        "sessionMemory": {},
+        "summaries": {}
+      }
+    }
+  }
+]

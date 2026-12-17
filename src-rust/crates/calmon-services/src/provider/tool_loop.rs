@@ -123,7 +123,7 @@ impl fmt::Debug for CancelToken {
 }
 
 /// Configuração do loop.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ToolLoopOptions {
     /// Número máximo de rodadas do modelo (mínimo efetivo: 1). Na última,
     /// `tools` não é enviado.
@@ -135,6 +135,21 @@ pub struct ToolLoopOptions {
     /// Lista opcional de ferramentas conhecidas. Quando presente, uma chamada
     /// fora dela vira erro para o modelo sem consultar o executor.
     pub known_tools: Option<Vec<String>>,
+    /// Recebe cada fragmento de texto do provedor ao vivo (SSE do chat).
+    pub on_text: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+}
+
+impl fmt::Debug for ToolLoopOptions {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ToolLoopOptions")
+            .field("max_steps", &self.max_steps)
+            .field("round_timeout", &self.round_timeout)
+            .field("cancel", &self.cancel)
+            .field("known_tools", &self.known_tools)
+            .field("on_text", &self.on_text.is_some())
+            .finish()
+    }
 }
 
 impl Default for ToolLoopOptions {
@@ -144,6 +159,7 @@ impl Default for ToolLoopOptions {
             round_timeout: None,
             cancel: None,
             known_tools: None,
+            on_text: None,
         }
     }
 }
@@ -174,6 +190,12 @@ impl ToolLoopOptions {
         S: Into<String>,
     {
         self.known_tools = Some(tools.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Recebe cada fragmento de texto do provedor ao vivo.
+    pub fn on_text(mut self, callback: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        self.on_text = Some(Arc::new(callback));
         self
     }
 }
@@ -256,6 +278,7 @@ where
             stream,
             options.cancel.as_ref(),
             options.round_timeout,
+            options.on_text.as_ref(),
             steps,
         )
         .await?;
@@ -344,6 +367,7 @@ async fn read_round(
     mut stream: ChatStream,
     cancel: Option<&CancelToken>,
     timeout: Option<Duration>,
+    on_text: Option<&Arc<dyn Fn(&str) + Send + Sync>>,
     step: usize,
 ) -> Result<RoundOutput, ToolLoopError> {
     let read = async {
@@ -351,7 +375,12 @@ async fn read_round(
         while let Some(event) = stream.recv().await {
             match event {
                 StreamEvent::Started { .. } => {}
-                StreamEvent::TextDelta(text) => output.text.push_str(&text),
+                StreamEvent::TextDelta(text) => {
+                    if let Some(on_text) = on_text {
+                        on_text(&text);
+                    }
+                    output.text.push_str(&text);
+                }
                 // Raciocínio fica interno: não é logado nem anexado à resposta.
                 StreamEvent::ReasoningDelta(_) => {}
                 StreamEvent::ToolCallDelta(delta) => {

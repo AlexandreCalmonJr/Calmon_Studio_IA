@@ -4,6 +4,8 @@
 
 **Sequência acordada (2026-12-16):** primeiro refinar o backend (grupos do ADR-017, G10 e empacotamento); depois construir o frontend novo **ao lado** do antigo, rota a rota, com gate de paridade; só ao final remover o legado. Não se apaga o frontend atual antes do substituto estar aprovado.
 
+> **Backend:** a ordem, o escopo e o andamento da convergência para Rust estão no [ADR-017](./ADR-017-BACKEND-RUST.md); índice das fases em [PLANO_CONSOLIDADO_2026-12-15](./PLANO_CONSOLIDADO_2026-12-15.md). O frontend não altera contrato de API por causa dessa migração.
+
 ## Base já pronta
 
 - Kit de layout v2 (`src/components/ui/layout/`), AppShell, tokens Dark Obsidian, CSS Modules.
@@ -82,4 +84,8 @@ Critérios obrigatórios em toda fatia do frontend 4.0:
 ## Estado
 
 - Fases 1–4 em grande parte executadas para as páginas existentes.
-- Pendente: finalizar a POC do assistant-ui, agregadores estruturais, remoção do CSS legado e QA final.
+- POC do assistant-ui fechada em 17/12/2026: streaming SSE, cancelamento, histórico de threads, cartões de ferramenta e aprovações (decisão pelo endpoint `/approvals/:id/decide`), com specs `ai-studio-thread` e `coding-terminal`.
+- Agregadores estruturais concluídos: Monitoring, Services, Storage, About, Files, Git & Repositórios e Histórico de Execuções; Models separado de AI Providers; `/coding/terminal` como sub-rota do Code Studio.
+- IA consolidada: AI Studio é a entrada única de IA na navegação (`/assistente` segue como rota direta do HUD), `/security` abre Settings > Segurança, e `/ai-studio` e `/projects` são os caminhos canônicos com aliases para as URLs antigas.
+- CSS legado: primeira passada concluída (149 regras mortas + `tasks.css`), com o guardrail `scripts/report-dead-css.mjs`.
+- Pendente: QA final (bateria E2E completa), consolidar px avulsos em tokens, aposentar os CSS globais restantes e as decisões de produto de longo prazo (o que AI Studio e Files significam).

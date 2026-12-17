@@ -144,14 +144,6 @@ export const MEMORY_CATEGORY_LABELS: Record<string, string> = {
   user_preference: 'Preferência do Usuário',
 };
 
-export const getMemoryCategoryLabel = (category: string): string => {
-  const clean = (category || '').toLowerCase().trim();
-  if (MEMORY_CATEGORY_LABELS[clean]) return MEMORY_CATEGORY_LABELS[clean];
-  return clean
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (l) => l.toUpperCase());
-};
-
 export interface ToolDescriptor {
   id: string;
   label: string;
@@ -267,11 +259,6 @@ export const getToolLabel = (tool?: string | null): string => {
   return clean
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (l) => l.toUpperCase());
-};
-
-export const getToolDescription = (tool?: string | null): string => {
-  const clean = (tool || '').toLowerCase().trim();
-  return TOOL_DESCRIPTORS[clean]?.description || 'Ferramenta do ecossistema sandbox';
 };
 
 export const formatFriendlyText = (text: string): string => {

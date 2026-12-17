@@ -101,4 +101,14 @@ Contratos: `contract:vault-crypto` (Node → Rust e Rust → Node; IV fixo byte 
 
 Rollback: remover `models` de `CALMON_RUST_WRITES` e reiniciar o Axum; o Express volta a ser o único dono das rotas do cofre e nada precisa ser reconciliado (mesmo schema, mesmas chaves cifradas). Diferença declarada: sem chave mestre válida o Rust responde 503 em vez do seed efêmero do Node.
 
+## Reabertura parcial: control-plane — registro e política (2026-12-17)
+
+Primeiras fatias do grupo "runtime de IA" do ADR-017, sem migrar rota nenhuma e
+sem tocar estado: `calmon-api/src/control_plane/registry.rs` (registro das 81
+capabilities a partir do manifesto, nomes de ferramenta com golden do JS real e
+declarações neutras) e `policy.rs` (porte de `policyEngine.ts` sem estado
+global). Nenhuma das 33 rotas adiadas de `control-plane` mudou de dono; elas
+seguem no Express até o gateway (fatias 3c–3f) existir. `cargo test -p
+calmon-api`: 379 verdes. Escopo, invariantes e próximo passo no ADR-017.
+
 **Referências:** PLANO_FASE4_AXUM.md, PLANO_FASE5_SQLITE.md, ADR-008, ADR-014, ADR-015, ADR-016, ADR-017, MAPA_ROTAS_DECISAO.md, RELATORIO_VALIDACAO_BACKEND.md, FASE4_PROXIMOS_DOMINIOS.md.

@@ -1,0 +1,1664 @@
+[
+  {
+    "name": "studio_navigation_list",
+    "description": "Listar módulos do Studio. Lista todos os módulos navegáveis e o módulo ativo. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_navigation_open",
+    "description": "Abrir módulo do Studio. Abre um módulo do Studio por id e opcionalmente o foca. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "module_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "focus": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "module_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_navigation_focus",
+    "description": "Focar módulo do Studio. Traz um módulo já aberto para o primeiro plano. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "module_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "module_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_navigation_close",
+    "description": "Fechar módulo do Studio. Fecha o módulo ativo, preservando o histórico de navegação. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_navigation_back",
+    "description": "Voltar no Studio. Volta para o módulo anterior do histórico. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_navigation_deep_link",
+    "description": "Deep link do Studio. Abre um módulo com parâmetros de deep link. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "module_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "module_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_creative_list",
+    "description": "Listar jobs criativos. Lista jobs de imagem, vídeo e planilha e seus status. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "image",
+            "video",
+            "spreadsheet",
+            "music"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_creative_generate_image",
+    "description": "Gerar imagem. Cria um job de geração de imagem e devolve job_id imediatamente. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000
+        },
+        "aspect_ratio": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "style": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_creative_generate_video",
+    "description": "Gerar vídeo. Cria um job de vídeo com estimativa de custo e devolve job_id. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000
+        },
+        "duration_seconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "aspect_ratio": {
+          "type": "string",
+          "maxLength": 20
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_creative_generate_music",
+    "description": "Gerar música. Cria um job de geração de música e devolve job_id imediatamente. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000
+        },
+        "duration_seconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "style": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_creative_create_spreadsheet",
+    "description": "Criar planilha. Cria uma planilha CSV a partir de linhas fornecidas. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "columns": {
+          "minItems": 1,
+          "maxItems": 40,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "rows": {
+          "maxItems": 2000,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "title",
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_creative_refine",
+    "description": "Refinar job criativo. Ajusta o prompt de um job existente e o recoloca na fila. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "job_id",
+        "prompt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_creative_export",
+    "description": "Exportar artefato. Exporta um job concluído como artefato para download. Ação externa; exige aprovação humana e não deve ser anunciada como concluída antes da aprovação.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "png",
+            "mp4",
+            "csv",
+            "pdf"
+          ]
+        }
+      },
+      "required": [
+        "job_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_design_get_tokens",
+    "description": "Ler tokens de design. Retorna os token sets de marca disponíveis. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "token_set_id": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_design_apply_tokens",
+    "description": "Aplicar tokens de design. Aplica cores/tipografia a um token set com snapshot para undo. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "token_set_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "colors": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "typography": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        }
+      },
+      "required": [
+        "token_set_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_design_check_contrast",
+    "description": "Verificar contraste WCAG. Calcula o contraste entre duas cores e informa conformidade AA/AAA. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "foreground": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20
+        },
+        "background": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20
+        }
+      },
+      "required": [
+        "foreground",
+        "background"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_design_create_variant",
+    "description": "Criar variante de tokens. Cria uma variante de token set com overrides. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "base_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "overrides": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "base_id",
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_design_export_spec",
+    "description": "Exportar spec de design. Gera um artefato markdown com o token set atual. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "token_set_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "token_set_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_app_builder_list",
+    "description": "Listar apps gerados. Lista blueprints de apps já gerados. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_app_builder_create_blueprint",
+    "description": "Criar blueprint de app. Gera blueprint + arquivos de um app e devolve preview. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "preset_id": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android",
+            "windows",
+            "both"
+          ]
+        },
+        "accent_color": {
+          "type": "string",
+          "maxLength": 20
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_app_builder_add_screen",
+    "description": "Adicionar tela ao app. Adiciona uma tela HTML ao projeto e devolve a prévia. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body_html": {
+          "type": "string",
+          "maxLength": 40000
+        }
+      },
+      "required": [
+        "app_id",
+        "title"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_app_builder_build_apk",
+    "description": "Gerar pacote do app. Empacota o app em .zip pronto para build Android/Windows. Ação externa; exige aprovação humana e não deve ser anunciada como concluída antes da aprovação.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "target": {
+          "type": "string",
+          "enum": [
+            "android",
+            "windows",
+            "both"
+          ]
+        }
+      },
+      "required": [
+        "app_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_app_builder_preview",
+    "description": "Prévia do app. Retorna o HTML de prévia de um app gerado. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "app_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_backend_list_mocks",
+    "description": "Listar mocks de API. Lista endpoints mock do Backend Studio. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_backend_create_mock",
+    "description": "Criar mock de API. Cria um endpoint mock com status e latência. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status_code": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "latency_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
+        },
+        "response_body": {}
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_backend_delete_mock",
+    "description": "Excluir mock de API. Remove um endpoint mock. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_backend_run_sql",
+    "description": "Consultar SQL (somente leitura). Executa SELECT/EXPLAIN/PRAGMA no banco local, limitado a 200 linhas. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sql": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20000
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_backend_execute_sql",
+    "description": "Executar SQL de escrita. Executa INSERT/UPDATE/DELETE com aprovação explícita. Ação destrutiva; exige aprovação humana e não deve ser anunciada como concluída antes da aprovação.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sql": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20000
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_backend_explain_plan",
+    "description": "Explicar plano de consulta. Retorna o plano de execução (EXPLAIN QUERY PLAN) de um SELECT. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sql": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20000
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_qa_run_suite",
+    "description": "Rodar suíte de qualidade. Executa verificações determinísticas de contrato, política e catálogo. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "suite": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_qa_compare_baseline",
+    "description": "Comparar com a linha de base. Compara a última execução com a anterior e reporta regressões. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_qa_list_runs",
+    "description": "Listar execuções de QA. Lista as últimas execuções de qualidade. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_agents_list",
+    "description": "Listar agentes. Lista o catálogo instalado com autonomia e ferramentas. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_agents_create",
+    "description": "Criar agente. Cria um agente pausado (somente leitura) no catálogo. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "proper_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "mission": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "allowed_tools": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      },
+      "required": [
+        "role",
+        "name",
+        "proper_name",
+        "handle"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_agents_pause",
+    "description": "Pausar agente. Remove as ferramentas do agente (pausa efetiva) mantendo snapshot. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_agents_resume",
+    "description": "Retomar agente. Restaura a última versão de ferramentas do agente. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_agents_rollback",
+    "description": "Rollback de agente. Restaura uma versão anterior do agente. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_agents_versions",
+    "description": "Listar versões do agente. Lista o histórico de versões de um agente. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_workflows_list",
+    "description": "Listar workflows. Lista fluxos salvos e execuções recentes. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_workflows_create",
+    "description": "Criar workflow. Cria um fluxo a partir de uma descrição em português. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 4000
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_workflows_toggle",
+    "description": "Ativar/desativar workflow. Liga ou desliga o agendamento de um fluxo. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "enabled"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_workflows_run_now",
+    "description": "Executar workflow agora. Dispara uma execução manual e registra o resultado. Escrita sem undo; exige aprovação humana.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_knowledge_save_memory",
+    "description": "Salvar memória. Salva conhecimento reutilizável com tags e fonte. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "tags": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 240
+        }
+      },
+      "required": [
+        "title",
+        "content"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_knowledge_search",
+    "description": "Buscar no conhecimento. Busca por termos no conhecimento salvo, com citação da fonte. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_knowledge_forget",
+    "description": "Esquecer memória. Remove uma memória (ação destrutiva, exige aprovação). Ação destrutiva; exige aprovação humana e não deve ser anunciada como concluída antes da aprovação.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "memory_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "memory_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_media_play",
+    "description": "Tocar mídia. Inicia a reprodução de uma faixa ou playlist. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_media_pause",
+    "description": "Pausar mídia. Pausa a reprodução atual. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_media_next",
+    "description": "Próxima faixa. Avança para a próxima faixa da fila. Escrita sem undo; exige aprovação humana.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_media_set_voice",
+    "description": "Definir voz do assistente. Troca a voz de saída do assistente. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "voice": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "voice"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_media_read_cards",
+    "description": "Ler cartões em voz alta. Prepara o texto falado dos cartões visíveis. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "cards": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_media_status",
+    "description": "Status da mídia. Retorna reprodução, volume e voz atuais. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_system_status",
+    "description": "Status do sistema. Retorna uptime, modo, kill switch e contagens do catálogo. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_system_undo",
+    "description": "Desfazer última ação. Executa a operação inversa da última escrita reversível. Escrita sem undo; exige aprovação humana.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "undo_id": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_system_set_mode",
+    "description": "Definir modo de performance. Alterna entre balanced, performance e eco. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "balanced",
+            "performance",
+            "eco"
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_governance_pending_approvals",
+    "description": "Aprovações pendentes. Lista solicitações aguardando decisão humana. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_governance_audit_query",
+    "description": "Consultar auditoria. Retorna as entradas de auditoria mais recentes. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "studio_governance_autonomy_status",
+    "description": "Status de autonomia. Mostra recomendações de promoção de autonomia por evidência. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "live_open",
+    "description": "Abrir Modo Live. Cria sessão de voz com token efêmero e fallback para texto. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "live",
+            "discreet",
+            "focus"
+          ]
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "webrtc",
+            "websocket",
+            "fallback"
+          ]
+        },
+        "resume_session_id": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "live_close",
+    "description": "Encerrar Modo Live. Fecha a sessão de voz informada. Escrita sem undo; exige aprovação humana.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "live_interrupt",
+    "description": "Interromper fala (barge-in). Registra barge-in e devolve o ponto de truncamento. Escrita sem undo; exige aprovação humana.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "live_mute",
+    "description": "Mutar/desmutar Live. Muda o estado de microfone da sessão. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "muted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session_id",
+        "muted"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "live_set_mode",
+    "description": "Definir modo da sessão. Alterna entre live, discreto e foco. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "live",
+            "discreet",
+            "focus"
+          ]
+        }
+      },
+      "required": [
+        "session_id",
+        "mode"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "live_status",
+    "description": "Status do Modo Live. Lista sessões e o estado da sessão informada. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "memory_read",
+    "description": "Ler memória de sessão. Retorna as memórias de curto prazo da sessão. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "memory_write",
+    "description": "Escrever memória de sessão. Guarda um fato curto da sessão com chave e valor. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "memory_forget",
+    "description": "Esquecer memória de sessão. Remove uma chave da memória da sessão. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "memory_summarize",
+    "description": "Resumir memória longa. Compacta turnos recentes em um resumo durável por sessão. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "min_turns": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 50
+        },
+        "turns": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "content": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000
+              }
+            },
+            "required": [
+              "role",
+              "content"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "context_snapshot",
+    "description": "Capturar contexto de tela. Registra um recorte explícito de tela com PII redigida. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "window_title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 40000
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "context_describe",
+    "description": "Descrever contexto. Resume o último contexto com PII já redigida. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "focus": {
+          "type": "string",
+          "maxLength": 240
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "context_redact",
+    "description": "Redigir PII. Remove CPF, e-mail, telefone, cartão e chaves de um texto. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60000
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "proactivity_suggest",
+    "description": "Sugerir proativamente. Propõe uma sugestão respeitando quiet hours e orçamento. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 800
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "proactivity_snooze",
+    "description": "Silenciar proatividade. Pausa sugestões por N minutos. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        }
+      },
+      "required": [
+        "minutes"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "proactivity_configure",
+    "description": "Configurar proatividade. Ajusta intervalo, quiet hours e ativação. Escrita reversível; o sistema registra undo.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "min_interval_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        },
+        "quiet_hours_start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "quiet_hours_end": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "proactivity_status",
+    "description": "Status da proatividade. Mostra preferências e se uma sugestão seria permitida agora. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "metrics_read",
+    "description": "Ler métricas. Agrega latência, falhas e aprovações pendentes. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "capability_id": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "since": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "cost_read",
+    "description": "Ler custo. Estima custo e tokens a partir da telemetria. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "trace_read",
+    "description": "Ler trace. Retorna as execuções recentes por capacidade/sessão. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "capability_id": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "regression_read",
+    "description": "Ler regressões. Compara as duas últimas execuções de QA. Somente leitura.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  }
+]
