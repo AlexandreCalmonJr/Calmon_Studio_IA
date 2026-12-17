@@ -3,6 +3,7 @@ import { Plug } from 'lucide-react';
 import { Alert, Badge, Button, Input } from '../../../components/ui';
 import { FormField, getFormFieldAria, Grid, PageHeader, Section, Toolbar } from '../../../components/ui/layout';
 import { getAccountStorageKey } from '../../../services/security/accountScope';
+import { WebhooksSettingsSection } from './WebhooksSettingsSection';
 
 export interface IntegrationsSectionProps {
   onNavigate?: (tab: string) => void;
@@ -150,6 +151,8 @@ export const IntegrationsSection: React.FC<IntegrationsSectionProps> = ({ onNavi
             <Button onClick={() => onNavigate?.('assistant')}>Abrir assistente</Button>
           </Toolbar>
         </Section>
+
+        <WebhooksSettingsSection />
       </Grid>
     </>
   );

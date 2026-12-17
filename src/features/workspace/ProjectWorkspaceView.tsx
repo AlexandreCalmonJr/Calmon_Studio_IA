@@ -11,13 +11,11 @@ import {
   FileCode,
   Clock,
   Bot,
-  Layers,
   ExternalLink,
   Trash2,
   MessageSquare,
   X,
 } from 'lucide-react';
-import { WebhooksModal } from './WebhooksModal';
 import {
   fetchWorkspaceProjects,
   fetchProjectFile,
@@ -57,7 +55,6 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
 
   const [memoryProjectId, setMemoryProjectId] = useState<string | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
-  const [showWebhooksModal, setShowWebhooksModal] = useState(false);
 
   const handleOpenRootFolder = async () => {
     setOpeningRoot(true);
@@ -167,17 +164,6 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
             >
               <ExternalLink size={14} aria-hidden="true" />
               <span className={styles.actionLabel}>{openingRoot ? 'Abrindo…' : 'Explorer'}</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={() => setShowWebhooksModal(true)}
-              variant="ghost"
-              size="sm"
-              title="Webhooks de Notificação"
-            >
-              <Layers size={14} aria-hidden="true" />
-              <span className={styles.actionLabel}>Webhooks</span>
             </Button>
 
             <Button type="button" onClick={() => setShowImportModal(true)} variant="primary" size="sm">
@@ -432,10 +418,6 @@ export const ProjectWorkspaceView: React.FC<ProjectWorkspaceViewProps> = ({ onSe
           onClose={() => setShowImportModal(false)}
           onSuccess={loadProjects}
         />
-      )}
-
-      {showWebhooksModal && (
-        <WebhooksModal isOpen={showWebhooksModal} onClose={() => setShowWebhooksModal(false)} />
       )}
     </Page>
   );
