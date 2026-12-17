@@ -1,20 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Smartphone,
-  Globe,
-  Trash2,
-  Terminal,
-  Coffee,
-  Code2,
-  Zap,
-  Layers,
-  Copy,
-  Check,
-  MessageSquare,
-  FolderOpen,
-  Settings,
-  BookOpen,
-} from 'lucide-react';
+import { Smartphone, Globe, Trash2, Terminal, Coffee, Code2, Zap, Layers, Copy, Check } from 'lucide-react';
 import {
   openWorkspaceFolder,
   openProjectInCode,
@@ -26,6 +11,7 @@ import {
 import { notify } from '../../shared/common/Toast';
 import { ConfirmDialog } from '../../shared/common/ConfirmDialog';
 import { ProjectActionsModal } from './ProjectActionsModal';
+import { ProjectActions } from './components/ProjectActions';
 import { humanizeLabel } from '../../types';
 import { Button, IconButton } from '../../components/ui';
 import styles from './ProjectCard.module.css';
@@ -258,79 +244,18 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
           </div>
 
           <div className={styles.actions}>
-            <Button
-              type="button"
-              onClick={handleOpenFolder}
-              variant={folderOpened ? 'success' : 'secondary'}
-              size="xs"
-              title="Abrir pasta no Explorer"
-              disabled={openingFolder}
-            >
-              <FolderOpen size={13} aria-hidden="true" />
-              <span>{openingFolder ? 'Abrindo…' : folderOpened ? 'Aberta' : 'Pasta'}</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={handleOpenCode}
-              variant="ghost"
-              size="xs"
-              title="Abrir no Visual Studio Code"
-              disabled={openingCode}
-            >
-              <Code2 size={13} aria-hidden="true" />
-              <span>VS Code</span>
-            </Button>
-
-            {project.has_web_preview && (
-              <a
-                href={getProjectPreviewUrl(project.id)}
-                target="_blank"
-                rel="noreferrer"
-                className={`ds-btn ds-btn--ghost ds-btn--xs ${styles.previewLink}`}
-                title="Visualizar preview web"
-              >
-                <Globe size={13} aria-hidden="true" />
-                <span>Preview</span>
-              </a>
-            )}
-
-            {onSelectForChat && (
-              <Button
-                type="button"
-                onClick={() => onSelectForChat(project.id)}
-                variant="secondary"
-                size="xs"
-                title="Conversar no Chat com este workspace"
-              >
-                <MessageSquare size={13} aria-hidden="true" />
-                <span>Chat</span>
-              </Button>
-            )}
-
-            {onOpenMemory && (
-              <Button
-                type="button"
-                onClick={() => onOpenMemory(project.id)}
-                variant="ghost"
-                size="xs"
-                title="Consultar memória e regras do projeto"
-              >
-                <BookOpen size={13} aria-hidden="true" />
-                <span>Memória</span>
-              </Button>
-            )}
-
-            <Button
-              type="button"
-              onClick={() => setShowActionsModal(true)}
-              variant="ghost"
-              size="xs"
-              title="Mais opções (Git, Docker, ZIP)"
-            >
-              <Settings size={13} aria-hidden="true" />
-              <span>Opções</span>
-            </Button>
+            <ProjectActions
+              projectId={project.id}
+              hasWebPreview={project.has_web_preview}
+              openingFolder={openingFolder}
+              openingCode={openingCode}
+              folderOpened={folderOpened}
+              onOpenFolder={handleOpenFolder}
+              onOpenCode={handleOpenCode}
+              onOpenOptions={() => setShowActionsModal(true)}
+              onSelectForChat={onSelectForChat}
+              onOpenMemory={onOpenMemory}
+            />
 
             {onDeleteProject && (
               <IconButton
@@ -389,79 +314,18 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({
 
         <div className={styles.cardFooter}>
           <div className={styles.cardActions}>
-            <Button
-              type="button"
-              onClick={handleOpenFolder}
-              variant={folderOpened ? 'success' : 'secondary'}
-              size="xs"
-              title="Abrir pasta no Explorer"
-              disabled={openingFolder}
-            >
-              <FolderOpen size={13} aria-hidden="true" />
-              <span>{openingFolder ? 'Abrindo…' : folderOpened ? 'Aberta' : 'Pasta'}</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={handleOpenCode}
-              variant="ghost"
-              size="xs"
-              title="Abrir no Visual Studio Code"
-              disabled={openingCode}
-            >
-              <Code2 size={13} aria-hidden="true" />
-              <span>VS Code</span>
-            </Button>
-
-            {project.has_web_preview && (
-              <a
-                href={getProjectPreviewUrl(project.id)}
-                target="_blank"
-                rel="noreferrer"
-                className={`ds-btn ds-btn--ghost ds-btn--xs ${styles.previewLink}`}
-                title="Visualizar preview web"
-              >
-                <Globe size={13} aria-hidden="true" />
-                <span>Preview</span>
-              </a>
-            )}
-
-            {onSelectForChat && (
-              <Button
-                type="button"
-                onClick={() => onSelectForChat(project.id)}
-                variant="secondary"
-                size="xs"
-                title="Conversar no Chat com este workspace"
-              >
-                <MessageSquare size={13} aria-hidden="true" />
-                <span>Chat</span>
-              </Button>
-            )}
-
-            {onOpenMemory && (
-              <Button
-                type="button"
-                onClick={() => onOpenMemory(project.id)}
-                variant="ghost"
-                size="xs"
-                title="Consultar memória e regras do projeto"
-              >
-                <BookOpen size={13} aria-hidden="true" />
-                <span>Memória</span>
-              </Button>
-            )}
-
-            <Button
-              type="button"
-              onClick={() => setShowActionsModal(true)}
-              variant="ghost"
-              size="xs"
-              title="Mais opções (Git, Docker, ZIP)"
-            >
-              <Settings size={13} aria-hidden="true" />
-              <span>Opções</span>
-            </Button>
+            <ProjectActions
+              projectId={project.id}
+              hasWebPreview={project.has_web_preview}
+              openingFolder={openingFolder}
+              openingCode={openingCode}
+              folderOpened={folderOpened}
+              onOpenFolder={handleOpenFolder}
+              onOpenCode={handleOpenCode}
+              onOpenOptions={() => setShowActionsModal(true)}
+              onSelectForChat={onSelectForChat}
+              onOpenMemory={onOpenMemory}
+            />
           </div>
 
           {onDeleteProject && (
