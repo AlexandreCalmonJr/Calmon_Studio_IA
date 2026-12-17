@@ -10,7 +10,6 @@ export {
   AssistantPartsBuilder,
   INTERRUPTED_TOOL_RESULT,
   readApprovalArtifact,
-  toToolCallPart,
   type CalmonApprovalArtifact,
 } from './assistantParts';
 export {
@@ -19,7 +18,6 @@ export {
   type CalmonFetch,
 } from './calmonChatModelAdapter';
 export {
-  extractLatestUserPrompt,
   extractLatestUserAttachments,
   extractLatestUserTurn,
   type CalmonAttachmentPayload,

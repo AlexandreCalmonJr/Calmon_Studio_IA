@@ -1147,6 +1147,7 @@ const DashboardApp: React.FC = () => {
                       onRefreshSecurity={loadData}
                       onAskArchitect={handleStartChatFromOverview}
                       canManagePacks={canManagePacks}
+                      canManageNetworkIsolation={authRole === 'admin'}
                     />
                   )}
                   {activeTab === 'advisor' && <HardwareAdvisorView />}
@@ -1166,6 +1167,7 @@ const DashboardApp: React.FC = () => {
                       onRefreshSecurity={loadData}
                       onAskArchitect={handleStartChatFromOverview}
                       canManagePacks={canManagePacks}
+                      canManageNetworkIsolation={authRole === 'admin'}
                     />
                   )}
                   {activeTab === 'companion' && (
@@ -1466,7 +1468,7 @@ const DashboardApp: React.FC = () => {
   );
 };
 
-export const App: React.FC = () => {
+const App: React.FC = () => {
   // Mantém a classe global de visibilidade em <html> (pausa animações CSS quando oculto).
   usePageVisibility();
   const [isMobileCompanionRoute, setIsMobileCompanionRoute] = useState(

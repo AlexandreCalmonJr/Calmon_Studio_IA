@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/knip/schema-json.json",
+  "entry": [
+    "server.ts",
+    "src/main.tsx",
+    "src/components/ui/index.ts",
+    "src/components/ui/ai/index.ts",
+    "src/components/ui/layout/index.ts",
+    "src/api.ts",
+    "src/services/api/index.ts",
+    "src/**/*.test.{ts,tsx}",
+    "server/**/*.test.ts",
+    "tests/**/*.{test,spec}.ts",
+    "scripts/**/*.{mjs,ts}",
+    "electron/main.mjs",
+    "electron/preload.cjs",
+    "vite.config.ts",
+    "config/*.ts"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx,css}",
+    "server/**/*.ts",
+    "scripts/**/*.{mjs,ts}",
+    "electron/**/*.{mjs,cjs}"
+  ],
+  "ignore": ["public/**", "docs/**"],
+  "ignoreDependencies": ["jscpd", "tailwindcss"],
+  "ignoreBinaries": ["nvidia-smi", "lspci", "winget", "rundll32", "uvicorn", "esbuild"],
+  "ignoreExportsUsedInFile": true
+}

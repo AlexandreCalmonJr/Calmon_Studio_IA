@@ -61,20 +61,6 @@ function readUserAttachments(message: ThreadMessage): CalmonAttachmentPayload[] 
 }
 
 /**
- * O runtime do assistant-ui entrega a thread inteira; o backend do Calmon
- * mantém o histórico pela sessão e espera apenas o último turno do usuário.
- */
-export function extractLatestUserPrompt(messages: readonly ThreadMessage[]): string {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.role !== 'user') continue;
-    const text = readUserText(message);
-    if (text) return text;
-  }
-  throw new Error('Nenhuma mensagem do usuário encontrada para enviar ao assistente.');
-}
-
-/**
  * Traduz os anexos completos da última mensagem do usuário no contrato do
  * backend. Só formatos básicos: imagem (data URL), texto e PDF.
  */
