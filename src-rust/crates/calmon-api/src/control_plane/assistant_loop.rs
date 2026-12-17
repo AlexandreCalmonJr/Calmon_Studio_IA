@@ -207,6 +207,9 @@ pub struct AssistantLoopOptions {
     pub exclude: Vec<String>,
     /// Contexto adicional (memória, fatos) anexado à instrução de sistema.
     pub system_extra: Option<String>,
+    /// Resumo durável da sessão, anexado após o contexto extra (mesmo texto
+    /// e corte de 1.200 do `assistantLlm.ts`).
+    pub memory_summary: Option<String>,
 }
 
 /// Runtime de inferência do assistente: cliente do provedor e modelo.
@@ -409,6 +412,19 @@ pub async fn run_assistant_turn(
         .filter(|extra| !extra.is_empty())
     {
         Some(extra) => format!("{system_instruction}\n\n{extra}"),
+        None => system_instruction,
+    };
+    // Mesmo texto e mesmo corte do `assistantLlm.ts` para o resumo durável.
+    let system_instruction = match options
+        .memory_summary
+        .as_deref()
+        .map(str::trim)
+        .filter(|memory| !memory.is_empty())
+    {
+        Some(memory) => format!(
+            "{system_instruction}\n\nMemória durável desta sessão (use para continuidade, sem repetir literalmente):\n{}",
+            crate::control_plane::domains::text::slice_utf16(memory, 1_200)
+        ),
         None => system_instruction,
     };
 

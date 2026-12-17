@@ -28,7 +28,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: o Axum espelha JSONs do Node (spreadsheets, jobs de vídeo)
 # re-serializando `serde_json::Value` na mesma ordem de chaves recebida.
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
 url = "2"
 # Redaction de PII do control-plane (mesmas regras do contextService do Node).

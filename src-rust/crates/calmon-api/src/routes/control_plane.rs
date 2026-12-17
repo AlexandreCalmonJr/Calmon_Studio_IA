@@ -94,7 +94,10 @@ use crate::auth::{
 };
 use crate::control_plane::approvals::DecisionAction;
 use crate::control_plane::assistant_loop::{
-    normalize_history, run_assistant_turn, AssistantEvent, AssistantLoopOptions, MAX_HISTORY_TURNS,
+    run_assistant_turn, AssistantEvent, AssistantLoopOptions,
+};
+use crate::control_plane::chat_guard::{
+    check_chat_rate_and_quota, validate_multimodal_attachments,
 };
 use crate::control_plane::commands::{
     match_commands, resolve_latest_refs, ArgsContext, CommandMatch, Disambiguation, LatestRefs,
@@ -103,11 +106,15 @@ use crate::control_plane::domains::live::{LiveMode, LiveOpenInput, LiveTransport
 use crate::control_plane::domains::text::slice_utf16;
 use crate::control_plane::gateway::ToolGateway;
 use crate::control_plane::policy::normalize_scopes;
+use crate::control_plane::turn_context::{
+    build_turn_context, BuildTurnContextInput, HistoryMessage,
+};
 use crate::control_plane::types::{
     ActorRole, AutonomyLevel, ExecutionStatus, ToolContext, ToolSource,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
+use calmon_services::provider::ChatMessage;
 use tokio::sync::mpsc;
 
 /// `serverState.killSwitchActive` (`1`/`0`). Ausente = false, como no `system`.
@@ -1830,6 +1837,7 @@ struct AssistantBody {
     prompt: String,
     history: Option<Value>,
     session_id: Option<String>,
+    attachments: Option<Value>,
 }
 
 /// `POST /control-plane/assistant/stream` (transitória, sob flag): roda um
@@ -1858,22 +1866,118 @@ async fn assistant_stream(
             return (StatusCode::UNPROCESSABLE_ENTITY, Json(payload)).into_response();
         }
     };
+
+    // Anexos: valida como o chat do Node. O conteúdo multimodal ainda não é
+    // enviado ao provedor por esta rota (ChatMessage é só texto), então um
+    // anexo válido é recusado explicitamente em vez de descartado em silêncio.
+    let attachments =
+        validate_multimodal_attachments(parsed.attachments.as_ref().unwrap_or(&Value::Null));
+    if !attachments.errors.is_empty() && attachments.valid.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "detail": attachments.errors.join(" ") })),
+        )
+            .into_response();
+    }
+    if !attachments.valid.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "detail": "Anexos multimodais ainda não são suportados nesta rota do loop Rust.",
+            })),
+        )
+            .into_response();
+    }
+
+    // Rate limit/cota do chat antes de abrir o stream (60/min + cota diária).
+    let mut activity = lock(&state.chat_activity);
+    let gate = check_chat_rate_and_quota(
+        &mut *activity,
+        state.gateway.clock(),
+        &session.username,
+        Some("Limite de requisições atingido. Aguarde alguns segundos."),
+    );
+    drop(activity);
+    if !gate.allowed {
+        let status = StatusCode::from_u16(gate.status.unwrap_or(429))
+            .unwrap_or(StatusCode::TOO_MANY_REQUESTS);
+        let body = gate
+            .body
+            .map(|body| serde_json::to_value(body).unwrap_or(Value::Null))
+            .unwrap_or(Value::Null);
+        return (status, Json(body)).into_response();
+    }
+
+    // Contexto do turno: agente (catálogo vazio → Maestro embutido), orçamento
+    // de prompt, histórico compactado e modelo resolvido, como o Node.
+    let history_messages = parsed
+        .history
+        .as_ref()
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| HistoryMessage {
+                    role: item.get("role").and_then(Value::as_str).map(str::to_owned),
+                    content: item
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let turn = build_turn_context(&BuildTurnContextInput {
+        owner_user_id: session.username.clone(),
+        prompt: parsed.prompt.clone(),
+        history_messages,
+        now_iso: state.gateway.clock().now_iso(),
+        ..BuildTurnContextInput::default()
+    });
+    let history = turn
+        .runtime
+        .history
+        .iter()
+        .map(|item| ChatMessage::new(item.role.as_str(), item.content.as_str()))
+        .collect::<Vec<_>>();
+    let requested_model = turn
+        .runtime
+        .resolved_model
+        .requested_model
+        .trim()
+        .to_owned();
+    let model = if requested_model.is_empty() {
+        runtime.model.clone()
+    } else {
+        requested_model
+    };
+    let system_extra = turn.runtime.system_instruction.trim().to_owned();
+    let session_key = parsed
+        .session_id
+        .clone()
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| session.session_id.clone());
+    let memory_summary = lock(&state.domains.memory)
+        .get_summary(&session.username, &session_key)
+        .map(|summary| summary.summary.clone());
+
     let gateway = state.gateway.clone();
     let ctx = tool_context(gateway.as_ref(), &session, None, parsed.session_id, None);
-    let history = match &parsed.history {
-        Some(raw) => normalize_history(raw, MAX_HISTORY_TURNS),
-        None => Vec::new(),
-    };
 
     let (sender, receiver) = mpsc::unbounded_channel::<AssistantEvent>();
     let client = runtime.client.clone();
-    let model = runtime.model.clone();
     let max_steps = runtime.max_steps;
     let prompt = parsed.prompt;
     tokio::spawn(async move {
         let options = AssistantLoopOptions {
             model: Some(model),
             max_steps,
+            system_extra: if system_extra.is_empty() {
+                None
+            } else {
+                Some(system_extra)
+            },
+            memory_summary,
             ..AssistantLoopOptions::default()
         };
         let _ = run_assistant_turn(
@@ -1946,13 +2050,19 @@ fn validate_assistant_body(body: &Value) -> Result<AssistantBody, Value> {
 
     let history = object.get("history").cloned();
     let session_id = optional_string_field(object, "session_id", 120, &mut fields);
-    reject_extra_keys(object, &["prompt", "history", "session_id"], &mut fields);
+    let attachments = object.get("attachments").cloned();
+    reject_extra_keys(
+        object,
+        &["prompt", "history", "session_id", "attachments"],
+        &mut fields,
+    );
 
     if fields.is_empty() {
         Ok(AssistantBody {
             prompt: prompt.unwrap_or_default(),
             history,
             session_id,
+            attachments,
         })
     } else {
         Err(validation_payload(fields))
@@ -2320,7 +2430,10 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::auth::test_support::{Fixture, FixtureBuilder};
+    use crate::control_plane::assistant_loop::AssistantRuntime;
     use crate::{build_app, state::AppState};
+    use calmon_services::provider::OpenAiClient;
+    use std::sync::Arc;
 
     const SESSION: &str = "sess-ana";
 
@@ -3082,19 +3195,8 @@ mod tests {
 
     #[tokio::test]
     async fn assistant_stream_valida_corpo_e_transmite_sse() {
-        use crate::control_plane::assistant_loop::AssistantRuntime;
-        use calmon_services::provider::OpenAiClient;
-        use std::sync::Arc;
-
         let (state, _fixture) = app().await;
-        let runtime = Arc::new(AssistantRuntime {
-            client: OpenAiClient::builder("http://127.0.0.1:1/v1", "test")
-                .build()
-                .expect("cliente de teste"),
-            model: "test-model".to_owned(),
-            max_steps: 2,
-        });
-        let state = state.with_assistant_loop(runtime);
+        let state = state.with_assistant_loop(assistant_runtime());
         let uri = "/api/v1/control-plane/assistant/stream";
 
         let unauthorized = send(
@@ -3133,6 +3235,86 @@ mod tests {
         assert_eq!(sse.status, StatusCode::OK);
         assert!(sse.content_type.starts_with("text/event-stream"));
         assert!(sse.raw.contains("\"type\":\"error\""), "{}", sse.raw);
+    }
+
+    fn assistant_runtime() -> Arc<AssistantRuntime> {
+        Arc::new(AssistantRuntime {
+            client: OpenAiClient::builder("http://127.0.0.1:1/v1", "test")
+                .build()
+                .expect("cliente de teste"),
+            model: "test-model".to_owned(),
+            max_steps: 2,
+        })
+    }
+
+    #[tokio::test]
+    async fn assistant_stream_anexos_invalidos_400_e_validos_ainda_nao_suportados() {
+        let (state, _fixture) = app().await;
+        let state = state.with_assistant_loop(assistant_runtime());
+        let uri = "/api/v1/control-plane/assistant/stream";
+
+        let invalid = send(
+            state.clone(),
+            Method::POST,
+            uri,
+            &auth_headers(),
+            Some(
+                r#"{"prompt":"olá","attachments":[{"name":"x.zip","mimeType":"application/zip","dataBase64":"AAAA"}]}"#,
+            ),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+        assert!(invalid.json["detail"]
+            .as_str()
+            .is_some_and(|detail| !detail.is_empty()));
+
+        let valid = send(
+            state,
+            Method::POST,
+            uri,
+            &auth_headers(),
+            Some(
+                r#"{"prompt":"olá","attachments":[{"name":"print.png","mimeType":"image/png","dataBase64":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="}]}"#,
+            ),
+        )
+        .await;
+        assert_eq!(valid.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            valid.json["detail"],
+            "Anexos multimodais ainda não são suportados nesta rota do loop Rust."
+        );
+    }
+
+    #[tokio::test]
+    async fn assistant_stream_bloqueia_por_rate_limit() {
+        use crate::control_plane::chat_guard::RateLimitBucket;
+
+        let (state, _fixture) = app().await;
+        let state = state.with_assistant_loop(assistant_runtime());
+        {
+            let mut store = super::lock(&state.chat_activity);
+            store.seed_rate_bucket(
+                "chat",
+                "ana",
+                RateLimitBucket {
+                    count: 60,
+                    reset_at_ms: state.gateway.clock().now_ms() + 60_000,
+                },
+            );
+        }
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/control-plane/assistant/stream",
+            &auth_headers(),
+            Some(r#"{"prompt":"olá"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            response.json["detail"],
+            "Limite de requisições atingido. Aguarde alguns segundos."
+        );
     }
 
     #[tokio::test]

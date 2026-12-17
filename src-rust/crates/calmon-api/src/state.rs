@@ -123,6 +123,9 @@ pub struct AppState {
     /// `POST /control-plane/assistant/stream` fora do roteador (flag
     /// `CALMON_RUST_ASSISTANT_LOOP`).
     pub assistant_loop: Option<Arc<AssistantRuntime>>,
+    /// Estado de rate limit/cota do chat (o SQLite do Node vira store em
+    /// memória até a persistência sob lease ser portada).
+    pub chat_activity: Arc<Mutex<crate::control_plane::chat_guard::InMemoryChatActivityStore>>,
 }
 
 impl AppState {
@@ -158,6 +161,9 @@ impl AppState {
             gateway,
             domains,
             assistant_loop: None,
+            chat_activity: Arc::new(Mutex::new(
+                crate::control_plane::chat_guard::InMemoryChatActivityStore::new(),
+            )),
         }
     }
 

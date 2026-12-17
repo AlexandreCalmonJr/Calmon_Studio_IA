@@ -1,0 +1,494 @@
+import { useState } from 'react';
+import {
+  Check,
+  Copy,
+  HardDrive,
+  Monitor,
+  Moon,
+  Pencil,
+  Repeat,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  UserCheck,
+} from 'lucide-react';
+
+interface SettingsPageProps {
+  onOpenSetup?: () => void;
+}
+
+type SettingsSection =
+  | 'Geral'
+  | 'Perfil & Conta'
+  | 'Preferências'
+  | 'Agentes & API'
+  | 'Planos & Faturamento'
+  | 'Segurança & Chaves'
+  | 'Notificações'
+  | 'Integrações';
+
+const SETTINGS_MENU: SettingsSection[] = [
+  'Geral',
+  'Perfil & Conta',
+  'Preferências',
+  'Agentes & API',
+  'Planos & Faturamento',
+  'Segurança & Chaves',
+  'Notificações',
+  'Integrações',
+];
+
+export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
+  const [activeSection, setActiveSection] = useState<SettingsSection>('Geral');
+  const [studioName, setStudioName] = useState('Calmon Studio');
+  const [workspaceUrl] = useState('calmon.studio/workspace-ia');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [language, setLanguage] = useState('Português (Brasil)');
+  const [globalModel, setGlobalModel] = useState('Calmon LLM / GPT-4o (Recomendado)');
+  const [execMode, setExecMode] = useState<'Automático (Agente)' | 'Interativo' | 'Assistido'>(
+    'Automático (Agente)'
+  );
+  const [storeHistory, setStoreHistory] = useState(true);
+  const [theme, setTheme] = useState<'Claro (Alabastro)' | 'Escuro' | 'Sistema'>(
+    'Claro (Alabastro)'
+  );
+  const [density, setDensity] = useState<'Compacto' | 'Padrão' | 'Espaçoso'>('Padrão');
+  const [fontSize, setFontSize] = useState('Padrão (14px)');
+  const [retention, setRetention] = useState('90 dias (Padrão do estúdio)');
+  const [shareAnonymous, setShareAnonymous] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const handleCopyUrl = () => {
+    navigator.clipboard?.writeText(workspaceUrl).catch(() => {});
+    setCopiedUrl(true);
+    setTimeout(() => setCopiedUrl(false), 1500);
+  };
+
+  const handleDiscard = () => {
+    setStudioName('Calmon Studio');
+    setLanguage('Português (Brasil)');
+    setGlobalModel('Calmon LLM / GPT-4o (Recomendado)');
+    setExecMode('Automático (Agente)');
+    setStoreHistory(true);
+    setTheme('Claro (Alabastro)');
+    setDensity('Padrão');
+    setFontSize('Padrão (14px)');
+    setRetention('90 dias (Padrão do estúdio)');
+    setShareAnonymous(false);
+  };
+
+  return (
+    <div className="flex-1 min-w-0 h-full flex overflow-hidden">
+      {/* Secondary Settings Menu */}
+      <aside className="w-[218px] shrink-0 h-full bg-[#F8F6F1] border-r border-[#EAE6DF] px-3 py-4 flex flex-col select-none">
+        <div className="px-2.5 pb-3 text-[13.5px] font-semibold text-[#1E1D1B]">
+          Configurações
+        </div>
+        <nav className="flex flex-col gap-0.5">
+          {SETTINGS_MENU.map((item) => {
+            const active = activeSection === item;
+            return (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setActiveSection(item)}
+                className={`w-full text-left px-3 py-2 rounded-xl text-[12.5px] transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#EFECE5] text-[#1E1D1B] font-medium'
+                    : 'text-[#4A4640] hover:bg-[#EFECE5]/60'
+                }`}
+              >
+                {item}
+              </button>
+            );
+          })}
+        </nav>
+
+        {onOpenSetup && (
+          <div className="mt-4 pt-3 border-t border-[#EAE6DF]">
+            <button
+              type="button"
+              onClick={onOpenSetup}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-[#E5E0D6] hover:border-[#CFC9BD] text-[12px] font-medium text-[#1E1D1B] transition-colors cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+            >
+              <HardDrive className="w-3.5 h-3.5 text-[#D98A6C] shrink-0" />
+              <span>Setup Local-First</span>
+            </button>
+          </div>
+        )}
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 min-w-0 h-full bg-[#F7F5F0] flex flex-col overflow-hidden">
+        {/* Header */}
+        <header className="px-8 pt-5 pb-4 border-b border-[#EAE6DF] flex items-center justify-between gap-4 flex-wrap shrink-0">
+          <div>
+            <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-[#1E1D1B] leading-tight">
+              {activeSection === 'Geral' ? 'Configurações Gerais' : activeSection}
+            </h1>
+            <p className="text-[12.5px] text-[#7A756C] mt-1">
+              Gerencie as configurações do estúdio, preferências globais e chaves de acesso.
+            </p>
+          </div>
+
+          {onOpenSetup && (
+            <button
+              type="button"
+              onClick={onOpenSetup}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E5E0D6] hover:border-[#CFC9BD] text-[12.5px] font-medium text-[#1E1D1B] transition-colors cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
+            >
+              <HardDrive className="w-3.5 h-3.5 text-[#D98A6C]" />
+              <span>Abrir Setup Inicial</span>
+            </button>
+          )}
+        </header>
+
+        {/* Scrollable Form */}
+        <div className="flex-1 overflow-y-auto thin-scroll px-8 py-6">
+          <div className="max-w-[920px] flex flex-col gap-7">
+            {/* Section 1: Perfil do Estúdio */}
+            <section className="pb-6 border-b border-[#EAE6DF]">
+              <h2 className="text-[13.5px] font-semibold text-[#1E1D1B] mb-4">
+                Perfil do Estúdio
+              </h2>
+
+              <div className="flex flex-col gap-3.5">
+                {/* Nome do Estúdio */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Nome do Estúdio
+                  </label>
+                  <div className="md:col-span-8 relative">
+                    <input
+                      type="text"
+                      value={studioName}
+                      onChange={(e) => setStudioName(e.target.value)}
+                      className="w-full h-9 px-3.5 pr-9 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] text-[#1E1D1B] focus:outline-none focus:border-[#C9C2B6]"
+                    />
+                    <Pencil className="w-3.5 h-3.5 text-[#8C877E] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                </div>
+
+                {/* URL do Workspace */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    URL do Workspace
+                  </label>
+                  <div className="md:col-span-8 relative flex items-center">
+                    <input
+                      type="text"
+                      readOnly
+                      value={workspaceUrl}
+                      className="w-full h-9 px-3.5 pr-20 rounded-xl bg-[#FDFBF7] border border-[#E5E0D6] text-[12.5px] text-[#6E6A63] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyUrl}
+                      className="absolute right-2.5 flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] text-[#57534E] hover:text-[#1E1D1B] hover:bg-[#EFECE5] transition-colors cursor-pointer"
+                    >
+                      {copiedUrl ? (
+                        <Check className="w-3 h-3 text-[#3A7D52]" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedUrl ? 'Copiado' : 'Copiar'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Língua padrão */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Língua padrão título
+                  </label>
+                  <div className="md:col-span-8">
+                    <select
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value)}
+                      className="w-full h-9 px-3 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] text-[#1E1D1B] focus:outline-none focus:border-[#C9C2B6]"
+                    >
+                      <option>Português (Brasil)</option>
+                      <option>English (US)</option>
+                      <option>Español</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Section 2: Preferências de IA */}
+            <section className="pb-6 border-b border-[#EAE6DF]">
+              <h2 className="text-[13.5px] font-semibold text-[#1E1D1B] mb-4">
+                Preferências de IA
+              </h2>
+
+              <div className="flex flex-col gap-3.5">
+                {/* Modelo padrão global */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Modelo padrão global
+                  </label>
+                  <div className="md:col-span-8">
+                    <select
+                      value={globalModel}
+                      onChange={(e) => setGlobalModel(e.target.value)}
+                      className="w-full h-9 px-3 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] text-[#1E1D1B] focus:outline-none focus:border-[#C9C2B6]"
+                    >
+                      <option>Calmon LLM / GPT-4o (Recomendado)</option>
+                      <option>Gemini 4 Hydrogen</option>
+                      <option>Claude Sonnet 4</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Modo de execução */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Modo de execução
+                  </label>
+                  <div className="md:col-span-8 flex items-center flex-wrap gap-2">
+                    {(
+                      [
+                        { id: 'Automático (Agente)', icon: Sparkles },
+                        { id: 'Interativo', icon: Repeat },
+                        { id: 'Assistido', icon: UserCheck },
+                      ] as const
+                    ).map(({ id, icon: Icon }) => {
+                      const active = execMode === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setExecMode(id)}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[12px] transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#EFECE5] border-[#CFC9BD] text-[#1E1D1B] font-medium'
+                              : 'bg-white border-[#E5E0D6] text-[#4A4640] hover:border-[#CFC9BD]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 text-[#57534E]" />
+                          <span>{id}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Histórico de conversas */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Histórico de conversas
+                  </label>
+                  <div className="md:col-span-8 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={storeHistory}
+                        onClick={() => setStoreHistory((v) => !v)}
+                        className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                          storeHistory ? 'bg-[#D6B8A5]' : 'bg-[#D6D0C4]'
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                            storeHistory ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                      <span className="text-[12px] text-[#4A4640]">
+                        Armazenar histórico e artefatos de projetos
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={storeHistory}
+                        onClick={() => setStoreHistory((v) => !v)}
+                        className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer ${
+                          storeHistory ? 'bg-[#D6B8A5]' : 'bg-[#D6D0C4]'
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                            storeHistory ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                      <span className="text-[12px] text-[#4A4640]">
+                        {storeHistory ? 'Ativado' : 'Desativado'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Section 3: Interface & Visual */}
+            <section className="pb-6 border-b border-[#EAE6DF]">
+              <h2 className="text-[13.5px] font-semibold text-[#1E1D1B] mb-4">
+                Interface &amp; Visual
+              </h2>
+
+              <div className="flex flex-col gap-3.5">
+                {/* Tema do sistema */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Tema do sistema
+                  </label>
+                  <div className="md:col-span-8 flex items-center flex-wrap gap-2">
+                    {(
+                      [
+                        { id: 'Claro (Alabastro)', icon: Sun },
+                        { id: 'Escuro', icon: Moon },
+                        { id: 'Sistema', icon: Monitor },
+                      ] as const
+                    ).map(({ id, icon: Icon }) => {
+                      const active = theme === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setTheme(id)}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[12px] transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#EFECE5] border-[#CFC9BD] text-[#1E1D1B] font-medium'
+                              : 'bg-white border-[#E5E0D6] text-[#4A4640] hover:border-[#CFC9BD]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 text-[#57534E]" />
+                          <span>{id}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Densidade visual */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Densidade visual
+                  </label>
+                  <div className="md:col-span-8 flex items-center flex-wrap gap-2">
+                    {(['Compacto', 'Padrão', 'Espaçoso'] as const).map((item) => {
+                      const active = density === item;
+                      return (
+                        <button
+                          key={item}
+                          type="button"
+                          onClick={() => setDensity(item)}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[12px] transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#EFECE5] border-[#CFC9BD] text-[#1E1D1B] font-medium'
+                              : 'bg-white border-[#E5E0D6] text-[#4A4640] hover:border-[#CFC9BD]'
+                          }`}
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5 text-[#57534E]" />
+                          <span>{item}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Tamanho do texto */}
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Tamanho do texto
+                  </label>
+                  <div className="md:col-span-8">
+                    <select
+                      value={fontSize}
+                      onChange={(e) => setFontSize(e.target.value)}
+                      className="w-full h-9 px-3 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] text-[#1E1D1B] focus:outline-none focus:border-[#C9C2B6]"
+                    >
+                      <option>Padrão (14px)</option>
+                      <option>Compacto (13px)</option>
+                      <option>Confortável (15px)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Section 4: Armazenamento & Privacidade */}
+            <section className="pb-4">
+              <h2 className="text-[13.5px] font-semibold text-[#1E1D1B] mb-4">
+                Armazenamento &amp; Privacidade
+              </h2>
+
+              <div className="flex flex-col gap-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Retenção de dados
+                  </label>
+                  <div className="md:col-span-8">
+                    <select
+                      value={retention}
+                      onChange={(e) => setRetention(e.target.value)}
+                      className="w-full h-9 px-3 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] text-[#1E1D1B] focus:outline-none focus:border-[#C9C2B6]"
+                    >
+                      <option>90 dias (Padrão do estúdio)</option>
+                      <option>30 dias</option>
+                      <option>1 ano</option>
+                      <option>Indeterminado</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-2">
+                  <label className="md:col-span-4 text-[12.5px] text-[#2C2A27]">
+                    Compartilhamento de dados
+                  </label>
+                  <div className="md:col-span-8 flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={shareAnonymous}
+                      onClick={() => setShareAnonymous((v) => !v)}
+                      className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                        shareAnonymous ? 'bg-[#D6B8A5]' : 'bg-[#D6D0C4]'
+                      }`}
+                    >
+                      <span
+                        className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                          shareAnonymous ? 'translate-x-4' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                    <span className="text-[12px] text-[#4A4640]">
+                      Compartilhar dados anônimos para melhoria do modelo
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        {/* Sticky Footer Actions */}
+        <footer className="px-8 py-3.5 border-t border-[#EAE6DF] bg-[#F7F5F0] flex items-center justify-end gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleDiscard}
+            className="px-4 py-2 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer"
+          >
+            Descartar
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSavedNotice(true);
+              setTimeout(() => setSavedNotice(false), 1600);
+            }}
+            className="px-4 py-2 rounded-xl bg-[#ECE7DD] hover:bg-[#E2DCD0] border border-[#DDD6C8] text-[12.5px] font-medium text-[#1E1D1B] transition-colors cursor-pointer"
+          >
+            {savedNotice ? 'Alterações salvas!' : 'Salvar alterações'}
+          </button>
+        </footer>
+      </main>
+    </div>
+  );
+}

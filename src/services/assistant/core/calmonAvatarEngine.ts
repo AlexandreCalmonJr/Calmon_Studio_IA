@@ -1,5 +1,3 @@
-import { getAccountStorageKey } from '../../security/accountScope';
-
 export type CalmonAvatarForm = 'slime';
 export type CalmonAvatarColor = 'blue' | 'cyan' | 'purple' | 'green';
 export type CalmonAvatarAccessory = 'none' | 'crown' | 'wizard_hat' | 'glasses' | 'backpack';

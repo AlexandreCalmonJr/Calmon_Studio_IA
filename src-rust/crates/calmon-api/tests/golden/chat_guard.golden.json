@@ -1,0 +1,3428 @@
+[
+  {
+    "kind": "attachments",
+    "input": null,
+    "output": {
+      "valid": [],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [],
+    "output": {
+      "valid": [],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": "texto solto",
+    "output": {
+      "valid": [],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": 42,
+    "output": {
+      "valid": [],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": {},
+    "output": {
+      "valid": [],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "print.png",
+        "mimeType": "image/png",
+        "dataBase64": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "print.png",
+          "mimeType": "image/png",
+          "kind": "image",
+          "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          "sizeBytes": 70
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "foto.jpg",
+        "mimeType": "image/jpg",
+        "dataBase64": "AAAA"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "foto.jpg",
+          "mimeType": "image/jpeg",
+          "kind": "image",
+          "dataBase64": "AAAA",
+          "sizeBytes": 3
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "MAIUSCULO.PNG",
+        "mimeType": "IMAGE/PNG",
+        "dataBase64": "AAAA"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "MAIUSCULO.PNG",
+          "mimeType": "image/png",
+          "kind": "image",
+          "dataBase64": "AAAA",
+          "sizeBytes": 3
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "com-parametro.png",
+        "mimeType": "image/png;charset=utf-8",
+        "dataBase64": "AAAA"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "com-parametro.png",
+          "mimeType": "image/png",
+          "kind": "image",
+          "dataBase64": "AAAA",
+          "sizeBytes": 3
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "espaco-mime.png",
+        "mimeType": " image/png ; charset=utf-8",
+        "dataBase64": "AAAA"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Tipo MIME não permitido para \"espaco-mime.png\" (image/png )."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "sem-mime",
+        "dataBase64": "AAAA"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "sem-mime",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "",
+          "sizeBytes": 0
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "mime-vazio",
+        "mimeType": "",
+        "textContent": "oi"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "mime-vazio",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "oi",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "mime-numero",
+        "mimeType": 123,
+        "textContent": "x"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Tipo MIME não permitido para \"mime-numero\" (123)."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "mime-ponto-e-virgula",
+        "mimeType": ";",
+        "textContent": "x"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Tipo MIME não permitido para \"mime-ponto-e-virgula\" (desconhecido)."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "img-sem-base64",
+        "mimeType": "image/png"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Imagem \"img-sem-base64\" sem conteúdo base64 válido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "img-base64-invalido",
+        "mimeType": "image/png",
+        "dataBase64": "@@@@"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Imagem \"img-base64-invalido\" sem conteúdo base64 válido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "img-base64-so-espacos",
+        "mimeType": "image/png",
+        "dataBase64": "   \n\t "
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Imagem \"img-base64-so-espacos\" sem conteúdo base64 válido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "img-base64-um-igual",
+        "mimeType": "image/png",
+        "dataBase64": "="
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Imagem \"img-base64-um-igual\" excede o limite de 10 MB."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "img-base64-com-espacos",
+        "mimeType": "image/png",
+        "dataBase64": "AA AA\n"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "img-base64-com-espacos",
+          "mimeType": "image/png",
+          "kind": "image",
+          "dataBase64": "AA AA",
+          "sizeBytes": 3
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "img-data-url-maiuscula",
+        "mimeType": "image/png",
+        "dataBase64": "data:image/png;BASE64,AAAA"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Imagem \"img-data-url-maiuscula\" sem conteúdo base64 válido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "img-data-url-espacos",
+        "mimeType": "image/png",
+        "dataBase64": "  data:image/png;base64,AAAA  "
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "img-data-url-espacos",
+          "mimeType": "image/png",
+          "kind": "image",
+          "dataBase64": "AAAA",
+          "sizeBytes": 3
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "img-numero",
+        "mimeType": "image/png",
+        "dataBase64": 123
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "img-numero",
+          "mimeType": "image/png",
+          "kind": "image",
+          "dataBase64": "123",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "pdf.pdf",
+        "mimeType": "application/pdf",
+        "dataBase64": "data:application/pdf;base64,JVBERi0="
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "pdf.pdf",
+          "mimeType": "application/pdf",
+          "kind": "pdf",
+          "dataBase64": "JVBERi0=",
+          "sizeBytes": 5
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "pdf-invalido.pdf",
+        "mimeType": "application/pdf",
+        "dataBase64": "###"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "PDF \"pdf-invalido.pdf\" sem conteúdo base64 válido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "pdf-sem-conteudo.pdf",
+        "mimeType": "application/pdf"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "PDF \"pdf-sem-conteudo.pdf\" sem conteúdo base64 válido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "notas.md",
+        "mimeType": "text/markdown",
+        "textContent": "# Título\nConteúdo"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "notas.md",
+          "mimeType": "text/markdown",
+          "kind": "text",
+          "textContent": "# Título\nConteúdo",
+          "sizeBytes": 19
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "custom.txt",
+        "mimeType": "text/x-custom",
+        "textContent": "ok"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "custom.txt",
+          "mimeType": "text/x-custom",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "dados.json",
+        "mimeType": "application/json",
+        "textContent": "{\"a\":1}"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "dados.json",
+          "mimeType": "application/json",
+          "kind": "text",
+          "textContent": "{\"a\":1}",
+          "sizeBytes": 7
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "dados.xml",
+        "mimeType": "application/xml",
+        "textContent": "<a/>"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "dados.xml",
+          "mimeType": "application/xml",
+          "kind": "text",
+          "textContent": "<a/>",
+          "sizeBytes": 4
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "texto-minusculo",
+        "mimeType": "TEXT/PLAIN",
+        "textContent": "ok"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "texto-minusculo",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "texto-numero",
+        "mimeType": "text/plain",
+        "textContent": 12345
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "texto-numero",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "12345",
+          "sizeBytes": 5
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "texto-objeto",
+        "mimeType": "text/plain",
+        "textContent": {
+          "a": 1
+        }
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "texto-objeto",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "[object Object]",
+          "sizeBytes": 15
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "texto-array",
+        "mimeType": "text/plain",
+        "textContent": [
+          1,
+          null,
+          2
+        ]
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "texto-array",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "1,,2",
+          "sizeBytes": 4
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "zip.zip",
+        "mimeType": "application/zip",
+        "dataBase64": "AAAA"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Tipo MIME não permitido para \"zip.zip\" (application/zip)."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "executavel.exe",
+        "mimeType": "application/x-msdownload",
+        "dataBase64": "AAAA"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Tipo MIME não permitido para \"executavel.exe\" (application/x-msdownload)."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      null
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Anexo #1 inválido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      "string"
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Anexo #1 inválido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      7
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Anexo #1 inválido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      []
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "anexo_1",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "",
+          "sizeBytes": 0
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": null,
+        "mimeType": null
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "anexo_1",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "",
+          "sizeBytes": 0
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "   ",
+        "mimeType": "text/plain",
+        "textContent": ""
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "anexo_1",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "",
+          "sizeBytes": 0
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "linha\nquebrada\ttab",
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "linha quebrada tab",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": 123,
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "123",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": " extras.txt",
+        "mimeType": "text/plain",
+        "textContent": "ok",
+        "sizeBytes": 999,
+        "kind": "image",
+        "foo": {
+          "bar": 1
+        }
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "extras.txt",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "  nome-com-nbsp  ",
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "nome-com-nbsp",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "f0.txt",
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      },
+      {
+        "name": "f1.txt",
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      },
+      {
+        "name": "f2.txt",
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      },
+      {
+        "name": "f3.txt",
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      },
+      {
+        "name": "f4.txt",
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      },
+      {
+        "name": "f5.txt",
+        "mimeType": "text/plain",
+        "textContent": "ok"
+      },
+      {
+        "name": "setimo",
+        "mimeType": "application/zip"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "f0.txt",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        },
+        {
+          "name": "f1.txt",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        },
+        {
+          "name": "f2.txt",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        },
+        {
+          "name": "f3.txt",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        },
+        {
+          "name": "f4.txt",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        },
+        {
+          "name": "f5.txt",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "ok",
+          "sizeBytes": 2
+        }
+      ],
+      "errors": [
+        "Limite máximo de 6 anexos por mensagem excedido."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "mimeType": "application/zip"
+      },
+      {
+        "mimeType": "application/zip"
+      },
+      {
+        "mimeType": "application/zip"
+      },
+      {
+        "mimeType": "application/zip"
+      },
+      {
+        "mimeType": "application/zip"
+      },
+      {
+        "mimeType": "application/zip"
+      },
+      {
+        "mimeType": "application/zip"
+      },
+      {
+        "mimeType": "application/zip"
+      }
+    ],
+    "output": {
+      "valid": [],
+      "errors": [
+        "Limite máximo de 6 anexos por mensagem excedido.",
+        "Tipo MIME não permitido para \"anexo_1\" (application/zip).",
+        "Tipo MIME não permitido para \"anexo_2\" (application/zip).",
+        "Tipo MIME não permitido para \"anexo_3\" (application/zip).",
+        "Tipo MIME não permitido para \"anexo_4\" (application/zip).",
+        "Tipo MIME não permitido para \"anexo_5\" (application/zip).",
+        "Tipo MIME não permitido para \"anexo_6\" (application/zip)."
+      ]
+    }
+  },
+  {
+    "kind": "attachments",
+    "input": [
+      {
+        "name": "varios.txt",
+        "mimeType": "text/plain",
+        "textContent": "áéíóú"
+      }
+    ],
+    "output": {
+      "valid": [
+        {
+          "name": "varios.txt",
+          "mimeType": "text/plain",
+          "kind": "text",
+          "textContent": "áéíóú",
+          "sizeBytes": 10
+        }
+      ],
+      "errors": []
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q01_fresh",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": null,
+      "usage": []
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q02_under_daily",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 3
+      },
+      "usage": [
+        {
+          "ownerUserId": "q02_under_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q02_under_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q03_at_daily",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 3
+      },
+      "usage": [
+        {
+          "ownerUserId": "q03_at_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q03_at_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q03_at_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Cota diária atingida (3/3 requisições hoje). Ajuste o limite em Uso & Custos ou aguarde a renovação diária.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q04_over_daily",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 3
+      },
+      "usage": [
+        {
+          "ownerUserId": "q04_over_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q04_over_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q04_over_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q04_over_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q04_over_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Cota diária atingida (5/3 requisições hoje). Ajuste o limite em Uso & Custos ou aguarde a renovação diária.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q05_fractional_daily",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 2.5
+      },
+      "usage": [
+        {
+          "ownerUserId": "q05_fractional_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q05_fractional_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q05_fractional_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Cota diária atingida (3/2.5 requisições hoje). Ajuste o limite em Uso & Custos ou aguarde a renovação diária.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q06_default_daily",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": null,
+      "usage": [
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q06_default_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Cota diária atingida (250/250 requisições hoje). Ajuste o limite em Uso & Custos ou aguarde a renovação diária.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q07_default_budget",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": null,
+      "usage": [
+        {
+          "ownerUserId": "q07_default_budget",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 25
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Orçamento mensal de IA atingido (US$ 25.00 / US$ 25.00). Use modelos locais (Ollama) ou ajuste seu limite em Uso & Custos.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q08_under_budget",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": null,
+      "usage": [
+        {
+          "ownerUserId": "q08_under_budget",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 24.99
+        }
+      ]
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q09_warn_only_daily",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 1,
+        "enforcementMode": "warn_only"
+      },
+      "usage": [
+        {
+          "ownerUserId": "q09_warn_only_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q10_warn_only_budget",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "monthlyCostLimitUsd": 1,
+        "enforcementMode": "warn_only"
+      },
+      "usage": [
+        {
+          "ownerUserId": "q10_warn_only_budget",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 2
+        }
+      ]
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q11_rate_45s",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 60,
+        "windowStartMs": 1781526881789
+      },
+      "quotaRow": null,
+      "usage": []
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Limite de mensagens atingido (60/min). Aguarde 45s."
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q12_rate_custom",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": "Limite de requisições atingido. Aguarde alguns segundos.",
+      "rate": {
+        "priorCalls": 60,
+        "windowStartMs": 1781526881789
+      },
+      "quotaRow": null,
+      "usage": []
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Limite de requisições atingido. Aguarde alguns segundos."
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q13_rate_zero_s",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 60,
+        "windowStartMs": 1781526836789
+      },
+      "quotaRow": null,
+      "usage": []
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Limite de mensagens atingido (60/min). Aguarde 0s."
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q14_rate_expired",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 60,
+        "windowStartMs": 1781526835789
+      },
+      "quotaRow": null,
+      "usage": []
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q15_rate_59",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 59,
+        "windowStartMs": 1781526881789
+      },
+      "quotaRow": null,
+      "usage": []
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q16_other_user_usage",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": null,
+      "usage": [
+        {
+          "ownerUserId": "q16_outro_usuario",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 100
+        },
+        {
+          "ownerUserId": "q16_outro_usuario",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 100
+        },
+        {
+          "ownerUserId": "q16_outro_usuario",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 100
+        },
+        {
+          "ownerUserId": "q16_outro_usuario",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 100
+        },
+        {
+          "ownerUserId": "q16_outro_usuario",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 100
+        }
+      ]
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q17_zero_quota_row",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 0,
+        "monthlyCostLimitUsd": 0,
+        "enforcementMode": "enforce"
+      },
+      "usage": [
+        {
+          "ownerUserId": "q17_zero_quota_row",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 25
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Orçamento mensal de IA atingido (US$ 25.00 / US$ 25.00). Use modelos locais (Ollama) ou ajuste seu limite em Uso & Custos.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q18_day_boundary",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 1
+      },
+      "usage": [
+        {
+          "ownerUserId": "q18_day_boundary",
+          "createdAt": "2026-06-15T00:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q18_day_boundary",
+          "createdAt": "2026-06-14T23:59:59.999Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Cota diária atingida (1/1 requisições hoje). Ajuste o limite em Uso & Custos ou aguarde a renovação diária.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q19_month_boundary",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "monthlyCostLimitUsd": 1
+      },
+      "usage": [
+        {
+          "ownerUserId": "q19_month_boundary",
+          "createdAt": "2026-06-01T00:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 1
+        },
+        {
+          "ownerUserId": "q19_month_boundary",
+          "createdAt": "2026-05-31T23:59:59.999Z",
+          "totalTokens": 0,
+          "costUsd": 100
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Orçamento mensal de IA atingido (US$ 1.00 / US$ 1.00). Use modelos locais (Ollama) ou ajuste seu limite em Uso & Custos.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q20_malformed_date",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 1
+      },
+      "usage": [
+        {
+          "ownerUserId": "q20_malformed_date",
+          "createdAt": "zzz",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Cota diária atingida (1/1 requisições hoje). Ajuste o limite em Uso & Custos ou aguarde a renovação diária.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q21_cost_tie",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "monthlyCostLimitUsd": 0.125
+      },
+      "usage": [
+        {
+          "ownerUserId": "q21_cost_tie",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0.125
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Orçamento mensal de IA atingido (US$ 0.13 / US$ 0.13). Use modelos locais (Ollama) ou ajuste seu limite em Uso & Custos.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": null,
+      "usage": []
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q23_zero_budget_default",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "monthlyCostLimitUsd": 0
+      },
+      "usage": [
+        {
+          "ownerUserId": "q23_zero_budget_default",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 1
+        }
+      ]
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q24_unknown_mode",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 1,
+        "enforcementMode": "banana"
+      },
+      "usage": [
+        {
+          "ownerUserId": "q24_unknown_mode",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Cota diária atingida (1/1 requisições hoje). Ajuste o limite em Uso & Custos ou aguarde a renovação diária.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q25_warning_allowed",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 10
+      },
+      "usage": [
+        {
+          "ownerUserId": "q25_warning_allowed",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q25_warning_allowed",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q25_warning_allowed",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q25_warning_allowed",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q25_warning_allowed",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q25_warning_allowed",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q25_warning_allowed",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        },
+        {
+          "ownerUserId": "q25_warning_allowed",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": true
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q26_rate_wins",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 60,
+        "windowStartMs": 1781526881789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 1
+      },
+      "usage": [
+        {
+          "ownerUserId": "q26_rate_wins",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Limite de mensagens atingido (60/min). Aguarde 45s."
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q27_rate_expired_quota_blocks",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 60,
+        "windowStartMs": 1781526835789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 1
+      },
+      "usage": [
+        {
+          "ownerUserId": "q27_rate_expired_quota_blocks",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Cota diária atingida (1/1 requisições hoje). Ajuste o limite em Uso & Custos ou aguarde a renovação diária.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q28_cost_sum",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "monthlyCostLimitUsd": 0.3
+      },
+      "usage": [
+        {
+          "ownerUserId": "q28_cost_sum",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0.1
+        },
+        {
+          "ownerUserId": "q28_cost_sum",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0.2
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Orçamento mensal de IA atingido (US$ 0.30 / US$ 0.30). Use modelos locais (Ollama) ou ajuste seu limite em Uso & Custos.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q29_negative_daily",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": -3
+      },
+      "usage": [
+        {
+          "ownerUserId": "q29_negative_daily",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": false,
+      "status": 429,
+      "body": {
+        "detail": "Cota diária atingida (1/1 requisições hoje). Ajuste o limite em Uso & Custos ou aguarde a renovação diária.",
+        "quota_exceeded": true
+      }
+    }
+  },
+  {
+    "kind": "quota",
+    "input": {
+      "ownerUserId": "q30_long_owner_70_chars_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "nowMs": 1781526896789,
+      "rateLimitMessage": null,
+      "rate": {
+        "priorCalls": 0,
+        "windowStartMs": 1781526896789
+      },
+      "quotaRow": {
+        "dailyRequestLimit": 1
+      },
+      "usage": [
+        {
+          "ownerUserId": "q30_long_owner_70_chars_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "createdAt": "2026-06-15T08:00:00.000Z",
+          "totalTokens": 0,
+          "costUsd": 0
+        }
+      ]
+    },
+    "output": {
+      "allowed": true
+    }
+  }
+]

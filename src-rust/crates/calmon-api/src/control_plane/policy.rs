@@ -716,4 +716,81 @@ mod tests {
         assert_eq!(decision.outcome, PolicyOutcome::Review);
         assert!(decision.requires_approval);
     }
+
+    const POLICY_GOLDEN: &str = include_str!("../../tests/golden/policy_decisions.golden.json");
+
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct GoldenCase {
+        capability_id: String,
+        role: String,
+        autonomy: String,
+        scopes: Vec<String>,
+        kill_switch_active: bool,
+        approval_validated: bool,
+        input: Value,
+        decision: GoldenDecision,
+    }
+
+    #[derive(Debug, Deserialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    struct GoldenDecision {
+        outcome: PolicyOutcome,
+        risk: RiskLevel,
+        reason: String,
+        requires_approval: bool,
+    }
+
+    #[test]
+    fn paridade_com_o_policy_engine_do_node() {
+        use crate::control_plane::registry::CapabilityRegistry;
+
+        let cases: Vec<GoldenCase> =
+            serde_json::from_str(POLICY_GOLDEN).expect("golden de política válido");
+        assert_eq!(cases.len(), 653);
+        let registry = CapabilityRegistry::embedded();
+        for case in cases {
+            let role = match case.role.as_str() {
+                "admin" => ActorRole::Admin,
+                "developer" => ActorRole::Developer,
+                "auditor" => ActorRole::Auditor,
+                _ => ActorRole::Companion,
+            };
+            let autonomy = match case.autonomy.as_str() {
+                "autonomous" => AutonomyLevel::Autonomous,
+                "ask_approval" => AutonomyLevel::AskApproval,
+                _ => AutonomyLevel::ReadOnly,
+            };
+            let ctx = ToolContext::new(role, autonomy, case.scopes);
+            let descriptor = registry
+                .get(&case.capability_id)
+                .unwrap_or_else(|| panic!("capability do golden existe: {}", case.capability_id));
+            let capability = PolicyCapability::from(descriptor);
+            let decision = evaluate_policy(
+                PolicyInput {
+                    capability: &capability,
+                    ctx: &ctx,
+                    input: &case.input,
+                },
+                PolicyOptions {
+                    kill_switch_active: case.kill_switch_active,
+                    approval_validated: case.approval_validated,
+                    autonomy_override: None,
+                },
+            );
+            let actual = GoldenDecision {
+                outcome: decision.outcome,
+                risk: decision.risk,
+                reason: decision.reason,
+                requires_approval: decision.requires_approval,
+            };
+            assert_eq!(
+                actual, case.decision,
+                "{} ({}/{})",
+                case.capability_id, case.role, case.autonomy
+            );
+        }
+    }
 }

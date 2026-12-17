@@ -239,12 +239,12 @@ para o gateway, sob lease de escrita. Testes: 5 de `clock`, 8 de `hash`
 
 `cargo test -p calmon-api`: 454 testes verdes, 0 falhas. Pendências para as
 próximas fatias: persistência SQLite de aprovações/auditoria sob lease,
-`latencyBudgetMs` no manifesto (orçamento das métricas), resumos por domínio
-(`describeOutput`) junto com os domínios migrados e as rotas HTTP (`POST /invoke`, `approvals/:id/decide`,
-undo) na 3f. Para quando o gateway parsear corpos HTTP: o `serde_json` do
-workspace está sem a feature `float_roundtrip`, que parseia alguns decimais
-grandes 1 ULP abaixo do `JSON.parse` do Node; o hash da 3c já é fiel ao double do
-Node, mas o parse do corpo pode divergir nesses valores.
+`latencyBudgetMs` no manifesto (orçamento das métricas) e resumos por domínio
+(`describeOutput`) junto com os domínios migrados. A feature `float_roundtrip`
+do `serde_json` foi ligada no workspace: o parse de decimais grandes agora
+segue o double do `JSON.parse` do Node (o hash da 3c já era fiel). O golden de
+decisões de política foi gerado depois (`policy_decisions.golden.json`, 653
+casos).
 
 ## Nota de implementação — fatia 3e: primeiros domínios
 
@@ -373,4 +373,22 @@ grupos). Diferença declarada: o catálogo de agentes está vazio neste processo
 (o domínio `agents` ainda não foi migrado), então pausar/retomar por nome cai
 no chat até essa migração.
 
-`cargo test -p calmon-api`: 515 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 523 testes verdes, 0 falhas.
+
+### Contexto do turno e guardas do chat
+
+`control_plane/turn_context.rs` porta `resolveTurnAgent`/`buildTurnContext` de
+`server/agents/turnContext.ts` (com os trechos puros de `agentPackagePrompt`,
+`agentRuntime`, orçamento de contexto, ativação de skills e busca do Segundo
+Cérebro), com catálogo de agentes, resumo do núcleo, referências e arquivos de
+regra injetados em vez do `serverState`/cwd. `control_plane/chat_guard.rs`
+porta `validateMultimodalAttachments` (`chatStudioLogic.ts`) e
+`checkChatRateAndQuota` (`chatSessionPersistence.ts`) com relógio e store
+injetados (trait `ChatActivityStore` + implementação em memória). Paridade
+medida contra o Node real: `tests/golden/turn_context.golden.json` (21 casos) e
+`tests/golden/chat_guard.golden.json` (79 casos: 49 de anexos, 30 de quota).
+Ambas já estão ligadas a `POST /control-plane/assistant/stream`: o contexto do
+turno fornece a instrução do agente, o histórico compactado e o modelo
+resolvido; o rate limit/cota roda antes de abrir o SSE; os anexos são validados
+(um anexo válido ainda é recusado, porque `ChatMessage` é só texto e o
+multimodal não é enviado ao provedor nesta rota).

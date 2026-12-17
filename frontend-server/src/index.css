@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-canvas: #F7F5F0;
+    --bg-sidebar: #FAF8F4;
+    --bg-drawer: #F8F6F1;
+    --bg-surface: #FFFFFF;
+    --bg-pill-active: #EFECE5;
+    --bg-subtle: #F3F0EA;
+    --border-hairline: #EAE6DF;
+    --border-card: #E5E0D6;
+    --text-primary: #1E1D1B;
+    --text-secondary: #6E6A63;
+    --text-muted: #8C877E;
+    --accent-coral: #D98A6C;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Pearlescent 3D orb matching the reference */
+.calmon-orb {
+  position: relative;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 30% 26%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.55) 22%, transparent 52%),
+    radial-gradient(circle at 26% 62%, rgba(240, 206, 188, 0.85) 0%, rgba(235, 198, 178, 0.35) 38%, transparent 65%),
+    radial-gradient(circle at 74% 34%, rgba(223, 232, 239, 0.9) 0%, rgba(206, 217, 226, 0.5) 45%, transparent 72%),
+    radial-gradient(circle at 62% 80%, rgba(186, 196, 204, 0.85) 0%, rgba(212, 218, 224, 0.4) 45%, transparent 75%),
+    linear-gradient(135deg, #f9f3ef 0%, #e7ecef 55%, #d2dae0 100%);
+  box-shadow:
+    inset -4px -6px 14px rgba(155, 165, 175, 0.35),
+    inset 4px 4px 10px rgba(255, 255, 255, 0.85),
+    0 10px 24px -8px rgba(120, 114, 102, 0.22);
+}
+
+.calmon-orb-sm {
+  box-shadow:
+    inset -2px -3px 6px rgba(155, 165, 175, 0.35),
+    inset 2px 2px 5px rgba(255, 255, 255, 0.85),
+    0 2px 6px -2px rgba(120, 114, 102, 0.2);
+}
+
+/* Subtle thin scrollbar */
+.thin-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(140, 135, 126, 0.22);
+  border-radius: 9999px;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 135, 126, 0.38);
+}
