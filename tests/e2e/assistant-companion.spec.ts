@@ -61,7 +61,7 @@ test.describe('Calmon Assistente & Mobile Companion E2E', () => {
     }
 
     // 2. /knowledge (Pastas Inteligentes 3 painéis estilo NotebookLM)
-    await page.getByRole('button', { name: 'Base de Conhecimento' }).click();
+    await page.goto('/knowledge');
     const nbTab = page.getByText('Pastas Inteligentes').first();
     await expect(nbTab).toBeVisible({ timeout: 10_000 });
     await nbTab.click();

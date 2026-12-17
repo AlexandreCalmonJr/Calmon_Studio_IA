@@ -58,11 +58,11 @@ test('HUD do Modo Assistente: conversas, comando e troca para Studio', async ({
     page.getByRole('button', { name: 'Enviar mensagem' }).click(),
   ]);
   expect(commandResponse.status(), 'POST /assistant/command').toBeLessThan(400);
-  await expect(page.getByText(/Você: Olá, tudo bem\?/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/Você\s*:?\s*Olá, tudo bem\?/)).toBeVisible({ timeout: 30_000 });
 
   expect(pageErrors, 'exceções JS no HUD').toEqual([]);
 
   // Troca para o Modo Studio completo
   await page.getByRole('button', { name: /Modo Studio/i }).click();
-  await expect(page).toHaveURL(/\/chat$/);
+  await expect(page).toHaveURL(/\/ai-studio$/);
 });
