@@ -368,3 +368,10 @@ Tokens previstos:
 - `--accent-neutral` para o botão primário monochrome.
 
 Qualquer uso do laranja fora desses casos é decorativo e deve ser revisado.
+
+## 13. Atualização de 17/12/2026
+
+- **Tailwind v4 entrou no frontend novo** (`src/styles/tailwind.css`, sem preflight), importado pela thread AI-native; CSS Modules continua no legado e nos componentes do kit. Isso revisa a decisão da seção 11.
+- **IA do redesign consolidada**: AI Studio é a entrada única de IA na navegação (`/assistente` segue rota direta do HUD), `/security` abre Settings > Segurança, e Models (`/models`) é página própria separada de AI Providers (Settings).
+- **Agregadores**: Files (`/files`), Git & Repositórios (`/git`), Histórico de Execuções (`/executions`), Terminal (`/coding/terminal`) e Models; as entradas de navegação e os pacotes preservaram os ids de tab (só os caminhos ganharam aliases).
+- **CSS global morto** é auditado por `scripts/report-dead-css.mjs`; a primeira passada removeu 149 regras e `tasks.css`, validada pela bateria E2E de responsivo/a11y.
