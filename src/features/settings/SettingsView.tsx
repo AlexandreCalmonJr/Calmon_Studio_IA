@@ -103,6 +103,8 @@ interface SettingsViewProps {
   onRefreshSecurity?: () => void;
   onAskArchitect?: (prompt: string) => void;
   canManagePacks?: boolean;
+  /** Habilita o botão de isolamento de rede no Cyber Shield (admin). */
+  canManageNetworkIsolation?: boolean;
 }
 
 const SectionFallback: React.FC<{ label?: string }> = ({ label = 'A carregar seção…' }) => (
@@ -118,6 +120,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRefreshSecurity,
   onAskArchitect,
   canManagePacks = false,
+  canManageNetworkIsolation = false,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<string>(() => normalizeInitialSettingsTab(initialSubTab));
   const [voiceSubMode, setVoiceSubMode] = useState<'voice' | 'companion'>(() =>
@@ -376,7 +379,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
               <Suspense fallback={<SectionFallback label="A carregar módulo…" />}>
                 {activeSubTab === 'security' && (
-                  <SecurityCenterView onRefresh={onRefreshSecurity || (() => {})} />
+                  <SecurityCenterView
+                    onRefresh={onRefreshSecurity || (() => {})}
+                    canManageNetworkIsolation={canManageNetworkIsolation}
+                  />
                 )}
                 {activeSubTab === 'server_logs' &&
                   (logsSubMode === 'usage' ? <UsageAnalyticsView embedded /> : <ServerLogsView embedded />)}

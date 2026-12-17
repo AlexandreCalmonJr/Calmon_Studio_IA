@@ -285,7 +285,7 @@ test.describe('Fluxos funcionais por módulo', () => {
     expect(changedStatus.network_isolated).toBe(!initialStatus.network_isolated);
 
     const restoreButton = card.getByRole('button', {
-      name: /Isolar rede agora|Desativar isolamento/,
+      name: /Definir como isolada|Definir como protegida/,
     });
     const [restoreResponse, restoredStatusResponse] = await Promise.all([
       page.waitForResponse(
