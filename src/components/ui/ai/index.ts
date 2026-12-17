@@ -16,6 +16,8 @@ export { Reasoning } from './Reasoning';
 export type { ReasoningProps } from './Reasoning';
 export { ToolCard } from './ToolCard';
 export type { ToolCardProps, ToolCardStatus } from './ToolCard';
+export { Approval } from './Approval';
+export type { ApprovalProps, ApprovalStatus } from './Approval';
 export { Sources } from './Sources';
 export type { SourceItem, SourcesProps } from './Sources';
 export { ThreadList, formatThreadDate } from './ThreadList';

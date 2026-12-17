@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MarkdownText } from '../../components/ui/ai/MarkdownText';
+import { Approval } from '../../components/ui/ai/Approval';
 import { Reasoning } from '../../components/ui/ai/Reasoning';
 import { Sources } from '../../components/ui/ai/Sources';
 import { ThreadList } from '../../components/ui/ai/ThreadList';
@@ -80,6 +81,37 @@ test('ToolCard renderiza nome, status, argumentos e resultado', () => {
   assert.match(html, /Argumentos/);
   assert.match(html, /&quot;query&quot;|&quot;hits&quot;/);
   assert.match(html, /Resultado/);
+});
+
+test('Approval mostra decisões só quando pendente e anuncia o resultado', () => {
+  const pending = renderToStaticMarkup(
+    React.createElement(Approval, {
+      approvalId: 'apr_1',
+      title: 'Excluir projeto',
+      risk: 'destructive',
+      onApprove: () => {},
+      onReject: () => {},
+    })
+  );
+  assert.match(pending, /Aprovação necessária/);
+  assert.match(pending, /risco: destrutiva/);
+  assert.match(pending, /apr_1/);
+  assert.match(pending, /aguardando decisão/);
+  assert.match(pending, />Aprovar</);
+  assert.match(pending, />Recusar</);
+
+  const approved = renderToStaticMarkup(
+    React.createElement(Approval, { approvalId: 'apr_1', status: 'approved', message: 'Ação aprovada.' })
+  );
+  assert.match(approved, /aprovada/);
+  assert.doesNotMatch(approved, />Aprovar</);
+  assert.match(approved, /aria-live="polite"/);
+
+  const failed = renderToStaticMarkup(
+    React.createElement(Approval, { approvalId: 'apr_1', status: 'error', message: 'Sem permissão.' })
+  );
+  assert.match(failed, /falha ao decidir/);
+  assert.match(failed, /Sem permissão\./);
 });
 
 test('Sources agrupa itens e não linka URL insegura', () => {

@@ -6,6 +6,7 @@ import type {
   ChatModelRunResult,
   TextMessagePart,
   ThreadMessage,
+  ToolCallMessagePart,
 } from '@assistant-ui/react';
 import {
   createCalmonChatModelAdapter,
@@ -59,6 +60,16 @@ function textOf(update: ChatModelRunResult): string {
     .filter((part): part is TextMessagePart => part.type === 'text')
     .map((part) => part.text)
     .join('');
+}
+
+function toolPartsOf(update: ChatModelRunResult): ToolCallMessagePart[] {
+  return (update.content ?? []).filter(
+    (part): part is ToolCallMessagePart => part.type === 'tool-call'
+  );
+}
+
+function stepFrame(step: Record<string, unknown>): string {
+  return `data: ${JSON.stringify({ type: 'run_step', run_id: 'run1', step })}\n\n`;
 }
 
 async function collect(
@@ -171,6 +182,125 @@ test('adapter expõe erro HTTP do backend com o detalhe da resposta', async () =
     collect(adapter, new AbortController().signal),
     /Erro do backend ao abrir o stream: Sessão expirada/
   );
+});
+
+test('adapter converte run_step de ferramenta em tool-call e atualiza o mesmo cartão', async () => {
+  const adapter = createCalmonChatModelAdapter({
+    sessionId: 'sess_test',
+    fetchImpl: async () =>
+      sseResponse([
+        stepFrame({
+          id: 'st1',
+          kind: 'sandbox',
+          title: 'Sandbox · npm test',
+          status: 'running',
+          input_summary: 'npm test',
+          output_summary: '',
+        }),
+        'data: {"type":"token","chunk":"rodando"}\n\n',
+        stepFrame({
+          id: 'st1',
+          kind: 'sandbox',
+          title: 'Sandbox · npm test',
+          status: 'completed',
+          input_summary: 'npm test',
+          output_summary: '8 testes ok',
+        }),
+        'data: {"type":"done","final_summary":"rodando"}\n\n',
+      ]),
+  });
+
+  const updates = await collect(adapter, new AbortController().signal);
+
+  const first = toolPartsOf(updates[0]);
+  assert.equal(first.length, 1);
+  assert.equal(first[0]?.toolCallId, 'st1');
+  assert.equal(first[0]?.toolName, 'Sandbox · npm test');
+  assert.equal(first[0]?.argsText, 'npm test');
+  assert.equal(first[0]?.result, undefined);
+
+  const last = toolPartsOf(updates.at(-1)!);
+  assert.equal(last.length, 1, 'o mesmo passo não vira dois cartões');
+  assert.equal(last[0]?.result, '8 testes ok');
+  assert.equal(last[0]?.isError, undefined);
+});
+
+test('adapter mantém a ordem texto → ferramenta → texto', async () => {
+  const adapter = createCalmonChatModelAdapter({
+    sessionId: 'sess_test',
+    fetchImpl: async () =>
+      sseResponse([
+        'data: {"type":"token","chunk":"antes "}\n\n',
+        stepFrame({ id: 'st1', kind: 'mcp', title: 'MCP · brain → search', status: 'completed', input_summary: 'q', output_summary: '2 hits' }),
+        'data: {"type":"token","chunk":"depois"}\n\n',
+        'data: [DONE]\n\n',
+      ]),
+  });
+
+  const updates = await collect(adapter, new AbortController().signal);
+  const final = updates.at(-1)?.content ?? [];
+  assert.deepEqual(final.map((part) => part.type), ['text', 'tool-call', 'text']);
+  assert.equal(textOf(updates.at(-1)!), 'antes depois');
+});
+
+test('adapter marca ferramenta com falha como erro e ignora run_step de orquestração', async () => {
+  const adapter = createCalmonChatModelAdapter({
+    sessionId: 'sess_test',
+    fetchImpl: async () =>
+      sseResponse([
+        stepFrame({ id: 'plan1', kind: 'plan', title: 'Planejamento', status: 'completed' }),
+        stepFrame({ id: 'st2', kind: 'sandbox', title: 'Sandbox · rm -rf', status: 'failed', output_summary: '' }),
+        'data: [DONE]\n\n',
+      ]),
+  });
+
+  const updates = await collect(adapter, new AbortController().signal);
+  const tools = toolPartsOf(updates.at(-1)!);
+  assert.equal(tools.length, 1);
+  assert.equal(tools[0]?.isError, true);
+  assert.equal(tools[0]?.result, 'Falha na execução.');
+});
+
+test('adapter sem done marca o stream como incompleto e não finge sucesso', async () => {
+  const adapter = createCalmonChatModelAdapter({
+    sessionId: 'sess_test',
+    fetchImpl: async () =>
+      sseResponse([
+        stepFrame({ id: 'st3', kind: 'mcp', title: 'MCP · brain → slow', status: 'running' }),
+        'data: {"type":"token","chunk":"fim"}\n\n',
+      ]),
+  });
+
+  const updates = await collect(adapter, new AbortController().signal);
+  const final = updates.at(-1)!;
+  assert.deepEqual(final.status, { type: 'incomplete', reason: 'other' });
+  const tools = toolPartsOf(final);
+  assert.equal(tools.length, 1);
+  assert.equal(tools[0]?.isError, true);
+  assert.equal(tools[0]?.result, 'Execução interrompida antes de concluir.');
+});
+
+test('adapter mostra aprovação pendente como passo interrompido com o motivo', async () => {
+  const adapter = createCalmonChatModelAdapter({
+    sessionId: 'sess_test',
+    fetchImpl: async () =>
+      sseResponse([
+        stepFrame({
+          id: 'st4',
+          kind: 'mcp',
+          title: 'MCP · brain → delete',
+          status: 'pending',
+          output_summary: 'Aprovação humana pendente (apr_1)',
+        }),
+        'data: [DONE]\n\n',
+      ]),
+  });
+
+  const updates = await collect(adapter, new AbortController().signal);
+  const tools = toolPartsOf(updates.at(-1)!);
+  assert.equal(tools.length, 1);
+  assert.equal(tools[0]?.isError, undefined);
+  assert.equal(tools[0]?.result, 'Aprovação humana pendente (apr_1)');
 });
 
 test('SseParser preserva data multi-linha e o sentinela [DONE]', () => {

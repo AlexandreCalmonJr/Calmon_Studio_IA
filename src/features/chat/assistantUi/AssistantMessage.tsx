@@ -5,12 +5,11 @@ import type {
   ReasoningMessagePartComponent,
   SourceMessagePartComponent,
   TextMessagePartComponent,
-  ToolCallMessagePartComponent,
-  ToolCallMessagePartProps,
 } from '@assistant-ui/react';
-import { MarkdownText, Reasoning, Sources, ToolCard } from '../../../components/ui/ai';
+import { MarkdownText, Reasoning, Sources } from '../../../components/ui/ai';
 import { ActionBar } from '../../../components/ui/ai/ActionBar';
-import type { SourceItem, ToolCardStatus } from '../../../components/ui/ai';
+import type { SourceItem } from '../../../components/ui/ai';
+import { AssistantToolPart } from './AssistantToolPart';
 import styles from './AssistantUiThread.module.css';
 
 const TypingDots: React.FC = () => (
@@ -33,23 +32,6 @@ const AssistantTextPart: TextMessagePartComponent = (part) => {
 
 const AssistantReasoningPart: ReasoningMessagePartComponent = (part) => (
   <Reasoning text={part.text} isRunning={part.status?.type === 'running'} />
-);
-
-function toolStatus(part: ToolCallMessagePartProps): ToolCardStatus {
-  if (part.isError) return 'error';
-  const status = part.status?.type;
-  if (status === 'running') return 'running';
-  if (status === 'incomplete' || status === 'requires-action') return 'incomplete';
-  return 'complete';
-}
-
-const AssistantToolPart: ToolCallMessagePartComponent = (part) => (
-  <ToolCard
-    toolName={part.toolName}
-    argsText={part.argsText}
-    result={part.result}
-    status={toolStatus(part)}
-  />
 );
 
 // As fontes são agrupadas abaixo do conteúdo, não renderizadas no fluxo.

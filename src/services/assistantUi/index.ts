@@ -1,15 +1,30 @@
 export { SseParser, type SseEvent } from './sseParser';
-export { parseCalmonStreamEvent, type CalmonStreamEvent } from './calmonStreamEvents';
+export {
+  parseCalmonStreamEvent,
+  type CalmonApprovalRequest,
+  type CalmonStreamEvent,
+  type CalmonToolStatus,
+  type CalmonToolStep,
+} from './calmonStreamEvents';
+export {
+  AssistantPartsBuilder,
+  INTERRUPTED_TOOL_RESULT,
+  readApprovalArtifact,
+  toToolCallPart,
+  type CalmonApprovalArtifact,
+} from './assistantParts';
 export {
   createCalmonChatModelAdapter,
+  type CalmonChatModelAdapterOptions,
+  type CalmonFetch,
+} from './calmonChatModelAdapter';
+export {
   extractLatestUserPrompt,
   extractLatestUserAttachments,
   extractLatestUserTurn,
-  type CalmonChatModelAdapterOptions,
   type CalmonAttachmentPayload,
   type CalmonLatestUserTurn,
-  type CalmonFetch,
-} from './calmonChatModelAdapter';
+} from './userTurn';
 export { createCalmonAttachmentAdapter } from './calmonAttachmentAdapter';
 export {
   createCalmonThreadsClient,
