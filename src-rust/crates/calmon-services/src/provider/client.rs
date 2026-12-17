@@ -254,10 +254,18 @@ impl OpenAiClientBuilder {
 }
 
 /// Mensagem do histórico enviada ao provedor.
+///
+/// `tool_calls` (mensagem `assistant`) e `tool_call_id` (mensagem `tool`) só
+/// aparecem no loop de ferramentas; mensagens comuns serializam exatamente
+/// `{ role, content }`, como antes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<ToolCallRequest>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
 }
 
 impl ChatMessage {
@@ -265,6 +273,8 @@ impl ChatMessage {
         Self {
             role: role.into(),
             content: content.into(),
+            tool_calls: None,
+            tool_call_id: None,
         }
     }
 
@@ -279,6 +289,58 @@ impl ChatMessage {
     pub fn assistant(content: impl Into<String>) -> Self {
         Self::new("assistant", content)
     }
+
+    /// Mensagem `assistant` que pediu uma ou mais ferramentas.
+    pub fn assistant_with_tool_calls(
+        content: impl Into<String>,
+        tool_calls: Vec<ToolCallRequest>,
+    ) -> Self {
+        Self {
+            tool_calls: Some(tool_calls),
+            ..Self::assistant(content)
+        }
+    }
+
+    /// Mensagem `tool` com o resultado de uma ferramenta.
+    pub fn tool_result(tool_call_id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            tool_call_id: Some(tool_call_id.into()),
+            ..Self::new("tool", content)
+        }
+    }
+}
+
+/// Tool call no formato de fio da OpenAI, anexada à mensagem `assistant`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ToolCallRequest {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub function: ToolCallFunction,
+}
+
+impl ToolCallRequest {
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        arguments: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            kind: "function".to_owned(),
+            function: ToolCallFunction {
+                name: name.into(),
+                arguments: arguments.into(),
+            },
+        }
+    }
+}
+
+/// Nome e argumentos (JSON cru, como o modelo emitiu) de uma tool call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ToolCallFunction {
+    pub name: String,
+    pub arguments: String,
 }
 
 /// Declaração de ferramenta (JSON Schema dos parâmetros).

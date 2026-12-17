@@ -45,3 +45,20 @@ multi-linha, keep-alive, `[DONE]`, `event: error` e `data: {"error":...}`.
 Cancelamento é o `Drop` do stream; inatividade usa `read_timeout` do reqwest.
 Os testes sobem um provedor falso em porta efêmera (nada sai da máquina).
 Próxima fatia: loop de ferramentas (`tool_calls` → execução → nova rodada).
+
+## Nota de implementação — runtime de IA, fatia 2
+
+O loop de ferramentas vive em `calmon-services`: `provider::run_tool_loop`
+consome cada rodada do stream, acumula texto e `tool_calls`, executa as chamadas
+por um `ToolExecutor` injetável (contrato: `execute(ToolCall) -> ToolOutcome`,
+sem nenhuma ferramenta real) e repete com a mensagem `assistant` (tool_calls) e
+as mensagens `role: tool` anexadas à transcrição. `max_steps` limita as rodadas e
+a última é enviada sem `tools`, forçando resposta em texto. `ToolLoopOptions`
+ainda oferece timeout por rodada, `CancelToken` (interrompe e fecha o stream) e
+uma lista opcional de ferramentas conhecidas: nome desconhecido, executor que
+falha ou argumentos inválidos viram resultado de erro para o modelo, nunca
+panic. O loop não loga conteúdo. Nove testes de integração cobrem o ciclo com 1 e
+2 tool calls, ferramenta desconhecida, executor falhando, limite de passos,
+cancelamento, timeout, argumentos inválidos e resposta direta, contra um
+servidor SSE falso multi-rodada e um executor falso. Próximo passo: registry e
+executor reais das ferramentas do Studio.

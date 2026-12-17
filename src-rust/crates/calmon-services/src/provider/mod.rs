@@ -9,10 +9,16 @@ mod client;
 mod error;
 mod events;
 mod sse;
+mod tool_loop;
 
 pub use client::{
-    ChatMessage, ChatRequest, ChatStream, OpenAiClient, OpenAiClientBuilder, ToolSpec,
+    ChatMessage, ChatRequest, ChatStream, OpenAiClient, OpenAiClientBuilder, ToolCallFunction,
+    ToolCallRequest, ToolSpec,
 };
 pub use error::ProviderError;
 pub use events::{Completion, StreamEvent, ToolCall, ToolCallDelta, Usage};
 pub use sse::{SseDecoder, SseFrame};
+pub use tool_loop::{
+    run_tool_loop, CancelToken, ToolExecutor, ToolLoopError, ToolLoopOptions, ToolLoopResult,
+    ToolOutcome, ToolResultRecord,
+};
