@@ -78,7 +78,6 @@ const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[]
 const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'agentes', label: 'Agentes', icon: Bot },
   { id: 'skills', label: 'Skills', icon: Blocks },
-  { id: 'office', label: 'Escritório', icon: Building2 },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
   { id: 'memoria-rag', label: 'Memória & RAG', icon: Database },
 ];
@@ -88,6 +87,7 @@ const GOVERNANCE_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] 
 ];
 
 const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [
+  { id: 'office', label: 'Escritório', icon: Building2 },
   { id: 'estudio-midias', label: 'Estúdio de Mídias', icon: ImageIcon },
   { id: 'estudio-video', label: 'Estúdio de Vídeo', icon: Video },
   { id: 'estudio-apresentacoes', label: 'Estúdio de Apresentações', icon: Presentation },
