@@ -354,7 +354,7 @@ export function SidebarNav({
       </div>
 
       {/* Bottom Footer */}
-      <div className="pt-2 flex flex-col gap-1.5">
+      <div className="mt-2 flex shrink-0 flex-col gap-1.5 border-t border-[#EAE6DF] pt-2.5">
         <button
           type="button"
           onClick={() => onSelectNav('configuracoes')}
