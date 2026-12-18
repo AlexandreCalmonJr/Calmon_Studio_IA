@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { ChevronDown, FolderPlus, Plus, Search } from 'lucide-react';
+import { ChevronDown, FolderPlus, PanelRightClose, Plus, Search } from 'lucide-react';
 import { AgentItem, MY_AGENTS } from '../data/agents';
 
 interface StudioDrawerProps {
   visible: boolean;
   onNewChat: () => void;
   onSelectAgent: (agent: AgentItem) => void;
+  /** Recolhe a coluna de contexto (estado vive no App). */
+  onCollapse?: () => void;
 }
 
-export function StudioDrawer({ visible, onNewChat, onSelectAgent }: StudioDrawerProps) {
+export function StudioDrawer({ visible, onNewChat, onSelectAgent, onCollapse }: StudioDrawerProps) {
   const [search, setSearch] = useState('');
   const [recentMode, setRecentMode] = useState<'Auto' | 'Recentes' | 'Fixados'>('Auto');
 
@@ -46,6 +48,17 @@ export function StudioDrawer({ visible, onNewChat, onSelectAgent }: StudioDrawer
         >
           <Plus className="w-4 h-4 stroke-[1.75]" />
         </button>
+        {onCollapse ? (
+          <button
+            type="button"
+            onClick={onCollapse}
+            title="Recolher coluna de contexto"
+            aria-label="Recolher coluna de contexto"
+            className="w-8 h-8 shrink-0 rounded-xl bg-white border border-[#E5E0D6] flex items-center justify-center text-[#57534E] hover:text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer"
+          >
+            <PanelRightClose className="w-4 h-4 stroke-[1.75]" />
+          </button>
+        ) : null}
       </div>
 
       {/* Scrollable Sections */}

@@ -46,7 +46,26 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
   );
-  const [drawerVisible, setDrawerVisible] = useState(true);
+  const [drawerVisible, setDrawerVisible] = useState(() => {
+    try {
+      return localStorage.getItem('calmon_new_ui_studio_drawer') !== 'hidden';
+    } catch {
+      return true;
+    }
+  });
+
+  /** Alterna a coluna de contexto e guarda a escolha no navegador. */
+  const toggleDrawer = (next?: boolean) => {
+    setDrawerVisible((prev) => {
+      const value = next ?? !prev;
+      try {
+        localStorage.setItem('calmon_new_ui_studio_drawer', value ? 'visible' : 'hidden');
+      } catch {
+        // storage indisponível
+      }
+      return value;
+    });
+  };
   const [tabs, setTabs] = useState<ChatTab[]>(() => [createTab(1)]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
   const [selectedAgentPrompt, setSelectedAgentPrompt] = useState<string | null>(null);
@@ -183,7 +202,7 @@ export function App() {
         <>
           <ChatWorkspace
             drawerVisible={drawerVisible}
-            onToggleDrawer={() => setDrawerVisible((v) => !v)}
+            onToggleDrawer={() => toggleDrawer()}
             tabs={tabs}
             activeTabId={activeTabId}
             onSelectTab={setActiveTabId}
@@ -200,6 +219,7 @@ export function App() {
             visible={drawerVisible}
             onNewChat={handleNewTab}
             onSelectAgent={handleSelectAgent}
+            onCollapse={() => toggleDrawer(false)}
           />
         </>
       ) : activeNav === 'visao-geral' ? (
