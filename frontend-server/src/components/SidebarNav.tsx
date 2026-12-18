@@ -4,13 +4,11 @@ import {
   BookOpen,
   Bot,
   Building2,
-  Database,
   Folder,
   FolderOpen,
   GitBranch,
   GitFork,
   HelpCircle,
-  History,
   Image as ImageIcon,
   LayoutGrid,
   ListChecks,
@@ -43,13 +41,11 @@ export type NavSectionId =
   | 'modo-comparar'
   | 'workspace-artefatos'
   | 'tarefas'
-  | 'executions'
   | 'fluxos'
   | 'agentes'
   | 'skills'
   | 'office'
   | 'conhecimento'
-  | 'memoria-rag'
   | 'editar-agente'
   | 'estudio-voz-audio'
   | 'git-repositorios'
@@ -71,7 +67,6 @@ const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[]
   { id: 'projetos', label: 'Projetos', icon: Folder },
   { id: 'files', label: 'Arquivos', icon: FolderOpen },
   { id: 'tarefas', label: 'Tarefas', icon: ListChecks },
-  { id: 'executions', label: 'Execuções', icon: History },
   { id: 'fluxos', label: 'Fluxos', icon: GitFork },
 ];
 
@@ -79,7 +74,6 @@ const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'agentes', label: 'Agentes', icon: Bot },
   { id: 'skills', label: 'Skills', icon: Blocks },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
-  { id: 'memoria-rag', label: 'Memória & RAG', icon: Database },
 ];
 
 const GOVERNANCE_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [

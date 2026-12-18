@@ -7,7 +7,6 @@ import { ProjectsPage } from './components/ProjectsPage';
 import { MediaStudioPage } from './components/MediaStudioPage';
 import { VideoStudioPage } from './components/VideoStudioPage';
 import { PresentationStudioPage } from './components/PresentationStudioPage';
-import { MemoryRagPage } from './components/MemoryRagPage';
 import { EditAgentPage } from './components/EditAgentPage';
 import { VoiceAudioStudioPage } from './components/VoiceAudioStudioPage';
 import { GitRepositoriesPage } from './components/GitRepositoriesPage';
@@ -18,19 +17,18 @@ import { UnifiedStorePage } from './components/UnifiedStorePage';
 import { PromptsLibraryPage } from './components/PromptsLibraryPage';
 import { CompareModelsPage } from './components/CompareModelsPage';
 import { ArtifactsWorkspacePage } from './components/ArtifactsWorkspacePage';
-import { TasksPage } from './components/TasksPage';
 import { FlowsPage } from './components/FlowsPage';
 import { AgentsPage } from './components/AgentsPage';
 import { ApprovalsPage } from './components/ApprovalsPage';
 import { SkillsPage } from './components/SkillsPage';
-import { ExecutionsPage } from './components/ExecutionsPage';
 import { OfficePage } from './components/OfficePage';
 import { FilesStudioPage } from './components/FilesStudioPage';
-import { KnowledgePage } from './components/KnowledgePage';
 import { SettingsPage } from './components/SettingsPage';
 import { HelpPage } from './components/HelpPage';
 import { LiveModePage } from './components/LiveModePage';
 import { SetupWizardPage } from './components/SetupWizardPage';
+import { TasksStudioPage } from './components/TasksStudioPage';
+import { KnowledgeStudioPage } from './components/KnowledgeStudioPage';
 import { NavSectionId, SidebarNav } from './components/SidebarNav';
 import { StudioDrawer } from './components/StudioDrawer';
 
@@ -224,11 +222,9 @@ export function App() {
       ) : activeNav === 'workspace-artefatos' ? (
         <ArtifactsWorkspacePage />
       ) : activeNav === 'tarefas' ? (
-        <TasksPage />
+        <TasksStudioPage />
       ) : activeNav === 'fluxos' ? (
         <FlowsPage />
-      ) : activeNav === 'memoria-rag' ? (
-        <MemoryRagPage />
       ) : activeNav === 'editar-agente' ? (
         <EditAgentPage />
       ) : activeNav === 'estudio-voz-audio' ? (
@@ -245,14 +241,12 @@ export function App() {
         <ApprovalsPage />
       ) : activeNav === 'skills' ? (
         <SkillsPage />
-      ) : activeNav === 'executions' ? (
-        <ExecutionsPage />
       ) : activeNav === 'office' ? (
         <OfficePage />
       ) : activeNav === 'files' ? (
         <FilesStudioPage />
       ) : activeNav === 'conhecimento' ? (
-        <KnowledgePage />
+        <KnowledgeStudioPage />
       ) : activeNav === 'ajuda-guias' ? (
         <HelpPage />
       ) : (
