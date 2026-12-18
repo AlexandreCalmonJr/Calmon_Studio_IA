@@ -74,6 +74,7 @@ const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'agentes', label: 'Agentes', icon: Bot },
   { id: 'skills', label: 'Skills', icon: Blocks },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
+  { id: 'loja-unificada', label: 'Loja', icon: Puzzle },
 ];
 
 const GOVERNANCE_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
@@ -93,10 +94,6 @@ const DEV_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] =
   { id: 'backend-studio', label: 'Backend Studio', icon: Wrench },
   { id: 'estudio-pacotes', label: 'Estúdio de Pacotes', icon: Package },
   { id: 'git-repositorios', label: 'Git & Repositórios', icon: GitBranch },
-];
-
-const EXTENSION_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [
-  { id: 'loja-unificada', label: 'Loja Unificada', icon: Puzzle },
 ];
 
 interface ItemListProps {
@@ -244,7 +241,7 @@ export function SidebarNav({
         </button>
 
         {/* Trabalho */}
-        <div className="mt-5">
+        <div className="mt-4 border-t border-[#EAE6DF] pt-3">
           <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
             Trabalho
           </div>
@@ -276,7 +273,7 @@ export function SidebarNav({
         </div>
 
         {/* Inteligência */}
-        <div className="mt-5">
+        <div className="mt-4 border-t border-[#EAE6DF] pt-3">
           <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
             Inteligência
           </div>
@@ -308,7 +305,7 @@ export function SidebarNav({
         </div>
 
         {/* Governança */}
-        <div className="mt-5">
+        <div className="mt-4 border-t border-[#EAE6DF] pt-3">
           <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
             Governança
           </div>
@@ -340,7 +337,7 @@ export function SidebarNav({
         </div>
 
         {/* Estúdios */}
-        <div className="mt-5">
+        <div className="mt-4 border-t border-[#EAE6DF] pt-3">
           <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
             Estúdios
           </div>
@@ -348,19 +345,11 @@ export function SidebarNav({
         </div>
 
         {/* Desenvolvimento */}
-        <div className="mt-5">
+        <div className="mt-4 border-t border-[#EAE6DF] pt-3">
           <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
             Desenvolvimento
           </div>
           <ItemList items={DEV_ITEMS} activeNav={activeNav} onSelectNav={onSelectNav} />
-        </div>
-
-        {/* Extensões */}
-        <div className="mt-5">
-          <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
-            Extensões
-          </div>
-          <ItemList items={EXTENSION_ITEMS} activeNav={activeNav} onSelectNav={onSelectNav} />
         </div>
       </div>
 
