@@ -86,13 +86,16 @@ const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[
   { id: 'estudio-video', label: 'Estúdio de Vídeo', icon: Video },
   { id: 'estudio-apresentacoes', label: 'Estúdio de Apresentações', icon: Presentation },
   { id: 'estudio-voz-audio', label: 'Estúdio de Voz e Áudio', icon: Mic },
+];
+
+const DEV_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [
   { id: 'app-builder', label: 'Estúdio de Aplicativos', icon: AppWindow },
   { id: 'backend-studio', label: 'Backend Studio', icon: Wrench },
   { id: 'estudio-pacotes', label: 'Estúdio de Pacotes', icon: Package },
+  { id: 'git-repositorios', label: 'Git & Repositórios', icon: GitBranch },
 ];
 
 const EXTENSION_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [
-  { id: 'git-repositorios', label: 'Git & Repositórios', icon: GitBranch },
   { id: 'loja-unificada', label: 'Loja Unificada', icon: Puzzle },
 ];
 
@@ -342,6 +345,14 @@ export function SidebarNav({
             Estúdios
           </div>
           <ItemList items={STUDIO_ITEMS} activeNav={activeNav} onSelectNav={onSelectNav} />
+        </div>
+
+        {/* Desenvolvimento */}
+        <div className="mt-5">
+          <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
+            Desenvolvimento
+          </div>
+          <ItemList items={DEV_ITEMS} activeNav={activeNav} onSelectNav={onSelectNav} />
         </div>
 
         {/* Extensões */}
