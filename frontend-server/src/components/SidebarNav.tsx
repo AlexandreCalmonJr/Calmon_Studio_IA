@@ -1,4 +1,6 @@
 import {
+  Activity,
+  AppWindow,
   BarChart3,
   Bell,
   Blocks,
@@ -67,6 +69,8 @@ export type NavSectionId =
   | 'estudio-voz-audio'
   | 'git-repositorios'
   | 'backend-studio'
+  | 'app-builder'
+  | 'monitoramento'
   | 'approvals'
   | 'configuracoes'
   | 'ajuda-guias';
@@ -97,6 +101,7 @@ const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'notificacoes-alertas', label: 'Notificações & Alertas', icon: Bell },
   { id: 'gestor-ficheiros', label: 'Gestor de Ficheiros', icon: FolderOpen },
   { id: 'memoria-rag', label: 'Memória & RAG', icon: Database },
+  { id: 'monitoramento', label: 'Monitoramento', icon: Activity },
   { id: 'biblioteca-prompts', label: 'Biblioteca de Prompts', icon: BookMarked },
   { id: 'modo-comparar', label: 'Modo Comparar', icon: Columns2 },
 ];
@@ -116,6 +121,7 @@ const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[
   { id: 'estudio-voz-audio', label: 'Estúdio de Voz e Áudio', icon: Mic },
   { id: 'git-repositorios', label: 'Git & Repositórios', icon: GitBranch },
   { id: 'backend-studio', label: 'Backend Studio', icon: Wrench },
+  { id: 'app-builder', label: 'Construtor de Apps', icon: AppWindow },
   { id: 'estudio-pacotes', label: 'Estúdio de Pacotes', icon: Package },
   { id: 'loja-unificada', label: 'Loja Unificada', icon: Puzzle },
 ];

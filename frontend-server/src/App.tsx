@@ -19,6 +19,8 @@ import { EditAgentPage } from './components/EditAgentPage';
 import { VoiceAudioStudioPage } from './components/VoiceAudioStudioPage';
 import { GitRepositoriesPage } from './components/GitRepositoriesPage';
 import { BackendStudioPage } from './components/BackendStudioPage';
+import { AppBuilderPage } from './components/AppBuilderPage';
+import { MonitoringPage } from './components/MonitoringPage';
 import { PackagesStudioPage } from './components/PackagesStudioPage';
 import { UnifiedStorePage } from './components/UnifiedStorePage';
 import { PromptsLibraryPage } from './components/PromptsLibraryPage';
@@ -257,6 +259,10 @@ export function App() {
         <GitRepositoriesPage />
       ) : activeNav === 'backend-studio' ? (
         <BackendStudioPage />
+      ) : activeNav === 'app-builder' ? (
+        <AppBuilderPage />
+      ) : activeNav === 'monitoramento' ? (
+        <MonitoringPage />
       ) : activeNav === 'agentes' ? (
         <AgentsPage />
       ) : activeNav === 'approvals' ? (

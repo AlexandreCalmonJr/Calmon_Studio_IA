@@ -42,20 +42,19 @@ Legenda: **✓ completa** (a antiga pode ser aposentada após integração) ·
 | 32 | `executive_report` | Relatórios & Métricas | ◐ ROI executivo |
 | 33 | `architecture` | Configurações › Arquitetura (+ card na Home) | ◐ |
 | 34 | `ops` | Agendador + Permissões & Privacidade + Notificações | ◐ control plane/conectores |
-| 35 | `monitoring` | Relatórios & Métricas + Servidor & Cérebro | ◐ falta o agregador de saúde |
+| 35 | `monitoring` | Monitoramento (agregador novo) | ✓ |
 | 36 | `services` | Configurações › Servidor & Cérebro | ◐ |
 | 37 | `backend_studio` | Backend Studio (novo) | ✓ |
 | 38 | `quality` | Estúdio de Pacotes (decisão) | ↪ |
 | 39 | `design` | Estúdio de Pacotes (decisão) | ↪ |
-| 40 | `app_builder` | — | ✗ |
+| 40 | `app_builder` | Construtor de Apps (novo) | ✓ |
 | 41 | `github_import` | Git & Repositórios (aba importar) | ✓ |
 | 42 | `git` | Git & Repositórios (novo) | ✓ |
 | 43 | `studios_hub` | navegação cobre | ↪ |
 
 ## Placar
-- **28 ✓** · **11 ◐** · **1 ✗** · **3 ↪**
+- **30 ✓** · **10 ◐** · **0 ✗** · **3 ↪**
 
 ## Próximas prioridades
 1. **Assistente/HUD**: fechar o Modo Live com voz real para aposentar a antiga.
-2. **Monitoring**: agregador de saúde (hoje espalhado em Relatórios + Servidor & Cérebro).
-3. **app_builder**: último módulo sem substituta.
+2. **Integrar os mocks ao backend** página a página (hoje só o chat fala com a API real).
