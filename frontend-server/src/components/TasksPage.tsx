@@ -95,14 +95,7 @@ export function TasksPage() {
       {/* Header */}
       <div className="px-7 pt-5 pb-4 border-b border-[#EAE6DF]">
         <div className="max-w-[1260px] mx-auto">
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#1E1D1B] leading-tight">
-            Tarefas
-          </h1>
-          <div className="text-[12px] text-[#7A756C] mt-1 flex items-center gap-1.5 flex-wrap">
-            <span>Trabalho</span>
-            <span>/</span>
-            <span className="font-medium text-[#1E1D1B]">Tarefas</span>
-            <span className="mx-1 text-[#CFC9BD]">|</span>
+          <div className="text-[12px] text-[#7A756C] flex items-center gap-1.5 flex-wrap">
             <span>
               {loading ? 'Carregando…' : `${pendingCount} ativas • ${completedCount} concluídas`}
             </span>

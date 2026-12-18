@@ -70,19 +70,8 @@ export function PermissionsPrivacyPage() {
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto bg-[#F7F5F0] thin-scroll">
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4 px-6 py-4">
-        <div className="text-[12.5px]">
-          <span className="text-[#7A756C]">Configurações</span>
-          <span className="mx-2 text-[#B8B2A6]">/</span>
-          <span className="text-[#7A756C]">Segurança</span>
-          <span className="mx-2 text-[#B8B2A6]">/</span>
-          <span className="font-semibold text-[#1E1D1B]">Permissões e Privacidade</span>
-        </div>
-
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-[#1E1D1B]">
-              Central de Permissões e Privacidade Local
-            </h1>
             <p className="m-0 mt-0.5 text-[12.5px] text-[#7A756C]">
               Gerencie o firewall local, isolamento de agentes em sandbox, residência de dados e
               controle de auditoria offline.

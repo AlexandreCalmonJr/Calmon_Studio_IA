@@ -112,16 +112,8 @@ export function SchedulerPage() {
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-[#F7F5F0]">
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="shrink-0 px-6 pb-2 pt-4">
-          <div className="text-[12.5px]">
-            <span className="text-[#7A756C]">Estúdio</span>
-            <span className="mx-2 text-[#B8B2A6]">/</span>
-            <span className="font-semibold text-[#1E1D1B]">Agendador &amp; Automações Locais</span>
-          </div>
           <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="m-0 text-[22px] font-semibold tracking-[-0.02em] text-[#1E1D1B]">
-                Agendador e Automações Locais
-              </h1>
               <p className="m-0 mt-0.5 text-[12.5px] text-[#7A756C]">
                 Gerencie cronogramas, agendamentos cron e automações baseadas em eventos executadas
                 localmente.

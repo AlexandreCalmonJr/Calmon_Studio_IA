@@ -236,20 +236,10 @@ export function KnowledgePage() {
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 h-full bg-[#F7F5F0] overflow-y-auto thin-scroll flex flex-col">
-        {/* Top Breadcrumb */}
-        <div className="px-7 py-3.5 border-b border-[#EAE6DF] text-[13px] shrink-0">
-          <span className="text-[#7A756C]">Conhecimento</span>
-          <span className="mx-2 text-[#B8B2A6]">/</span>
-          <span className="font-semibold text-[#1E1D1B]">Base de Conhecimento</span>
-        </div>
-
         <div className="px-7 py-5 max-w-[1260px] w-full mx-auto flex flex-col gap-5">
           {/* Header Row */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-[#1E1D1B] leading-tight">
-                Base de Conhecimento
-              </h1>
               <p className="text-[12.5px] text-[#7A756C] mt-1">
                 Gerencie documentos, bases vetoriais e fontes de dados para a IA
               </p>

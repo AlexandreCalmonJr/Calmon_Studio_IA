@@ -16,7 +16,6 @@ import {
   Card,
   EmptyState,
   Page,
-  PageHeader,
   Spinner,
   Table,
   TableBody,
@@ -181,23 +180,22 @@ export function MonitoringPage() {
 
   return (
     <Page>
-      <PageHeader
-        title="Monitoramento"
-        subtitle="Saúde do servidor, recursos do anfitrião, workers e fila de inferência em um só lugar."
-        actions={
-          <>
-            {lastUpdated ? (
-              <span className="text-[11px] text-[#8C877E]">
-                Atualizado às {lastUpdated.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-              </span>
-            ) : null}
-            <Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}
-              icon={loading ? <Spinner label="Atualizando" className="h-3 w-3" /> : <RefreshCw size={13} aria-hidden="true" />}>
-              Atualizar
-            </Button>
-          </>
-        }
-      />
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#EAE6DF] px-8 pb-4 pt-5">
+        <p className="m-0 text-[12.5px] text-[#7A756C]">
+          Saúde do servidor, recursos do anfitrião, workers e fila de inferência em um só lugar.
+        </p>
+        <div className="flex shrink-0 items-center gap-2">
+          {lastUpdated ? (
+            <span className="text-[11px] text-[#8C877E]">
+              Atualizado às {lastUpdated.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          ) : null}
+          <Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}
+            icon={loading ? <Spinner label="Atualizando" className="h-3 w-3" /> : <RefreshCw size={13} aria-hidden="true" />}>
+            Atualizar
+          </Button>
+        </div>
+      </div>
 
       <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-5 px-8 py-5">
         {hasErrors ? (

@@ -96,17 +96,8 @@ export function ProviderKeysPanel() {
 
   return (
     <Page>
-      <div className="shrink-0 border-b border-[#EAE6DF] px-7 py-3.5 text-[13px]">
-        <span className="text-[#7A756C]">Configurações</span>
-        <span className="mx-2 text-[#B8B2A6]">/</span>
-        <span className="font-semibold text-[#1E1D1B]">Chaves &amp; Provedores</span>
-      </div>
-
       <div className="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-7 py-5">
         <div>
-          <h1 className="m-0 text-[21px] font-semibold leading-tight tracking-[-0.02em] text-[#1E1D1B]">
-            Chaves de provedores
-          </h1>
           <p className="m-0 mt-1 text-[12.5px] text-[#7A756C]">
             Cofre criptografado no backend. A chave é salva mascarada e nunca volta em texto.
           </p>

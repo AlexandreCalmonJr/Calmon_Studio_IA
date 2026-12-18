@@ -124,20 +124,10 @@ export function AuditLogsPage() {
 
   return (
     <main className="flex-1 min-w-0 h-full bg-[#F7F5F0] overflow-y-auto thin-scroll flex flex-col">
-      {/* Breadcrumb */}
-      <div className="px-4 md:px-7 py-3.5 border-b border-[#EAE6DF] text-[13px] shrink-0">
-        <span className="text-[#7A756C]">Sistema</span>
-        <span className="mx-2 text-[#B8B2A6]">/</span>
-        <span className="font-semibold text-[#1E1D1B]">Auditoria &amp; Logs</span>
-      </div>
-
       <div className="px-4 md:px-7 py-5 max-w-[1260px] w-full mx-auto flex flex-col gap-5">
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div>
-            <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-[#1E1D1B] leading-tight">
-              Histórico de Execução &amp; Auditoria
-            </h1>
             <p className="text-[12.5px] text-[#7A756C] mt-1">
               Histórico detalhado de execuções locais, chamadas de agentes, fluxos e uso de ferramentas.
             </p>

@@ -109,21 +109,10 @@ export function ExecutionsPage() {
   return (
     <main className="flex-1 min-w-0 h-full bg-[#F7F5F0] overflow-y-auto thin-scroll">
       <div className="px-4 md:px-7 pt-5 pb-4 border-b border-[#EAE6DF]">
-        <div className="max-w-[1260px] mx-auto flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#1E1D1B] leading-tight">
-              Execuções
-            </h1>
-            <div className="text-[12px] text-[#7A756C] mt-1 flex items-center gap-1.5 flex-wrap">
-              <span>Trabalho</span>
-              <span>/</span>
-              <span className="font-medium text-[#1E1D1B]">Execuções</span>
-              <span className="mx-1 text-[#CFC9BD]">|</span>
-              <Badge tone={recoverable > 0 ? 'warning' : 'success'}>
-                {recoverable} retomável(is)
-              </Badge>
-            </div>
-          </div>
+        <div className="max-w-[1260px] mx-auto flex flex-wrap items-center justify-between gap-3">
+          <Badge tone={recoverable > 0 ? 'warning' : 'success'}>
+            {recoverable} retomável(is)
+          </Badge>
           <Button
             variant="ghost"
             size="sm"
