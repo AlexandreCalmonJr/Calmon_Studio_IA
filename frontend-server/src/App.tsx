@@ -181,12 +181,6 @@ export function App() {
 
       {activeNav === 'ai-studio' ? (
         <>
-          <StudioDrawer
-            visible={drawerVisible}
-            onNewChat={handleNewTab}
-            onSelectAgent={handleSelectAgent}
-          />
-
           <ChatWorkspace
             drawerVisible={drawerVisible}
             onToggleDrawer={() => setDrawerVisible((v) => !v)}
@@ -199,6 +193,13 @@ export function App() {
             selectedAgentPrompt={selectedAgentPrompt}
             onClearSelectedAgentPrompt={() => setSelectedAgentPrompt(null)}
             onNavigate={setActiveNav}
+          />
+
+          {/* Coluna de contexto do chat: à direita do conteúdo principal. */}
+          <StudioDrawer
+            visible={drawerVisible}
+            onNewChat={handleNewTab}
+            onSelectAgent={handleSelectAgent}
           />
         </>
       ) : activeNav === 'visao-geral' ? (

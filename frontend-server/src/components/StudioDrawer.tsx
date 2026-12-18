@@ -25,7 +25,7 @@ export function StudioDrawer({ visible, onNewChat, onSelectAgent }: StudioDrawer
   });
 
   return (
-    <aside className="w-[248px] shrink-0 h-full bg-[#F8F6F1] border-r border-[#EAE6DF] flex flex-col select-none">
+    <aside className="w-[248px] shrink-0 h-full bg-[#F8F6F1] border-l border-[#EAE6DF] flex flex-col select-none">
       {/* Top Search & New Chat */}
       <div className="px-3 pt-3 pb-2.5 flex items-center gap-2">
         <div className="relative flex-1">
