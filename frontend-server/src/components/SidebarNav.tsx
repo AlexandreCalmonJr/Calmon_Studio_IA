@@ -1,8 +1,6 @@
 import {
-  Activity,
   AppWindow,
   BarChart3,
-  Bell,
   Blocks,
   BookMarked,
   BookOpen,
@@ -18,7 +16,6 @@ import {
   HelpCircle,
   History,
   Image as ImageIcon,
-  Keyboard,
   LayoutGrid,
   ListChecks,
   Mic,
@@ -59,18 +56,14 @@ export type NavSectionId =
   | 'skills'
   | 'office'
   | 'conhecimento'
-  | 'notificacoes-alertas'
   | 'gestor-ficheiros'
-  | 'atalhos-comandos'
   | 'memoria-rag'
   | 'agendador-automacoes'
-  | 'permissoes-privacidade'
   | 'editar-agente'
   | 'estudio-voz-audio'
   | 'git-repositorios'
   | 'backend-studio'
   | 'app-builder'
-  | 'monitoramento'
   | 'approvals'
   | 'configuracoes'
   | 'ajuda-guias';
@@ -98,10 +91,8 @@ const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'skills', label: 'Skills', icon: Blocks },
   { id: 'office', label: 'Escritório', icon: Building2 },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
-  { id: 'notificacoes-alertas', label: 'Notificações & Alertas', icon: Bell },
   { id: 'gestor-ficheiros', label: 'Gestor de Ficheiros', icon: FolderOpen },
   { id: 'memoria-rag', label: 'Memória & RAG', icon: Database },
-  { id: 'monitoramento', label: 'Monitoramento', icon: Activity },
   { id: 'biblioteca-prompts', label: 'Biblioteca de Prompts', icon: BookMarked },
   { id: 'modo-comparar', label: 'Modo Comparar', icon: Columns2 },
 ];
@@ -115,8 +106,6 @@ const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[
   { id: 'estudio-video', label: 'Estúdio de Vídeo', icon: Video },
   { id: 'estudio-apresentacoes', label: 'Estúdio de Apresentações', icon: Presentation },
   { id: 'integracoes-mcp', label: 'Integrações & MCP', icon: Plug },
-  { id: 'atalhos-comandos', label: 'Atalhos & Comandos', icon: Keyboard },
-  { id: 'permissoes-privacidade', label: 'Permissões & Privacidade', icon: ShieldCheck },
   { id: 'editar-agente', label: 'Editar Agente', icon: Bot },
   { id: 'estudio-voz-audio', label: 'Estúdio de Voz e Áudio', icon: Mic },
   { id: 'git-repositorios', label: 'Git & Repositórios', icon: GitBranch },

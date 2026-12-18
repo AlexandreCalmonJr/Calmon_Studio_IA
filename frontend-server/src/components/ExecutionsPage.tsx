@@ -72,27 +72,28 @@ export function ExecutionsPage() {
   const [recoverable, setRecoverable] = useState(0);
   const [stats, setStats] = useState<AgentRunStatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<'runs' | 'stats', string>>>({});
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setErrors({});
     const [listRes, statsRes] = await Promise.allSettled([
       fetchAgentRuns(50),
       fetchAgentRunStats(),
     ]);
+    const next: Partial<Record<'runs' | 'stats', string>> = {};
+    const reason = (error: unknown, fallback: string) =>
+      error instanceof Error ? error.message : fallback;
     if (listRes.status === 'fulfilled') {
       setRuns(listRes.value.runs);
       setRecoverable(listRes.value.recoverable_count);
     } else {
-      setError(
-        listRes.reason instanceof Error
-          ? listRes.reason.message
-          : 'Falha ao carregar as execuções.'
-      );
+      next.runs = reason(listRes.reason, 'Falha ao carregar as execuções.');
     }
-    setStats(statsRes.status === 'fulfilled' ? statsRes.value : null);
+    if (statsRes.status === 'fulfilled') setStats(statsRes.value);
+    else next.stats = reason(statsRes.reason, 'Falha ao carregar as métricas.');
+    setErrors(next);
     setLoading(false);
   }, []);
 
@@ -100,8 +101,10 @@ export function ExecutionsPage() {
     void load();
   }, [load]);
 
-  const statValue = (value: number | undefined, suffix = '') =>
-    stats && typeof value === 'number' ? `${value}${suffix}` : 'indisponível';
+  const statValue = (value: number | undefined, format?: (input: number) => string) => {
+    if (stats && typeof value === 'number') return format ? format(value) : String(value);
+    return loading ? '…' : 'indisponível';
+  };
 
   return (
     <main className="flex-1 min-w-0 h-full bg-[#F7F5F0] overflow-y-auto thin-scroll">
@@ -151,14 +154,20 @@ export function ExecutionsPage() {
           <Stat label="Artefatos" value={statValue(stats?.artifacts_count)} hint="Arquivos produzidos" />
           <Stat
             label="Passo médio"
-            value={stats ? `${Math.round(stats.avg_step_ms)} ms` : 'indisponível'}
+            value={statValue(stats?.avg_step_ms, (ms) => `${Math.round(ms)} ms`)}
             hint="Latência média"
           />
         </div>
 
-        {error ? (
+        {errors.runs ? (
           <Alert tone="danger" title="Falha ao carregar execuções">
-            {error}
+            {errors.runs}
+          </Alert>
+        ) : null}
+
+        {errors.stats ? (
+          <Alert tone="danger" title="Falha ao carregar métricas">
+            {errors.stats}
           </Alert>
         ) : null}
 
@@ -176,12 +185,17 @@ export function ExecutionsPage() {
           ) : runs.length === 0 ? (
             <EmptyState
               icon={<History size={24} aria-hidden="true" />}
-              title="Nenhuma execução registrada"
-              description="As execuções duráveis dos agentes aparecem aqui assim que rodarem."
+              title={errors.runs ? 'Execuções indisponíveis' : 'Nenhuma execução registrada'}
+              description={
+                errors.runs
+                  ? 'Não foi possível carregar a lista agora. Use Atualizar para tentar novamente.'
+                  : 'As execuções duráveis dos agentes aparecem aqui assim que rodarem.'
+              }
             />
           ) : (
             <TableWrap>
               <Table>
+                <caption className="sr-only">Execuções duráveis do agente</caption>
                 <TableHead>
                   <TableRow>
                     <Th>Estado</Th>
@@ -190,7 +204,9 @@ export function ExecutionsPage() {
                     <Th>Pedido</Th>
                     <Th className="text-right">Passos</Th>
                     <Th className="text-right">Início</Th>
-                    <Th />
+                    <Th>
+                      <span className="sr-only">Ações</span>
+                    </Th>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -213,6 +229,7 @@ export function ExecutionsPage() {
                           variant="ghost"
                           size="sm"
                           onClick={() => setSelectedRunId(run.id)}
+                          aria-label={`Ver detalhes da execução ${run.id.slice(0, 8)}`}
                         >
                           Detalhes
                         </Button>

@@ -9,18 +9,14 @@ import { VideoStudioPage } from './components/VideoStudioPage';
 import { PresentationStudioPage } from './components/PresentationStudioPage';
 import { IntegrationMcpPage } from './components/IntegrationMcpPage';
 import { UsageReportsPage } from './components/UsageReportsPage';
-import { NotificationsCenterPage } from './components/NotificationsCenterPage';
 import { LocalFilesPage } from './components/LocalFilesPage';
-import { ShortcutsPage } from './components/ShortcutsPage';
 import { MemoryRagPage } from './components/MemoryRagPage';
 import { SchedulerPage } from './components/SchedulerPage';
-import { PermissionsPrivacyPage } from './components/PermissionsPrivacyPage';
 import { EditAgentPage } from './components/EditAgentPage';
 import { VoiceAudioStudioPage } from './components/VoiceAudioStudioPage';
 import { GitRepositoriesPage } from './components/GitRepositoriesPage';
 import { BackendStudioPage } from './components/BackendStudioPage';
 import { AppBuilderPage } from './components/AppBuilderPage';
-import { MonitoringPage } from './components/MonitoringPage';
 import { PackagesStudioPage } from './components/PackagesStudioPage';
 import { UnifiedStorePage } from './components/UnifiedStorePage';
 import { PromptsLibraryPage } from './components/PromptsLibraryPage';
@@ -239,18 +235,12 @@ export function App() {
         <FlowsPage />
       ) : activeNav === 'relatorios-metricas' ? (
         <UsageReportsPage />
-      ) : activeNav === 'notificacoes-alertas' ? (
-        <NotificationsCenterPage />
       ) : activeNav === 'gestor-ficheiros' ? (
         <LocalFilesPage />
-      ) : activeNav === 'atalhos-comandos' ? (
-        <ShortcutsPage />
       ) : activeNav === 'memoria-rag' ? (
         <MemoryRagPage />
       ) : activeNav === 'agendador-automacoes' ? (
         <SchedulerPage />
-      ) : activeNav === 'permissoes-privacidade' ? (
-        <PermissionsPrivacyPage />
       ) : activeNav === 'editar-agente' ? (
         <EditAgentPage />
       ) : activeNav === 'estudio-voz-audio' ? (
@@ -261,8 +251,6 @@ export function App() {
         <BackendStudioPage />
       ) : activeNav === 'app-builder' ? (
         <AppBuilderPage />
-      ) : activeNav === 'monitoramento' ? (
-        <MonitoringPage />
       ) : activeNav === 'agentes' ? (
         <AgentsPage />
       ) : activeNav === 'approvals' ? (

@@ -1,5 +1,25 @@
 /** Contratos das execuções duráveis do agente (/chat/runs) e seus artefatos. */
-import { apiJson } from './api';
+import { API_BASE, apiJson } from './api';
+
+export type AgentRunStatus =
+  | 'queued'
+  | 'running'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'interrupted';
+
+export type AgentStepKind =
+  | 'plan'
+  | 'memory'
+  | 'skill'
+  | 'mcp'
+  | 'sandbox'
+  | 'model'
+  | 'artifact'
+  | 'response';
+
+export type AgentStepStatus = 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
 
 export interface AgentRunRecord {
   id: string;
@@ -8,7 +28,7 @@ export interface AgentRunRecord {
   agent_role: string;
   agent_name: string;
   prompt: string;
-  status: 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'interrupted';
+  status: AgentRunStatus;
   model_used: string;
   execution_mode: string;
   current_step_index: number;
@@ -25,12 +45,13 @@ export interface AgentRunStepRecord {
   id: string;
   run_id: string;
   step_index: number;
-  kind: string;
+  kind: AgentStepKind;
   title: string;
-  status: 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
+  status: AgentStepStatus;
   duration_ms: number;
   input_summary: string;
   output_summary: string;
+  checkpoint_payload_json: string;
   started_at: string;
   finished_at: string | null;
 }
@@ -38,11 +59,16 @@ export interface AgentRunStepRecord {
 export interface RunArtifactRecord {
   id: string;
   run_id: string;
+  session_id: string;
+  user_id: string;
   title: string;
   kind: string;
   mime_type: string;
+  storage_driver: string;
   storage_key: string;
   size_bytes: number;
+  sha256: string;
+  preview_text: string;
   created_at: string;
 }
 
@@ -71,14 +97,32 @@ export interface AgentRunStatsResponse {
   queue_driver: string;
 }
 
+/** Lista as execuções do usuário, da mais recente para a mais antiga. */
 export const fetchAgentRuns = (limit = 50): Promise<AgentRunsListResponse> =>
   apiJson<AgentRunsListResponse>(`/chat/runs?limit=${limit}`);
 
+/** Detalhe de uma execução: registro, passos (com checkpoint) e artefatos. */
 export const fetchAgentRunDetail = (runId: string): Promise<AgentRunDetailResponse> =>
   apiJson<AgentRunDetailResponse>(`/chat/runs/${encodeURIComponent(runId)}`);
 
 export const fetchAgentRunStats = (): Promise<AgentRunStatsResponse> =>
   apiJson<AgentRunStatsResponse>('/chat/runs/stats');
 
+/**
+ * Retoma uma execução a partir do checkpoint (opcionalmente de um passo).
+ * Devolve o detalhe atualizado; a página atual não expõe o controle de retomada.
+ */
+export const resumeAgentRun = (
+  runId: string,
+  fromStepIndex?: number
+): Promise<AgentRunDetailResponse> =>
+  apiJson<AgentRunDetailResponse>(`/chat/runs/${encodeURIComponent(runId)}/resume`, {
+    method: 'POST',
+    body: JSON.stringify(
+      typeof fromStepIndex === 'number' ? { from_step_index: fromStepIndex } : {}
+    ),
+  });
+
+/** URL autenticada por cookie/sessão para baixar o artefato de uma execução. */
 export const artifactDownloadUrl = (runId: string, artifactId: string): string =>
-  `/api/v1/chat/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(artifactId)}/download`;
+  `${API_BASE}/chat/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(artifactId)}/download`;

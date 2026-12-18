@@ -15,6 +15,9 @@ import {
 import { AuditLogsPage } from './AuditLogsPage';
 import { BackupsPage } from './BackupsPage';
 import { HardwareMonitorPage } from './HardwareMonitorPage';
+import { MonitoringPage } from './MonitoringPage';
+import { PermissionsPrivacyPage } from './PermissionsPrivacyPage';
+import { ShortcutsPage } from './ShortcutsPage';
 import { ProviderKeysPanel } from './ProviderKeysPanel';
 import { GeneralSettingsPanel } from './GeneralSettingsPanel';
 import { ProfileAccountPanel } from './ProfileAccountPanel';
@@ -22,6 +25,7 @@ import { PreferencesPanel } from './PreferencesPanel';
 import { AssistantLivePanel } from './AssistantLivePanel';
 import { AgentsApiPanel } from './AgentsApiPanel';
 import { NotificationsPanel } from './NotificationsPanel';
+import { NotificationsCenterPage } from './NotificationsCenterPage';
 import { IntegrationsPanel } from './IntegrationsPanel';
 import { SecurityKeysPanel } from './SecurityKeysPanel';
 import { BillingPanel } from './BillingPanel';
@@ -46,7 +50,8 @@ type SettingsSection =
   | 'Chaves & Provedores'
   | 'Planos & Faturamento'
   | 'Segurança'
-  | 'Notificações'
+  | 'Canais de Notificação'
+  | 'Notificações & Alertas'
   | 'Integrações'
   | 'Armazenamento & Backups'
   | 'Auditoria & Logs'
@@ -55,10 +60,13 @@ type SettingsSection =
   | 'Servidor & Cérebro'
   | 'Arquitetura'
   | 'Uso do computador'
+  | 'Permissões & Privacidade'
+  | 'Monitoramento'
+  | 'Atalhos & Comandos'
   ;
 
 const SETTINGS_GROUPS: Array<{ label: string; items: SettingsSection[] }> = [
-  { label: 'Geral & Conta', items: ['Geral', 'Perfil & Conta', 'Preferências'] },
+  { label: 'Geral & Conta', items: ['Geral', 'Perfil & Conta', 'Preferências', 'Atalhos & Comandos'] },
   { label: 'IA & Agentes', items: ['Assistente & Live', 'Agentes & API'] },
   {
     label: 'Modelos & Hardware',
@@ -68,8 +76,10 @@ const SETTINGS_GROUPS: Array<{ label: string; items: SettingsSection[] }> = [
     label: 'Segurança & Dados',
     items: [
       'Segurança',
+      'Permissões & Privacidade',
       'Uso do computador',
-      'Notificações',
+      'Canais de Notificação',
+      'Notificações & Alertas',
       'Integrações',
       'Armazenamento & Backups',
       'Auditoria & Logs',
@@ -77,7 +87,13 @@ const SETTINGS_GROUPS: Array<{ label: string; items: SettingsSection[] }> = [
   },
   {
     label: 'Sistema & Dispositivos',
-    items: ['Celular & Mobile', 'Servidor & Cérebro', 'Arquitetura', 'Sobre & Atualizações'],
+    items: [
+      'Monitoramento',
+      'Celular & Mobile',
+      'Servidor & Cérebro',
+      'Arquitetura',
+      'Sobre & Atualizações',
+    ],
   },
 ];
 
@@ -87,6 +103,10 @@ function embeddedPageFor(section: SettingsSection) {
   if (section === 'Chaves & Provedores') return <ProviderKeysPanel />;
   if (section === 'Armazenamento & Backups') return <BackupsPage />;
   if (section === 'Auditoria & Logs') return <AuditLogsPage />;
+  if (section === 'Permissões & Privacidade') return <PermissionsPrivacyPage />;
+  if (section === 'Monitoramento') return <MonitoringPage />;
+  if (section === 'Atalhos & Comandos') return <ShortcutsPage />;
+  if (section === 'Notificações & Alertas') return <NotificationsCenterPage />;
   return null;
 }
 
@@ -249,7 +269,7 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
             <div className="max-w-[920px]">
               <SecurityKeysPanel />
             </div>
-          ) : activeSection === 'Notificações' ? (
+          ) : activeSection === 'Canais de Notificação' ? (
             <div className="max-w-[920px]">
               <NotificationsPanel />
             </div>
@@ -590,7 +610,7 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
           activeSection !== 'Agentes & API' &&
           activeSection !== 'Planos & Faturamento' &&
           activeSection !== 'Segurança' &&
-          activeSection !== 'Notificações' &&
+          activeSection !== 'Canais de Notificação' &&
           activeSection !== 'Integrações' &&
           activeSection !== 'Sobre & Atualizações' &&
           activeSection !== 'Celular & Mobile' &&
