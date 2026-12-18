@@ -1183,6 +1183,244 @@ impl ChatRepository {
             ])?;
         Ok(Some(()))
     }
+    /// `persistChatTurnRelational` de `chatSessionPersistence.ts`: grava a
+    /// sessão e as mensagens do usuário/assistente do turno.
+    ///
+    /// Os ids seguem `<sessão>_u|a_<base36>_<sufixo>`; o sufixo é base36 (o
+    /// Node usa hex) e o id é opaco.
+    pub fn persist_chat_turn(
+        &self,
+        input: PersistChatTurnInput<'_>,
+    ) -> Result<PersistedTurnIds, StorageError> {
+        self.upsert_chat_session_record(UpsertSession {
+            id: input.session_id,
+            user_id: input.user_id,
+            title: input.title,
+            mode: input.mode,
+            pinned: None,
+            folder_id: None,
+            project_id: input.project_id.map(Some),
+            settings: input.settings,
+            created_at: input.updated_at,
+            updated_at: input.updated_at,
+        })?;
+        let stamp = base36_js(now_ms() as u64);
+        let session_prefix = js_slice(input.session_id, 128);
+        let user_message_id = format!("{session_prefix}_u_{stamp}_{}", random_suffix(4));
+        let assistant_message_id = format!("{session_prefix}_a_{stamp}_{}", random_suffix(4));
+        self.append_chat_message_record(AppendMessage {
+            id: &user_message_id,
+            session_id: input.session_id,
+            user_id: input.user_id,
+            role: "user",
+            content: input.user_content,
+            agent_role: None,
+            parent_message_id: input.parent_message_id,
+            branch_index: None,
+            is_active_branch: None,
+            attachments: input.attachments,
+            telemetry: None,
+            citations: None,
+            created_at: Some(input.updated_at),
+        })?;
+        self.append_chat_message_record(AppendMessage {
+            id: &assistant_message_id,
+            session_id: input.session_id,
+            user_id: input.user_id,
+            role: "assistant",
+            content: input.assistant_content,
+            agent_role: input.agent_role,
+            parent_message_id: Some(&user_message_id),
+            branch_index: None,
+            is_active_branch: None,
+            attachments: None,
+            telemetry: input.telemetry,
+            citations: input.citations,
+            created_at: None,
+        })?;
+        Ok(PersistedTurnIds {
+            user_message_id,
+            assistant_message_id,
+        })
+    }
+
+    /// `recordUsageLedger` de `studioExtensionsRepo.ts`.
+    ///
+    /// O sufixo do id é base36 (o Node usa hex); o id é opaco.
+    pub fn record_usage_ledger(
+        &self,
+        input: RecordUsageLedgerInput<'_>,
+    ) -> Result<String, StorageError> {
+        let owner = js_slice(
+            if input.owner_user_id.is_empty() {
+                "admin"
+            } else {
+                input.owner_user_id
+            },
+            64,
+        );
+        let id = format!("usg_{}", random_suffix(12));
+        let prompt_tokens = input.prompt_tokens.max(0);
+        let completion_tokens = input.completion_tokens.max(0);
+        let total_tokens = (prompt_tokens + completion_tokens).max(input.total_tokens);
+        let cost_usd = if input.cost_usd.is_finite() {
+            input.cost_usd.max(0.0)
+        } else {
+            0.0
+        };
+        let created_at = self.now_iso()?;
+        self.conn.execute(
+            "INSERT INTO usage_ledger
+                (id, owner_user_id, provider, model, prompt_tokens, completion_tokens, total_tokens, cost_usd, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                owner,
+                js_slice(input.provider.unwrap_or("gemini"), 48),
+                js_slice(input.model.unwrap_or(""), 120),
+                prompt_tokens,
+                completion_tokens,
+                total_tokens,
+                cost_usd,
+                created_at,
+            ],
+        )?;
+        Ok(id)
+    }
+
+    /// `upsertTaskRecord` do `chatRepo.ts` (tabela `app_tasks` do Node).
+    pub fn upsert_task_record(
+        &self,
+        input: UpsertTaskRecordInput<'_>,
+    ) -> Result<(), StorageError> {
+        upsert_task_record_conn(&self.conn, input)
+    }
+}
+
+/// `upsertTaskRecord` compartilhado por `ChatRepository` e `AgentsRepository`.
+pub(crate) fn upsert_task_record_conn(
+    conn: &rusqlite::Connection,
+    input: UpsertTaskRecordInput<'_>,
+) -> Result<(), StorageError> {
+    let task_id = js_slice(
+        if input.task_id.is_empty() {
+            "tsk"
+        } else {
+            input.task_id
+        },
+        128,
+    );
+    let session_id = input.session_id.map(|value| js_slice(value, 128));
+    let user_prompt = js_slice(input.user_prompt, 4000);
+    let status = js_slice(input.status, 32);
+    let payload = serde_json::to_string(input.payload)?;
+    let created_at = match input.created_at {
+        Some(value) => value.to_owned(),
+        None => conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+            row.get::<_, String>(0)
+        })?,
+    };
+    conn.execute(
+        "INSERT INTO app_tasks (task_id, session_id, user_prompt, status, payload_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(task_id) DO UPDATE SET
+           session_id = excluded.session_id,
+           user_prompt = excluded.user_prompt,
+           status = excluded.status,
+           payload_json = excluded.payload_json",
+        params![task_id, session_id, user_prompt, status, payload, created_at],
+    )?;
+    Ok(())
+}
+
+/// Ids das mensagens persistidas por [`ChatRepository::persist_chat_turn`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersistedTurnIds {
+    /// Id da mensagem do usuário.
+    pub user_message_id: String,
+    /// Id da mensagem do assistente.
+    pub assistant_message_id: String,
+}
+
+/// Entrada de [`ChatRepository::persist_chat_turn`].
+pub struct PersistChatTurnInput<'a> {
+    /// Sessão do turno.
+    pub session_id: &'a str,
+    /// Dono.
+    pub user_id: &'a str,
+    /// Título da sessão.
+    pub title: &'a str,
+    /// `first_intent`/modo da sessão.
+    pub mode: &'a str,
+    /// `studio_project_id` (gravado como `project_id`).
+    pub project_id: Option<&'a str>,
+    /// Settings mesclados da sessão.
+    pub settings: Option<Value>,
+    /// `last_activity` (ISO) usado como `updated_at` e criação da mensagem do usuário.
+    pub updated_at: &'a str,
+    /// Conteúdo do usuário (já redigido).
+    pub user_content: &'a str,
+    /// Conteúdo do assistente (já redigido).
+    pub assistant_content: &'a str,
+    /// Papel do agente na mensagem do assistente.
+    pub agent_role: Option<&'a str>,
+    /// Mensagem pai da mensagem do usuário.
+    pub parent_message_id: Option<&'a str>,
+    /// Metadados dos anexos (`[{name,mimeType,kind,sizeBytes}]`).
+    pub attachments: Option<Value>,
+    /// Telemetria do turno.
+    pub telemetry: Option<Value>,
+    /// Citações do projeto.
+    pub citations: Option<Value>,
+}
+
+/// Entrada de [`ChatRepository::record_usage_ledger`].
+pub struct RecordUsageLedgerInput<'a> {
+    /// Dono.
+    pub owner_user_id: &'a str,
+    /// Provedor (default `gemini`).
+    pub provider: Option<&'a str>,
+    /// Modelo.
+    pub model: Option<&'a str>,
+    /// Tokens de entrada.
+    pub prompt_tokens: i64,
+    /// Tokens de saída.
+    pub completion_tokens: i64,
+    /// Total informado pelo provedor (o gravado é `max(prompt+completion, total)`).
+    pub total_tokens: i64,
+    /// Custo em USD.
+    pub cost_usd: f64,
+}
+
+/// Entrada de [`ChatRepository::upsert_task_record`].
+pub struct UpsertTaskRecordInput<'a> {
+    /// `task_id` (ou `id`).
+    pub task_id: &'a str,
+    /// Sessão.
+    pub session_id: Option<&'a str>,
+    /// Pedido do usuário (já redigido).
+    pub user_prompt: &'a str,
+    /// Status.
+    pub status: &'a str,
+    /// Payload completo da tarefa.
+    pub payload: &'a Value,
+    /// Criação (default agora).
+    pub created_at: Option<&'a str>,
+}
+
+/// `Date.now().toString(36)`.
+fn base36_js(mut value: u64) -> String {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    if value == 0 {
+        return "0".to_owned();
+    }
+    let mut out = Vec::new();
+    while value > 0 {
+        out.push(DIGITS[(value % 36) as usize]);
+        value /= 36;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
 }
 
 struct UpsertSession<'a> {

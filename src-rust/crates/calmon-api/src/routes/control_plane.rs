@@ -97,7 +97,7 @@ use crate::control_plane::assistant_loop::{
     run_assistant_turn, AssistantEvent, AssistantLoopOptions,
 };
 use crate::control_plane::chat_guard::{
-    check_chat_rate_and_quota, validate_multimodal_attachments,
+    check_chat_rate_and_quota, validate_multimodal_attachments, AttachmentKind,
 };
 use crate::control_plane::commands::{
     match_commands, resolve_latest_refs, ArgsContext, CommandMatch, Disambiguation, LatestRefs,
@@ -114,7 +114,7 @@ use crate::control_plane::types::{
 };
 use crate::error::ApiError;
 use crate::state::AppState;
-use calmon_services::provider::ChatMessage;
+use calmon_services::provider::{ChatMessage, ImageAttachment};
 use tokio::sync::mpsc;
 
 /// `serverState.killSwitchActive` (`1`/`0`). Ausente = false, como no `system`.
@@ -1675,7 +1675,7 @@ fn int_value(
 ///
 /// `userId`/`actor` são o username da sessão (`getOwnerUserId`), papel e
 /// autonomia vêm do papel autenticado e os escopos do `normalizeScopes`.
-fn tool_context(
+pub(crate) fn tool_context(
     gateway: &ToolGateway,
     session: &SessionUser,
     source: Option<ToolSource>,
@@ -1867,9 +1867,10 @@ async fn assistant_stream(
         }
     };
 
-    // Anexos: valida como o chat do Node. O conteúdo multimodal ainda não é
-    // enviado ao provedor por esta rota (ChatMessage é só texto), então um
-    // anexo válido é recusado explicitamente em vez de descartado em silêncio.
+    // Anexos como no caminho OpenAI-compatible do Node
+    // (`providerEngine.ts:1358-1363,1514-1527`): texto entra no prompt como
+    // `[Anexo: nome]\nconteúdo`, PDF só deixa a nota e imagens viram partes
+    // `image_url` da mensagem do usuário.
     let attachments =
         validate_multimodal_attachments(parsed.attachments.as_ref().unwrap_or(&Value::Null));
     if !attachments.errors.is_empty() && attachments.valid.is_empty() {
@@ -1879,15 +1880,38 @@ async fn assistant_stream(
         )
             .into_response();
     }
-    if !attachments.valid.is_empty() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({
-                "detail": "Anexos multimodais ainda não são suportados nesta rota do loop Rust.",
-            })),
-        )
-            .into_response();
-    }
+    let text_attachments_note: String = attachments
+        .valid
+        .iter()
+        .filter(|attachment| attachment.kind == AttachmentKind::Text)
+        .filter_map(|attachment| {
+            attachment
+                .text_content
+                .as_deref()
+                .map(|text| format!("\n\n[Anexo: {}]\n{}", attachment.name, text))
+        })
+        .collect();
+    let pdf_note = if attachments
+        .valid
+        .iter()
+        .any(|attachment| attachment.kind == AttachmentKind::Pdf)
+    {
+        "\n\n[Nota: PDF anexado — para análise nativa completa de PDFs, use Gemini ou Claude.]"
+    } else {
+        ""
+    };
+    let user_images: Vec<ImageAttachment> = attachments
+        .valid
+        .iter()
+        .filter(|attachment| attachment.kind == AttachmentKind::Image)
+        .filter_map(|attachment| {
+            attachment
+                .data_base64
+                .as_ref()
+                .map(|data| ImageAttachment::new(attachment.mime_type.clone(), data.clone()))
+        })
+        .collect();
+    let prompt_with_attachments = format!("{}{}{}", parsed.prompt, text_attachments_note, pdf_note);
 
     // Rate limit/cota do chat antes de abrir o stream (60/min + cota diária).
     let mut activity = lock(&state.chat_activity);
@@ -1967,7 +1991,7 @@ async fn assistant_stream(
     let (sender, receiver) = mpsc::unbounded_channel::<AssistantEvent>();
     let client = runtime.client.clone();
     let max_steps = runtime.max_steps;
-    let prompt = parsed.prompt;
+    let prompt = prompt_with_attachments;
     tokio::spawn(async move {
         let options = AssistantLoopOptions {
             model: Some(model),
@@ -1978,6 +2002,7 @@ async fn assistant_stream(
                 Some(system_extra)
             },
             memory_summary,
+            user_images,
             ..AssistantLoopOptions::default()
         };
         let _ = run_assistant_turn(
@@ -3248,7 +3273,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn assistant_stream_anexos_invalidos_400_e_validos_ainda_nao_suportados() {
+    async fn assistant_stream_valida_anexos_e_aceita_imagem() {
         let (state, _fixture) = app().await;
         let state = state.with_assistant_loop(assistant_runtime());
         let uri = "/api/v1/control-plane/assistant/stream";
@@ -3268,21 +3293,20 @@ mod tests {
             .as_str()
             .is_some_and(|detail| !detail.is_empty()));
 
+        // Anexo válido não é mais recusado: segue ao loop e o provedor
+        // inalcançável do fixture vira evento SSE de erro.
         let valid = send(
             state,
             Method::POST,
             uri,
             &auth_headers(),
             Some(
-                r#"{"prompt":"olá","attachments":[{"name":"print.png","mimeType":"image/png","dataBase64":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="}]}"#,
+                r#"{"prompt":"olá","attachments":[{"name":"print.png","mimeType":"image/png","dataBase64":"iVBORw0KGgo="}]}"#,
             ),
         )
         .await;
-        assert_eq!(valid.status, StatusCode::BAD_REQUEST);
-        assert_eq!(
-            valid.json["detail"],
-            "Anexos multimodais ainda não são suportados nesta rota do loop Rust."
-        );
+        assert_eq!(valid.status, StatusCode::OK);
+        assert!(valid.raw.contains("\"type\":\"error\""), "{}", valid.raw);
     }
 
     #[tokio::test]

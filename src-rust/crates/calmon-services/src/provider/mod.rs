@@ -12,8 +12,8 @@ mod sse;
 mod tool_loop;
 
 pub use client::{
-    ChatMessage, ChatRequest, ChatStream, OpenAiClient, OpenAiClientBuilder, ToolCallFunction,
-    ToolCallRequest, ToolSpec,
+    ChatMessage, ChatRequest, ChatStream, ImageAttachment, OpenAiClient, OpenAiClientBuilder,
+    ToolCallFunction, ToolCallRequest, ToolSpec,
 };
 pub use error::ProviderError;
 pub use events::{Completion, StreamEvent, ToolCall, ToolCallDelta, Usage};

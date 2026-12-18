@@ -415,6 +415,44 @@ impl AgentsRepository {
         Ok(out)
     }
 
+    /// `appendAgentHistoryMessage(role, session, roleKind, content, owner)`.
+    pub fn append_history_message(
+        &self,
+        owner_user_id: &str,
+        agent_role: &str,
+        session_id: &str,
+        role: &str,
+        content: &str,
+    ) -> Result<(), StorageError> {
+        let owner = js_slice(&normalize_owner_user_id(owner_user_id), 64);
+        let agent_role = normalize_agent_role_slug(agent_role);
+        let session = js_slice(
+            if session_id.is_empty() {
+                "default"
+            } else {
+                session_id
+            },
+            128,
+        );
+        let content = js_slice(content, 32_000);
+        let created_at = self.now_iso()?;
+        self.conn.execute(
+            "INSERT INTO agent_conversation_history
+                (owner_user_id, agent_role, session_id, role, content, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![owner, agent_role, session, role, content, created_at],
+        )?;
+        Ok(())
+    }
+
+    /// `upsertTaskRecord` no mesmo lease do histórico (`app_tasks`).
+    pub fn upsert_task_record(
+        &self,
+        input: crate::chat::UpsertTaskRecordInput<'_>,
+    ) -> Result<(), StorageError> {
+        crate::chat::upsert_task_record_conn(&self.conn, input)
+    }
+
     /// Lê um namespace de `app_state_snapshots` (JSON parseado).
     pub fn load_namespace<T: DeserializeOwned>(
         &self,

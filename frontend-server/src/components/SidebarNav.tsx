@@ -6,6 +6,7 @@ import {
   Building2,
   Columns2,
   Folder,
+  FolderOpen,
   GitFork,
   HelpCircle,
   History,
@@ -14,11 +15,14 @@ import {
   ListChecks,
   Package,
   PanelLeft,
+  Plug,
+  Presentation,
   Puzzle,
   Radio,
   Settings,
   ShieldCheck,
   Sparkles,
+  Video,
 } from 'lucide-react';
 import { OrbAvatar } from './OrbAvatar';
 
@@ -27,6 +31,10 @@ export type NavSectionId =
   | 'ai-studio'
   | 'visao-geral'
   | 'projetos'
+  | 'estudio-video'
+  | 'estudio-apresentacoes'
+  | 'integracoes-mcp'
+  | 'files'
   | 'estudio-midias'
   | 'estudio-pacotes'
   | 'loja-unificada'
@@ -54,6 +62,7 @@ interface SidebarNavProps {
 const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'visao-geral', label: 'Visão Geral', icon: LayoutGrid },
   { id: 'projetos', label: 'Projetos', icon: Folder },
+  { id: 'files', label: 'Arquivos', icon: FolderOpen },
   { id: 'tarefas', label: 'Tarefas', icon: ListChecks },
   { id: 'executions', label: 'Execuções', icon: History },
   { id: 'fluxos', label: 'Fluxos', icon: GitFork },
@@ -74,6 +83,9 @@ const GOVERNANCE_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] 
 
 const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [
   { id: 'estudio-midias', label: 'Estúdio de Mídias', icon: ImageIcon },
+  { id: 'estudio-video', label: 'Estúdio de Vídeo', icon: Video },
+  { id: 'estudio-apresentacoes', label: 'Estúdio de Apresentações', icon: Presentation },
+  { id: 'integracoes-mcp', label: 'Integrações & MCP', icon: Plug },
   { id: 'estudio-pacotes', label: 'Estúdio de Pacotes', icon: Package },
   { id: 'loja-unificada', label: 'Loja Unificada', icon: Puzzle },
 ];

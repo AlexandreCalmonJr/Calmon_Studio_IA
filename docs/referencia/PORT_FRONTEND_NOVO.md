@@ -25,6 +25,7 @@ Decisão de escopo registrada em 17/12/2026.
 | Execution History | Execuções (nav Trabalho) |
 | Storage | unificado em Configurações › Armazenamento & Backups |
 | Office | Escritório (nav Inteligência; estações por departamento + Mesa Redonda; canvas isométrico não portado) |
+| Files | Arquivos (nav Trabalho; Estúdio de Código: explorador + abas + editor com highlighting + preview por URL/console instrumentado + terminal do sandbox + status bar) |
 
 ## Parcial
 
@@ -36,15 +37,15 @@ Decisão de escopo registrada em 17/12/2026.
 - **Usage**: telemetria básica em Planos & Faturamento.
 - **Learning**: Ajuda & Guias.
 
-## Fila restante (decidido: continuar portando)
+## Fila restante
 
-- Files / Arquivos (aguardando decisão de escopo)
+Todos os itens decididos foram portados ou descartados. O port está encerrado; novas entradas só com nova decisão de escopo.
 
 ## Descartado (não portar)
 
 Decisão do Alexandre em 17/12/2026:
 
-- Coding / IDE & Terminal
+- Coding / IDE & Terminal (a superfície de IDE vive em Arquivos; o terminal de agente do Code Studio não foi portado)
 - Studios de dev (Backend Studio, Quality Studio, Design Studio)
 - App Builder
 - Ops Center

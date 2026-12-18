@@ -347,10 +347,7 @@ impl ChatMessage {
     }
 
     /// Mensagem de usuário com imagens anexadas (vira `content` em partes).
-    pub fn user_with_images(
-        content: impl Into<String>,
-        images: Vec<ImageAttachment>,
-    ) -> Self {
+    pub fn user_with_images(content: impl Into<String>, images: Vec<ImageAttachment>) -> Self {
         Self {
             images,
             ..Self::user(content)
@@ -1032,7 +1029,10 @@ mod tests {
     #[test]
     fn mensagem_comum_serializa_como_antes() {
         let plain = serde_json::to_value(ChatMessage::user("oi")).unwrap();
-        assert_eq!(plain, serde_json::json!({ "role": "user", "content": "oi" }));
+        assert_eq!(
+            plain,
+            serde_json::json!({ "role": "user", "content": "oi" })
+        );
         let tool = serde_json::to_value(ChatMessage::tool_result("call_1", "ok")).unwrap();
         assert_eq!(
             tool,

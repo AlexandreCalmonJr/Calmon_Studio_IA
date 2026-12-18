@@ -16,19 +16,25 @@
 //! Nenhum handler de capacidade é executado fora do gateway.
 
 pub mod approvals;
+pub mod artifact_engine;
+pub mod artifact_storage;
 pub mod assistant_loop;
 pub mod audit;
 pub mod chat_guard;
 pub mod clock;
 pub mod commands;
 pub mod domains;
+pub mod durable_runs;
 pub mod executor;
 pub mod gateway;
 pub mod hash;
 pub mod mcp;
 pub mod observability;
+pub mod orchestration;
 pub mod policy;
+pub mod redaction;
 pub mod registry;
+pub mod sandbox;
 pub mod schema;
 pub mod turn_context;
 pub mod types;

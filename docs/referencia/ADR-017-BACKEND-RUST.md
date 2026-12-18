@@ -352,10 +352,9 @@ runtime e responde SSE com os eventos acima; o texto é transmitido por delta
 (`ToolLoopOptions::on_text`) e ferramenta/aprovação saem ao vivo pelo executor.
 
 Diferenças declaradas em relação ao Node: provedor OpenAI-compatible injetado
-(sem a escolha Gemini/Ollama/externo), sem `turnContext`, anexos, memória ou
-orquestração automática, e sem o contrato completo do `/chat/stream`
-(autenticação, quota, runs duráveis). O `/chat/stream` do Express continua
-sendo o caminho de produção.
+(sem a escolha Gemini/Ollama/externo) e orquestração automática de múltiplos
+agentes ainda no Express. O `/chat/stream` do Express continua sendo o caminho
+de produção por padrão; a rota equivalente do Axum existe sob a mesma flag.
 
 ### Motor de comandos
 
@@ -391,5 +390,84 @@ medida contra o Node real: `tests/golden/turn_context.golden.json` (21 casos) e
 Ambas já estão ligadas a `POST /control-plane/assistant/stream`: o contexto do
 turno fornece a instrução do agente, o histórico compactado e o modelo
 resolvido; o rate limit/cota roda antes de abrir o SSE; os anexos são validados
-(um anexo válido ainda é recusado, porque `ChatMessage` é só texto e o
-multimodal não é enviado ao provedor nesta rota).
+(texto vira nota no prompt, PDF deixa nota declarada e imagens viram partes
+`image_url` da mensagem do usuário).
+
+### Chat: runs duráveis, sandbox e `/chat/stream`
+
+As 21 rotas do `chatRouter.ts` migraram para `routes/chat.rs`:
+
+- `calmon-storage/src/durable_runs.rs` porta as 4 tabelas de execução
+  (`agent_runs`, `agent_run_steps`, `run_artifacts`, `sandbox_sessions`) com as
+  normalizações do repositório Node; `control_plane/durable_runs.rs` porta o
+  `DurableRunEngine` (start/step/artefato/complete/fail, detalhe e retomada de
+  checkpoint dividida em `prepare_resume`/`finish_resume`, porque a inferência
+  vive na rota). A retomada usa o runtime do assistente quando configurado e,
+  sem ele, devolve o replay local (`checkpoint_local_replay`), como o caminho
+  do Node sem provedor; erro do provedor vira `checkpoint_local_fallback`.
+- `control_plane/artifact_storage.rs` porta o `LocalConfinedStorageAdapter`
+  (sanitização de segmento, chave `{user}/{run}/{base36}_{arquivo}`, SHA-256 e
+  defesa contra escape do diretório-base). O adaptador S3/GCS/MinIO continua
+  fora (fatia de rede): `storage_driver` responde `local_confined`.
+- `control_plane/sandbox.rs` porta `validateSandboxCommand` e o executor
+  `local_confined` (allowlist, bloqueio de caminho absoluto/traversal/NUL/
+  protegidos, git só leitura, interpretadores só `-v/--version`, timeout
+  500–12000 ms) com execução de processo injetável; o driver
+  `docker_ephemeral` reusa as flags endurecidas do Node via CLI do Docker.
+- `control_plane/orchestration.rs` porta `multiOrchestrator.ts` (plano
+  `single`/`sequential`/`parallel`/`roundtable`/`deep_research`,
+  `resolveSessionAgent`, `selectSecondaryAgents`, detecção de entregável e de
+  intenção de mídia), `detectInvokedAgent`, `IterationBudget`,
+  `buildProgressRecitation`, `isMaestroOwnedIntent` e `shouldEnableWebSearch`.
+  O stream usa o plano real (modo, agentes, passos, entregável), delega aos
+  agentes secundários e reconstrói o contexto final com os pareceres, a
+  recitação e os avisos de orçamento.
+- `control_plane/artifact_engine.rs` porta `generateStructuredArtifact` para o
+  runtime OpenAI-compatible: o payload JSON de `pptx`/`pdf`/`png` (slides,
+  seções, SVG do pôster) com os mesmos prompts, parsing e templates locais. A
+  materialização binária (PPTX/PDF/PNG) fica no grupo de binários do ADR.
+- `GET /chat/preflight` responde o formato do Node com os fatos do processo
+  Rust: Gemini/Ollama nativos são `false`, o runtime injetado decide `ready` e
+  o cofre entra apenas como contagem informativa. `POST /chat` (síncrono) e
+  `POST /chat/compare` usam o runtime OpenAI-compatible, com o `/chat`
+  persistindo turno/tarefa/uso e ambos devolvendo os mesmos campos do Node
+  (`task_data` + `telemetry`; lados `left`/`right` no compare).
+- As leituras de runs abrem `DurableRunsRepository::read_only`; as escritas
+  usam o lease `chat` (`CALMON_RUST_WRITES=chat`) e respondem 503 sem ele. O
+  `GET /chat/runs` mantém o default 25 da rota (o repositório clampa 1..200).
+- `POST /chat/stream` segue a ordem de gates do Node (contenção → rate/cota →
+  schema estrito → anexos), emite os eventos `run_started`, `run_step`
+  (plan/memory/model/mcp/artifact), `meta`, `status`, `token`, `tool_output`,
+  `run_artifact`, `run_completed`, `done` e `error`, e persiste o turno
+  (`chat_sessions`, `chat_messages`, `app_tasks`, `usage_ledger`) sob o mesmo
+  lease. A telemetria estimada porta `estimateInferenceTelemetry` e
+  `control_plane/redaction.rs` porta a redação de segredos do Node.
+
+Diferenças declaradas do `/chat/stream`: a geração de mídia
+(`resolveNaturalChatMedia`: imagem/vídeo/planilha) e a busca web (Google Search
+Grounding do Gemini) seguem fora, porque o runtime Rust é OpenAI-compatible e
+não tem provedor de imagem/vídeo nem de busca; a deliberação de roundtable
+(`runRoundtableDeliberation`) e a materialização binária dos artefatos ficam com
+as fatias de workflows/binários. `provider`/`execution_mode` fixos em
+`openai_compatible`/`CLOUD`; `sources`/`citations`/`reasoning` vazios;
+`media_assets` omitido do `done` (o `budget`, os `agent_outputs` e o
+`artifact_payload` já saem); passos de ferramenta gravam o status disponível no
+evento do loop; quarentena/pausa por agente permanece no Node. No `/chat` e no
+`/chat/compare` o provedor também é o injetado, e o `preflight` não enxerga
+conectividade viva de Gemini/Ollama (só o runtime).
+Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
+precisam ser atualizados na próxima rodada de contratos.
+
+`cargo test -p calmon-api`: 615 testes verdes, 0 falhas.
+
+### Agentes: `POST /agents/:role/stream`
+
+A rota 29 do `agentsRouter.ts` migrou sob `CALMON_RUST_ASSISTANT_LOOP` com o lease
+`agents`: o papel explícito da URL é resolvido no snapshot `agents_list` (404
+`agent_not_found` antes de abrir o SSE), a contenção roda antes do stream, e os
+eventos seguem o Node (`start`, `thinking`, `status`, `assistant` com o texto
+acumulado + chunk, `final` com a tarefa e `error`). O turno grava
+`agent_conversation_history` (usuário/assistente) e `app_tasks` no mesmo lease,
+e reutiliza o contexto do turno e o runtime OpenAI-compatible. Diferenças: as
+ferramentas de referência do agente e o estado de quarentena/pausa por agente
+ainda dependem do Node.

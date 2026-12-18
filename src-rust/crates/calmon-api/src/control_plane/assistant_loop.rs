@@ -23,8 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use calmon_services::provider::{
-    run_tool_loop, ChatMessage, ChatRequest, OpenAiClient, ToolCall, ToolExecutor, ToolLoopError,
-    ToolLoopOptions, ToolLoopResult, ToolOutcome, ToolResultRecord, ToolSpec,
+    run_tool_loop, ChatMessage, ChatRequest, ImageAttachment, OpenAiClient, ToolCall, ToolExecutor,
+    ToolLoopError, ToolLoopOptions, ToolLoopResult, ToolOutcome, ToolResultRecord, ToolSpec,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -210,6 +210,9 @@ pub struct AssistantLoopOptions {
     /// Resumo durável da sessão, anexado após o contexto extra (mesmo texto
     /// e corte de 1.200 do `assistantLlm.ts`).
     pub memory_summary: Option<String>,
+    /// Imagens anexadas pelo usuário: viram partes `image_url` da mensagem
+    /// final (mesmo `openAiUserContent` do `providerEngine.ts`).
+    pub user_images: Vec<ImageAttachment>,
 }
 
 /// Runtime de inferência do assistente: cliente do provedor e modelo.
@@ -431,7 +434,14 @@ pub async fn run_assistant_turn(
     let mut messages = Vec::with_capacity(history.len() + 2);
     messages.push(ChatMessage::system(system_instruction));
     messages.extend(history.iter().cloned());
-    messages.push(ChatMessage::user(prompt));
+    if options.user_images.is_empty() {
+        messages.push(ChatMessage::user(prompt));
+    } else {
+        messages.push(ChatMessage::user_with_images(
+            prompt,
+            options.user_images.clone(),
+        ));
+    }
 
     let mut request = ChatRequest::new(messages);
     if let Some(model) = options
@@ -772,20 +782,23 @@ mod tests {
             .unwrap_or_default()
     }
 
-    async fn spawn_fake(scripts: Vec<String>) -> (String, tokio::task::JoinHandle<()>) {
+    async fn spawn_fake(
+        scripts: Vec<String>,
+    ) -> (String, tokio::task::JoinHandle<()>, Arc<Mutex<Vec<Value>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("porta");
         let address = listener.local_addr().expect("endereço");
         let fake = FakeProvider {
             scripts: Arc::new(Mutex::new(scripts.into())),
             captured: Arc::new(Mutex::new(Vec::new())),
         };
+        let captured = fake.captured.clone();
         let app = Router::new()
             .route("/v1/chat/completions", post(provider_handler))
             .with_state(fake);
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
-        (format!("http://{address}/v1"), task)
+        (format!("http://{address}/v1"), task, captured)
     }
 
     fn sse(payload: Value) -> String {
@@ -828,7 +841,7 @@ mod tests {
 
     #[tokio::test]
     async fn turno_completo_pede_aprovacao_e_devolve_texto() {
-        let (base_url, server) =
+        let (base_url, server, _captured) =
             spawn_fake(vec![tool_round("test_danger"), text_round("Feito.")]).await;
         let client = OpenAiClient::builder(base_url, "test")
             .build()
@@ -876,5 +889,44 @@ mod tests {
         assert_eq!(tokens.len(), 2, "dois deltas = dois eventos token");
         assert_eq!(tokens.concat(), "Feito.");
         assert!(matches!(events.last(), Some(AssistantEvent::Done { .. })));
+    }
+
+    #[tokio::test]
+    async fn imagem_do_usuario_vira_parte_image_url_no_pedido() {
+        let (base_url, server, captured) = spawn_fake(vec![text_round("Vejo.")]).await;
+        let client = OpenAiClient::builder(base_url, "test")
+            .build()
+            .expect("cliente");
+        let result = run_assistant_turn(
+            &client,
+            gateway(),
+            context(),
+            "descreva a imagem",
+            &[],
+            &AssistantLoopOptions {
+                model: Some("test-model".to_owned()),
+                max_steps: 2,
+                user_images: vec![ImageAttachment::new("image/png", "QUJD")],
+                ..AssistantLoopOptions::default()
+            },
+            None,
+        )
+        .await
+        .expect("turno");
+        server.abort();
+        assert_eq!(result.text, "Vejo.");
+
+        let requests = captured.lock().expect("captura").clone();
+        let sent = requests.first().expect("pedido ao provedor");
+        let messages = sent["messages"].as_array().expect("mensagens");
+        let user = messages.last().expect("mensagem do usuário");
+        assert_eq!(user["role"], "user");
+        assert_eq!(
+            user["content"],
+            json!([
+                { "type": "text", "text": "descreva a imagem" },
+                { "type": "image_url", "image_url": { "url": "data:image/png;base64,QUJD" } }
+            ])
+        );
     }
 }

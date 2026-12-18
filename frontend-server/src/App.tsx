@@ -5,6 +5,9 @@ import { ChatTab, ChatWorkspace } from './components/ChatWorkspace';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { MediaStudioPage } from './components/MediaStudioPage';
+import { VideoStudioPage } from './components/VideoStudioPage';
+import { PresentationStudioPage } from './components/PresentationStudioPage';
+import { IntegrationMcpPage } from './components/IntegrationMcpPage';
 import { PackagesStudioPage } from './components/PackagesStudioPage';
 import { UnifiedStorePage } from './components/UnifiedStorePage';
 import { PromptsLibraryPage } from './components/PromptsLibraryPage';
@@ -17,6 +20,7 @@ import { ApprovalsPage } from './components/ApprovalsPage';
 import { SkillsPage } from './components/SkillsPage';
 import { ExecutionsPage } from './components/ExecutionsPage';
 import { OfficePage } from './components/OfficePage';
+import { FilesPage } from './components/FilesPage';
 import { KnowledgePage } from './components/KnowledgePage';
 import { SettingsPage } from './components/SettingsPage';
 import { HelpPage } from './components/HelpPage';
@@ -198,6 +202,12 @@ export function App() {
         <OverviewPage />
       ) : activeNav === 'projetos' ? (
         <ProjectsPage />
+      ) : activeNav === 'estudio-video' ? (
+        <VideoStudioPage />
+      ) : activeNav === 'estudio-apresentacoes' ? (
+        <PresentationStudioPage />
+      ) : activeNav === 'integracoes-mcp' ? (
+        <IntegrationMcpPage />
       ) : activeNav === 'estudio-midias' ? (
         <MediaStudioPage />
       ) : activeNav === 'estudio-pacotes' ? (
@@ -224,6 +234,8 @@ export function App() {
         <ExecutionsPage />
       ) : activeNav === 'office' ? (
         <OfficePage />
+      ) : activeNav === 'files' ? (
+        <FilesPage />
       ) : activeNav === 'conhecimento' ? (
         <KnowledgePage />
       ) : activeNav === 'ajuda-guias' ? (

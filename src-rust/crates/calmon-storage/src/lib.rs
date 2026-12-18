@@ -14,6 +14,7 @@ mod agents;
 mod assistant;
 mod brain;
 mod chat;
+mod durable_runs;
 mod error;
 mod integrations;
 mod knowledge;
@@ -64,7 +65,14 @@ pub use assistant::{
 pub use chat::{
     chat_session_list_response, js_index_of, js_slice_range, js_trim, map_tasks_list,
     parse_json_or, ChatRepository, ChatSessionDetail, ChatSessionListRow, ChatSessionPatch,
-    ChatSessionRecord, ACTIVE_MESSAGES_LIMIT, SEARCH_LIMIT, SESSIONS_DEFAULT_LIMIT,
+    ChatSessionRecord, PersistChatTurnInput, PersistedTurnIds, RecordUsageLedgerInput,
+    UpsertTaskRecordInput, ACTIVE_MESSAGES_LIMIT, SEARCH_LIMIT, SESSIONS_DEFAULT_LIMIT,
+};
+pub use durable_runs::{
+    AgentRun, AgentRunStep, AppendRunStepInput, CreateAgentRunInput, DurableRunsRepository,
+    RecordRunArtifactInput, RecordSandboxSessionInput, RunArtifact, SandboxSession,
+    UpdateAgentRunPatch, UpdateRunStepPatch, DEFAULT_RUNS_LIMIT, DEFAULT_SANDBOX_LIMIT,
+    MAX_RUNS_LIMIT, MAX_SANDBOX_LIMIT,
 };
 pub use error::StorageError;
 pub use integrations::{

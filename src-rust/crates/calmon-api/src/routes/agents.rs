@@ -32,7 +32,7 @@
 //! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | adiada (binário) |
 //! | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | adiada (IA) |
 //! | 28 | `POST /agents/:role/task` | sessão | IA + histórico + `app_tasks` | adiada (IA) |
-//! | 29 | `POST /agents/:role/stream` | sessão | IA + SSE | adiada (IA/streaming) |
+//! | 29 | `POST /agents/:role/stream` | sessão | IA + SSE | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP` + lease `agents`) |
 //! | 30 | `POST /agents/apply-model-recommendations` | sessão | `agents_list` | **migrada sob flag** |
 //! | 31 | `GET /agents/:role/history` | sessão | `agent_conversation_history` (por dono) | **migrada** (SQLite read-only) |
 //! | 32 | `GET /tools` | sessão | constante `capabilityManifest()` | **migrada** (estática) |
@@ -136,6 +136,10 @@ pub fn router(state: AppState) -> Router<AppState> {
                 "/api/v1/agents/apply-model-recommendations",
                 post(apply_model_recommendations),
             );
+    }
+
+    if state.agents_writer.is_some() && state.assistant_loop.is_some() {
+        routes = routes.route("/api/v1/agents/{role}/stream", post(agent_stream));
     }
 
     routes
@@ -714,6 +718,408 @@ async fn apply_model_recommendations(
     Ok(Json(serde_json::json!({ "updated_count": updated })))
 }
 
+/// 29. `POST /agents/:role/stream` (SSE).
+///
+/// Papel explícito da URL (nunca cai no primeiro agente), contenção antes do
+/// SSE, eventos `start`/`thinking`/`status`/`assistant`/`final`/`error`, e o
+/// turno gravado em `agent_conversation_history` + `app_tasks` sob o lease
+/// `agents`. O provedor é o OpenAI-compatible injetado no runtime.
+async fn agent_stream(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Response {
+    use axum::response::sse::{Event, Sse};
+    use std::convert::Infallible;
+    use tokio::sync::mpsc;
+
+    let body = body
+        .map(|Json(value)| value)
+        .unwrap_or_else(|| Value::Object(Map::new()));
+    let string_field = |key: &str| -> String {
+        match body.get(key) {
+            None | Some(Value::Null) => String::new(),
+            Some(value) => calmon_storage::js_string(value),
+        }
+    };
+    let prompt = string_field("prompt").trim().to_owned();
+    let session_id = {
+        let raw = string_field("session_id");
+        let trimmed = raw.trim().to_owned();
+        if trimmed.is_empty() {
+            "default".to_owned()
+        } else {
+            trimmed
+        }
+    };
+    let optional_field = |key: &str| -> Option<String> {
+        match body.get(key) {
+            Some(value) if calmon_storage::js_truthy(value) => {
+                Some(calmon_storage::js_string(value))
+            }
+            _ => None,
+        }
+    };
+    let project_id = optional_field("project_id");
+    let mode = optional_field("mode");
+    let explicit_model = optional_field("model");
+
+    let path = match storage_path(&state) {
+        Ok(path) => path,
+        Err(error) => return error.into_response(),
+    };
+    let catalog = match tokio::task::spawn_blocking(move || {
+        crate::routes::chat::load_turn_snapshots(&path, None)
+    })
+    .await
+    {
+        Ok(Ok(catalog)) => catalog,
+        Ok(Err(error)) => return storage_error(error).into_response(),
+        Err(error) => {
+            return ApiError::internal(format!("Tarefa de snapshots do agente falhou: {error}"))
+                .into_response()
+        }
+    };
+    let Some(agent) = catalog
+        .agents
+        .iter()
+        .find(|agent| agent.role == role)
+        .cloned()
+    else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error_code": "agent_not_found",
+                "detail": format!("Especialista \"{role}\" nao encontrado."),
+                "agent_role": role,
+            })),
+        )
+            .into_response();
+    };
+    if prompt.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "detail": "Informe um comando ou pergunta para o especialista."
+            })),
+        )
+            .into_response();
+    }
+    if let Err(error) = crate::routes::chat::contain(
+        crate::routes::chat::ContainmentKind::AgentInference,
+        &headers,
+    ) {
+        return error.into_response();
+    }
+
+    let owner = session.username.clone();
+    let history = match run_read(&state, {
+        let owner = owner.clone();
+        let role = role.clone();
+        let session_id = session_id.clone();
+        move |repo| repo.list_history_messages(&owner, &role, &session_id)
+    })
+    .await
+    {
+        Ok(values) => values,
+        Err(error) => return error.into_response(),
+    };
+    let history_messages: Vec<crate::control_plane::turn_context::HistoryMessage> = history
+        .iter()
+        .map(|message| crate::control_plane::turn_context::HistoryMessage {
+            role: message
+                .get("role")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            content: message
+                .get("content")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        })
+        .collect();
+
+    let (sender, receiver) = mpsc::unbounded_channel::<Value>();
+    let task_state = state.clone();
+    let agent_for_task = agent.clone();
+    tokio::spawn(async move {
+        use crate::control_plane::assistant_loop::{
+            run_assistant_turn, AssistantEvent, AssistantLoopOptions,
+        };
+        use crate::control_plane::turn_context::{
+            build_turn_context, BuildTurnContextInput,
+        };
+
+        let send = |payload: Value| {
+            let _ = sender.send(payload);
+        };
+        let owner = owner;
+        let now_iso = task_state.gateway.clock().now_iso();
+        let turn = build_turn_context(&BuildTurnContextInput {
+            agents: catalog.agents,
+            agent_memories: catalog.agent_memories,
+            brain_memories: catalog.brain_memories,
+            context_sets: catalog.context_sets,
+            workspace_projects: catalog.workspace_projects,
+            project_memories: catalog.project_memories,
+            skills_list: catalog.skills_list,
+            agent_routes: catalog.agent_routes,
+            owner_user_id: owner.clone(),
+            prompt: prompt.clone(),
+            agent_role: Some(agent_for_task.role.clone()),
+            history_messages,
+            project_id: project_id.clone(),
+            requested_model: explicit_model,
+            execution_mode_hint: mode,
+            now_iso,
+            ..BuildTurnContextInput::default()
+        });
+        let display_name = if agent_for_task.proper_name.is_empty() {
+            agent_for_task.name.clone()
+        } else {
+            agent_for_task.proper_name.clone()
+        };
+        let requested_model = turn.runtime.resolved_model.requested_model.clone();
+        let runtime = match task_state.assistant_loop.clone() {
+            Some(runtime) => runtime,
+            None => {
+                send(serde_json::json!({
+                    "type": "error",
+                    "error": "Runtime do assistente não configurado."
+                }));
+                return;
+            }
+        };
+        let model = if requested_model.trim().is_empty() {
+            runtime.model.clone()
+        } else {
+            requested_model.trim().to_owned()
+        };
+
+        send(serde_json::json!({
+            "type": "start",
+            "agent_role": &agent_for_task.role,
+            "agent_name": &display_name,
+            "session_id": &session_id,
+            "requested_model": &requested_model,
+            "skills_used": &turn.runtime.skills_used,
+        }));
+        send(serde_json::json!({
+            "type": "thinking",
+            "iteration": 1,
+            "message": format!(
+                "{display_name} analisando em {requested_model}{}...",
+                if turn.runtime.skills_used.is_empty() {
+                    String::new()
+                } else {
+                    format!(" com {} habilidade(s)", turn.runtime.skills_used.len())
+                }
+            ),
+        }));
+
+        let (event_sender, mut event_receiver) = mpsc::unbounded_channel::<AssistantEvent>();
+        let ctx = crate::routes::control_plane::tool_context(
+            task_state.gateway.as_ref(),
+            &session,
+            None,
+            Some(session_id.clone()),
+            None,
+        );
+        let options = AssistantLoopOptions {
+            model: Some(model.clone()),
+            max_steps: runtime.max_steps,
+            system_extra: Some(turn.runtime.system_instruction.clone()),
+            ..AssistantLoopOptions::default()
+        };
+        let client = runtime.client.clone();
+        let gateway = task_state.gateway.clone();
+        let loop_prompt = prompt.clone();
+        let loop_history: Vec<calmon_services::provider::ChatMessage> = turn
+            .runtime
+            .history
+            .iter()
+            .map(|item| {
+                calmon_services::provider::ChatMessage::new(
+                    item.role.as_str(),
+                    item.content.as_str(),
+                )
+            })
+            .collect();
+        let handle = tokio::spawn(async move {
+            run_assistant_turn(
+                &client,
+                gateway,
+                ctx,
+                &loop_prompt,
+                &loop_history,
+                &options,
+                Some(event_sender),
+            )
+            .await
+        });
+
+        let started = std::time::Instant::now();
+        let mut accumulated = String::new();
+        let mut streamed_any = false;
+        while let Some(event) = event_receiver.recv().await {
+            match event {
+                AssistantEvent::Token { chunk } => {
+                    if chunk.is_empty() {
+                        continue;
+                    }
+                    streamed_any = true;
+                    accumulated.push_str(&chunk);
+                    send(serde_json::json!({
+                        "type": "assistant",
+                        "content": &accumulated,
+                        "chunk": chunk,
+                    }));
+                }
+                AssistantEvent::ToolStart { tool } => send(serde_json::json!({
+                    "type": "status",
+                    "message": format!("Executando ferramenta · {tool}"),
+                })),
+                AssistantEvent::ToolOutput { tool, status, .. } => send(serde_json::json!({
+                    "type": "status",
+                    "message": format!("Ferramenta {tool}: {status}"),
+                })),
+                AssistantEvent::ApprovalRequired { approval } => send(serde_json::json!({
+                    "type": "status",
+                    "message": format!("Aprovação necessária para {}", approval.capability_id),
+                })),
+                AssistantEvent::Done { .. } | AssistantEvent::Error { .. } => {}
+            }
+        }
+        let result = match handle.await {
+            Ok(Ok(result)) => result,
+            Ok(Err(error)) => {
+                send(serde_json::json!({ "type": "error", "error": error.to_string() }));
+                return;
+            }
+            Err(error) => {
+                send(serde_json::json!({ "type": "error", "error": error.to_string() }));
+                return;
+            }
+        };
+        let latency_ms = (started.elapsed().as_millis() as i64).max(1);
+        let text = result.text.clone();
+
+        if !streamed_any {
+            send(serde_json::json!({
+                "type": "assistant",
+                "content": &text,
+                "requested_model": &requested_model,
+                "model_used": &model,
+                "fallback_occurred": false,
+                "routing_note": "Inferência OpenAI-compatible executada pelo runtime Rust.",
+                "skills_used": &turn.runtime.skills_used,
+                "execution_mode": "CLOUD",
+                "latency_ms": latency_ms,
+            }));
+        }
+
+        let task_id = format!("tsk_{}", task_state.gateway.clock().now_ms());
+        let created_at = task_state.gateway.clock().now_iso();
+        let mut task_map = Map::new();
+        task_map.insert("task_id".to_owned(), Value::String(task_id.clone()));
+        task_map.insert("session_id".to_owned(), Value::String(session_id.clone()));
+        task_map.insert("user_prompt".to_owned(), Value::String(prompt.clone()));
+        task_map.insert(
+            "selected_agents".to_owned(),
+            serde_json::json!([&agent_for_task.role]),
+        );
+        task_map.insert("status".to_owned(), Value::String("completed".to_owned()));
+        task_map.insert("is_completed".to_owned(), Value::Bool(true));
+        task_map.insert("final_summary".to_owned(), Value::String(text.clone()));
+        task_map.insert("execution_mode".to_owned(), Value::String("CLOUD".to_owned()));
+        task_map.insert(
+            "requested_model".to_owned(),
+            Value::String(requested_model.clone()),
+        );
+        task_map.insert("model_used".to_owned(), Value::String(model.clone()));
+        task_map.insert("fallback_occurred".to_owned(), Value::Bool(false));
+        task_map.insert(
+            "routing_note".to_owned(),
+            Value::String("Inferência OpenAI-compatible executada pelo runtime Rust.".to_owned()),
+        );
+        task_map.insert(
+            "skills_used".to_owned(),
+            serde_json::to_value(&turn.runtime.skills_used).unwrap_or(Value::Array(Vec::new())),
+        );
+        task_map.insert("latency_ms".to_owned(), Value::from(latency_ms));
+        task_map.insert("created_at".to_owned(), Value::String(created_at.clone()));
+        let task_value = Value::Object(task_map);
+
+        let write_owner = owner.clone();
+        let write_role = agent_for_task.role.clone();
+        let write_session = session_id.clone();
+        let write_prompt = prompt.clone();
+        let write_text = text.clone();
+        let write_task = task_value.clone();
+        let write_task_id = task_id.clone();
+        let _ = run_write(&task_state, move |repo| {
+            repo.append_history_message(
+                &write_owner,
+                &write_role,
+                &write_session,
+                "user",
+                &write_prompt,
+            )?;
+            repo.append_history_message(
+                &write_owner,
+                &write_role,
+                &write_session,
+                "assistant",
+                &write_text,
+            )?;
+            repo.upsert_task_record(calmon_storage::UpsertTaskRecordInput {
+                task_id: &write_task_id,
+                session_id: Some(&write_session),
+                user_prompt: &write_prompt,
+                status: "completed",
+                payload: &write_task,
+                created_at: Some(&created_at),
+            })
+        })
+        .await;
+
+        send(serde_json::json!({
+            "type": "final",
+            "summary": text,
+            "model": model,
+            "model_used": model,
+            "requested_model": requested_model,
+            "fallback_occurred": false,
+            "routing_note": "Inferência OpenAI-compatible executada pelo runtime Rust.",
+            "skills_used": turn.runtime.skills_used,
+            "execution_mode": "CLOUD",
+            "latency_ms": latency_ms,
+            "task": task_value,
+            "agent_role": agent_for_task.role,
+            "session_id": session_id,
+        }));
+    });
+
+    let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
+        receiver.recv().await.map(|event| {
+            let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_owned());
+            (Ok::<_, Infallible>(Event::default().data(data)), receiver)
+        })
+    });
+    let mut response = Sse::new(stream).into_response();
+    let response_headers = response.headers_mut();
+    response_headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache"),
+    );
+    response_headers.insert(
+        axum::http::header::CONNECTION,
+        axum::http::HeaderValue::from_static("keep-alive"),
+    );
+    response
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -733,6 +1139,7 @@ mod tests {
     struct Response {
         status: StatusCode,
         content_type: Option<String>,
+        text: String,
         json: Value,
     }
 
@@ -764,10 +1171,12 @@ mod tests {
             .get(header::CONTENT_TYPE)
             .map(|value| value.to_str().unwrap().to_owned());
         let body = response.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8_lossy(&body).into_owned();
         let json = serde_json::from_slice(&body).unwrap_or(Value::Null);
         Response {
             status,
             content_type,
+            text,
             json,
         }
     }
@@ -776,6 +1185,155 @@ mod tests {
     const ROUTES_RAW: &str = r#"[{"owner_user_id":"ana","agent_role":"tutor","model":"m1"},{"owner_user_id":"beto","agent_role":"tutor","model":"m2"},{"agent_role":"legado","model":"m3"}]"#;
     const MEMORIES_RAW: &str = r#"[["ana\u0000tutor",[{"id":"mem_1","title":"nota"}]],["beto\u0000tutor",[{"id":"mem_2"}]],["legado",[{"id":"mem_3"}]]]"#;
     const VERSIONS_RAW: &str = r#"[["tutor",[{"version":2,"summary":"v2"}]],["outro",[]]]"#;
+
+    // ---- provedor SSE falso para a rota de stream do agente ----
+
+    #[derive(Clone)]
+    struct FakeProvider {
+        scripts: Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
+    }
+
+    async fn provider_handler(
+        axum::extract::State(fake): axum::extract::State<FakeProvider>,
+        _body: axum::body::Bytes,
+    ) -> axum::response::Response {
+        let script = fake
+            .scripts
+            .lock()
+            .ok()
+            .and_then(|mut scripts| scripts.pop_front())
+            .unwrap_or_default();
+        axum::response::Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "text/event-stream")
+            .body(Body::from(script))
+            .unwrap_or_default()
+    }
+
+    async fn spawn_fake(scripts: Vec<String>) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("porta");
+        let address = listener.local_addr().expect("endereço");
+        let fake = FakeProvider {
+            scripts: Arc::new(std::sync::Mutex::new(scripts.into())),
+        };
+        let app = axum::Router::new()
+            .route("/v1/chat/completions", axum::routing::post(provider_handler))
+            .with_state(fake);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}/v1"), task)
+    }
+
+    fn sse(payload: Value) -> String {
+        format!(
+            "data: {}\n\n",
+            serde_json::to_string(&payload).unwrap_or_default()
+        )
+    }
+
+    fn text_round(text: &str) -> String {
+        [
+            sse(serde_json::json!({ "choices": [{ "index": 0, "delta": { "content": text } }] })),
+            sse(serde_json::json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }] })),
+            "data: [DONE]\n\n".to_owned(),
+        ]
+        .concat()
+    }
+
+    #[tokio::test]
+    async fn stream_do_agente_emite_eventos_e_grava_historico() {
+        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
+        {
+            let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+            let mut agent = crate::control_plane::turn_context::TurnAgent::master_default(
+                "2026-01-01T00:00:00.000Z",
+            );
+            agent.role = "tutor".to_owned();
+            agent.name = "Tutor".to_owned();
+            agent.proper_name = "Tutor".to_owned();
+            agent.handle = "@tutor".to_owned();
+            repo.save_namespace(
+                "agents_list",
+                &serde_json::to_value(vec![agent]).unwrap(),
+            )
+            .unwrap();
+            calmon_storage::ChatRepository::writable(fixture.db.path())
+                .unwrap()
+                .connection()
+                .execute_batch(
+                    "CREATE TABLE app_tasks (
+                        task_id TEXT PRIMARY KEY,
+                        session_id TEXT,
+                        user_prompt TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'completed',
+                        payload_json TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    )",
+                )
+                .unwrap();
+        }
+        let (base_url, server) = spawn_fake(vec![text_round("Resposta do tutor.")]).await;
+        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
+            .build()
+            .unwrap();
+        let state = state.with_assistant_loop(Arc::new(
+            crate::control_plane::assistant_loop::AssistantRuntime {
+                client,
+                model: "test-model".to_owned(),
+                max_steps: 2,
+            },
+        ));
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/agents/tutor/stream",
+            &[("x-calmon-session", SESSION)],
+            Some(serde_json::json!({ "prompt": "Explique X", "session_id": "sess-1" })),
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.content_type.as_deref(), Some("text/event-stream"));
+        let events: Vec<Value> = response
+            .text
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter_map(|data| serde_json::from_str(data).ok())
+            .collect();
+        let kinds: Vec<&str> = events
+            .iter()
+            .filter_map(|event| event["type"].as_str())
+            .collect();
+        assert_eq!(&kinds[..2], &["start", "thinking"]);
+        assert!(kinds.contains(&"assistant"));
+        assert_eq!(kinds.last(), Some(&"final"));
+        let final_event = events.last().unwrap();
+        assert_eq!(final_event["summary"], "Resposta do tutor.");
+        assert_eq!(final_event["agent_role"], "tutor");
+        assert_eq!(final_event["task"]["status"], "completed");
+
+        let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        let messages = repo
+            .list_history_messages("ana", "tutor", "sess-1")
+            .unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(messages[1]["content"], "Resposta do tutor.");
+        assert_eq!(
+            calmon_storage::ChatRepository::writable(fixture.db.path())
+                .unwrap()
+                .connection()
+                .query_row("SELECT COUNT(*) FROM app_tasks", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap(),
+            1
+        );
+    }
 
     fn state_headers() -> Vec<(&'static str, &'static str)> {
         vec![

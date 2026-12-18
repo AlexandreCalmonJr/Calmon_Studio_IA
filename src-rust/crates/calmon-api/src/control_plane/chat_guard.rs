@@ -428,6 +428,138 @@ fn estimate_base64_bytes(base64: &str) -> usize {
 }
 
 // ===========================================================================
+// Telemetria estimada da inferência
+// ===========================================================================
+
+/// Telemetria estimada de um turno (`MessageTelemetry` de `chatStudioLogic.ts`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MessageTelemetry {
+    /// Modelo usado (ou `desconhecido`).
+    pub model: String,
+    /// Provedor, quando informado.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// Tempo até o primeiro token.
+    pub ttft_ms: i64,
+    /// Latência total.
+    pub latency_ms: i64,
+    /// Tokens de conclusão por segundo.
+    pub tokens_per_sec: f64,
+    /// Tokens de entrada.
+    pub prompt_tokens: i64,
+    /// Tokens de saída.
+    pub completion_tokens: i64,
+    /// Soma.
+    pub total_tokens: i64,
+    /// Custo estimado em USD.
+    pub estimated_cost_usd: f64,
+}
+
+/// Entrada de [`estimate_inference_telemetry`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct InferenceTelemetryInput {
+    /// Modelo usado.
+    pub model: String,
+    /// Provedor.
+    pub provider: Option<String>,
+    /// Caracteres do prompt (pedido + instrução + histórico).
+    pub prompt_chars: usize,
+    /// Caracteres da resposta.
+    pub completion_chars: usize,
+    /// Latência total em ms.
+    pub latency_ms: i64,
+    /// TTFT opcional.
+    pub ttft_ms: Option<i64>,
+    /// Tokens do prompt medidos pelo provedor (opcional).
+    pub prompt_tokens: Option<i64>,
+    /// Tokens de conclusão medidos pelo provedor (opcional).
+    pub completion_tokens: Option<i64>,
+}
+
+/// `MODEL_PRICING_PER_1M` do Node, na ordem de avaliação.
+const MODEL_PRICING_PER_1M: &[(&str, f64, f64)] = &[
+    (r"(?i)gemini-3\.1-flash-lite|flash-lite", 0.075, 0.30),
+    (r"(?i)gemini-4-hydrogen|gemini-2\.5-flash|flash", 0.15, 0.60),
+    (r"(?i)gemini-4-neon|gemini-4-carbon|gemini-4-argon|pro", 1.25, 5.0),
+    (r"(?i)gpt-4o-mini|gpt-4\.1-mini|gpt-5-mini", 0.15, 0.60),
+    (r"(?i)gpt-4\.1|gpt-4o|gpt-5", 2.5, 10.0),
+    (r"(?i)claude.*haiku", 0.8, 4.0),
+    (r"(?i)claude.*sonnet", 3.0, 15.0),
+    (r"(?i)claude.*opus", 15.0, 75.0),
+    (r"(?i)deepseek", 0.27, 1.1),
+    (r"(?i)ollama|qwen|llama|mistral|gemma|phi|local", 0.0, 0.0),
+];
+
+/// `estimateInferenceTelemetry` de `chatStudioLogic.ts`.
+pub fn estimate_inference_telemetry(input: InferenceTelemetryInput) -> MessageTelemetry {
+    let prompt_tokens = match input.prompt_tokens {
+        Some(tokens) if tokens > 0 => tokens as f64,
+        _ => f64::max(1.0, (f64::max(0.0, input.prompt_chars as f64) / 4.0).ceil()),
+    };
+    let prompt_tokens = prompt_tokens.round() as i64;
+    let completion_tokens = match input.completion_tokens {
+        Some(tokens) if tokens > 0 => tokens as f64,
+        _ => f64::max(
+            1.0,
+            (f64::max(0.0, input.completion_chars as f64) / 4.0).ceil(),
+        ),
+    };
+    let completion_tokens = completion_tokens.round() as i64;
+    let total_tokens = prompt_tokens + completion_tokens;
+    let safe_latency_ms = i64::max(1, (input.latency_ms.max(0) as f64).round() as i64);
+    let safe_ttft_ms = match input.ttft_ms {
+        Some(ttft) if ttft > 0 => safe_latency_ms.min(ttft),
+        _ => i64::max(1, (safe_latency_ms as f64 * 0.28).round() as i64),
+    };
+    let generation_seconds = f64::max(
+        0.05,
+        (safe_latency_ms as f64 - safe_ttft_ms as f64 * 0.5) / 1000.0,
+    );
+    let tokens_per_sec = number_from_js_string(&js_to_fixed(
+        completion_tokens as f64 / generation_seconds,
+        1,
+    ));
+
+    let provider_lower = input.provider.as_deref().unwrap_or("").to_lowercase();
+    let is_local = provider_lower.contains("ollama") || provider_lower.contains("local");
+    let (input_usd, output_usd) = if is_local {
+        (0.0, 0.0)
+    } else {
+        MODEL_PRICING_PER_1M
+            .iter()
+            .find(|(pattern, _, _)| {
+                regex::Regex::new(pattern)
+                    .map(|regex| regex.is_match(&input.model))
+                    .unwrap_or(false)
+            })
+            .map(|(_, input_usd, output_usd)| (*input_usd, *output_usd))
+            .unwrap_or((0.25, 1.0))
+    };
+
+    let estimated_cost_usd = number_from_js_string(&js_to_fixed(
+        (prompt_tokens as f64 / 1_000_000.0) * input_usd
+            + (completion_tokens as f64 / 1_000_000.0) * output_usd,
+        6,
+    ));
+
+    MessageTelemetry {
+        model: if input.model.is_empty() {
+            "desconhecido".to_owned()
+        } else {
+            input.model
+        },
+        provider: input.provider,
+        ttft_ms: safe_ttft_ms,
+        latency_ms: safe_latency_ms,
+        tokens_per_sec,
+        prompt_tokens,
+        completion_tokens,
+        total_tokens,
+        estimated_cost_usd,
+    }
+}
+
+// ===========================================================================
 // Rate limit e cota do chat
 // ===========================================================================
 
@@ -1160,8 +1292,7 @@ mod tests {
     }
 
     #[test]
-    fn rate_limit_respeita_janela_e_limite() {
-        let clock = FixedClock::new(1_000);
+    fn rate_limit_respeita_janela_e_limite() {        let clock = FixedClock::new(1_000);
         let mut store = InMemoryChatActivityStore::new();
         for expected in 0..CHAT_RATE_LIMIT {
             let result = check_chat_rate_and_quota(&mut store, &clock, "u", None);
@@ -1177,5 +1308,42 @@ mod tests {
         // Janela expirada libera de novo.
         clock.advance(CHAT_RATE_WINDOW_MS + 1);
         assert!(check_chat_rate_and_quota(&mut store, &clock, "u", None).allowed);
+    }
+
+    #[test]
+    fn telemetria_estima_como_o_node() {
+        let telemetry = estimate_inference_telemetry(InferenceTelemetryInput {
+            model: "gemini-4-hydrogen".to_owned(),
+            provider: Some("gemini".to_owned()),
+            prompt_chars: 400,
+            completion_chars: 100,
+            latency_ms: 1000,
+            ttft_ms: None,
+            prompt_tokens: None,
+            completion_tokens: None,
+        });
+        assert_eq!(telemetry.prompt_tokens, 100);
+        assert_eq!(telemetry.completion_tokens, 25);
+        assert_eq!(telemetry.total_tokens, 125);
+        assert_eq!(telemetry.ttft_ms, 280);
+        assert_eq!(telemetry.latency_ms, 1000);
+        assert_eq!(telemetry.tokens_per_sec, 29.1);
+        assert_eq!(telemetry.estimated_cost_usd, 0.00003);
+
+        let local = estimate_inference_telemetry(InferenceTelemetryInput {
+            model: "qwen".to_owned(),
+            provider: Some("Ollama".to_owned()),
+            prompt_chars: 4,
+            completion_chars: 4,
+            latency_ms: 1,
+            ttft_ms: Some(1),
+            prompt_tokens: Some(2),
+            completion_tokens: Some(3),
+        });
+        assert_eq!(local.prompt_tokens, 2);
+        assert_eq!(local.completion_tokens, 3);
+        assert_eq!(local.ttft_ms, 1);
+        assert_eq!(local.estimated_cost_usd, 0.0);
+        assert_eq!(local.model, "qwen");
     }
 }
