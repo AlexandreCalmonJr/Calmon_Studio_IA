@@ -8,7 +8,12 @@
  *  - Agentes especialistas pré-configurados com Núcleo Individual (AgentCore)
  *  - Habilidades (Skills) e Trilhas de Estudo / Guias (Knowledge)
  *  - Presets de MCP e fluxos sugeridos
+ *
+ * Decisão de 18/12/2026: os pacotes serão absorvidos pelo produto
+ * (docs/referencia/PLANO_ABSORVER_PACOTES.md); a primeira fase desbloqueia
+ * todas as rotas como núcleo.
  */
+import { TAB_PATHS } from '../../router';
 
 export type ModulePackCategory =
   | 'engineering'
@@ -116,36 +121,11 @@ export interface InstalledPackSummary {
 }
 
 /**
- * Telas núcleo que permanecem sempre disponíveis no Hub,
- * independentemente dos pacotes instalados na Loja.
+ * Telas núcleo: com a absorção dos pacotes (PLANO_ABSORVER_PACOTES), TODAS as
+ * rotas conhecidas ficam sempre disponíveis, sem depender da Loja.
  */
 export const CORE_ALWAYS_VISIBLE_TABS: readonly string[] = [
-  'overview',
-  'chat',
-  'agents',
-  'tasks',
-  'workflows',
-  'knowledge',
-  'store',
-  'pack_studio',
-  'architecture',
-  'companion',
-  'security',
-  'android_app',
-  'models',
-  'brain_server',
-  'server_logs',
-  'usage',
-  'learning',
-  'settings',
-  // Agregadores do redesign: sempre visíveis, sem exigir pacote da Loja.
-  'monitoring',
-  'services',
-  'storage',
-  'about',
-  'files',
-  'git',
-  'executions',
+  ...Object.keys(TAB_PATHS),
   'not_found',
 ] as const;
 

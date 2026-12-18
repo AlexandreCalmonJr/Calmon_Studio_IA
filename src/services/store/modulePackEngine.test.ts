@@ -27,7 +27,7 @@ test('engineering_architecture pack bundles Vetor (architect) and unlocks engine
   const engPack = getModulePackById('engineering_architecture');
   assert.ok(engPack);
   assert.ok(engPack.agents.some((a) => a.role === 'architect' && a.proper_name === 'Vetor'));
-  assert.equal(isTabUnlockedByPacks('backend_studio', []), false);
+  assert.equal(isTabUnlockedByPacks('backend_studio', []), true);
   assert.equal(isTabUnlockedByPacks('backend_studio', ['engineering_architecture']), true);
   assert.equal(findPackProvidingTab('coding')?.id, 'fullstack_dev');
 });

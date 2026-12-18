@@ -166,7 +166,8 @@ test('resolveVisibleNavModules & resolveDockFavoriteItems respect simple mode, p
   });
   assert.ok(restricted.some((m) => m.id === 'overview'));
   assert.ok(restricted.some((m) => m.id === 'skills'));
-  assert.ok(!restricted.some((m) => m.id === 'coding'));
+  // Absorção dos pacotes: coding é núcleo e não depende mais de pacote instalado.
+  assert.ok(restricted.some((m) => m.id === 'coding'));
   assert.ok(!restricted.some((m) => m.id === 'server_logs'));
   assert.ok(!restricted.some((m) => m.id === 'advisor'));
 
