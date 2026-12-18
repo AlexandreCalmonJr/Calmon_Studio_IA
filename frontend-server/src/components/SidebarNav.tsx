@@ -67,6 +67,7 @@ const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[]
   { id: 'projetos', label: 'Projetos', icon: Folder },
   { id: 'files', label: 'Arquivos', icon: FolderOpen },
   { id: 'tarefas', label: 'Tarefas', icon: ListChecks },
+  { id: 'approvals', label: 'Aprovações', icon: ShieldCheck },
   { id: 'fluxos', label: 'Fluxos', icon: GitFork },
 ];
 
@@ -75,10 +76,6 @@ const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'skills', label: 'Skills', icon: Blocks },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
   { id: 'loja-unificada', label: 'Loja', icon: Puzzle },
-];
-
-const GOVERNANCE_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
-  { id: 'approvals', label: 'Aprovações', icon: ShieldCheck },
 ];
 
 const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [
@@ -279,38 +276,6 @@ export function SidebarNav({
           </div>
           <nav className="flex flex-col gap-0.5">
             {INTEL_ITEMS.map(({ id, label, icon: Icon }) => {
-              const active = activeNav === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onSelectNav(id)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-[13px] transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#EFECE5] text-[#1E1D1B] font-medium'
-                      : 'text-[#4A4640] hover:bg-[#EFECE5]/60 font-normal'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4 stroke-[1.65] text-[#6E6A63]" />
-                    <span>{label}</span>
-                  </span>
-                  {active && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#D98A6C]" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Governança */}
-        <div className="mt-4 border-t border-[#EAE6DF] pt-3">
-          <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
-            Governança
-          </div>
-          <nav className="flex flex-col gap-0.5">
-            {GOVERNANCE_ITEMS.map(({ id, label, icon: Icon }) => {
               const active = activeNav === id;
               return (
                 <button
