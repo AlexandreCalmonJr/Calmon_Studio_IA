@@ -13,6 +13,13 @@ export default defineConfig({
         target: 'http://127.0.0.1:3000',
         changeOrigin: false,
       },
+      // WebSocket do Modo Live (`/ws`): o upgrade carrega o cookie de sessão.
+      // `changeOrigin: false` mantém Host/Origin do Vite, aceitos pelo backend.
+      '/ws': {
+        target: 'ws://127.0.0.1:3000',
+        ws: true,
+        changeOrigin: false,
+      },
     },
   },
 });

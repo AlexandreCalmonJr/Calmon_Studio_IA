@@ -10,33 +10,81 @@ import {
   Video,
   VideoOff,
 } from 'lucide-react';
+import { useLiveMode } from '../hooks/useLiveMode';
 
 interface LiveModePageProps {
   onExit: () => void;
 }
 
 export function LiveModePage({ onExit }: LiveModePageProps) {
-  const [seconds, setSeconds] = useState(204); // 03:24
-  const [muted, setMuted] = useState(false);
+  const {
+    phase,
+    muted,
+    level,
+    startedAt,
+    error,
+    start,
+    stop,
+    toggleMute,
+  } = useLiveMode();
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const [videoOn, setVideoOn] = useState(false);
   const [showWidgets, setShowWidgets] = useState(true);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setSeconds((s) => s + 1);
-    }, 1000);
+    const timer = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  /** Encerra a sessão Live no backend e devolve ao AI Studio. */
+  const handleExit = () => {
+    void stop();
+    onExit();
+  };
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onExit();
+      if (e.key === 'Escape') handleExit();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onExit]);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // handleExit depende de stop/onExit, ambos estáveis
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onExit, stop]);
 
+  const seconds = startedAt ? Math.max(0, Math.floor((nowTick - startedAt) / 1000)) : 0;
   const mins = String(Math.floor(seconds / 60)).padStart(2, '0');
   const secs = String(seconds % 60).padStart(2, '0');
+  /** Em erro/encerrado o orbe vira o botão de tentar de novo. */
+  const canStart = phase === 'error' || phase === 'closed' || phase === 'idle';
+  const statusDot =
+    phase === 'error'
+      ? 'bg-[#D95B48]'
+      : phase === 'connecting'
+        ? 'bg-[#D9A35B]'
+        : 'bg-[#3A9B5C]';
+  const heading = muted
+    ? 'Microfone silenciado'
+    : phase === 'connecting'
+      ? 'Conectando ao Modo Live…'
+      : phase === 'processing'
+        ? 'Processando sua fala…'
+        : phase === 'speaking'
+          ? 'Respondendo…'
+          : phase === 'error'
+            ? 'Modo Live indisponível'
+            : 'Ouvindo em tempo real';
+  const subtitle = error
+    ? error
+    : muted
+      ? 'Clique em Mutar novamente para voltar a falar'
+      : phase === 'processing'
+        ? 'Transcrevendo e consultando o assistente'
+        : phase === 'speaking'
+          ? 'Fale para interromper a resposta'
+          : phase === 'connecting'
+            ? 'Abrindo a sessão de voz com o backend'
+            : 'Pode falar naturalmente a qualquer momento';
 
   return (
     <div className="h-screen w-screen bg-[#F7F5F0] text-[#1E1D1B] flex flex-col overflow-hidden select-none">
@@ -44,7 +92,7 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
       <header className="px-6 py-3 border-b border-[#EAE6DF] flex items-center justify-between shrink-0 bg-[#F7F5F0]">
         <button
           type="button"
-          onClick={onExit}
+          onClick={handleExit}
           title="Voltar ao AI Studio (Esc)"
           className="flex items-center gap-2.5 hover:opacity-75 transition-opacity cursor-pointer"
         >
@@ -66,7 +114,7 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
         </button>
 
         <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#E5E0D6] text-[12px] font-medium text-[#1E1D1B] shadow-[0_1px_2px_rgba(0,0,0,0.02)] tabular-nums">
-          <span className="w-2 h-2 rounded-full bg-[#3A9B5C]" />
+          <span className={`w-2 h-2 rounded-full ${statusDot}`} />
           <span>Live • {mins}:{secs}</span>
         </div>
       </header>
@@ -156,7 +204,18 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
         )}
 
         {/* Glowing Live Orb */}
-        <div className="relative flex items-center justify-center mb-6">
+        <div
+          className={`relative flex items-center justify-center mb-6 ${canStart ? 'cursor-pointer' : ''}`}
+          role={canStart ? 'button' : undefined}
+          tabIndex={canStart ? 0 : undefined}
+          title={canStart ? 'Iniciar o Modo Live' : undefined}
+          onClick={() => {
+            if (canStart) void start();
+          }}
+          onKeyDown={(e) => {
+            if (canStart && (e.key === 'Enter' || e.key === ' ')) void start();
+          }}
+        >
           <div
             className="absolute w-[270px] h-[270px] rounded-full blur-2xl opacity-75 pointer-events-none"
             style={{
@@ -171,6 +230,8 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
                 'radial-gradient(circle at 30% 28%, rgba(255,252,248,0.98) 0%, rgba(252,231,216,0.92) 32%, rgba(242,193,167,0.88) 68%, rgba(235,179,152,0.92) 100%)',
               boxShadow:
                 'inset -10px -14px 28px rgba(214,142,110,0.32), inset 8px 8px 20px rgba(255,255,255,0.9), 0 18px 45px -10px rgba(217,138,108,0.35)',
+              transform: `scale(${1 + Math.min(0.08, level * 0.12)})`,
+              transition: 'transform 120ms linear',
             }}
           />
         </div>
@@ -180,7 +241,12 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
           width="340"
           height="36"
           viewBox="0 0 340 36"
-          className="mb-5 overflow-visible"
+          className={`mb-5 overflow-visible ${phase === 'speaking' ? 'animate-pulse' : ''}`}
+          style={{
+            transform: `scaleY(${0.55 + level * 1.1})`,
+            transformOrigin: 'center',
+            transition: 'transform 120ms linear',
+          }}
         >
           <path
             d="M 0 18 C 35 18, 55 18, 80 18 C 102 18, 114 8, 130 8 C 146 8, 158 28, 174 28 C 190 28, 202 6, 218 6 C 234 6, 246 24, 264 24 C 282 24, 298 18, 340 18"
@@ -208,19 +274,15 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
 
         {/* Heading & Subtitle */}
         <h1 className="mt-4 text-[26px] font-semibold tracking-[-0.02em] text-[#1E1D1B] text-center">
-          {muted ? 'Microfone silenciado' : 'Ouvindo em tempo real'}
+          {heading}
         </h1>
-        <p className="mt-1.5 text-[13px] text-[#7A756C] text-center">
-          {muted
-            ? 'Clique em Mutar novamente para voltar a falar'
-            : 'Pode falar naturalmente a qualquer momento'}
-        </p>
+        <p className="mt-1.5 text-[13px] text-[#7A756C] text-center">{subtitle}</p>
 
         {/* Bottom Floating Control Dock */}
         <div className="mt-10 rounded-2xl bg-[#FDFBF7] border border-[#E5E0D6] shadow-[0_8px_28px_rgba(30,29,27,0.08)] p-1.5 flex items-center gap-1.5 flex-wrap justify-center">
           <button
             type="button"
-            onClick={() => setMuted((m) => !m)}
+            onClick={() => void toggleMute()}
             className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[12.5px] font-medium transition-colors cursor-pointer ${
               muted
                 ? 'bg-[#EFECE5] border-[#CFC9BD] text-[#1E1D1B]'
@@ -260,7 +322,7 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
 
           <button
             type="button"
-            onClick={onExit}
+            onClick={handleExit}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#D95B48] hover:bg-[#C64D3B] text-white text-[12.5px] font-medium transition-colors cursor-pointer"
           >
             <PhoneOff className="w-4 h-4" />

@@ -1,44 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Button, Card, SelectInput, Switch } from './ui';
-
-type ResponseStyle = 'Conciso' | 'Equilibrado' | 'Detalhado';
-type HudDensity = 'Foco' | 'Completo';
-type VoiceTransport = 'Auto' | 'Live' | 'Navegador';
-
-interface AssistantLivePrefs {
-  continuousListening: boolean;
-  speakReplies: boolean;
-  responseStyle: ResponseStyle;
-  vadPauseMs: string;
-  bargeIn: boolean;
-  hudDensity: HudDensity;
-  showTelemetry: boolean;
-  voiceTransport: VoiceTransport;
-  greeting: string;
-}
-
-const STORAGE_KEY = 'calmon_new_ui_assistant_live';
-
-const DEFAULTS: AssistantLivePrefs = {
-  continuousListening: false,
-  speakReplies: true,
-  responseStyle: 'Equilibrado',
-  vadPauseMs: '1200',
-  bargeIn: true,
-  hudDensity: 'Foco',
-  showTelemetry: false,
-  voiceTransport: 'Auto',
-  greeting: '',
-};
-
-function loadPrefs(): AssistantLivePrefs {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<AssistantLivePrefs>) } : DEFAULTS;
-  } catch {
-    return DEFAULTS;
-  }
-}
+import {
+  loadAssistantLivePrefs,
+  saveAssistantLivePrefs,
+  type AssistantLivePrefs,
+  type HudDensity,
+  type ResponseStyle,
+  type VoiceTransport,
+} from '../lib/livePrefs';
 
 function SwitchRow({
   label,
@@ -67,14 +36,10 @@ function SwitchRow({
  * Preferências locais; os campos que o backend guarda seguem em Perfil & Conta.
  */
 export function AssistantLivePanel() {
-  const [prefs, setPrefs] = useState<AssistantLivePrefs>(loadPrefs);
+  const [prefs, setPrefs] = useState<AssistantLivePrefs>(loadAssistantLivePrefs);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-    } catch {
-      // storage indisponível
-    }
+    saveAssistantLivePrefs(prefs);
   }, [prefs]);
 
   const update = <K extends keyof AssistantLivePrefs>(key: K, value: AssistantLivePrefs[K]) =>

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AgentItem } from './data/agents';
 import { streamChat } from './lib/chat';
 import { fetchChatSessionDetails } from './lib/conversations';
@@ -54,6 +54,18 @@ export function App() {
       return true;
     }
   });
+
+  // Atalho global do HUD: Ctrl+Shift+L abre o Modo Live (listado em Atalhos).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.shiftKey && (event.key === 'L' || event.key === 'l')) {
+        event.preventDefault();
+        setActiveNav('modo-live');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   /** Alterna a coluna de contexto e guarda a escolha no navegador. */
   const toggleDrawer = (next?: boolean) => {
