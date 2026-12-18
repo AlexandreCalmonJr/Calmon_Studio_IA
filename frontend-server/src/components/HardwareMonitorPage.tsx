@@ -142,13 +142,13 @@ export function HardwareMonitorPage() {
 
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto bg-[#F7F5F0] thin-scroll">
-      <div className="shrink-0 border-b border-[#EAE6DF] px-7 py-3.5 text-[13px]">
+      <div className="shrink-0 border-b border-[#EAE6DF] px-4 md:px-7 py-3.5 text-[13px]">
         <span className="text-[#7A756C]">Configurações</span>
         <span className="mx-2 text-[#B8B2A6]">/</span>
         <span className="font-semibold text-[#1E1D1B]">Hardware &amp; Modelos</span>
       </div>
 
-      <div className="mx-auto flex w-full max-w-[1260px] flex-col gap-5 px-7 py-5">
+      <div className="mx-auto flex w-full max-w-[1260px] flex-col gap-5 px-4 md:px-7 py-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-[21px] font-semibold leading-tight tracking-[-0.02em] text-[#1E1D1B]">

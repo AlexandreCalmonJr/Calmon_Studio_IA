@@ -1,15 +1,9 @@
 import { useEffect, useState } from 'react';
-import { apiJson, fetchMe, type Principal } from '../lib/api';
+import { fetchMe, type Principal } from '../lib/api';
+import { fetchAgents, type AgentSummary } from '../lib/agents';
 import { Badge, Button, Card, Field, SelectInput, Switch } from './ui';
 
 type Autonomy = 'Manual' | 'Perguntar antes' | 'Autônomo';
-
-interface AgentSummary {
-  role: string;
-  name?: string;
-  proper_name?: string;
-  status?: string;
-}
 
 interface ApiPrefs {
   defaultAgent: string;
@@ -72,7 +66,7 @@ export function AgentsApiPanel() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.allSettled([apiJson<AgentSummary[]>('/agents'), fetchMe()]).then(([agentsRes, meRes]) => {
+    Promise.allSettled([fetchAgents(), fetchMe()]).then(([agentsRes, meRes]) => {
       if (cancelled) return;
       if (agentsRes.status === 'fulfilled') setAgents(agentsRes.value);
       else setLoadError('Não foi possível carregar os agentes.');

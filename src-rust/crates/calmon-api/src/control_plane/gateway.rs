@@ -429,6 +429,8 @@ impl ToolGateway {
         ctx: &ToolContext,
     ) {
         let duration_ms = self.elapsed_ms(started_at);
+        // `recordMetric`: orçamento só quando positivo; excedido só com orçamento.
+        let budget_ms = capability.latency_budget_ms.filter(|budget| *budget > 0);
         let record = MetricRecord {
             capability_id: capability.id.clone(),
             status,
@@ -437,10 +439,8 @@ impl ToolGateway {
             actor: ctx.actor.clone(),
             source: ctx.source,
             session_id: ctx.session_id.clone(),
-            // O manifesto atual não exporta `latencyBudgetMs`; o orçamento
-            // entra quando o registro ganhar esse campo (3e).
-            budget_ms: None,
-            budget_exceeded: None,
+            budget_ms,
+            budget_exceeded: budget_ms.map(|budget| duration_ms > budget),
             timestamp: self.clock.now_iso(),
         };
         let mut metrics = lock(&self.metrics);
@@ -1019,6 +1019,13 @@ mod tests {
                     "undoable": false, "requiresApproval": false,
                     "scopes": ["test:read"],
                     "inputSchema": { "type": "object", "properties": {} }
+                },
+                {
+                    "id": "test.slow", "namespace": "test", "title": "Lento",
+                    "description": "Excede o orçamento.", "risk": "read",
+                    "undoable": false, "requiresApproval": false,
+                    "scopes": ["test:read"], "latencyBudgetMs": 5,
+                    "inputSchema": { "type": "object", "properties": {} }
                 }
             ]
         });
@@ -1099,6 +1106,14 @@ mod tests {
         gateway.register_handler(
             "test.fail",
             Arc::new(|_input, _ctx| Box::pin(async { Err("falha simulada".to_owned()) })),
+        );
+        let slow_clock = clock.clone();
+        gateway.register_handler(
+            "test.slow",
+            Arc::new(move |input, _ctx| {
+                slow_clock.advance(10);
+                Box::pin(async move { Ok(input) })
+            }),
         );
         Fixture {
             gateway: Arc::new(gateway),
@@ -1516,6 +1531,26 @@ mod tests {
         assert!(!again.ok);
         assert_eq!(again.error.as_deref(), Some("already_undone"));
         assert_eq!(fixture.undone.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn metrica_marca_orcamento_de_latencia_excedido() {
+        let fixture = fixture();
+        let result = fixture
+            .gateway
+            .invoke_capability("test.slow", None, &admin_ctx(), None)
+            .await;
+        assert!(result.ok);
+        assert_eq!(result.duration_ms, 10);
+        let metric = fixture
+            .gateway
+            .metrics()
+            .into_iter()
+            .next()
+            .expect("métrica");
+        assert_eq!(metric.budget_ms, Some(5));
+        assert_eq!(metric.budget_exceeded, Some(true));
+        assert_eq!(metric.duration_ms, 10);
     }
 
     #[test]

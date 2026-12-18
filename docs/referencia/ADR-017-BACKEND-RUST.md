@@ -238,13 +238,14 @@ para o gateway, sob lease de escrita. Testes: 5 de `clock`, 8 de `hash`
   `calmon-api` passou a depender de `calmon-services` (workspace).
 
 `cargo test -p calmon-api`: 454 testes verdes, 0 falhas. Pendências para as
-próximas fatias: persistência SQLite de aprovações/auditoria sob lease,
-`latencyBudgetMs` no manifesto (orçamento das métricas) e resumos por domínio
+próximas fatias: persistência SQLite de aprovações/auditoria sob lease e
+resumos por domínio
 (`describeOutput`) junto com os domínios migrados. A feature `float_roundtrip`
 do `serde_json` foi ligada no workspace: o parse de decimais grandes agora
 segue o double do `JSON.parse` do Node (o hash da 3c já era fiel). O golden de
 decisões de política foi gerado depois (`policy_decisions.golden.json`, 653
-casos).
+casos). O `latencyBudgetMs` agora sai no manifesto (gerado do Node) e alimenta
+`budgetMs`/`budgetExceeded` das métricas do gateway.
 
 ## Nota de implementação — fatia 3e: primeiros domínios
 

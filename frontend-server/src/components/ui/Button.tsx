@@ -44,8 +44,7 @@ export function Button({
       aria-pressed={variant === 'chip' ? active : undefined}
       className={cn(
         'inline-flex items-center justify-center gap-1.5 font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D98A6C]/60',
-        VARIANT[variant],
-        variant === 'chip' && active && CHIP_ACTIVE,
+        variant === 'chip' && active ? CHIP_ACTIVE : VARIANT[variant],
         SIZE[size],
         className
       )}

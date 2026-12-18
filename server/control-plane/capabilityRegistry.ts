@@ -101,6 +101,7 @@ export function capabilityManifest(filter?: { namespace?: string; risk?: RiskLev
   scopes: string[];
   inputSchema: unknown;
   tags: string[];
+  latencyBudgetMs?: number;
 }> {
   return listCapabilities(filter?.namespace)
     .filter((capability) => !filter?.risk || capability.risk === filter.risk)
@@ -124,6 +125,8 @@ export function capabilityManifest(filter?: { namespace?: string; risk?: RiskLev
         scopes: capability.scopes,
         inputSchema,
         tags: capability.tags || [],
+        // Orçamento de latência declarado (usado pelas métricas do gateway).
+        latencyBudgetMs: capability.latencyBudgetMs,
       };
     });
 }

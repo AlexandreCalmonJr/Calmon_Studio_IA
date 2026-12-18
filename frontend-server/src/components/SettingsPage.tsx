@@ -25,6 +25,11 @@ import { NotificationsPanel } from './NotificationsPanel';
 import { IntegrationsPanel } from './IntegrationsPanel';
 import { SecurityKeysPanel } from './SecurityKeysPanel';
 import { BillingPanel } from './BillingPanel';
+import { AboutUpdatesPanel } from './AboutUpdatesPanel';
+import { MobilePanel } from './MobilePanel';
+import { ServerPanel } from './ServerPanel';
+import { ArchitectureCard } from './ArchitectureCard';
+import { ComputerUsePanel } from './ComputerUsePanel';
 import { Button, Switch } from './ui';
 
 interface SettingsPageProps {
@@ -43,31 +48,44 @@ type SettingsSection =
   | 'Segurança'
   | 'Notificações'
   | 'Integrações'
-  | 'Backups & Sincronização'
+  | 'Armazenamento & Backups'
   | 'Auditoria & Logs'
+  | 'Sobre & Atualizações'
+  | 'Celular & Mobile'
+  | 'Servidor & Cérebro'
+  | 'Arquitetura'
+  | 'Uso do computador'
   ;
 
-const SETTINGS_MENU: SettingsSection[] = [
-  'Geral',
-  'Perfil & Conta',
-  'Preferências',
-  'Assistente & Live',
-  'Agentes & API',
-  'Hardware & Modelos',
-  'Chaves & Provedores',
-  'Planos & Faturamento',
-  'Segurança',
-  'Notificações',
-  'Integrações',
-  'Backups & Sincronização',
-  'Auditoria & Logs',
+const SETTINGS_GROUPS: Array<{ label: string; items: SettingsSection[] }> = [
+  { label: 'Geral & Conta', items: ['Geral', 'Perfil & Conta', 'Preferências'] },
+  { label: 'IA & Agentes', items: ['Assistente & Live', 'Agentes & API'] },
+  {
+    label: 'Modelos & Hardware',
+    items: ['Hardware & Modelos', 'Chaves & Provedores', 'Planos & Faturamento'],
+  },
+  {
+    label: 'Segurança & Dados',
+    items: [
+      'Segurança',
+      'Uso do computador',
+      'Notificações',
+      'Integrações',
+      'Armazenamento & Backups',
+      'Auditoria & Logs',
+    ],
+  },
+  {
+    label: 'Sistema & Dispositivos',
+    items: ['Celular & Mobile', 'Servidor & Cérebro', 'Arquitetura', 'Sobre & Atualizações'],
+  },
 ];
 
 /** Seções que renderizam a página real já existente em vez do formulário. */
 function embeddedPageFor(section: SettingsSection) {
   if (section === 'Hardware & Modelos') return <HardwareMonitorPage />;
   if (section === 'Chaves & Provedores') return <ProviderKeysPanel />;
-  if (section === 'Backups & Sincronização') return <BackupsPage />;
+  if (section === 'Armazenamento & Backups') return <BackupsPage />;
   if (section === 'Auditoria & Logs') return <AuditLogsPage />;
   return null;
 }
@@ -112,34 +130,68 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
   };
 
   return (
-    <div className="flex-1 min-w-0 h-full flex overflow-hidden">
+    <div className="flex-1 min-w-0 h-full flex flex-col md:flex-row overflow-hidden">
       {/* Secondary Settings Menu */}
-      <aside className="w-[218px] shrink-0 h-full bg-[#F8F6F1] border-r border-[#EAE6DF] px-3 py-4 flex flex-col select-none">
-        <div className="px-2.5 pb-3 text-[13.5px] font-semibold text-[#1E1D1B]">
+      <aside className="w-full md:w-[218px] shrink-0 md:h-full bg-[#F8F6F1] border-b md:border-b-0 md:border-r border-[#EAE6DF] px-3 py-2 md:py-4 flex flex-col select-none">
+        <div className="hidden md:block px-2.5 pb-3 text-[13.5px] font-semibold text-[#1E1D1B]">
           Configurações
         </div>
-        <nav className="flex flex-col gap-0.5">
-          {SETTINGS_MENU.map((item) => {
-            const active = activeSection === item;
-            return (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setActiveSection(item)}
-                className={`w-full text-left px-3 py-2 rounded-xl text-[12.5px] transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#EFECE5] text-[#1E1D1B] font-medium'
-                    : 'text-[#4A4640] hover:bg-[#EFECE5]/60'
-                }`}
-              >
-                {item}
-              </button>
-            );
-          })}
+        <nav
+          aria-label="Seções de configurações"
+          className="hidden md:flex flex-col gap-3 overflow-y-auto thin-scroll pb-1"
+        >
+          {SETTINGS_GROUPS.map((group) => (
+            <div key={group.label} className="flex flex-col gap-0.5">
+              <p className="m-0 px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#9A948A]">
+                {group.label}
+              </p>
+              {group.items.map((item) => {
+                const active = activeSection === item;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setActiveSection(item)}
+                    aria-current={active ? 'true' : undefined}
+                    className={`w-full text-left px-3 py-1.5 rounded-xl text-[12.5px] transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#EFECE5] text-[#1E1D1B] font-medium'
+                        : 'text-[#4A4640] hover:bg-[#EFECE5]/60'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
+        {/* Tela pequena: seletor único com os grupos como optgroup. */}
+        <div className="md:hidden px-1 pt-1">
+          <label htmlFor="settings-section-mobile" className="sr-only">
+            Seção de configurações
+          </label>
+          <select
+            id="settings-section-mobile"
+            value={activeSection}
+            onChange={(event) => setActiveSection(event.target.value as SettingsSection)}
+            className="w-full h-9 rounded-xl bg-white border border-[#E5E0D6] px-3 text-[12.5px] text-[#1E1D1B] focus:outline-none focus:border-[#C9C2B6]"
+          >
+            {SETTINGS_GROUPS.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.items.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+
         {onOpenSetup && (
-          <div className="mt-4 pt-3 border-t border-[#EAE6DF]">
+          <div className="hidden md:block mt-4 pt-3 border-t border-[#EAE6DF]">
             <button
               type="button"
               onClick={onOpenSetup}
@@ -154,32 +206,21 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
 
       {/* Conteúdo: página embutida (Backups/Auditoria/Hardware) ou formulário */}
       {embeddedPageFor(activeSection) ?? (
-      <main className="flex-1 min-w-0 h-full bg-[#F7F5F0] flex flex-col overflow-hidden">
+      <main className="flex-1 min-w-0 min-h-0 bg-[#F7F5F0] flex flex-col overflow-hidden">
         {/* Header */}
-        <header className="px-8 pt-5 pb-4 border-b border-[#EAE6DF] flex items-center justify-between gap-4 flex-wrap shrink-0">
-          <div>
-            <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-[#1E1D1B] leading-tight">
+        <header className="px-4 md:px-8 pt-4 md:pt-5 pb-3 md:pb-4 border-b border-[#EAE6DF] flex items-center justify-between gap-4 flex-wrap shrink-0">
+          <div className="min-w-0">
+            <h1 className="text-[18px] md:text-[21px] font-semibold tracking-[-0.02em] text-[#1E1D1B] leading-tight">
               {activeSection === 'Geral' ? 'Configurações Gerais' : activeSection}
             </h1>
-            <p className="text-[12.5px] text-[#7A756C] mt-1">
+            <p className="text-[12px] md:text-[12.5px] text-[#7A756C] mt-1">
               Gerencie as configurações do estúdio, preferências globais e chaves de acesso.
             </p>
           </div>
-
-          {onOpenSetup && (
-            <button
-              type="button"
-              onClick={onOpenSetup}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E5E0D6] hover:border-[#CFC9BD] text-[12.5px] font-medium text-[#1E1D1B] transition-colors cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
-            >
-              <HardDrive className="w-3.5 h-3.5 text-[#D98A6C]" />
-              <span>Abrir Setup Inicial</span>
-            </button>
-          )}
         </header>
 
         {/* Scrollable Form */}
-        <div className="flex-1 overflow-y-auto thin-scroll px-8 py-6">
+        <div className="flex-1 overflow-y-auto thin-scroll px-4 md:px-8 py-4 md:py-6">
           {activeSection === 'Geral' ? (
             <div className="max-w-[920px]">
               <GeneralSettingsPanel />
@@ -215,6 +256,26 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
           ) : activeSection === 'Integrações' ? (
             <div className="max-w-[920px]">
               <IntegrationsPanel />
+            </div>
+          ) : activeSection === 'Sobre & Atualizações' ? (
+            <div className="max-w-[920px]">
+              <AboutUpdatesPanel />
+            </div>
+          ) : activeSection === 'Celular & Mobile' ? (
+            <div className="max-w-[920px]">
+              <MobilePanel />
+            </div>
+          ) : activeSection === 'Servidor & Cérebro' ? (
+            <div className="max-w-[920px]">
+              <ServerPanel />
+            </div>
+          ) : activeSection === 'Arquitetura' ? (
+            <div className="max-w-[920px]">
+              <ArchitectureCard />
+            </div>
+          ) : activeSection === 'Uso do computador' ? (
+            <div className="max-w-[920px]">
+              <ComputerUsePanel />
             </div>
           ) : (
           <div className="max-w-[920px] flex flex-col gap-7">
@@ -530,7 +591,12 @@ export function SettingsPage({ onOpenSetup }: SettingsPageProps) {
           activeSection !== 'Planos & Faturamento' &&
           activeSection !== 'Segurança' &&
           activeSection !== 'Notificações' &&
-          activeSection !== 'Integrações' && (
+          activeSection !== 'Integrações' &&
+          activeSection !== 'Sobre & Atualizações' &&
+          activeSection !== 'Celular & Mobile' &&
+          activeSection !== 'Servidor & Cérebro' &&
+          activeSection !== 'Arquitetura' &&
+          activeSection !== 'Uso do computador' && (
         <footer className="px-8 py-3.5 border-t border-[#EAE6DF] bg-[#F7F5F0] flex items-center justify-end gap-2.5 shrink-0">
           <Button
             variant="secondary"

@@ -6,17 +6,21 @@ import {
   fetchLocalSecurity,
   fetchSentinelState,
   setNetworkIsolation,
+  updateSentinelVault,
   type CyberShieldStatus,
   type LocalSecurityState,
   type SentinelState,
 } from '../lib/security';
-import { Alert, Badge, Button, Card } from './ui';
+import { LocalSecuritySetupCard } from './LocalSecuritySetupCard';
+import { Alert, Badge, Button, Card, Field, TextInput } from './ui';
 
 function StatusRow({ label, value, tone }: { label: string; value: string; tone: 'success' | 'warning' | 'neutral' }) {
   return (
-    <div className="flex items-center justify-between gap-2 text-[12px]">
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[12px]">
       <span className="text-[#7A756C]">{label}</span>
-      <Badge tone={tone}>{value}</Badge>
+      <Badge tone={tone} className="min-w-0 break-all text-right">
+        {value}
+      </Badge>
     </div>
   );
 }
@@ -33,6 +37,9 @@ export function SecurityKeysPanel() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [vaultPin, setVaultPin] = useState('');
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultError, setVaultError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [shieldRes, sentinelRes, localRes, meRes] = await Promise.allSettled([
@@ -61,6 +68,7 @@ export function SecurityKeysPanel() {
 
   const isolated = Boolean(shield?.network_isolated ?? sentinel?.kill_switch_active);
   const canManage = principal?.role === 'admin' || principal?.role === 'developer';
+  const isAdmin = principal?.role === 'admin';
 
   const handleToggleNetwork = async () => {
     if (!confirming) {
@@ -76,6 +84,20 @@ export function SecurityKeysPanel() {
       setError(err instanceof Error ? err.message : 'Falha ao alterar o isolamento de rede.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleVault = async (action: 'lock_vault' | 'unlock_vault') => {
+    setVaultBusy(true);
+    setVaultError(null);
+    try {
+      await updateSentinelVault(action, action === 'unlock_vault' ? vaultPin.trim() : undefined);
+      setVaultPin('');
+      await load();
+    } catch (err) {
+      setVaultError(err instanceof Error ? err.message : 'Falha ao alterar o cofre.');
+    } finally {
+      setVaultBusy(false);
     }
   };
 
@@ -168,7 +190,54 @@ export function SecurityKeysPanel() {
             tone={(sentinel?.incidents?.length ?? 0) > 0 ? 'warning' : 'success'}
           />
         </div>
+
+        <div className="mt-3.5 flex flex-col gap-2">
+          {sentinel?.vault_locked ? (
+            <>
+              <Field
+                label="PIN do cofre"
+                htmlFor="vault-pin"
+                hint="PIN do cofre configurado no servidor."
+              >
+                <TextInput
+                  id="vault-pin"
+                  type="password"
+                  autoComplete="off"
+                  value={vaultPin}
+                  disabled={!isAdmin || vaultBusy}
+                  onChange={(event) => setVaultPin(event.target.value)}
+                />
+              </Field>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!isAdmin || vaultBusy || !vaultPin.trim()}
+                  onClick={() => void handleVault('unlock_vault')}
+                >
+                  {vaultBusy ? 'Aplicando…' : 'Desbloquear cofre'}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!isAdmin || vaultBusy}
+              onClick={() => void handleVault('lock_vault')}
+            >
+              {vaultBusy ? 'Aplicando…' : 'Bloquear cofre'}
+            </Button>
+          )}
+          {vaultError ? (
+            <Alert tone="danger" title="Falha no cofre">
+              {vaultError}
+            </Alert>
+          ) : null}
+        </div>
       </Card>
+
+      <LocalSecuritySetupCard state={localSecurity} canManage={isAdmin} onChanged={load} />
 
       <Card title="Sessão" description="Credenciais desta sessão e onde cada coisa mora.">
         <div className="flex flex-col gap-2 text-[12px] text-[#4A4640]">

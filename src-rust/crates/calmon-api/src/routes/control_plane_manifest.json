@@ -238,7 +238,8 @@
       "tags": [
         "creative",
         "media"
-      ]
+      ],
+      "latencyBudgetMs": 800
     },
     {
       "id": "studio.creative.generate_video",
@@ -278,7 +279,8 @@
       "tags": [
         "creative",
         "media"
-      ]
+      ],
+      "latencyBudgetMs": 800
     },
     {
       "id": "studio.creative.generate_music",
@@ -319,7 +321,8 @@
         "creative",
         "media",
         "music"
-      ]
+      ],
+      "latencyBudgetMs": 800
     },
     {
       "id": "studio.creative.create_spreadsheet",
@@ -711,7 +714,8 @@
       },
       "tags": [
         "app_builder"
-      ]
+      ],
+      "latencyBudgetMs": 3000
     },
     {
       "id": "studio.app_builder.add_screen",
@@ -2067,7 +2071,8 @@
       },
       "tags": [
         "live"
-      ]
+      ],
+      "latencyBudgetMs": 150
     },
     {
       "id": "live.mute",

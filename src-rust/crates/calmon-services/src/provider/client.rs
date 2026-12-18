@@ -258,14 +258,73 @@ impl OpenAiClientBuilder {
 /// `tool_calls` (mensagem `assistant`) e `tool_call_id` (mensagem `tool`) só
 /// aparecem no loop de ferramentas; mensagens comuns serializam exatamente
 /// `{ role, content }`, como antes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Imagens anexadas à mensagem (`image_url` com data URL).
+    ///
+    /// Vazio na imensa maioria dos casos: aí `content` serializa como string,
+    /// exatamente como antes. Com imagens, `content` vira a lista de partes do
+    /// provedor (`[{type:"text",...}, {type:"image_url",...}]`), espelhando
+    /// `openAiUserContent` de `providerEngine.ts`.
+    pub images: Vec<ImageAttachment>,
     pub tool_calls: Option<Vec<ToolCallRequest>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+}
+
+/// Imagem embutida em mensagem de usuário (`mimeType` + base64 cru, sem prefixo).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageAttachment {
+    pub mime_type: String,
+    pub data_base64: String,
+}
+
+impl ImageAttachment {
+    pub fn new(mime_type: impl Into<String>, data_base64: impl Into<String>) -> Self {
+        Self {
+            mime_type: mime_type.into(),
+            data_base64: data_base64.into(),
+        }
+    }
+
+    /// Data URL `data:<mime>;base64,<dados>`, como o Node envia ao provedor.
+    pub fn data_url(&self) -> String {
+        format!("data:{};base64,{}", self.mime_type, self.data_base64)
+    }
+}
+
+impl Serialize for ChatMessage {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        // Ordem e chaves iguais ao derive anterior: `{ role, content }` para
+        // mensagens comuns; `tool_calls`/`tool_call_id` só quando presentes.
+        let mut state = serializer.serialize_struct("ChatMessage", 4)?;
+        state.serialize_field("role", &self.role)?;
+        if self.images.is_empty() {
+            state.serialize_field("content", &self.content)?;
+        } else {
+            let mut parts = Vec::with_capacity(self.images.len() + 1);
+            parts.push(serde_json::json!({ "type": "text", "text": self.content }));
+            for image in &self.images {
+                parts.push(serde_json::json!({
+                    "type": "image_url",
+                    "image_url": { "url": image.data_url() },
+                }));
+            }
+            state.serialize_field("content", &parts)?;
+        }
+        if let Some(tool_calls) = &self.tool_calls {
+            state.serialize_field("tool_calls", tool_calls)?;
+        }
+        if let Some(tool_call_id) = &self.tool_call_id {
+            state.serialize_field("tool_call_id", tool_call_id)?;
+        }
+        state.end()
+    }
 }
 
 impl ChatMessage {
@@ -273,6 +332,7 @@ impl ChatMessage {
         Self {
             role: role.into(),
             content: content.into(),
+            images: Vec::new(),
             tool_calls: None,
             tool_call_id: None,
         }
@@ -284,6 +344,17 @@ impl ChatMessage {
 
     pub fn user(content: impl Into<String>) -> Self {
         Self::new("user", content)
+    }
+
+    /// Mensagem de usuário com imagens anexadas (vira `content` em partes).
+    pub fn user_with_images(
+        content: impl Into<String>,
+        images: Vec<ImageAttachment>,
+    ) -> Self {
+        Self {
+            images,
+            ..Self::user(content)
+        }
     }
 
     pub fn assistant(content: impl Into<String>) -> Self {
@@ -954,7 +1025,39 @@ fn is_loopback(url: &Url) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_base_url, ChatMessage, ChatRequest, OpenAiClient, ProviderError};
+    use super::{
+        normalize_base_url, ChatMessage, ChatRequest, ImageAttachment, OpenAiClient, ProviderError,
+    };
+
+    #[test]
+    fn mensagem_comum_serializa_como_antes() {
+        let plain = serde_json::to_value(ChatMessage::user("oi")).unwrap();
+        assert_eq!(plain, serde_json::json!({ "role": "user", "content": "oi" }));
+        let tool = serde_json::to_value(ChatMessage::tool_result("call_1", "ok")).unwrap();
+        assert_eq!(
+            tool,
+            serde_json::json!({ "role": "tool", "content": "ok", "tool_call_id": "call_1" })
+        );
+    }
+
+    #[test]
+    fn mensagem_com_imagem_vira_partes_do_provedor() {
+        let message = ChatMessage::user_with_images(
+            "descreva",
+            vec![ImageAttachment::new("image/png", "QUJD")],
+        );
+        let wire = serde_json::to_value(&message).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::json!({
+                "role": "user",
+                "content": [
+                    { "type": "text", "text": "descreva" },
+                    { "type": "image_url", "image_url": { "url": "data:image/png;base64,QUJD" } }
+                ]
+            })
+        );
+    }
 
     #[test]
     fn rejeita_http_fora_de_loopback() {

@@ -91,6 +91,9 @@ pub struct CapabilityDescriptor {
     pub input_schema: Value,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Orçamento de latência em ms (`latencyBudgetMs` da definição).
+    #[serde(default)]
+    pub latency_budget_ms: Option<u64>,
 }
 
 impl CapabilityDescriptor {
@@ -453,6 +456,30 @@ mod tests {
             serde_json::from_str(TOOL_NAMES_GOLDEN).expect("golden válido");
         assert_eq!(expected.len(), 81);
         assert_eq!(registry.tool_name_map(), expected);
+    }
+
+    #[test]
+    fn capacidades_declaradas_com_orcamento_de_latencia() {
+        let registry = CapabilityRegistry::embedded();
+        let with_budget = registry
+            .list()
+            .iter()
+            .filter_map(|capability| {
+                capability
+                    .latency_budget_ms
+                    .map(|budget| (capability.id.as_str(), budget))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            with_budget,
+            vec![
+                ("studio.creative.generate_image", 800),
+                ("studio.creative.generate_video", 800),
+                ("studio.creative.generate_music", 800),
+                ("studio.app_builder.create_blueprint", 3_000),
+                ("live.interrupt", 150),
+            ]
+        );
     }
 
     #[test]

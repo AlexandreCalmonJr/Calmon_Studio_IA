@@ -32,9 +32,80 @@ export const fetchSentinelState = (): Promise<SentinelState> =>
 export const fetchLocalSecurity = (): Promise<LocalSecurityState> =>
   apiJson<LocalSecurityState>('/auth/local-security');
 
+// --- Matriz de permissões por agente (uso do computador & workspace) ---
+export type PermissionMode = 'read_only' | 'ask_approval' | 'autonomous' | 'blocked';
+export type PermissionAction =
+  | 'read'
+  | 'create'
+  | 'modify_diff'
+  | 'run_terminal'
+  | 'network'
+  | 'integrations';
+
+export interface AgentPermissionRule {
+  agent_role: string;
+  agent_name?: string;
+  proper_name?: string;
+  mode: PermissionMode;
+  folder_scope: string;
+  capabilities: Partial<Record<PermissionAction, boolean>>;
+  updated_at?: string;
+}
+
+export interface PermissionsMatrixResponse {
+  rules: AgentPermissionRule[];
+  vault_locked?: boolean;
+}
+
+export const fetchPermissionsMatrix = (): Promise<PermissionsMatrixResponse> =>
+  apiJson<PermissionsMatrixResponse>('/security/permissions-matrix');
+
+/** Atualiza a política de um agente (admin; o backend registra na auditoria). */
+export const updateAgentPermissionRule = (
+  agentRole: string,
+  input: {
+    mode: PermissionMode;
+    folder_scope: string;
+    capabilities: Partial<Record<PermissionAction, boolean>>;
+  }
+): Promise<AgentPermissionRule> =>
+  apiJson<AgentPermissionRule>(
+    `/security/permissions-matrix/${encodeURIComponent(agentRole)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }
+  );
+
 /** Alterna o isolamento de rede (admin). */
 export const setNetworkIsolation = (enabled: boolean): Promise<unknown> =>
   apiJson('/security/network-isolation', {
     method: 'POST',
     body: JSON.stringify({ enabled }),
+  });
+
+/** Define a senha/PIN da segurança local (admin). */
+export const setupLocalPassword = (
+  password: string
+): Promise<{ status: string; method?: string }> =>
+  apiJson('/auth/local-security/setup', {
+    method: 'POST',
+    body: JSON.stringify({ method: 'password', password }),
+  });
+
+/** Desativa a segurança local (admin). */
+export const disableLocalSecurity = (): Promise<{ status: string }> =>
+  apiJson('/auth/local-security/setup', {
+    method: 'POST',
+    body: JSON.stringify({ method: 'none' }),
+  });
+
+/** Trava/destrava o cofre de segredos; destravar exige o PIN do cofre (admin). */
+export const updateSentinelVault = (
+  action: 'lock_vault' | 'unlock_vault',
+  pin?: string
+): Promise<SentinelState> =>
+  apiJson<SentinelState>('/security/sentinel/vault', {
+    method: 'POST',
+    body: JSON.stringify(pin ? { action, pin } : { action }),
   });

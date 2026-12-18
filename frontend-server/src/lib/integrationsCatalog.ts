@@ -36,7 +36,7 @@ export const INTEGRATIONS_CATALOG: readonly IntegrationEntry[] = [
   { id: 'telegram-bot', name: 'Telegram (bot)', category: 'Notificações', location: 'Integrações › Webhooks', surface: 'ambos' },
 
   // Dispositivos & voz
-  { id: 'mobile', name: 'Mobile Companion', category: 'Dispositivos & Voz', location: 'Rota própria /mobile-companion', surface: 'ambos' },
+  { id: 'mobile', name: 'Mobile Companion', category: 'Dispositivos & Voz', location: 'Celular & Mobile (Settings) · rota /mobile-companion', surface: 'ambos' },
   { id: 'voice-live', name: 'Voz Live', category: 'Dispositivos & Voz', location: 'Modo Live (frontend novo)', surface: 'ambos' },
 
   // Apps legados até portar

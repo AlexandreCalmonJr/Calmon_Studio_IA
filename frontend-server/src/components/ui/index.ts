@@ -33,6 +33,8 @@ export { Table, TableBody, TableHead, TableRow, TableWrap, Td, Th } from './Tabl
 export { Textarea } from './Textarea';
 export { IconButton } from './IconButton';
 export type { IconButtonProps } from './IconButton';
+export { Modal } from './Modal';
+export type { ModalProps, ModalSize } from './Modal';
 export { Spinner } from './Spinner';
 export type { SpinnerProps } from './Spinner';
 export { SettingRow } from './SettingRow';

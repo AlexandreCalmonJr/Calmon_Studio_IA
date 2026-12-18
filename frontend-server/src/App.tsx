@@ -13,6 +13,10 @@ import { ArtifactsWorkspacePage } from './components/ArtifactsWorkspacePage';
 import { TasksPage } from './components/TasksPage';
 import { FlowsPage } from './components/FlowsPage';
 import { AgentsPage } from './components/AgentsPage';
+import { ApprovalsPage } from './components/ApprovalsPage';
+import { SkillsPage } from './components/SkillsPage';
+import { ExecutionsPage } from './components/ExecutionsPage';
+import { OfficePage } from './components/OfficePage';
 import { KnowledgePage } from './components/KnowledgePage';
 import { SettingsPage } from './components/SettingsPage';
 import { HelpPage } from './components/HelpPage';
@@ -32,7 +36,9 @@ function createTab(index: number): ChatTab {
 export function App() {
   const [activeNav, setActiveNav] = useState<NavSectionId>('ai-studio');
   const [showSetup, setShowSetup] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
+  );
   const [drawerVisible, setDrawerVisible] = useState(true);
   const [tabs, setTabs] = useState<ChatTab[]>(() => [createTab(1)]);
   const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
@@ -210,6 +216,14 @@ export function App() {
         <FlowsPage />
       ) : activeNav === 'agentes' ? (
         <AgentsPage />
+      ) : activeNav === 'approvals' ? (
+        <ApprovalsPage />
+      ) : activeNav === 'skills' ? (
+        <SkillsPage />
+      ) : activeNav === 'executions' ? (
+        <ExecutionsPage />
+      ) : activeNav === 'office' ? (
+        <OfficePage />
       ) : activeNav === 'conhecimento' ? (
         <KnowledgePage />
       ) : activeNav === 'ajuda-guias' ? (

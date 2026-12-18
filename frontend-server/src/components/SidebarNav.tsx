@@ -1,11 +1,14 @@
 import {
+  Blocks,
   BookMarked,
   BookOpen,
   Bot,
+  Building2,
   Columns2,
   Folder,
   GitFork,
   HelpCircle,
+  History,
   Image as ImageIcon,
   LayoutGrid,
   ListChecks,
@@ -14,6 +17,7 @@ import {
   Puzzle,
   Radio,
   Settings,
+  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { OrbAvatar } from './OrbAvatar';
@@ -30,9 +34,13 @@ export type NavSectionId =
   | 'modo-comparar'
   | 'workspace-artefatos'
   | 'tarefas'
+  | 'executions'
   | 'fluxos'
   | 'agentes'
+  | 'skills'
+  | 'office'
   | 'conhecimento'
+  | 'approvals'
   | 'configuracoes'
   | 'ajuda-guias';
 
@@ -47,14 +55,21 @@ const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[]
   { id: 'visao-geral', label: 'Visão Geral', icon: LayoutGrid },
   { id: 'projetos', label: 'Projetos', icon: Folder },
   { id: 'tarefas', label: 'Tarefas', icon: ListChecks },
+  { id: 'executions', label: 'Execuções', icon: History },
   { id: 'fluxos', label: 'Fluxos', icon: GitFork },
 ];
 
 const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'agentes', label: 'Agentes', icon: Bot },
+  { id: 'skills', label: 'Skills', icon: Blocks },
+  { id: 'office', label: 'Escritório', icon: Building2 },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
   { id: 'biblioteca-prompts', label: 'Biblioteca de Prompts', icon: BookMarked },
   { id: 'modo-comparar', label: 'Modo Comparar', icon: Columns2 },
+];
+
+const GOVERNANCE_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
+  { id: 'approvals', label: 'Aprovações', icon: ShieldCheck },
 ];
 
 const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [
@@ -212,6 +227,38 @@ export function SidebarNav({
           </div>
           <nav className="flex flex-col gap-0.5">
             {INTEL_ITEMS.map(({ id, label, icon: Icon }) => {
+              const active = activeNav === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSelectNav(id)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-[13px] transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#EFECE5] text-[#1E1D1B] font-medium'
+                      : 'text-[#4A4640] hover:bg-[#EFECE5]/60 font-normal'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="w-4 h-4 stroke-[1.65] text-[#6E6A63]" />
+                    <span>{label}</span>
+                  </span>
+                  {active && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#D98A6C]" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Governança */}
+        <div className="mt-5">
+          <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
+            Governança
+          </div>
+          <nav className="flex flex-col gap-0.5">
+            {GOVERNANCE_ITEMS.map(({ id, label, icon: Icon }) => {
               const active = activeNav === id;
               return (
                 <button

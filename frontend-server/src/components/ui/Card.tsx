@@ -40,7 +40,7 @@ export function Card({
       {...rest}
     >
       {hasHeader ? (
-        <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             {title ? (
               <h2 className="m-0 text-[13.5px] font-semibold text-[#1E1D1B]">{title}</h2>
