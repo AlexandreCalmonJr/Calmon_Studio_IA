@@ -2,12 +2,10 @@ import {
   AppWindow,
   BarChart3,
   Blocks,
-  BookMarked,
   BookOpen,
   Bot,
   Building2,
   CalendarClock,
-  Columns2,
   Database,
   Folder,
   FolderOpen,
@@ -93,8 +91,6 @@ const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
   { id: 'gestor-ficheiros', label: 'Gestor de Ficheiros', icon: FolderOpen },
   { id: 'memoria-rag', label: 'Memória & RAG', icon: Database },
-  { id: 'biblioteca-prompts', label: 'Biblioteca de Prompts', icon: BookMarked },
-  { id: 'modo-comparar', label: 'Modo Comparar', icon: Columns2 },
 ];
 
 const GOVERNANCE_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
