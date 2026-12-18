@@ -86,12 +86,49 @@ const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[
   { id: 'estudio-video', label: 'Estúdio de Vídeo', icon: Video },
   { id: 'estudio-apresentacoes', label: 'Estúdio de Apresentações', icon: Presentation },
   { id: 'estudio-voz-audio', label: 'Estúdio de Voz e Áudio', icon: Mic },
-  { id: 'git-repositorios', label: 'Git & Repositórios', icon: GitBranch },
+  { id: 'app-builder', label: 'Estúdio de Aplicativos', icon: AppWindow },
   { id: 'backend-studio', label: 'Backend Studio', icon: Wrench },
-  { id: 'app-builder', label: 'Construtor de Apps', icon: AppWindow },
   { id: 'estudio-pacotes', label: 'Estúdio de Pacotes', icon: Package },
+];
+
+const EXTENSION_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[] = [
+  { id: 'git-repositorios', label: 'Git & Repositórios', icon: GitBranch },
   { id: 'loja-unificada', label: 'Loja Unificada', icon: Puzzle },
 ];
+
+interface ItemListProps {
+  items: Array<{ id: NavSectionId; label: string; icon: typeof ImageIcon }>;
+  activeNav: NavSectionId;
+  onSelectNav: (id: NavSectionId) => void;
+}
+
+function ItemList({ items, activeNav, onSelectNav }: ItemListProps) {
+  return (
+    <nav className="flex flex-col gap-0.5">
+      {items.map(({ id, label, icon: Icon }) => {
+        const active = activeNav === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onSelectNav(id)}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-[13px] transition-colors cursor-pointer ${
+              active
+                ? 'bg-[#EFECE5] text-[#1E1D1B] font-medium'
+                : 'text-[#4A4640] hover:bg-[#EFECE5]/60 font-normal'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Icon className="w-4 h-4 stroke-[1.65] text-[#6E6A63]" />
+              <span>{label}</span>
+            </span>
+            {active && <span className="w-1.5 h-1.5 rounded-full bg-[#D98A6C]" />}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
 
 export function SidebarNav({
   activeNav,
@@ -299,36 +336,20 @@ export function SidebarNav({
           </nav>
         </div>
 
-        {/* Estúdios & Extensões */}
+        {/* Estúdios */}
         <div className="mt-5">
           <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
-            Estúdios &amp; Extensões
+            Estúdios
           </div>
-          <nav className="flex flex-col gap-0.5">
-            {STUDIO_ITEMS.map(({ id, label, icon: Icon }) => {
-              const active = activeNav === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onSelectNav(id)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-[13px] transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#EFECE5] text-[#1E1D1B] font-medium'
-                      : 'text-[#4A4640] hover:bg-[#EFECE5]/60 font-normal'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4 stroke-[1.65] text-[#6E6A63]" />
-                    <span>{label}</span>
-                  </span>
-                  {active && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#D98A6C]" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+          <ItemList items={STUDIO_ITEMS} activeNav={activeNav} onSelectNav={onSelectNav} />
+        </div>
+
+        {/* Extensões */}
+        <div className="mt-5">
+          <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[#8C877E]">
+            Extensões
+          </div>
+          <ItemList items={EXTENSION_ITEMS} activeNav={activeNav} onSelectNav={onSelectNav} />
         </div>
       </div>
 

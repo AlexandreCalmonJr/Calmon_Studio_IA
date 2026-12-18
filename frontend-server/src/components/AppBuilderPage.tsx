@@ -80,7 +80,7 @@ export function AppBuilderPage() {
   return (
     <Page>
       <PageHeader
-        title="Construtor de Apps"
+        title="Estúdio de Aplicativos"
         subtitle="Crie aplicativos locais a partir de uma descrição, com prévia e pacote exportável."
         actions={
           <>
