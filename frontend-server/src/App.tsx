@@ -7,7 +7,6 @@ import { ProjectsPage } from './components/ProjectsPage';
 import { MediaStudioPage } from './components/MediaStudioPage';
 import { VideoStudioPage } from './components/VideoStudioPage';
 import { PresentationStudioPage } from './components/PresentationStudioPage';
-import { LocalFilesPage } from './components/LocalFilesPage';
 import { MemoryRagPage } from './components/MemoryRagPage';
 import { EditAgentPage } from './components/EditAgentPage';
 import { VoiceAudioStudioPage } from './components/VoiceAudioStudioPage';
@@ -26,7 +25,7 @@ import { ApprovalsPage } from './components/ApprovalsPage';
 import { SkillsPage } from './components/SkillsPage';
 import { ExecutionsPage } from './components/ExecutionsPage';
 import { OfficePage } from './components/OfficePage';
-import { FilesPage } from './components/FilesPage';
+import { FilesStudioPage } from './components/FilesStudioPage';
 import { KnowledgePage } from './components/KnowledgePage';
 import { SettingsPage } from './components/SettingsPage';
 import { HelpPage } from './components/HelpPage';
@@ -228,8 +227,6 @@ export function App() {
         <TasksPage />
       ) : activeNav === 'fluxos' ? (
         <FlowsPage />
-      ) : activeNav === 'gestor-ficheiros' ? (
-        <LocalFilesPage />
       ) : activeNav === 'memoria-rag' ? (
         <MemoryRagPage />
       ) : activeNav === 'editar-agente' ? (
@@ -253,7 +250,7 @@ export function App() {
       ) : activeNav === 'office' ? (
         <OfficePage />
       ) : activeNav === 'files' ? (
-        <FilesPage />
+        <FilesStudioPage />
       ) : activeNav === 'conhecimento' ? (
         <KnowledgePage />
       ) : activeNav === 'ajuda-guias' ? (

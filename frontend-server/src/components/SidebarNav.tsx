@@ -49,7 +49,6 @@ export type NavSectionId =
   | 'skills'
   | 'office'
   | 'conhecimento'
-  | 'gestor-ficheiros'
   | 'memoria-rag'
   | 'editar-agente'
   | 'estudio-voz-audio'
@@ -71,7 +70,6 @@ const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[]
   { id: 'visao-geral', label: 'Visão Geral', icon: LayoutGrid },
   { id: 'projetos', label: 'Projetos', icon: Folder },
   { id: 'files', label: 'Arquivos', icon: FolderOpen },
-  { id: 'gestor-ficheiros', label: 'Gestor de Ficheiros', icon: FolderOpen },
   { id: 'tarefas', label: 'Tarefas', icon: ListChecks },
   { id: 'executions', label: 'Execuções', icon: History },
   { id: 'fluxos', label: 'Fluxos', icon: GitFork },
