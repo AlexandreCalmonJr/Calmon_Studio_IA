@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { AgentItem } from './data/agents';
 import { streamChat } from './lib/chat';
+import { fetchChatSessionDetails } from './lib/conversations';
 import { ChatTab, ChatWorkspace } from './components/ChatWorkspace';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
@@ -115,6 +116,31 @@ export function App() {
     setSelectedAgentPrompt(`${mention} `);
   };
 
+  /** Abre uma conversa existente do backend em uma nova aba do chat. */
+  const openConversation = async (sessionId: string, title: string) => {
+    const tabId = `tab-${Date.now()}`;
+    setTabs((prev) => [...prev, { id: tabId, title, messages: [] }]);
+    setActiveTabId(tabId);
+    sessionsRef.current.set(tabId, sessionId);
+    try {
+      const detail = await fetchChatSessionDetails(sessionId);
+      const messages = (detail.messages ?? [])
+        .filter(
+          (message) =>
+            (message.role === 'user' || message.role === 'assistant') &&
+            (message.content ?? '').trim()
+        )
+        .map((message, index) => ({
+          id: message.id || `${tabId}-m${index}`,
+          role: message.role as 'user' | 'assistant',
+          content: message.content ?? '',
+        }));
+      setTabs((prev) => prev.map((tab) => (tab.id === tabId ? { ...tab, messages } : tab)));
+    } catch {
+      // Histórico indisponível: a aba segue vinculada à sessão, só sem mensagens.
+    }
+  };
+
   const handleSendMessage = (tabId: string, content: string) => {
     const prompt = content.trim();
     if (!prompt) return;
@@ -219,6 +245,7 @@ export function App() {
             visible={drawerVisible}
             onNewChat={handleNewTab}
             onSelectAgent={handleSelectAgent}
+            onOpenConversation={(sessionId, title) => void openConversation(sessionId, title)}
             onCollapse={() => toggleDrawer(false)}
           />
         </>
