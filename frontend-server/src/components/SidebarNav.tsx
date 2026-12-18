@@ -1,11 +1,9 @@
 import {
   AppWindow,
-  BarChart3,
   Blocks,
   BookOpen,
   Bot,
   Building2,
-  CalendarClock,
   Database,
   Folder,
   FolderOpen,
@@ -49,14 +47,12 @@ export type NavSectionId =
   | 'tarefas'
   | 'executions'
   | 'fluxos'
-  | 'relatorios-metricas'
   | 'agentes'
   | 'skills'
   | 'office'
   | 'conhecimento'
   | 'gestor-ficheiros'
   | 'memoria-rag'
-  | 'agendador-automacoes'
   | 'editar-agente'
   | 'estudio-voz-audio'
   | 'git-repositorios'
@@ -80,8 +76,6 @@ const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[]
   { id: 'tarefas', label: 'Tarefas', icon: ListChecks },
   { id: 'executions', label: 'Execuções', icon: History },
   { id: 'fluxos', label: 'Fluxos', icon: GitFork },
-  { id: 'relatorios-metricas', label: 'Relatórios & Métricas', icon: BarChart3 },
-  { id: 'agendador-automacoes', label: 'Agendador & Automações', icon: CalendarClock },
 ];
 
 const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [

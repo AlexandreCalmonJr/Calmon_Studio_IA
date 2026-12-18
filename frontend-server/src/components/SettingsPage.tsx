@@ -18,6 +18,8 @@ import { HardwareMonitorPage } from './HardwareMonitorPage';
 import { MonitoringPage } from './MonitoringPage';
 import { PermissionsPrivacyPage } from './PermissionsPrivacyPage';
 import { ShortcutsPage } from './ShortcutsPage';
+import { UsageReportsPage } from './UsageReportsPage';
+import { SchedulerPage } from './SchedulerPage';
 import { ProviderKeysPanel } from './ProviderKeysPanel';
 import { GeneralSettingsPanel } from './GeneralSettingsPanel';
 import { ProfileAccountPanel } from './ProfileAccountPanel';
@@ -62,6 +64,8 @@ type SettingsSection =
   | 'Uso do computador'
   | 'Permissões & Privacidade'
   | 'Monitoramento'
+  | 'Relatórios & Métricas'
+  | 'Agendador & Automações'
   | 'Atalhos & Comandos'
   ;
 
@@ -89,6 +93,8 @@ const SETTINGS_GROUPS: Array<{ label: string; items: SettingsSection[] }> = [
     label: 'Sistema & Dispositivos',
     items: [
       'Monitoramento',
+      'Relatórios & Métricas',
+      'Agendador & Automações',
       'Celular & Mobile',
       'Servidor & Cérebro',
       'Arquitetura',
@@ -105,6 +111,8 @@ function embeddedPageFor(section: SettingsSection) {
   if (section === 'Auditoria & Logs') return <AuditLogsPage />;
   if (section === 'Permissões & Privacidade') return <PermissionsPrivacyPage />;
   if (section === 'Monitoramento') return <MonitoringPage />;
+  if (section === 'Relatórios & Métricas') return <UsageReportsPage />;
+  if (section === 'Agendador & Automações') return <SchedulerPage />;
   if (section === 'Atalhos & Comandos') return <ShortcutsPage />;
   if (section === 'Notificações & Alertas') return <NotificationsCenterPage />;
   return null;
