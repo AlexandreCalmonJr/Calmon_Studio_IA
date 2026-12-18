@@ -44,19 +44,18 @@ Legenda: **✓ completa** (a antiga pode ser aposentada após integração) ·
 | 34 | `ops` | Agendador + Permissões & Privacidade + Notificações | ◐ control plane/conectores |
 | 35 | `monitoring` | Relatórios & Métricas + Servidor & Cérebro | ◐ falta o agregador de saúde |
 | 36 | `services` | Configurações › Servidor & Cérebro | ◐ |
-| 37 | `backend_studio` | Estúdio de Pacotes | ✗ página própria de estúdio |
-| 38 | `quality` | — | ✗ |
-| 39 | `design` | — | ✗ |
+| 37 | `backend_studio` | Backend Studio (novo) | ✓ |
+| 38 | `quality` | Estúdio de Pacotes (decisão) | ↪ |
+| 39 | `design` | Estúdio de Pacotes (decisão) | ↪ |
 | 40 | `app_builder` | — | ✗ |
-| 41 | `github_import` | — | ✗ (não há página Git no novo) |
-| 42 | `git` | — | ✗ |
+| 41 | `github_import` | Git & Repositórios (aba importar) | ✓ |
+| 42 | `git` | Git & Repositórios (novo) | ✓ |
 | 43 | `studios_hub` | navegação cobre | ↪ |
 
 ## Placar
-- **25 ✓** · **11 ◐** · **6 ✗** · **1 ↪**
+- **28 ✓** · **11 ◐** · **1 ✗** · **3 ↪**
 
 ## Próximas prioridades
-1. **Git & Repositórios** no novo (`git` + `github_import` de uma vez).
-2. **Assistente/HUD**: fechar o Modo Live com voz real para aposentar a antiga.
-3. **Monitoring**: agregador de saúde (hoje espalhado em Relatórios + Servidor & Cérebro).
-4. **Estúdios próprios** (`backend_studio`, `quality`, `design`) e `app_builder`.
+1. **Assistente/HUD**: fechar o Modo Live com voz real para aposentar a antiga.
+2. **Monitoring**: agregador de saúde (hoje espalhado em Relatórios + Servidor & Cérebro).
+3. **app_builder**: último módulo sem substituta.

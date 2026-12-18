@@ -8,6 +8,17 @@ import { MediaStudioPage } from './components/MediaStudioPage';
 import { VideoStudioPage } from './components/VideoStudioPage';
 import { PresentationStudioPage } from './components/PresentationStudioPage';
 import { IntegrationMcpPage } from './components/IntegrationMcpPage';
+import { UsageReportsPage } from './components/UsageReportsPage';
+import { NotificationsCenterPage } from './components/NotificationsCenterPage';
+import { LocalFilesPage } from './components/LocalFilesPage';
+import { ShortcutsPage } from './components/ShortcutsPage';
+import { MemoryRagPage } from './components/MemoryRagPage';
+import { SchedulerPage } from './components/SchedulerPage';
+import { PermissionsPrivacyPage } from './components/PermissionsPrivacyPage';
+import { EditAgentPage } from './components/EditAgentPage';
+import { VoiceAudioStudioPage } from './components/VoiceAudioStudioPage';
+import { GitRepositoriesPage } from './components/GitRepositoriesPage';
+import { BackendStudioPage } from './components/BackendStudioPage';
 import { PackagesStudioPage } from './components/PackagesStudioPage';
 import { UnifiedStorePage } from './components/UnifiedStorePage';
 import { PromptsLibraryPage } from './components/PromptsLibraryPage';
@@ -224,6 +235,28 @@ export function App() {
         <TasksPage />
       ) : activeNav === 'fluxos' ? (
         <FlowsPage />
+      ) : activeNav === 'relatorios-metricas' ? (
+        <UsageReportsPage />
+      ) : activeNav === 'notificacoes-alertas' ? (
+        <NotificationsCenterPage />
+      ) : activeNav === 'gestor-ficheiros' ? (
+        <LocalFilesPage />
+      ) : activeNav === 'atalhos-comandos' ? (
+        <ShortcutsPage />
+      ) : activeNav === 'memoria-rag' ? (
+        <MemoryRagPage />
+      ) : activeNav === 'agendador-automacoes' ? (
+        <SchedulerPage />
+      ) : activeNav === 'permissoes-privacidade' ? (
+        <PermissionsPrivacyPage />
+      ) : activeNav === 'editar-agente' ? (
+        <EditAgentPage />
+      ) : activeNav === 'estudio-voz-audio' ? (
+        <VoiceAudioStudioPage />
+      ) : activeNav === 'git-repositorios' ? (
+        <GitRepositoriesPage />
+      ) : activeNav === 'backend-studio' ? (
+        <BackendStudioPage />
       ) : activeNav === 'agentes' ? (
         <AgentsPage />
       ) : activeNav === 'approvals' ? (

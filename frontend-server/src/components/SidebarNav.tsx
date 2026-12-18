@@ -1,18 +1,25 @@
 import {
+  BarChart3,
+  Bell,
   Blocks,
   BookMarked,
   BookOpen,
   Bot,
   Building2,
+  CalendarClock,
   Columns2,
+  Database,
   Folder,
   FolderOpen,
+  GitBranch,
   GitFork,
   HelpCircle,
   History,
   Image as ImageIcon,
+  Keyboard,
   LayoutGrid,
   ListChecks,
+  Mic,
   Package,
   PanelLeft,
   Plug,
@@ -23,6 +30,7 @@ import {
   ShieldCheck,
   Sparkles,
   Video,
+  Wrench,
 } from 'lucide-react';
 import { OrbAvatar } from './OrbAvatar';
 
@@ -44,10 +52,21 @@ export type NavSectionId =
   | 'tarefas'
   | 'executions'
   | 'fluxos'
+  | 'relatorios-metricas'
   | 'agentes'
   | 'skills'
   | 'office'
   | 'conhecimento'
+  | 'notificacoes-alertas'
+  | 'gestor-ficheiros'
+  | 'atalhos-comandos'
+  | 'memoria-rag'
+  | 'agendador-automacoes'
+  | 'permissoes-privacidade'
+  | 'editar-agente'
+  | 'estudio-voz-audio'
+  | 'git-repositorios'
+  | 'backend-studio'
   | 'approvals'
   | 'configuracoes'
   | 'ajuda-guias';
@@ -66,6 +85,8 @@ const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[]
   { id: 'tarefas', label: 'Tarefas', icon: ListChecks },
   { id: 'executions', label: 'Execuções', icon: History },
   { id: 'fluxos', label: 'Fluxos', icon: GitFork },
+  { id: 'relatorios-metricas', label: 'Relatórios & Métricas', icon: BarChart3 },
+  { id: 'agendador-automacoes', label: 'Agendador & Automações', icon: CalendarClock },
 ];
 
 const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
@@ -73,6 +94,9 @@ const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'skills', label: 'Skills', icon: Blocks },
   { id: 'office', label: 'Escritório', icon: Building2 },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
+  { id: 'notificacoes-alertas', label: 'Notificações & Alertas', icon: Bell },
+  { id: 'gestor-ficheiros', label: 'Gestor de Ficheiros', icon: FolderOpen },
+  { id: 'memoria-rag', label: 'Memória & RAG', icon: Database },
   { id: 'biblioteca-prompts', label: 'Biblioteca de Prompts', icon: BookMarked },
   { id: 'modo-comparar', label: 'Modo Comparar', icon: Columns2 },
 ];
@@ -86,6 +110,12 @@ const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[
   { id: 'estudio-video', label: 'Estúdio de Vídeo', icon: Video },
   { id: 'estudio-apresentacoes', label: 'Estúdio de Apresentações', icon: Presentation },
   { id: 'integracoes-mcp', label: 'Integrações & MCP', icon: Plug },
+  { id: 'atalhos-comandos', label: 'Atalhos & Comandos', icon: Keyboard },
+  { id: 'permissoes-privacidade', label: 'Permissões & Privacidade', icon: ShieldCheck },
+  { id: 'editar-agente', label: 'Editar Agente', icon: Bot },
+  { id: 'estudio-voz-audio', label: 'Estúdio de Voz e Áudio', icon: Mic },
+  { id: 'git-repositorios', label: 'Git & Repositórios', icon: GitBranch },
+  { id: 'backend-studio', label: 'Backend Studio', icon: Wrench },
   { id: 'estudio-pacotes', label: 'Estúdio de Pacotes', icon: Package },
   { id: 'loja-unificada', label: 'Loja Unificada', icon: Puzzle },
 ];
