@@ -17,7 +17,6 @@ import {
   Mic,
   Package,
   PanelLeft,
-  Plug,
   Presentation,
   Puzzle,
   Radio,
@@ -36,7 +35,6 @@ export type NavSectionId =
   | 'projetos'
   | 'estudio-video'
   | 'estudio-apresentacoes'
-  | 'integracoes-mcp'
   | 'files'
   | 'estudio-midias'
   | 'estudio-pacotes'
@@ -73,6 +71,7 @@ const WORK_ITEMS: { id: NavSectionId; label: string; icon: typeof LayoutGrid }[]
   { id: 'visao-geral', label: 'Visão Geral', icon: LayoutGrid },
   { id: 'projetos', label: 'Projetos', icon: Folder },
   { id: 'files', label: 'Arquivos', icon: FolderOpen },
+  { id: 'gestor-ficheiros', label: 'Gestor de Ficheiros', icon: FolderOpen },
   { id: 'tarefas', label: 'Tarefas', icon: ListChecks },
   { id: 'executions', label: 'Execuções', icon: History },
   { id: 'fluxos', label: 'Fluxos', icon: GitFork },
@@ -83,7 +82,6 @@ const INTEL_ITEMS: { id: NavSectionId; label: string; icon: typeof Bot }[] = [
   { id: 'skills', label: 'Skills', icon: Blocks },
   { id: 'office', label: 'Escritório', icon: Building2 },
   { id: 'conhecimento', label: 'Conhecimento', icon: BookOpen },
-  { id: 'gestor-ficheiros', label: 'Gestor de Ficheiros', icon: FolderOpen },
   { id: 'memoria-rag', label: 'Memória & RAG', icon: Database },
 ];
 
@@ -95,8 +93,6 @@ const STUDIO_ITEMS: { id: NavSectionId; label: string; icon: typeof ImageIcon }[
   { id: 'estudio-midias', label: 'Estúdio de Mídias', icon: ImageIcon },
   { id: 'estudio-video', label: 'Estúdio de Vídeo', icon: Video },
   { id: 'estudio-apresentacoes', label: 'Estúdio de Apresentações', icon: Presentation },
-  { id: 'integracoes-mcp', label: 'Integrações & MCP', icon: Plug },
-  { id: 'editar-agente', label: 'Editar Agente', icon: Bot },
   { id: 'estudio-voz-audio', label: 'Estúdio de Voz e Áudio', icon: Mic },
   { id: 'git-repositorios', label: 'Git & Repositórios', icon: GitBranch },
   { id: 'backend-studio', label: 'Backend Studio', icon: Wrench },

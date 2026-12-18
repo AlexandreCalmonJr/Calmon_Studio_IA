@@ -20,6 +20,7 @@ import { PermissionsPrivacyPage } from './PermissionsPrivacyPage';
 import { ShortcutsPage } from './ShortcutsPage';
 import { UsageReportsPage } from './UsageReportsPage';
 import { SchedulerPage } from './SchedulerPage';
+import { IntegrationMcpPage } from './IntegrationMcpPage';
 import { ProviderKeysPanel } from './ProviderKeysPanel';
 import { GeneralSettingsPanel } from './GeneralSettingsPanel';
 import { ProfileAccountPanel } from './ProfileAccountPanel';
@@ -55,6 +56,7 @@ type SettingsSection =
   | 'Canais de Notificação'
   | 'Notificações & Alertas'
   | 'Integrações'
+  | 'Integrações & MCP'
   | 'Armazenamento & Backups'
   | 'Auditoria & Logs'
   | 'Sobre & Atualizações'
@@ -85,6 +87,7 @@ const SETTINGS_GROUPS: Array<{ label: string; items: SettingsSection[] }> = [
       'Canais de Notificação',
       'Notificações & Alertas',
       'Integrações',
+      'Integrações & MCP',
       'Armazenamento & Backups',
       'Auditoria & Logs',
     ],
@@ -113,6 +116,7 @@ function embeddedPageFor(section: SettingsSection) {
   if (section === 'Monitoramento') return <MonitoringPage />;
   if (section === 'Relatórios & Métricas') return <UsageReportsPage />;
   if (section === 'Agendador & Automações') return <SchedulerPage />;
+  if (section === 'Integrações & MCP') return <IntegrationMcpPage />;
   if (section === 'Atalhos & Comandos') return <ShortcutsPage />;
   if (section === 'Notificações & Alertas') return <NotificationsCenterPage />;
   return null;

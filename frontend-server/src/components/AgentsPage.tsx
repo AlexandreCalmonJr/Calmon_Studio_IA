@@ -105,7 +105,12 @@ const formatCount = (value: number): string => value.toLocaleString('pt-BR');
  * Diretório de agentes com dados reais de `GET /agents`: catálogo, busca,
  * filtro por aba e estado de cota diária (`GET /usage/quotas`).
  */
-export function AgentsPage() {
+interface AgentsPageProps {
+  /** Abre a página de edição/criação de agente. */
+  onCreateAgent?: () => void;
+}
+
+export function AgentsPage({ onCreateAgent }: AgentsPageProps) {
   const [activeTab, setActiveTab] = useState<DirectoryTab>('Todos');
   const [search, setSearch] = useState('');
   const [autoUpdate, setAutoUpdate] = useState(true);
@@ -219,6 +224,7 @@ export function AgentsPage() {
 
           <button
             type="button"
+            onClick={onCreateAgent}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
           >
             <Plus className="w-3.5 h-3.5 stroke-[1.8]" />

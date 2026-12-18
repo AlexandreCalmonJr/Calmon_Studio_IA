@@ -7,7 +7,6 @@ import { ProjectsPage } from './components/ProjectsPage';
 import { MediaStudioPage } from './components/MediaStudioPage';
 import { VideoStudioPage } from './components/VideoStudioPage';
 import { PresentationStudioPage } from './components/PresentationStudioPage';
-import { IntegrationMcpPage } from './components/IntegrationMcpPage';
 import { LocalFilesPage } from './components/LocalFilesPage';
 import { MemoryRagPage } from './components/MemoryRagPage';
 import { EditAgentPage } from './components/EditAgentPage';
@@ -213,8 +212,6 @@ export function App() {
         <VideoStudioPage />
       ) : activeNav === 'estudio-apresentacoes' ? (
         <PresentationStudioPage />
-      ) : activeNav === 'integracoes-mcp' ? (
-        <IntegrationMcpPage />
       ) : activeNav === 'estudio-midias' ? (
         <MediaStudioPage />
       ) : activeNav === 'estudio-pacotes' ? (
@@ -246,7 +243,7 @@ export function App() {
       ) : activeNav === 'app-builder' ? (
         <AppBuilderPage />
       ) : activeNav === 'agentes' ? (
-        <AgentsPage />
+        <AgentsPage onCreateAgent={() => setActiveNav('editar-agente')} />
       ) : activeNav === 'approvals' ? (
         <ApprovalsPage />
       ) : activeNav === 'skills' ? (
