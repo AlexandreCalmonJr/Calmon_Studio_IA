@@ -16,9 +16,12 @@ export interface SkillInfo {
   is_approved: boolean;
   is_revoked?: boolean;
   instructions?: string;
+  templates?: Record<string, string>;
   created_at?: string;
   updated_at?: string;
 }
+
+export type PonytailLevel = 'off' | 'lite' | 'senior' | 'ultra';
 
 export interface PonytailState {
   level: string;
@@ -26,8 +29,21 @@ export interface PonytailState {
   description?: string;
 }
 
+/** Normaliza o nível persistido (o legado `strict` equivale a `senior`). */
+export function normalizePonytailLevel(raw?: string | null): PonytailLevel {
+  const value = String(raw ?? '').toLowerCase();
+  if (value === 'off' || value === 'lite' || value === 'senior' || value === 'ultra') {
+    return value;
+  }
+  return 'senior';
+}
+
 export const fetchSkills = (): Promise<SkillInfo[]> => apiJson<SkillInfo[]>('/skills');
 
+/**
+ * Aprova/desaprova uma habilidade (`is_approved`). Não existe endpoint de
+ * revogação no backend: `is_revoked` só é exibido, nunca alterado pela UI.
+ */
 export const toggleSkill = (skillId: string): Promise<SkillInfo> =>
   apiJson<SkillInfo>(`/skills/${encodeURIComponent(skillId)}/toggle`, { method: 'POST' });
 

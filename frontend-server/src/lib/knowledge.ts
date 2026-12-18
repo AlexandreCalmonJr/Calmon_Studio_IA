@@ -1,0 +1,200 @@
+/**
+ * Contratos e utilitários de conhecimento/RAG do backend Calmon.
+ *
+ * Endpoints reais (`/api/v1/knowledge/*`, server/routes/knowledgeRouter.ts):
+ * - GET  /knowledge/documents  → lista os documentos indexados;
+ * - POST /knowledge/upload     → indexa arquivo (multipart ou JSON {name, category, content}).
+ */
+import { apiJson } from './api';
+
+/** Documento do Knowledge Vault. Campos variam conforme a origem da indexação. */
+export interface KnowledgeDocument {
+  name: string;
+  category?: string;
+  chunks?: number;
+  size_bytes?: number;
+  file_type?: string;
+  indexed_at?: string;
+  content?: string;
+}
+
+/** Resposta de `/knowledge/upload`: o documento vem no topo e em `document`. */
+export interface KnowledgeUploadResponse extends KnowledgeDocument {
+  status?: string;
+  document?: KnowledgeDocument;
+}
+
+export const fetchKnowledgeDocuments = (): Promise<KnowledgeDocument[]> =>
+  apiJson<KnowledgeDocument[]>('/knowledge/documents');
+
+/**
+ * Indexa um arquivo de texto pelo contrato JSON de `/knowledge/upload`.
+ * O mesmo endpoint aceita multipart, mas o `apiFetch` do frontend força
+ * `Content-Type: application/json` quando há corpo, então usamos o caminho JSON
+ * (limite de 2 MB no parser padrão da API).
+ */
+export async function uploadKnowledgeDocument(
+  file: File,
+  category = 'manuais'
+): Promise<KnowledgeUploadResponse> {
+  const content = await file.text();
+  if (!content.trim()) {
+    throw new Error('Arquivo vazio ou não legível como texto.');
+  }
+  return apiJson<KnowledgeUploadResponse>('/knowledge/upload', {
+    method: 'POST',
+    body: JSON.stringify({ name: file.name, category, content }),
+  });
+}
+
+const FILE_TYPE_LABELS: Record<string, string> = {
+  md: 'Markdown',
+  markdown: 'Markdown',
+  txt: 'Texto',
+  log: 'Log',
+  json: 'JSON',
+  yaml: 'YAML',
+  yml: 'YAML',
+  csv: 'CSV',
+  tsv: 'TSV',
+  pdf: 'PDF',
+  doc: 'DOC',
+  docx: 'DOCX',
+  ppt: 'Slides',
+  pptx: 'Slides',
+  ts: 'TypeScript',
+  tsx: 'TypeScript',
+  js: 'JavaScript',
+  jsx: 'JavaScript',
+  py: 'Python',
+  java: 'Java',
+  go: 'Go',
+  cs: 'C#',
+  sql: 'SQL',
+  html: 'HTML',
+  css: 'CSS',
+};
+
+/** Rótulo legível do tipo de arquivo; desconhecido vira a extensão em maiúsculas. */
+export function fileTypeLabel(fileType?: string): string {
+  const ext = (fileType || '').trim().toLowerCase().replace(/^\./, '');
+  if (!ext) return 'Documento';
+  return FILE_TYPE_LABELS[ext] ?? ext.toUpperCase();
+}
+
+const CATEGORY_LABELS: Record<string, string> = {
+  manuais: 'Manuais',
+  manual: 'Manuais',
+  projeto: 'Projetos',
+  projetos: 'Projetos',
+  qa_guideline: 'Diretrizes de QA',
+  politicas: 'Políticas',
+  politica: 'Políticas',
+  anotacoes: 'Anotações',
+  geral: 'Geral',
+};
+
+/** Rótulo legível da categoria; categorias livres são capitalizadas. */
+export function categoryLabel(category?: string): string {
+  const key = (category || 'geral').trim().toLowerCase() || 'geral';
+  const known = CATEGORY_LABELS[key];
+  if (known) return known;
+  return key
+    .replace(/[_-]+/g, ' ')
+    .replace(/(^|\s)\S/g, (match) => match.toUpperCase());
+}
+
+export type KnowledgeGroup = 'Manuais' | 'Políticas' | 'Arquivos';
+
+/**
+ * Agrupa a categoria livre do backend nas três abas da página.
+ * Heurística por palavra-chave: o servidor aceita qualquer categoria.
+ */
+export function knowledgeGroup(category?: string): KnowledgeGroup {
+  const key = (category || '').trim().toLowerCase();
+  if (/(polit|complian|governan|segur|qa)/.test(key)) return 'Políticas';
+  if (/(manual|projeto|anota|geral|guia|doc)/.test(key)) return 'Manuais';
+  return 'Arquivos';
+}
+
+export interface KnowledgeCategory {
+  category: string;
+  label: string;
+  count: number;
+  chunks: number;
+  sizeBytes: number;
+}
+
+export interface KnowledgeSummary {
+  totalDocuments: number;
+  totalChunks: number;
+  totalBytes: number;
+  categories: KnowledgeCategory[];
+  lastIndexedAt?: string;
+}
+
+/** Agrega a lista de documentos em métricas reais (sem inventar zero quando ausente). */
+export function summarizeKnowledge(documents: KnowledgeDocument[]): KnowledgeSummary {
+  const categories = new Map<string, KnowledgeCategory>();
+  let totalChunks = 0;
+  let totalBytes = 0;
+  let latestIndexed = 0;
+
+  for (const doc of documents) {
+    const category = (doc.category || 'geral').trim().toLowerCase() || 'geral';
+    const chunks = typeof doc.chunks === 'number' && Number.isFinite(doc.chunks) ? doc.chunks : 0;
+    const size =
+      typeof doc.size_bytes === 'number' && Number.isFinite(doc.size_bytes) ? doc.size_bytes : 0;
+
+    totalChunks += chunks;
+    totalBytes += size;
+
+    const entry = categories.get(category) ?? {
+      category,
+      label: categoryLabel(category),
+      count: 0,
+      chunks: 0,
+      sizeBytes: 0,
+    };
+    entry.count += 1;
+    entry.chunks += chunks;
+    entry.sizeBytes += size;
+    categories.set(category, entry);
+
+    const indexed = doc.indexed_at ? Date.parse(doc.indexed_at) : Number.NaN;
+    if (Number.isFinite(indexed) && indexed > latestIndexed) latestIndexed = indexed;
+  }
+
+  return {
+    totalDocuments: documents.length,
+    totalChunks,
+    totalBytes,
+    categories: [...categories.values()].sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label)
+    ),
+    lastIndexedAt: latestIndexed > 0 ? new Date(latestIndexed).toISOString() : undefined,
+  };
+}
+
+/** Data ISO em texto relativo curto ("há 5 min", "há 2 d"). */
+export function formatRelativeTime(iso?: string): string {
+  if (!iso) return 'sem registro';
+  const timestamp = Date.parse(iso);
+  if (!Number.isFinite(timestamp)) return 'sem registro';
+
+  const diff = Math.max(0, Date.now() - timestamp);
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 1) return 'agora';
+  if (minutes < 60) return `há ${minutes} min`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `há ${hours} h`;
+
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `há ${days} d`;
+
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5) return `há ${weeks} sem`;
+
+  return new Date(timestamp).toLocaleDateString('pt-BR');
+}

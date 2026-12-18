@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   Database,
   FileSpreadsheet,
   FileText,
   Folder,
-  Github,
   Plug,
   Plus,
   Presentation,
@@ -12,124 +11,131 @@ import {
   Search,
   Upload,
 } from 'lucide-react';
+import {
+  categoryLabel,
+  fetchKnowledgeDocuments,
+  fileTypeLabel,
+  formatRelativeTime,
+  knowledgeGroup,
+  summarizeKnowledge,
+  uploadKnowledgeDocument,
+  type KnowledgeDocument,
+  type KnowledgeGroup,
+} from '../lib/knowledge';
+import { formatBytes } from '../lib/storage';
 
-type KnowledgeTab = 'Todos' | 'Manuais' | 'Políticas' | 'Arquivos';
+type KnowledgeTab = 'Todos' | KnowledgeGroup;
 
-interface KnowledgeFolder {
-  id: string;
-  name: string;
-  count: string;
+const KNOWLEDGE_TABS: KnowledgeTab[] = ['Todos', 'Manuais', 'Políticas', 'Arquivos'];
+
+/** Formatos que o endpoint de upload indexa como texto (o parser JSON da API tem limite de 2 MB). */
+const TEXT_ACCEPT = '.md,.txt,.json,.yaml,.yml,.csv,.log,.py,.ts,.tsx,.js,.java,.go,.cs,.sql';
+
+const DOC_ICON_CLASS = 'w-4 h-4 text-[#57534E] stroke-[1.65]';
+
+const plural = (count: number, singular: string, many: string): string =>
+  `${count} ${count === 1 ? singular : many}`;
+
+function renderDocIcon(fileType?: string) {
+  const ext = (fileType || '').toLowerCase();
+  if (['csv', 'tsv', 'xlsx', 'xls'].includes(ext)) {
+    return <FileSpreadsheet className={DOC_ICON_CLASS} />;
+  }
+  if (['ppt', 'pptx', 'key'].includes(ext)) {
+    return <Presentation className={DOC_ICON_CLASS} />;
+  }
+  return <FileText className={DOC_ICON_CLASS} />;
 }
 
-interface KnowledgeDoc {
-  id: string;
-  name: string;
-  type: string;
-  size: string;
-  updated: string;
-  author: string;
-  icon: 'doc' | 'sheet' | 'slides';
-  category: Exclude<KnowledgeTab, 'Todos'>;
-}
-
-const KNOWLEDGE_FOLDERS: KnowledgeFolder[] = [
-  { id: 'kf1', name: 'Documentação Técnica', count: '6 itens' },
-  { id: 'kf2', name: 'Políticas & Compliance', count: '4 itens' },
-  { id: 'kf3', name: 'Guias de Integração', count: '8 itens' },
-  { id: 'kf4', name: 'Pesquisas & Relatórios', count: '12 itens' },
-  { id: 'kf5', name: 'Atas e Reuniões', count: '5 itens' },
-  { id: 'kf6', name: 'Manuais de Onboarding', count: '3 itens' },
-];
-
-const KNOWLEDGE_DOCS: KnowledgeDoc[] = [
-  {
-    id: 'kd1',
-    name: 'Manual de Arquitetura de Software v2.4.pdf',
-    type: 'PDF Document',
-    size: '4.2 MB',
-    updated: 'Atualizado hoje',
-    author: 'por Dante',
-    icon: 'doc',
-    category: 'Manuais',
-  },
-  {
-    id: 'kd2',
-    name: 'Diretrizes de Segurança e Guardrails 2026.docx',
-    type: 'DOCX Document',
-    size: '1.8 MB',
-    updated: 'Atualizado há 1 dia',
-    author: 'por Sentinela',
-    icon: 'doc',
-    category: 'Políticas',
-  },
-  {
-    id: 'kd3',
-    name: 'Base_Conhecimento_Clientes.csv',
-    type: 'CSV Data',
-    size: '12.4 MB',
-    updated: 'Atualizado há 3 dias',
-    author: 'por Atlas',
-    icon: 'sheet',
-    category: 'Arquivos',
-  },
-  {
-    id: 'kd4',
-    name: 'Wiki Interna - Regras de Estilo Minimalista.md',
-    type: 'Markdown',
-    size: '340 KB',
-    updated: 'Atualizado há 5 dias',
-    author: 'por Maya',
-    icon: 'doc',
-    category: 'Manuais',
-  },
-  {
-    id: 'kd5',
-    name: 'Política de Governança de Dados.pdf',
-    type: 'PDF Document',
-    size: '2.1 MB',
-    updated: 'Atualizado há 1 semana',
-    author: 'por Sentinela',
-    icon: 'doc',
-    category: 'Políticas',
-  },
-  {
-    id: 'kd6',
-    name: 'Apresentação de Onboarding_2026.pptx',
-    type: 'Slides',
-    size: '8.6 MB',
-    updated: 'Atualizado há 2 semanas',
-    author: 'por Clara',
-    icon: 'slides',
-    category: 'Arquivos',
-  },
-];
-
+/**
+ * Base de Conhecimento com dados reais de `/knowledge/documents` e upload por
+ * `/knowledge/upload`. O layout é o mesmo do protótipo: busca, abas, coleções,
+ * métricas, tabela de documentos e fontes conectadas.
+ */
 export function KnowledgePage() {
+  const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<KnowledgeTab>('Todos');
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const filteredDocs = KNOWLEDGE_DOCS.filter((doc) => {
-    const q = search.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      doc.name.toLowerCase().includes(q) ||
-      doc.type.toLowerCase().includes(q) ||
-      doc.author.toLowerCase().includes(q);
-    const matchesTab = activeTab === 'Todos' ? true : doc.category === activeTab;
-    return matchesSearch && matchesTab;
-  });
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setDocuments(await fetchKnowledgeDocuments());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao carregar a base de conhecimento.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const renderDocIcon = (icon: KnowledgeDoc['icon']) => {
-    const cls = 'w-4 h-4 text-[#57534E] stroke-[1.65]';
-    if (icon === 'sheet') return <FileSpreadsheet className={cls} />;
-    if (icon === 'slides') return <Presentation className={cls} />;
-    return <FileText className={cls} />;
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const summary = useMemo(() => summarizeKnowledge(documents), [documents]);
+
+  const filteredDocs = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return documents.filter((doc) => {
+      const category = doc.category || 'geral';
+      const matchesSearch =
+        !query ||
+        [doc.name, categoryLabel(category), fileTypeLabel(doc.file_type)].some((value) =>
+          value.toLowerCase().includes(query)
+        );
+      const matchesTab = activeTab === 'Todos' || knowledgeGroup(category) === activeTab;
+      const matchesCategory = !activeCategory || category.toLowerCase() === activeCategory;
+      return matchesSearch && matchesTab && matchesCategory;
+    });
+  }, [documents, search, activeTab, activeCategory]);
+
+  const selectTab = (tab: KnowledgeTab) => {
+    setActiveTab(tab);
+    setActiveCategory(null);
   };
+
+  const toggleCategory = (category: string) => {
+    setActiveCategory((current) => (current === category ? null : category));
+    setActiveTab('Todos');
+  };
+
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      await uploadKnowledgeDocument(file);
+      await load();
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Falha ao importar o arquivo.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const openFilePicker = () => fileInputRef.current?.click();
 
   return (
     <div className="flex-1 min-w-0 h-full flex overflow-hidden">
       {/* Secondary Knowledge Drawer */}
       <aside className="w-[248px] shrink-0 h-full bg-[#F8F6F1] border-r border-[#EAE6DF] flex flex-col justify-between select-none">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={TEXT_ACCEPT}
+          className="hidden"
+          onChange={(event) => void handleFile(event)}
+        />
+
         <div className="flex flex-col min-h-0 flex-1">
           {/* Search + Plus */}
           <div className="px-3 pt-3 pb-2.5 flex items-center gap-2">
@@ -140,12 +146,16 @@ export function KnowledgePage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar base de conhe..."
+                aria-label="Buscar na base de conhecimento"
                 className="w-full h-8 pl-8 pr-2.5 rounded-xl bg-white border border-[#E5E0D6] text-[12px] text-[#1E1D1B] placeholder:text-[#9A948A] focus:outline-none focus:border-[#C9C2B6]"
               />
             </div>
             <button
               type="button"
               title="Adicionar documento"
+              aria-label="Adicionar documento"
+              onClick={openFilePicker}
+              disabled={uploading}
               className="w-8 h-8 shrink-0 rounded-xl bg-white border border-[#E5E0D6] flex items-center justify-center text-[#57534E] hover:text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[1.75]" />
@@ -154,52 +164,73 @@ export function KnowledgePage() {
 
           {/* Underline Filter Tabs */}
           <div className="px-3 border-b border-[#EAE6DF] flex items-center justify-between gap-1">
-            {(['Todos', 'Manuais', 'Políticas', 'Arquivos'] as KnowledgeTab[]).map(
-              (tab) => {
-                const active = activeTab === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setActiveTab(tab)}
-                    className={`pb-2 text-[11.5px] border-b-2 transition-colors cursor-pointer ${
-                      active
-                        ? 'border-[#1E1D1B] text-[#1E1D1B] font-medium'
-                        : 'border-transparent text-[#7A756C] hover:text-[#1E1D1B]'
-                    }`}
-                  >
-                    {tab}
-                  </button>
-                );
-              }
-            )}
+            {KNOWLEDGE_TABS.map((tab) => {
+              const active = activeTab === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => selectTab(tab)}
+                  aria-pressed={active}
+                  className={`pb-2 text-[11.5px] border-b-2 transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[#1E1D1B] text-[#1E1D1B] font-medium'
+                      : 'border-transparent text-[#7A756C] hover:text-[#1E1D1B]'
+                  }`}
+                >
+                  {tab}
+                </button>
+              );
+            })}
           </div>
 
           {/* Folders List */}
           <div className="flex-1 overflow-y-auto thin-scroll px-3 py-3 flex flex-col gap-1">
-            {KNOWLEDGE_FOLDERS.map((folder) => (
-              <button
-                key={folder.id}
-                type="button"
-                className="w-full text-left px-2 py-2 -mx-1 rounded-xl hover:bg-[#EFECE5]/75 transition-colors flex items-start gap-2.5 cursor-pointer"
-              >
-                <Folder className="w-4 h-4 text-[#6E6A63] stroke-[1.65] shrink-0 mt-0.5" />
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-medium text-[#1E1D1B] leading-snug truncate">
-                    {folder.name}
-                  </div>
-                  <div className="text-[11px] text-[#8C877E] mt-0.5">
-                    {folder.count}
-                  </div>
-                </div>
-              </button>
-            ))}
+            {summary.categories.length === 0 ? (
+              <p className="m-0 px-2 text-[11.5px] text-[#8C877E]">
+                {loading ? 'Carregando fontes…' : 'Nenhuma fonte indexada'}
+              </p>
+            ) : (
+              summary.categories.map((folder) => {
+                const active = activeCategory === folder.category;
+                return (
+                  <button
+                    key={folder.category}
+                    type="button"
+                    onClick={() => toggleCategory(folder.category)}
+                    aria-pressed={active}
+                    className={`w-full text-left px-2 py-2 -mx-1 rounded-xl transition-colors flex items-start gap-2.5 cursor-pointer ${
+                      active ? 'bg-[#EFECE5]' : 'hover:bg-[#EFECE5]/75'
+                    }`}
+                  >
+                    <Folder className="w-4 h-4 text-[#6E6A63] stroke-[1.65] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-[#1E1D1B] leading-snug truncate">
+                        {folder.label}
+                      </div>
+                      <div className="text-[11px] text-[#8C877E] mt-0.5">
+                        {plural(folder.count, 'item', 'itens')}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
 
         {/* Bottom Count */}
-        <div className="px-4 py-3 border-t border-[#EAE6DF] text-[11.5px] text-[#7A756C]">
-          Total: 38 documentos
+        <div
+          role="status"
+          className="px-4 py-3 border-t border-[#EAE6DF] text-[11.5px] text-[#7A756C]"
+        >
+          {uploading ? (
+            'Importando arquivo…'
+          ) : uploadError ? (
+            <span className="text-[#B4473A]">{uploadError}</span>
+          ) : (
+            `Total: ${plural(summary.totalDocuments, 'documento', 'documentos')}`
+          )}
         </div>
       </aside>
 
@@ -227,6 +258,8 @@ export function KnowledgePage() {
             <div className="flex items-center gap-2.5 shrink-0">
               <button
                 type="button"
+                onClick={openFilePicker}
+                disabled={uploading}
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
               >
                 <Upload className="w-3.5 h-3.5 stroke-[1.75]" />
@@ -234,6 +267,8 @@ export function KnowledgePage() {
               </button>
               <button
                 type="button"
+                disabled
+                title="Fontes externas ainda não estão disponíveis nesta tela"
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#E5E0D6] text-[12.5px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer shadow-[0_1px_2px_rgba(0,0,0,0.02)]"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[1.8]" />
@@ -249,7 +284,9 @@ export function KnowledgePage() {
                 <FileText className="w-3.5 h-3.5" />
                 <span>Documentos</span>
               </div>
-              <div className="text-[17px] font-semibold text-[#1E1D1B] mt-1">38</div>
+              <div className="text-[17px] font-semibold text-[#1E1D1B] mt-1">
+                {summary.totalDocuments}
+              </div>
             </div>
 
             <div className="rounded-xl bg-[#FDFBF7] border border-[#EAE6DF] px-4 py-3 min-w-[160px]">
@@ -257,7 +294,9 @@ export function KnowledgePage() {
                 <Plug className="w-3.5 h-3.5" />
                 <span>Fontes Conectadas</span>
               </div>
-              <div className="text-[17px] font-semibold text-[#1E1D1B] mt-1">6</div>
+              <div className="text-[17px] font-semibold text-[#1E1D1B] mt-1">
+                {summary.categories.length}
+              </div>
             </div>
 
             <div className="rounded-xl bg-[#FDFBF7] border border-[#EAE6DF] px-4 py-3 min-w-[180px]">
@@ -266,7 +305,7 @@ export function KnowledgePage() {
                 <span>Armazenamento</span>
               </div>
               <div className="text-[17px] font-semibold text-[#1E1D1B] mt-1">
-                1.2 GB / 10 GB
+                {formatBytes(summary.totalBytes)}
               </div>
             </div>
 
@@ -276,7 +315,7 @@ export function KnowledgePage() {
                 <span>Sincronizado</span>
               </div>
               <div className="text-[17px] font-semibold text-[#1E1D1B] mt-1">
-                Há 5 min
+                {summary.lastIndexedAt ? formatRelativeTime(summary.lastIndexedAt) : 'Sem registros'}
               </div>
             </div>
           </div>
@@ -294,44 +333,73 @@ export function KnowledgePage() {
               </div>
 
               <div className="divide-y divide-[#EFECE5]">
-                {filteredDocs.map((doc) => (
+                {loading ? (
+                  <div role="status" className="px-5 py-6 text-[12px] text-[#7A756C]">
+                    Carregando documentos…
+                  </div>
+                ) : error ? (
                   <div
-                    key={doc.id}
-                    className="grid grid-cols-12 items-center px-5 py-3.5 hover:bg-[#FAF8F4]/70 transition-colors"
+                    role="alert"
+                    className="px-5 py-6 flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#B4473A]"
                   >
-                    <div className="col-span-6 flex items-center gap-3 min-w-0 pr-3">
-                      <div className="w-8 h-8 rounded-lg bg-[#EFECE5] flex items-center justify-center shrink-0">
-                        {renderDocIcon(doc.icon)}
+                    <span>{error}</span>
+                    <button
+                      type="button"
+                      onClick={() => void load()}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E5E0D6] text-[12px] font-medium text-[#1E1D1B] hover:border-[#CFC9BD] transition-colors cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Tentar novamente
+                    </button>
+                  </div>
+                ) : filteredDocs.length === 0 ? (
+                  <div className="px-5 py-6 text-[12px] text-[#7A756C]">
+                    {documents.length === 0
+                      ? 'Nenhum documento indexado. Importe um arquivo para começar.'
+                      : 'Nenhum documento corresponde à busca ou aos filtros.'}
+                  </div>
+                ) : (
+                  filteredDocs.map((doc) => (
+                    <div
+                      key={doc.name}
+                      className="grid grid-cols-12 items-center px-5 py-3.5 hover:bg-[#FAF8F4]/70 transition-colors"
+                    >
+                      <div className="col-span-6 flex items-center gap-3 min-w-0 pr-3">
+                        <div className="w-8 h-8 rounded-lg bg-[#EFECE5] flex items-center justify-center shrink-0">
+                          {renderDocIcon(doc.file_type)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-medium text-[#1E1D1B] leading-snug truncate">
+                            {doc.name}
+                          </div>
+                          <div className="text-[11px] text-[#8C877E] mt-0.5">
+                            {fileTypeLabel(doc.file_type)}
+                          </div>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-medium text-[#1E1D1B] leading-snug truncate">
-                          {doc.name}
+
+                      <div className="col-span-2 text-[12.5px] text-[#4A4640] text-right pr-4 tabular-nums">
+                        {formatBytes(doc.size_bytes)}
+                      </div>
+
+                      <div className="col-span-2 min-w-0">
+                        <div className="text-[12px] text-[#1E1D1B] leading-snug">
+                          {doc.indexed_at
+                            ? `Atualizado ${formatRelativeTime(doc.indexed_at)}`
+                            : 'Data indisponível'}
                         </div>
                         <div className="text-[11px] text-[#8C877E] mt-0.5">
-                          {doc.type}
+                          {categoryLabel(doc.category)}
                         </div>
                       </div>
-                    </div>
 
-                    <div className="col-span-2 text-[12.5px] text-[#4A4640] text-right pr-4 tabular-nums">
-                      {doc.size}
-                    </div>
-
-                    <div className="col-span-2 min-w-0">
-                      <div className="text-[12px] text-[#1E1D1B] leading-snug">
-                        {doc.updated}
-                      </div>
-                      <div className="text-[11px] text-[#8C877E] mt-0.5">
-                        {doc.author}
+                      <div className="col-span-2 flex items-center justify-end gap-1.5 text-[12px] text-[#6E6A63]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#B4AEA2]" />
+                        <span>Indexado</span>
                       </div>
                     </div>
-
-                    <div className="col-span-2 flex items-center justify-end gap-1.5 text-[12px] text-[#6E6A63]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#B4AEA2]" />
-                      <span>Sincronizado</span>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </section>
 
@@ -342,67 +410,34 @@ export function KnowledgePage() {
               </h2>
 
               <div className="flex flex-col gap-3.5">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-[#EFECE5] flex items-center justify-center shrink-0 text-[12px] font-bold text-[#3B6998]">
-                    ▲
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-[#1E1D1B]">
-                      Google Drive
+                {summary.categories.length === 0 ? (
+                  <p className="m-0 text-[11px] text-[#7A756C]">
+                    {loading ? 'Carregando fontes…' : 'Nenhuma fonte indexada.'}
+                  </p>
+                ) : (
+                  summary.categories.map((source) => (
+                    <div key={source.category} className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-[#EFECE5] flex items-center justify-center shrink-0">
+                        <Folder className="w-4 h-4 text-[#57534E]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-medium text-[#1E1D1B] truncate">
+                          {source.label}
+                        </div>
+                        <div className="text-[11px] text-[#7A756C]">
+                          {plural(source.count, 'doc', 'docs')} ·{' '}
+                          {plural(source.chunks, 'trecho', 'trechos')}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[#7A756C]">
-                      Sincronizado • 18 docs
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-[#EFECE5] flex items-center justify-center shrink-0 text-[12px] font-bold text-[#1E1D1B]">
-                    N
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-[#1E1D1B]">
-                      Notion Workspace
-                    </div>
-                    <div className="text-[11px] text-[#7A756C]">
-                      Sincronizado • 12 docs
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-[#EFECE5] flex items-center justify-center shrink-0">
-                    <Folder className="w-4 h-4 text-[#57534E]" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-[#1E1D1B]">
-                      Arquivos Locais
-                    </div>
-                    <div className="text-[11px] text-[#7A756C]">8 docs</div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-[#EFECE5] flex items-center justify-center shrink-0">
-                    <Github className="w-4 h-4 text-[#1E1D1B]" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-[#1E1D1B]">
-                      GitHub Wiki
-                    </div>
-                    <div className="text-[11px] text-[#7A756C]">
-                      Sincronizado • 2 repos
-                    </div>
-                  </div>
-                </div>
+                  ))
+                )}
               </div>
 
               <div className="mt-4 pt-3.5 border-t border-[#EFECE5]">
                 <div className="text-[11.5px] text-[#6E6A63]">
-                  12% utilizado (1.2 GB de 10 GB)
-                </div>
-                <div className="mt-2 w-full h-1.5 rounded-full bg-[#EAE6DF] overflow-hidden">
-                  <div className="h-full rounded-full bg-[#4A4640] w-[12%]" />
+                  {formatBytes(summary.totalBytes)} indexados em{' '}
+                  {plural(summary.categories.length, 'fonte', 'fontes')}
                 </div>
               </div>
             </aside>

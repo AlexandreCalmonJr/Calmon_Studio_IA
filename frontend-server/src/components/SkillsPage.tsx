@@ -6,8 +6,10 @@ import {
   deleteSkill,
   fetchPonytail,
   fetchSkills,
+  normalizePonytailLevel,
   savePonytailLevel,
   toggleSkill,
+  type PonytailLevel,
   type PonytailState,
   type SkillInfo,
 } from '../lib/skills';
@@ -15,7 +17,7 @@ import { SkillCard } from './SkillCard';
 import { SkillEditorModal } from './SkillEditorModal';
 import { Alert, Badge, Button, Card, EmptyState, SelectInput, Spinner } from './ui';
 
-const PONYTAIL_LEVELS = [
+const PONYTAIL_LEVELS: Array<{ value: PonytailLevel; label: string }> = [
   { value: 'off', label: 'Desativado (criação livre)' },
   { value: 'lite', label: 'Leve (evita pacotes)' },
   { value: 'senior', label: 'Sênior (YAGNI & DRY)' },
@@ -30,7 +32,7 @@ export function SkillsPage() {
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [ponytail, setPonytail] = useState<PonytailState | null>(null);
-  const [ponytailDraft, setPonytailDraft] = useState('senior');
+  const [ponytailDraft, setPonytailDraft] = useState<PonytailLevel>('senior');
   const [savingPonytail, setSavingPonytail] = useState(false);
   const [ponytailNote, setPonytailNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,7 +64,7 @@ export function SkillsPage() {
     if (agentsRes.status === 'fulfilled') setAgents(agentsRes.value);
     if (ponytailRes.status === 'fulfilled') {
       setPonytail(ponytailRes.value);
-      setPonytailDraft(ponytailRes.value.level || 'senior');
+      setPonytailDraft(normalizePonytailLevel(ponytailRes.value.level));
     }
     setLoading(false);
   }, []);
@@ -111,6 +113,7 @@ export function SkillsPage() {
     try {
       const next = await savePonytailLevel(ponytailDraft);
       setPonytail(next);
+      setPonytailDraft(normalizePonytailLevel(next.level));
       setPonytailNote('Política Ponytail atualizada.');
     } catch (err) {
       setPonytailNote(err instanceof Error ? err.message : 'Falha ao salvar a política.');
@@ -209,8 +212,8 @@ export function SkillsPage() {
               <SelectInput
                 id="ponytail-level"
                 value={ponytailDraft}
-                disabled={savingPonytail}
-                onChange={(event) => setPonytailDraft(event.target.value)}
+                disabled={savingPonytail || loading}
+                onChange={(event) => setPonytailDraft(normalizePonytailLevel(event.target.value))}
                 className="w-[260px] max-w-full"
               >
                 {PONYTAIL_LEVELS.map((level) => (
@@ -223,7 +226,7 @@ export function SkillsPage() {
             <Button
               variant="secondary"
               size="sm"
-              disabled={savingPonytail || ponytailDraft === ponytail?.level}
+              disabled={savingPonytail || loading || ponytailDraft === ponytail?.level}
               onClick={() => void handleSavePonytail()}
             >
               {savingPonytail ? 'Salvando…' : 'Salvar política'}

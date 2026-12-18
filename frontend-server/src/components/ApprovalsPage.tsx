@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, FileDiff, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { fetchMe } from '../lib/api';
 import {
+  approvalAgent,
+  approvalIsIrreversible,
+  approvalOperation,
+  approvalResources,
+  approvalSummary,
   decideApproval,
   fetchApprovals,
   type ApprovalRequestItem,
@@ -10,7 +15,7 @@ import { Alert, Badge, Button, Card, EmptyState, Spinner } from './ui';
 
 function humanize(value: string): string {
   return (value || '')
-    .replace(/[_-]+/g, ' ')
+    .replace(/[_.-]+/g, ' ')
     .replace(/\b\w/g, (char) => char.toUpperCase())
     .trim();
 }
@@ -22,9 +27,9 @@ function ResourceChips({ resources }: { resources: string[] }) {
         Recursos afetados
       </span>
       <div className="flex flex-wrap gap-1.5">
-        {resources.map((resource) => (
+        {resources.map((resource, index) => (
           <code
-            key={resource}
+            key={`${resource}-${index}`}
             className="max-w-full truncate rounded-lg border border-[#E5E0D6] bg-[#FDFBF7] px-2 py-0.5 text-[11px] text-[#4A4640]"
           >
             {resource}
@@ -45,12 +50,15 @@ export function ApprovalsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [canDecide, setCanDecide] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setActionError(null);
+    setActionNotice(null);
     try {
       setApprovals(await fetchApprovals());
     } catch (err) {
@@ -72,10 +80,16 @@ export function ApprovalsPage() {
   const handleDecision = async (id: string, action: 'approve' | 'reject') => {
     if (!canDecide || busyId) return;
     setActionError(null);
+    setActionNotice(null);
     setBusyId(id);
     try {
-      await decideApproval(id, action, 'Decidido pelo Centro de Aprovações web');
-      await load();
+      await decideApproval(id, action);
+      setApprovals((current) => current.filter((item) => item.id !== id));
+      setActionNotice(
+        action === 'approve'
+          ? 'Operação aprovada e registrada na sessão autenticada.'
+          : 'Operação recusada e registrada na sessão autenticada.'
+      );
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Falha ao registrar a decisão.');
     } finally {
@@ -126,6 +140,12 @@ export function ApprovalsPage() {
           podem aprovar as próprias ações.
         </Alert>
 
+        {actionNotice ? (
+          <Alert tone="success" title="Decisão registrada">
+            {actionNotice}
+          </Alert>
+        ) : null}
+
         {actionError ? (
           <Alert tone="danger" title="Falha na decisão">
             {actionError}
@@ -150,6 +170,9 @@ export function ApprovalsPage() {
         ) : (
           pending.map((approval) => {
             const busy = busyId === approval.id;
+            const agent = humanize(approvalAgent(approval));
+            const operation = humanize(approvalOperation(approval));
+            const resources = approvalResources(approval);
             return (
               <Card key={approval.id} tone="surface" padding="lg">
                 <div className="flex flex-col gap-3.5">
@@ -160,16 +183,16 @@ export function ApprovalsPage() {
                         <span className="font-mono text-[11px] text-[#8C877E]">
                           #{approval.id.slice(0, 8)}
                         </span>
-                        {approval.reversible === false ? (
+                        {approvalIsIrreversible(approval) ? (
                           <Badge tone="danger">Irreversível</Badge>
                         ) : null}
                       </div>
                       <p className="m-0 mt-1.5 text-[13.5px] font-medium text-[#1E1D1B]">
-                        {approval.impact_summary || 'Operação aguardando autorização'}
+                        {approvalSummary(approval)}
                       </p>
                       <p className="m-0 mt-0.5 text-[12px] text-[#7A756C]">
-                        Agente: <strong className="text-[#4A4640]">{humanize(approval.agent_role)}</strong> ·
-                        Ação: <strong className="text-[#4A4640]">{humanize(approval.operation)}</strong>
+                        Agente: <strong className="text-[#4A4640]">{agent || 'Sistema'}</strong> ·
+                        Ação: <strong className="text-[#4A4640]">{operation || 'Operação'}</strong>
                       </p>
                     </div>
 
@@ -201,9 +224,7 @@ export function ApprovalsPage() {
                     )}
                   </div>
 
-                  {approval.affected_resources && approval.affected_resources.length > 0 ? (
-                    <ResourceChips resources={approval.affected_resources} />
-                  ) : null}
+                  {resources.length > 0 ? <ResourceChips resources={resources} /> : null}
 
                   {approval.proposed_diff ? (
                     <div>

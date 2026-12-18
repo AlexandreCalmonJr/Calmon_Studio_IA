@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   Code2,
   FileText,
@@ -15,6 +15,13 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import { Alert, EmptyState, Spinner } from './ui';
+import {
+  fetchAgents,
+  fetchUsageQuota,
+  type AgentSummary,
+  type UsageQuotaSnapshot,
+} from '../lib/agents';
 
 type DirectoryTab =
   | 'Todos'
@@ -23,109 +30,81 @@ type DirectoryTab =
   | 'Configurações Gerais'
   | 'Permissões';
 
-interface DirectoryAgent {
-  id: string;
-  name: string;
-  role: string;
-  tags: string[];
-  description: string;
-  origin: 'Criado por você' | 'Equipe' | 'Global';
-  icon: 'rocket' | 'shield' | 'code' | 'chat' | 'globe' | 'palette' | 'sparkles' | 'file' | 'image';
-}
+type AgentIcon =
+  | 'rocket'
+  | 'shield'
+  | 'code'
+  | 'chat'
+  | 'globe'
+  | 'palette'
+  | 'sparkles'
+  | 'file'
+  | 'image';
 
-const DIRECTORY_AGENTS: DirectoryAgent[] = [
-  {
-    id: 'orion',
-    name: 'Orion',
-    role: 'Infraestrutura & Cérebro Local',
-    tags: ['Desenvolvimento', 'DevOps'],
-    description:
-      'Especialista em infraestrutura, automação de deploys e monitoramento de sistemas locais.',
-    origin: 'Criado por você',
-    icon: 'rocket',
-  },
-  {
-    id: 'sentinela',
-    name: 'Sentinela',
-    role: 'Analista AppSec & Guardrails',
-    tags: ['Segurança', 'Compliance'],
-    description:
-      'Auditoria contínua de código, barreiras de proteção e análise de vulnerabilidades.',
-    origin: 'Equipe',
-    icon: 'shield',
-  },
-  {
-    id: 'dante',
-    name: 'Dante',
-    role: 'Engenheiro Full-Stack',
-    tags: ['Código', 'Backend'],
-    description:
-      'Desenvolvimento de aplicações, refatoração e geração de documentação técnica.',
-    origin: 'Criado por você',
-    icon: 'code',
-  },
-  {
-    id: 'clara',
-    name: 'Clara',
-    role: 'Professora de Idiomas',
-    tags: ['Educação', 'Comunicação'],
-    description:
-      'Prática conversacional, correção gramatical e fluência em múltiplos idiomas.',
-    origin: 'Global',
-    icon: 'chat',
-  },
-  {
-    id: 'atlas',
-    name: 'Atlas',
-    role: 'Pesquisador Web & Relatórios',
-    tags: ['Análise', 'Web Research'],
-    description:
-      'Pesquisa aprofundada na web, consolidação de fontes e geração de relatórios detalhados.',
-    origin: 'Equipe',
-    icon: 'globe',
-  },
-  {
-    id: 'maya',
-    name: 'Maya',
-    role: 'Diretora Criativa & Documentação',
-    tags: ['Design', 'Conteúdo'],
-    description:
-      'Revisão visual, estruturação de propostas e branding institucional.',
-    origin: 'Criado por você',
-    icon: 'palette',
-  },
-  {
-    id: 'vetor',
-    name: 'Vetor',
-    role: 'Arquiteto de Sistemas',
-    tags: ['Arquitetura', 'Local-First'],
-    description:
-      'Modelagem de sistemas distribuídos, contratos de API e decisões de escalabilidade.',
-    origin: 'Criado por você',
-    icon: 'sparkles',
-  },
-  {
-    id: 'kira',
-    name: 'Kira',
-    role: 'Sentinela de Segurança',
-    tags: ['AppSec', 'Auditoria'],
-    description:
-      'Revisão de políticas de acesso, análise de dependências e resposta a incidentes.',
-    origin: 'Equipe',
-    icon: 'file',
-  },
-  {
-    id: 'vega',
-    name: 'Vega',
-    role: 'Designer Visual & Imagens',
-    tags: ['Visual', 'Direção de Arte'],
-    description:
-      'Criação de ativos visuais, paletas editoriais e interfaces minimalistas.',
-    origin: 'Global',
-    icon: 'image',
-  },
+type AgentOrigin = 'Criado por você' | 'Global';
+
+const DIRECTORY_TABS: DirectoryTab[] = [
+  'Todos',
+  'Meus Agentes',
+  'Modelos',
+  'Configurações Gerais',
+  'Permissões',
 ];
 
+const CATEGORY_LABELS: Record<string, string> = {
+  orchestration: 'Orquestração',
+  security: 'Segurança',
+  studies: 'Estudos',
+  creative: 'Criativo',
+  business: 'Negócios',
+  dev: 'Engenharia',
+  data: 'Dados',
+};
+
+const CATEGORY_ICONS: Record<string, AgentIcon> = {
+  orchestration: 'sparkles',
+  security: 'shield',
+  studies: 'chat',
+  creative: 'palette',
+  business: 'globe',
+  dev: 'code',
+  data: 'file',
+};
+
+const humanize = (value?: string): string => {
+  const clean = (value ?? '').trim();
+  if (!clean) return 'Especialista';
+  return clean.replace(/[_-]+/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const categoryLabel = (agent: AgentSummary): string =>
+  (agent.category && CATEGORY_LABELS[agent.category.toLowerCase()]) || humanize(agent.category);
+
+const agentIcon = (agent: AgentSummary): AgentIcon =>
+  (agent.category && CATEGORY_ICONS[agent.category.toLowerCase()]) || 'rocket';
+
+const agentName = (agent: AgentSummary): string =>
+  agent.proper_name?.trim() || agent.name?.trim() || agent.role;
+
+const agentRole = (agent: AgentSummary): string => {
+  const name = agent.name?.trim();
+  return name && name !== agentName(agent) ? name : categoryLabel(agent);
+};
+
+const agentOrigin = (agent: AgentSummary): AgentOrigin =>
+  agent.is_custom ? 'Criado por você' : 'Global';
+
+const agentTags = (agent: AgentSummary): string[] => {
+  const tags = [categoryLabel(agent), ...(agent.installed_skills ?? [])];
+  return Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean))).slice(0, 3);
+};
+
+const formatCount = (value: number): string => value.toLocaleString('pt-BR');
+
+/**
+ * Diretório de agentes com dados reais de `GET /agents`: catálogo, busca,
+ * filtro por aba e estado de cota diária (`GET /usage/quotas`).
+ */
 export function AgentsPage() {
   const [activeTab, setActiveTab] = useState<DirectoryTab>('Todos');
   const [search, setSearch] = useState('');
@@ -134,21 +113,67 @@ export function AgentsPage() {
   const [defaultModel, setDefaultModel] = useState('GPT-4o / Calmon LLM');
   const [savedNotice, setSavedNotice] = useState(false);
 
-  const filteredAgents = DIRECTORY_AGENTS.filter((ag) => {
-    const q = search.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      ag.name.toLowerCase().includes(q) ||
-      ag.role.toLowerCase().includes(q) ||
-      ag.tags.some((t) => t.toLowerCase().includes(q));
+  const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [quota, setQuota] = useState<UsageQuotaSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errors, setErrors] = useState<Partial<Record<'agents' | 'quota', string>>>({});
 
-    const matchesTab =
-      activeTab === 'Meus Agentes' ? ag.origin === 'Criado por você' : true;
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErrors({});
+    const [agentsRes, quotaRes] = await Promise.allSettled([fetchAgents(), fetchUsageQuota()]);
+    const next: Partial<Record<'agents' | 'quota', string>> = {};
+    const reason = (error: unknown) =>
+      error instanceof Error ? error.message : 'Falha ao carregar.';
+    if (agentsRes.status === 'fulfilled') setAgents(agentsRes.value);
+    else next.agents = reason(agentsRes.reason);
+    if (quotaRes.status === 'fulfilled') setQuota(quotaRes.value);
+    else next.quota = reason(quotaRes.reason);
+    setErrors(next);
+    setLoading(false);
+  }, []);
 
-    return matchesSearch && matchesTab;
-  });
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const renderAgentIcon = (icon: DirectoryAgent['icon']) => {
+  const filteredAgents = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return agents.filter((agent) => {
+      const haystack = [
+        agentName(agent),
+        agent.name,
+        agent.role,
+        agent.handle,
+        agent.mission,
+        agent.category,
+        ...(agent.installed_skills ?? []),
+      ];
+      const matchesSearch =
+        !query ||
+        haystack.some((value) => typeof value === 'string' && value.toLowerCase().includes(query));
+      const matchesTab = activeTab === 'Meus Agentes' ? Boolean(agent.is_custom) : true;
+      return matchesSearch && matchesTab;
+    });
+  }, [agents, search, activeTab]);
+
+  const requestsToday = quota?.usage?.requests_today;
+  const dailyLimit = quota?.quota?.daily_request_limit;
+  const hasQuota = typeof requestsToday === 'number' && typeof dailyLimit === 'number';
+  const usagePercent =
+    hasQuota && dailyLimit > 0 ? Math.min(100, Math.max(0, (requestsToday / dailyLimit) * 100)) : 0;
+  const quotaLabel = hasQuota
+    ? `${formatCount(requestsToday)} / ${formatCount(dailyLimit)} requisições`
+    : loading
+      ? 'Carregando limites…'
+      : 'Limites indisponíveis';
+  const agentsCountLabel = loading
+    ? 'Carregando agentes…'
+    : errors.agents
+      ? 'Catálogo indisponível'
+      : `${agents.length} ${agents.length === 1 ? 'agente ativo' : 'agentes ativos'}`;
+
+  const renderAgentIcon = (icon: AgentIcon) => {
     const cls = 'w-4 h-4 text-[#4A4640] stroke-[1.7]';
     switch (icon) {
       case 'rocket':
@@ -172,10 +197,9 @@ export function AgentsPage() {
     }
   };
 
-  const renderOriginIcon = (origin: DirectoryAgent['origin']) => {
+  const renderOriginIcon = (origin: AgentOrigin) => {
     const cls = 'w-3.5 h-3.5 text-[#7A756C] stroke-[1.7]';
     if (origin === 'Criado por você') return <User className={cls} />;
-    if (origin === 'Equipe') return <Users className={cls} />;
     return <Globe className={cls} />;
   };
 
@@ -190,9 +214,7 @@ export function AgentsPage() {
               <span className="mx-2 text-[#B8B2A6] font-normal">/</span>
               <span>Diretório de Agentes</span>
             </h1>
-            <div className="text-[12px] text-[#7A756C] mt-0.5">
-              24 agentes ativos
-            </div>
+            <div className="text-[12px] text-[#7A756C] mt-0.5">{agentsCountLabel}</div>
           </div>
 
           <button
@@ -212,11 +234,13 @@ export function AgentsPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar agentes..."
+            aria-label="Buscar agentes"
             className="w-full h-9 pl-9 pr-9 rounded-xl bg-white/90 border border-[#E5E0D6] text-[12.5px] text-[#1E1D1B] placeholder:text-[#9A948A] focus:outline-none focus:border-[#C9C2B6]"
           />
           <button
             type="button"
             title="Filtros avançados"
+            aria-label="Filtros avançados"
             className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7A756C] hover:text-[#1E1D1B] cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -224,21 +248,19 @@ export function AgentsPage() {
         </div>
 
         {/* Underline Tabs */}
-        <div className="mt-4 border-b border-[#EAE6DF] flex items-center gap-6 overflow-x-auto thin-scroll">
-          {(
-            [
-              'Todos',
-              'Meus Agentes',
-              'Modelos',
-              'Configurações Gerais',
-              'Permissões',
-            ] as DirectoryTab[]
-          ).map((tab) => {
+        <div
+          role="tablist"
+          aria-label="Seções do diretório de agentes"
+          className="mt-4 border-b border-[#EAE6DF] flex items-center gap-6 overflow-x-auto thin-scroll"
+        >
+          {DIRECTORY_TABS.map((tab) => {
             const active = activeTab === tab;
             return (
               <button
                 key={tab}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setActiveTab(tab)}
                 className={`pb-2.5 text-[12.5px] whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
                   active
@@ -257,49 +279,76 @@ export function AgentsPage() {
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Agent Cards Grid */}
         <div className="flex-1 overflow-y-auto thin-scroll px-7 py-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {filteredAgents.map((agent) => (
-              <div
-                key={agent.id}
-                className="rounded-2xl bg-[#FDFBF7] border border-[#EAE6DF] hover:border-[#D6CFC3] p-5 flex flex-col justify-between transition-colors shadow-[0_1px_2px_rgba(30,29,27,0.02)]"
-              >
-                <div>
-                  <div className="w-9 h-9 rounded-xl bg-[#EFECE5] flex items-center justify-center">
-                    {renderAgentIcon(agent.icon)}
+          {errors.agents ? (
+            <Alert tone="danger" title="Falha ao carregar agentes" className="mb-4">
+              {errors.agents}
+            </Alert>
+          ) : null}
+
+          {loading && agents.length === 0 ? (
+            <div className="flex items-center justify-center py-10">
+              <Spinner label="Carregando agentes" />
+            </div>
+          ) : filteredAgents.length === 0 ? (
+            <EmptyState
+              icon={<Users className="h-6 w-6" aria-hidden="true" />}
+              title={
+                agents.length === 0
+                  ? 'Nenhum agente no diretório'
+                  : 'Nenhum agente corresponde aos filtros'
+              }
+              description={
+                agents.length === 0
+                  ? 'O catálogo do backend não retornou agentes.'
+                  : 'Ajuste a busca ou selecione outra aba para ver mais resultados.'
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredAgents.map((agent) => {
+                const origin = agentOrigin(agent);
+                return (
+                  <div
+                    key={agent.role}
+                    className="rounded-2xl bg-[#FDFBF7] border border-[#EAE6DF] hover:border-[#D6CFC3] p-5 flex flex-col justify-between transition-colors shadow-[0_1px_2px_rgba(30,29,27,0.02)]"
+                  >
+                    <div>
+                      <div className="w-9 h-9 rounded-xl bg-[#EFECE5] flex items-center justify-center">
+                        {renderAgentIcon(agentIcon(agent))}
+                      </div>
+
+                      <h2 className="mt-3.5 text-[15px] font-semibold text-[#1E1D1B] leading-snug">
+                        {agentName(agent)}
+                      </h2>
+                      <div className="text-[12px] text-[#7A756C] mt-0.5">{agentRole(agent)}</div>
+
+                      <div className="mt-3 flex items-center flex-wrap gap-1.5">
+                        {agentTags(agent).map((tag) => (
+                          <span
+                            key={tag}
+                            className="px-2 py-0.5 rounded-md bg-[#F3F0EA] border border-[#E8E4DC] text-[11px] text-[#4A4640]"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+
+                      <p className="mt-3 text-[12px] leading-[1.48] text-[#4A4640]">
+                        {agent.mission || 'Missão não informada.'}
+                      </p>
+                    </div>
+
+                    <div className="mt-4 pt-2 flex items-center gap-1.5 text-[11.5px] text-[#6E6A63]">
+                      {renderOriginIcon(origin)}
+                      <span>{origin}</span>
+                      <span>•</span>
+                      <span className="text-[#4B7B5C] font-medium">Ativo</span>
+                    </div>
                   </div>
-
-                  <h2 className="mt-3.5 text-[15px] font-semibold text-[#1E1D1B] leading-snug">
-                    {agent.name}
-                  </h2>
-                  <div className="text-[12px] text-[#7A756C] mt-0.5">
-                    {agent.role}
-                  </div>
-
-                  <div className="mt-3 flex items-center flex-wrap gap-1.5">
-                    {agent.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="px-2 py-0.5 rounded-md bg-[#F3F0EA] border border-[#E8E4DC] text-[11px] text-[#4A4640]"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-
-                  <p className="mt-3 text-[12px] leading-[1.48] text-[#4A4640]">
-                    {agent.description}
-                  </p>
-                </div>
-
-                <div className="mt-4 pt-2 flex items-center gap-1.5 text-[11.5px] text-[#6E6A63]">
-                  {renderOriginIcon(agent.origin)}
-                  <span>{agent.origin}</span>
-                  <span>•</span>
-                  <span className="text-[#4B7B5C] font-medium">Ativo</span>
-                </div>
-              </div>
-            ))}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Right Directory Settings Panel */}
@@ -365,6 +414,7 @@ export function AgentsPage() {
             <select
               value={defaultModel}
               onChange={(e) => setDefaultModel(e.target.value)}
+              aria-label="Modelo padrão do diretório"
               className="w-full h-9 rounded-xl bg-white border border-[#E5E0D6] px-3 text-[12.5px] text-[#1E1D1B] focus:outline-none focus:border-[#C9C2B6]"
             >
               <option>GPT-4o / Calmon LLM</option>
@@ -378,12 +428,25 @@ export function AgentsPage() {
             <div className="text-[12.5px] font-semibold text-[#1E1D1B] mb-2.5">
               Limites de Uso &amp; API
             </div>
-            <div className="w-full h-1.5 rounded-full bg-[#E5E0D6] overflow-hidden">
-              <div className="h-full rounded-full bg-[#9C968B] w-[34.2%]" />
+            {errors.quota ? (
+              <Alert tone="danger" title="Falha ao carregar limites" className="mb-2.5">
+                {errors.quota}
+              </Alert>
+            ) : null}
+            <div
+              role="progressbar"
+              aria-label="Uso da cota diária de requisições"
+              aria-valuenow={Math.round(usagePercent)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="w-full h-1.5 rounded-full bg-[#E5E0D6] overflow-hidden"
+            >
+              <div
+                className="h-full rounded-full bg-[#9C968B] w-[var(--usage-percent)]"
+                style={{ '--usage-percent': `${usagePercent.toFixed(1)}%` } as CSSProperties}
+              />
             </div>
-            <div className="text-[11.5px] text-[#7A756C] mt-2">
-              34.2k / 100k requisições
-            </div>
+            <div className="text-[11.5px] text-[#7A756C] mt-2">{quotaLabel}</div>
           </div>
 
           <div className="mt-5">
