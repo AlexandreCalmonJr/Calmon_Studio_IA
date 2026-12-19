@@ -16,11 +16,11 @@
 //! | 10 | `GET /workspaces` | sessão | lê `agent_workspaces` + índices do workspace ativo | **migrada** (workspace ativo sob lease) |
 //! | 11 | `POST /workspaces` | sessão | cria diretório + `state.db` próprio | **migrada sob flag** (fila serial + registro) |
 //! | 12 | `POST /workspaces/:slug/activate` | sessão | muta o workspace ativo | **migrada sob flag** (fila serial + registro) |
-//! | 13 | `GET /memory/markdown` | sessão | lê o `WorkspaceMemoryStore` ativo | adiada (estado do workspace ativo) |
-//! | 14 | `PUT /memory/markdown/:filename` | sessão | worker Python + fila serial + grava | adiada (worker Python) |
-//! | 15 | `GET /memory/entries` | sessão | lê o workspace ativo | adiada (estado do workspace ativo) |
-//! | 16 | `POST /memory/entries` | sessão | worker Python + fila + grava | adiada (worker Python) |
-//! | 17 | `DELETE /memory/entries/:id` | sessão | fila serial + grava | adiada (fila do Node) |
+//! | 13 | `GET /memory/markdown` | sessão | lê o `WorkspaceMemoryStore` ativo | **migrada** (workspace ativo sob lease) |
+//! | 14 | `PUT /memory/markdown/:filename` | sessão | worker Python + fila serial + grava | **migrada sob flag** (ponte stdio ou `/embeddings` + lane serial) |
+//! | 15 | `GET /memory/entries` | sessão | lê o workspace ativo | **migrada** (workspace ativo sob lease) |
+//! | 16 | `POST /memory/entries` | sessão | worker Python + fila + grava | **migrada sob flag** (vetorização + lane serial) |
+//! | 17 | `DELETE /memory/entries/:id` | sessão | fila serial + grava | **migrada sob flag** (lane serial) |
 //! | 18 | `POST /memory/search` | sessao | worker Python (busca hibrida) | **migrada** (workspace ativo + `/rag/query`) |
 //! | 19 | `GET /python/status` | sessao | worker Python + filas | **migrada** (ponte stdio + workspace ativo + lane queue) |
 //! | 20 | `POST /python/reindex` | sessao | worker Python + fila + grava | **migrada** (ponte stdio + lane serial + workspace ativo) |
@@ -58,13 +58,29 @@
 //!
 //! ## Fronteira declarada
 //!
-//! As rotas adiadas dependem do worker Python (memória/fila/reindexação), do
+//! As rotas adiadas dependem do worker Python (extração de fatos Hermes), do
 //! executor do daemon do agendador e do gateway de canais (IA + envio externo),
 //! de ZIP/binário (bundle), do pacote `calmon-pack` ou do estado
 //! insubstituível do Node (perfis ativos, infraestrutura). O runtime MCP de
 //! discover/invoke está migrado
 //! ([`crate::control_plane::mcp_supervisor`]); `GET /mcp/runtime` segue no Node.
 //! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
+//!
+//! ## Memória Markdown e entradas
+//!
+//! `GET /memory/markdown` e `GET /memory/entries` abrem o perfil ativo sob o
+//! lease `brain` (a abertura do `WorkspaceMemoryStore` semeia o `state.db` e os
+//! Markdown), então respondem 503 sem escritor. As escritas
+//! (`PUT /memory/markdown/:filename`, `POST /memory/entries`,
+//! `DELETE /memory/entries/:id`) só existem sob a flag, vetorizam no worker
+//! antes de entrar na lane serial e gravam o índice na mesma lane
+//! (`replaceChunksForSource`/`addMemoryEntry`/`deleteMemoryEntry`). O dono é o
+//! usuário da sessão (o Node usa o admin default). Com a ponte stdio o worker
+//! faz o chunking (`chunk_and_vectorize`); no servidor FastAPI completo, que
+//! não expõe esse método, o chunking Markdown é feito em Rust (mesmo algoritmo
+//! de `python_worker.py`) e só os vetores vêm de `POST /embeddings`. O
+//! `POST /rag/ingest` não é usado porque indexa no store próprio do worker
+//! (ChromaDB/SQL), fora do `state.db` do perfil.
 //!
 //! ## Agendador, canais e backups
 //!
@@ -95,7 +111,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::IntoResponse;
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Extension, Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{
@@ -121,6 +137,8 @@ pub fn router(state: AppState) -> Router<AppState> {
     let mut routes = Router::new()
         .route("/api/v1/brain/profiles", get(list_profiles))
         .route("/api/v1/brain/workspaces", get(list_workspaces))
+        .route("/api/v1/brain/memory/markdown", get(list_memory_markdown))
+        .route("/api/v1/brain/memory/entries", get(list_memory_entries))
         .route("/api/v1/memory/search", post(memory_search))
         .route("/api/v1/python/status", get(python_status))
         .route("/api/v1/python/extract-facts", post(python_extract_facts))
@@ -146,6 +164,15 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route(
                 "/api/v1/brain/workspaces/{slug}/activate",
                 post(activate_workspace),
+            )
+            .route(
+                "/api/v1/brain/memory/markdown/{filename}",
+                put(save_memory_markdown),
+            )
+            .route("/api/v1/brain/memory/entries", post(create_memory_entry))
+            .route(
+                "/api/v1/brain/memory/entries/{id}",
+                delete(delete_memory_entry),
             )
             .route("/api/v1/brain/mcp/servers", post(create_mcp_server))
             .route(
@@ -748,6 +775,622 @@ async fn activate_workspace(
         status: StatusCode::NOT_FOUND,
         body: json!({
             "error": lane_error_text(&error.message, "Perfil isolado não encontrado."),
+        }),
+    })?;
+    Ok(Json(outcome.result))
+}
+
+// ==================== MEMÓRIA MARKDOWN + ENTRADAS ====================
+
+/// Corte de `chunk_markdown` do worker (`max_chars` default).
+const MEMORY_CHUNK_MAX_CHARS: usize = 1200;
+/// Sobreposição entre chunks consecutivos (`overlap` default).
+const MEMORY_CHUNK_OVERLAP: usize = 180;
+
+/// Texto do erro para o `catch` do Node (`err?.message || fallback`).
+fn route_failure_text(error: BrainRouteError, fallback: &str) -> String {
+    let message = match error {
+        BrainRouteError::Api(error) => error.detail,
+        BrainRouteError::Detail { detail, .. } => detail,
+        BrainRouteError::ErrorBody { error, .. } => error,
+        BrainRouteError::Body { body, .. } => body
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+    };
+    if message.is_empty() {
+        fallback.to_owned()
+    } else {
+        message
+    }
+}
+
+/// Linha do perfil ativo do dono (`store.getActiveWorkspace()`), sob o lease
+/// `brain`; falhas caem no 500 do Express (sem `try/catch` no Node).
+async fn active_workspace_row(state: &AppState, owner: &str) -> Result<Value, BrainRouteError> {
+    let owner = owner.to_owned();
+    let outcome =
+        run_workspace_registry(state, move |registry| registry.get_active_workspace(&owner))
+            .await?;
+    outcome
+        .map(|workspace| serde_json::to_value(workspace).unwrap_or(Value::Null))
+        .map_err(|error| BrainRouteError::Body {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({ "error": error.to_string() }),
+        })
+}
+
+/// Slug do perfil ativo nas rotas de escrita: o `getActiveWorkspace()` do Node
+/// fica dentro do `try/catch`, então a falha vira o status da própria rota
+/// (400 no PUT/POST, 404 no DELETE).
+async fn memory_active_slug(
+    state: &AppState,
+    owner: &str,
+    status: StatusCode,
+    fallback: &str,
+) -> Result<String, BrainRouteError> {
+    match open_active_workspace(state, owner).await {
+        Ok((_, slug)) => Ok(slug),
+        Err(BrainRouteError::Api(error)) => Err(BrainRouteError::Api(error)),
+        Err(error) => Err(BrainRouteError::Body {
+            status,
+            body: json!({ "error": route_failure_text(error, fallback) }),
+        }),
+    }
+}
+
+/// Cabeçalho Markdown `#`, `##` ou `###` (o regex `^(#{1,3})\s+(.+)$` do
+/// worker).
+fn markdown_heading(line: &str) -> Option<&str> {
+    let hashes = line
+        .chars()
+        .take_while(|character| *character == '#')
+        .count();
+    if hashes == 0 || hashes > 3 {
+        return None;
+    }
+    let rest = &line[hashes..];
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let title = rest.trim();
+    if title.is_empty() {
+        None
+    } else {
+        Some(title)
+    }
+}
+
+/// Porta de `chunk_markdown` (`server/brain/python_worker.py`): seções por
+/// cabeçalho e corte de 1200 caracteres com sobreposição de 180.
+fn chunk_markdown(text: &str, source_ref: &str) -> Vec<(String, String)> {
+    let mut sections: Vec<(String, Vec<String>)> = Vec::new();
+    let mut current_heading = source_ref.to_owned();
+    let mut buffer: Vec<String> = Vec::new();
+    for line in text.lines() {
+        match markdown_heading(line.trim()) {
+            Some(title) => {
+                if !buffer.is_empty() {
+                    sections.push((current_heading.clone(), std::mem::take(&mut buffer)));
+                }
+                current_heading = calmon_storage::js_slice(title, 120);
+                buffer.push(line.to_owned());
+            }
+            None => buffer.push(line.to_owned()),
+        }
+    }
+    if !buffer.is_empty() {
+        sections.push((current_heading, buffer));
+    }
+    if sections.is_empty() && !text.trim().is_empty() {
+        sections.push((source_ref.to_owned(), vec![text.trim().to_owned()]));
+    }
+
+    let mut chunks = Vec::new();
+    for (heading, lines) in sections {
+        let body = lines.join("\n");
+        let body = body.trim();
+        if body.is_empty() {
+            continue;
+        }
+        let characters: Vec<char> = body.chars().collect();
+        let mut start = 0_usize;
+        while start < characters.len() {
+            let end = (start + MEMORY_CHUNK_MAX_CHARS).min(characters.len());
+            let piece: String = characters[start..end].iter().collect();
+            let piece = piece.trim();
+            if !piece.is_empty() {
+                chunks.push((heading.clone(), piece.to_owned()));
+            }
+            if end >= characters.len() {
+                break;
+            }
+            start = (start + 1).max(end.saturating_sub(MEMORY_CHUNK_OVERLAP));
+        }
+    }
+    chunks
+}
+
+/// Resposta de vetorização comum à ponte stdio e ao FastAPI.
+struct VectorizedText {
+    chunks: Vec<Value>,
+    dimensions: i64,
+    elapsed_ms: i64,
+}
+
+/// `pythonWorker.chunkAndVectorize` do Node.
+///
+/// Com a ponte stdio configurada, chunking e vetores vêm do worker
+/// (`chunk_and_vectorize`). No servidor FastAPI completo, que não expõe esse
+/// método, o chunking Markdown é feito por [`chunk_markdown`] (mesmo algoritmo
+/// do worker) e só os vetores vêm de `POST /embeddings`.
+async fn vectorize_memory_text(
+    state: &AppState,
+    text: &str,
+    source_ref: &str,
+) -> Result<VectorizedText, String> {
+    if let Some(bridge) = state.python_bridge.clone() {
+        let (result, elapsed_ms) = bridge
+            .call(
+                "chunk_and_vectorize",
+                json!({ "text": text, "source_ref": source_ref }),
+            )
+            .await?;
+        return Ok(VectorizedText {
+            chunks: result
+                .get("chunks")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            dimensions: result
+                .get("dimensions")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+            elapsed_ms,
+        });
+    }
+
+    let config = match state.python_worker.as_deref() {
+        Some(config) => config.clone(),
+        None => calmon_services::python_worker::PythonWorkerConfig::from_env(),
+    };
+    let pieces = chunk_markdown(text, source_ref);
+    if pieces.is_empty() {
+        return Ok(VectorizedText {
+            chunks: Vec::new(),
+            dimensions: 0,
+            elapsed_ms: 0,
+        });
+    }
+    let texts: Vec<String> = pieces
+        .iter()
+        .map(|(heading, content)| format!("{heading}\n{content}"))
+        .collect();
+    let started = std::time::Instant::now();
+    let response = calmon_services::python_worker::PythonWorker::new(config)
+        .embeddings(&json!({ "texts": texts }))
+        .await
+        .ok_or_else(|| "Falha ao vetorizar a memória no Worker Python.".to_owned())?;
+    let elapsed_ms = (started.elapsed().as_millis() as i64).max(0);
+    let vectors = response
+        .get("vectors")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let dimensions = response
+        .get("dimensions")
+        .and_then(Value::as_i64)
+        .or_else(|| {
+            vectors
+                .first()
+                .and_then(Value::as_array)
+                .map(|vector| vector.len() as i64)
+        })
+        .unwrap_or(0);
+    let chunks = pieces
+        .iter()
+        .enumerate()
+        .map(|(index, (heading, content))| {
+            json!({
+                "heading": heading,
+                "content": content,
+                "token_estimate": (calmon_storage::js_len(content) as i64 / 4).max(1),
+                "vector": vectors.get(index).cloned().unwrap_or_else(|| json!([])),
+            })
+        })
+        .collect();
+    Ok(VectorizedText {
+        chunks,
+        dimensions,
+        elapsed_ms,
+    })
+}
+
+/// Chunk vetorizado → entrada de `replaceChunksForSource`.
+fn worker_chunk_input(chunk: &Value, model: &str) -> calmon_storage::ChunkInsertInput {
+    calmon_storage::ChunkInsertInput {
+        heading: chunk
+            .get("heading")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        content: chunk
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        content_hash: chunk
+            .get("content_hash")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+        token_estimate: chunk
+            .get("token_estimate")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        vector: chunk
+            .get("vector")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_f64).collect())
+            .unwrap_or_default(),
+        model: Some(model.to_owned()),
+    }
+}
+
+/// 13. `GET /memory/markdown`.
+///
+/// `{workspace: getActiveWorkspace(), files: getMarkdownFiles(), index_stats}`.
+async fn list_memory_markdown(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let owner = session.username.clone();
+    let workspace = active_workspace_row(&state, &owner).await?;
+    let (files, stats) = run_active_workspace_store(&state, &owner, |store| {
+        let files = store
+            .get_markdown_files()
+            .map_err(|error| error.to_string())?;
+        let stats = store.get_index_stats().map_err(|error| error.to_string())?;
+        Ok((files, stats))
+    })
+    .await?;
+    Ok(Json(json!({
+        "workspace": workspace,
+        "files": serde_json::to_value(files).unwrap_or(Value::Null),
+        "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
+    })))
+}
+
+/// Query de `GET /memory/entries` (`scope` opcional).
+#[derive(Debug, serde::Deserialize)]
+struct MemoryEntriesQuery {
+    scope: Option<String>,
+}
+
+/// 15. `GET /memory/entries`.
+///
+/// `scope` só aceita `memory`/`user`; qualquer outro valor lista tudo.
+async fn list_memory_entries(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Query(query): Query<MemoryEntriesQuery>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let scope = match query.scope.as_deref() {
+        Some("memory") => Some(calmon_storage::MemoryScope::Memory),
+        Some("user") => Some(calmon_storage::MemoryScope::User),
+        _ => None,
+    };
+    let owner = session.username.clone();
+    let (slug, entries, stats) = run_active_workspace_store(&state, &owner, move |store| {
+        let entries = store
+            .list_memory_entries(scope)
+            .map_err(|error| error.to_string())?;
+        let stats = store.get_index_stats().map_err(|error| error.to_string())?;
+        Ok((store.slug().to_owned(), entries, stats))
+    })
+    .await?;
+    Ok(Json(json!({
+        "workspace_slug": slug,
+        "entries": serde_json::to_value(entries).unwrap_or(Value::Null),
+        "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
+    })))
+}
+
+/// 14. `PUT /memory/markdown/:filename` (o inventário citava POST, mas o Node
+/// só registra `router.put`).
+///
+/// Valida o nome, vetoriza no worker e enfileira na lane serial a gravação do
+/// arquivo + `replaceChunksForSource` + stats do índice.
+async fn save_memory_markdown(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(filename): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let filename = calmon_storage::MemoryFilename::parse(&filename).map_err(|_| {
+        BrainRouteError::Body {
+            status: StatusCode::BAD_REQUEST,
+            body: json!({
+                "error": "Arquivo inválido. Permitidos: SOUL.md, MEMORY.md ou USER.md."
+            }),
+        }
+    })?;
+    let body = body_value(body);
+    let content = match body.get("content") {
+        None | Some(Value::Null) => String::new(),
+        Some(value) => js_string(value),
+    };
+    let owner = session.username.clone();
+    let active_slug = memory_active_slug(
+        &state,
+        &owner,
+        StatusCode::BAD_REQUEST,
+        "Falha ao salvar e reindexar arquivo Markdown.",
+    )
+    .await?;
+    let session_id = optional_body_text(body.get("session_id"))
+        .unwrap_or_else(|| format!("memory:{active_slug}"));
+    let source_ref = filename.as_str().to_owned();
+
+    let vectorized = vectorize_memory_text(&state, &content, &source_ref)
+        .await
+        .map_err(|message| BrainRouteError::Body {
+            status: StatusCode::BAD_REQUEST,
+            body: json!({ "error": message }),
+        })?;
+    let model = format!("python-hash-{}d", vectorized.dimensions);
+    let chunks: Vec<calmon_storage::ChunkInsertInput> = vectorized
+        .chunks
+        .iter()
+        .map(|chunk| worker_chunk_input(chunk, &model))
+        .collect();
+    let elapsed_ms = vectorized.elapsed_ms;
+
+    let task_state = state.clone();
+    let task_owner = owner.clone();
+    let summary_name = source_ref.clone();
+    let handle = state.lane_queue.enqueue(
+        crate::lane_queue::LaneJobOptions::new(
+            session_id,
+            "memory.markdown_save_reindex",
+            move || async move {
+                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                    let saved = store
+                        .save_markdown_file(filename, &content)
+                        .map_err(|error| error.to_string())?;
+                    let chunks_indexed = store
+                        .replace_chunks_for_source(
+                            calmon_storage::SourceType::Markdown,
+                            &source_ref,
+                            &chunks,
+                        )
+                        .map_err(|error| error.to_string())?;
+                    let stats = store.get_index_stats().map_err(|error| error.to_string())?;
+                    Ok(json!({
+                        "file": serde_json::to_value(saved).unwrap_or(Value::Null),
+                        "chunks_indexed": chunks_indexed,
+                        "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
+                    }))
+                })
+                .await
+                .map_err(|error| {
+                    route_failure_text(error, "Falha ao salvar e reindexar arquivo Markdown.")
+                })
+            },
+        )
+        .with_workspace_slug(active_slug)
+        .with_summarize(move |result: &Value| {
+            format!(
+                "{} salvo e reindexado ({} chunks FTS5 + vetores)",
+                summary_name, result["chunks_indexed"]
+            )
+        }),
+    );
+    let outcome = handle.await.map_err(|error| BrainRouteError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({
+            "error": lane_error_text(&error.message, "Falha ao salvar e reindexar arquivo Markdown."),
+        }),
+    })?;
+
+    let mut out = match outcome.result {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    out.insert("python_elapsed_ms".to_owned(), Value::from(elapsed_ms));
+    out.insert(
+        "lane_job".to_owned(),
+        serde_json::to_value(&outcome.job).unwrap_or(Value::Null),
+    );
+    Ok(Json(Value::Object(out)))
+}
+
+/// 16. `POST /memory/entries` (201).
+///
+/// Normaliza escopo/título/conteúdo/tags, vetoriza `${title}\n${content}` e
+/// enfileira na lane serial o `addMemoryEntry` + listagem + stats.
+async fn create_memory_entry(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), BrainRouteError> {
+    let body = body_value(body);
+    let scope = if body.get("scope").and_then(Value::as_str) == Some("user") {
+        calmon_storage::MemoryScope::User
+    } else {
+        calmon_storage::MemoryScope::Memory
+    };
+    let raw_title = body_text(body.get("title"));
+    let title = js_trim(&raw_title).to_owned();
+    let raw_content = body_text(body.get("content"));
+    let content = js_trim(&raw_content).to_owned();
+    let tags: Vec<String> = match body.get("tags") {
+        Some(Value::Array(items)) => items.iter().map(js_string).collect(),
+        value => {
+            let raw = match value {
+                Some(value) if js_truthy(value) => js_string(value),
+                _ => String::new(),
+            };
+            raw.split(',')
+                .map(|tag| js_trim(tag).to_owned())
+                .filter(|tag| !tag.is_empty())
+                .collect()
+        }
+    };
+    // `Number(req.body?.confidence ?? 0.94)`.
+    let confidence = match body.get("confidence") {
+        Some(value) if !value.is_null() => js_number(value),
+        _ => 0.94,
+    };
+    let source = optional_body_text(body.get("source")).unwrap_or_else(|| "manual".to_owned());
+
+    let owner = session.username.clone();
+    let active_slug = memory_active_slug(
+        &state,
+        &owner,
+        StatusCode::BAD_REQUEST,
+        "Não foi possível salvar fato na memória.",
+    )
+    .await?;
+
+    let entry_text = format!("{title}\n{content}");
+    let entry_source_ref = format!("entry:{}", scope.as_str());
+    let vectorized = vectorize_memory_text(&state, &entry_text, &entry_source_ref)
+        .await
+        .map_err(|message| BrainRouteError::Body {
+            status: StatusCode::BAD_REQUEST,
+            body: json!({ "error": message }),
+        })?;
+    let vector: Vec<f64> = vectorized
+        .chunks
+        .first()
+        .and_then(|chunk| chunk.get("vector"))
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_f64).collect())
+        .unwrap_or_default();
+    let model = format!("python-hash-{}d", vectorized.dimensions);
+
+    let task_state = state.clone();
+    let task_owner = owner.clone();
+    let handle = state.lane_queue.enqueue(
+        crate::lane_queue::LaneJobOptions::new(
+            format!("memory:{active_slug}"),
+            "memory.entry_add",
+            move || async move {
+                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                    let created = store
+                        .add_memory_entry(calmon_storage::AddMemoryEntryInput {
+                            scope,
+                            title,
+                            content,
+                            source: Some(source),
+                            tags,
+                            confidence: Some(confidence),
+                            vector,
+                            model: Some(model),
+                            id: None,
+                            now: None,
+                        })
+                        .map_err(|error| error.to_string())?;
+                    let entries = store
+                        .list_memory_entries(None)
+                        .map_err(|error| error.to_string())?;
+                    let stats = store.get_index_stats().map_err(|error| error.to_string())?;
+                    Ok(json!({
+                        "created": serde_json::to_value(created).unwrap_or(Value::Null),
+                        "entries": serde_json::to_value(entries).unwrap_or(Value::Null),
+                        "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
+                    }))
+                })
+                .await
+                .map_err(|error| {
+                    route_failure_text(error, "Não foi possível salvar fato na memória.")
+                })
+            },
+        )
+        .with_workspace_slug(active_slug)
+        .with_summarize(|result: &Value| {
+            format!(
+                "Fato [{}] \"{}\" gravado e indexado",
+                result["created"]["scope"].as_str().unwrap_or("memory"),
+                result["created"]["title"].as_str().unwrap_or("")
+            )
+        }),
+    );
+    let outcome = handle.await.map_err(|error| BrainRouteError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({
+            "error": lane_error_text(&error.message, "Não foi possível salvar fato na memória."),
+        }),
+    })?;
+
+    let mut out = match outcome.result {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    out.insert(
+        "lane_job".to_owned(),
+        serde_json::to_value(&outcome.job).unwrap_or(Value::Null),
+    );
+    Ok((StatusCode::CREATED, Json(Value::Object(out))))
+}
+
+/// 17. `DELETE /memory/entries/:id`.
+///
+/// Remove a entrada na lane serial; entrada ausente vira 404 com a mensagem
+/// literal do Node.
+async fn delete_memory_entry(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let owner = session.username.clone();
+    let active_slug = memory_active_slug(
+        &state,
+        &owner,
+        StatusCode::NOT_FOUND,
+        "Fato não encontrado.",
+    )
+    .await?;
+    let task_state = state.clone();
+    let task_owner = owner.clone();
+    let task_id = id.clone();
+    let summary_slug = active_slug.clone();
+    let handle = state.lane_queue.enqueue(
+        crate::lane_queue::LaneJobOptions::new(
+            format!("memory:{active_slug}"),
+            "memory.entry_delete",
+            move || async move {
+                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                    let deleted = store
+                        .delete_memory_entry(&task_id)
+                        .map_err(|error| error.to_string())?;
+                    if !deleted {
+                        return Err(
+                            "Fato não encontrado na memória do perfil ativo.".to_owned()
+                        );
+                    }
+                    let entries = store
+                        .list_memory_entries(None)
+                        .map_err(|error| error.to_string())?;
+                    let stats = store.get_index_stats().map_err(|error| error.to_string())?;
+                    Ok(json!({
+                        "entries": serde_json::to_value(entries).unwrap_or(Value::Null),
+                        "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
+                    }))
+                })
+                .await
+                .map_err(|error| route_failure_text(error, "Fato não encontrado."))
+            },
+        )
+        .with_workspace_slug(active_slug)
+        .with_summarize(move |_: &Value| format!("Fato {id} removido do perfil {summary_slug}")),
+    );
+    let outcome = handle.await.map_err(|error| BrainRouteError::Body {
+        status: StatusCode::NOT_FOUND,
+        body: json!({
+            "error": lane_error_text(&error.message, "Fato não encontrado."),
         }),
     })?;
     Ok(Json(outcome.result))
@@ -3363,6 +4006,255 @@ mod tests {
             missing.json,
             json!({ "error": "Perfil isolado não encontrado." })
         );
+    }
+
+    /// Worker Python falso (FastAPI em Axum) que responde `POST /embeddings`
+    /// com um vetor de 3 dimensões por texto recebido.
+    async fn fake_embeddings_worker() -> (String, tokio::task::JoinHandle<()>) {
+        async fn handler(axum::Json(body): axum::Json<Value>) -> axum::Json<Value> {
+            let count = body
+                .get("texts")
+                .and_then(Value::as_array)
+                .map(Vec::len)
+                .unwrap_or(0);
+            let vectors: Vec<Value> = (0..count).map(|_| json!([0.25, 0.5, 0.75])).collect();
+            axum::Json(json!({
+                "model": "fake-3d",
+                "dimensions": 3,
+                "vectors": vectors,
+            }))
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new().route("/embeddings", axum::routing::post(handler));
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}"), task)
+    }
+
+    #[tokio::test]
+    async fn memoria_markdown_e_entradas_do_perfil_ativo() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let markdown = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/memory/markdown",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(markdown.status, StatusCode::OK);
+        assert_eq!(markdown.json["workspace"]["slug"], "default");
+        assert_eq!(markdown.json["workspace"]["is_active"], 1);
+        assert_eq!(markdown.json["files"].as_array().unwrap().len(), 3);
+        assert_eq!(markdown.json["files"][0]["filename"], "SOUL.md");
+        assert!(markdown.json["index_stats"]["chunks"].as_i64().unwrap() >= 3);
+        assert_eq!(markdown.json["index_stats"]["markdown_files"], 3);
+
+        let entries = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/memory/entries",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(entries.status, StatusCode::OK);
+        assert_eq!(entries.json["workspace_slug"], "default");
+        assert_eq!(entries.json["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(entries.json["index_stats"]["entries_memory"], 1);
+        assert_eq!(entries.json["index_stats"]["entries_user"], 1);
+
+        // `scope` inválido lista tudo; `user` filtra pelo escopo.
+        let user = send(
+            state,
+            Method::GET,
+            "/api/v1/brain/memory/entries?scope=user",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(user.status, StatusCode::OK);
+        let user_entries = user.json["entries"].as_array().unwrap();
+        assert_eq!(user_entries.len(), 1);
+        assert_eq!(user_entries[0]["scope"], "user");
+    }
+
+    #[tokio::test]
+    async fn put_markdown_salva_e_reindexa_com_worker_http() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        let (worker_url, server) = fake_embeddings_worker().await;
+        let state = state.with_python_worker(
+            calmon_services::python_worker::PythonWorkerConfig::new(worker_url),
+        );
+        let auth = [("x-calmon-session", SESSION)];
+
+        let saved = send(
+            state.clone(),
+            Method::PUT,
+            "/api/v1/brain/memory/markdown/SOUL.md",
+            &auth,
+            Some(r##"{"content":"# Identidade\n\nNova diretriz."}"##),
+        )
+        .await;
+        assert_eq!(saved.status, StatusCode::OK);
+        assert_eq!(saved.json["file"]["filename"], "SOUL.md");
+        assert!(saved.json["chunks_indexed"].as_i64().unwrap() >= 1);
+        assert!(saved.json["index_stats"]["chunks"].as_i64().unwrap() >= 1);
+        assert!(saved.json["python_elapsed_ms"].as_i64().is_some());
+        assert_eq!(
+            saved.json["lane_job"]["job_type"],
+            "memory.markdown_save_reindex"
+        );
+        assert_eq!(saved.json["lane_job"]["session_id"], "memory:default");
+        assert_eq!(saved.json["lane_job"]["workspace_slug"], "default");
+        assert_eq!(saved.json["lane_job"]["status"], "completed");
+        assert_eq!(
+            std::fs::read_to_string(fixture._dir.path().join("workspaces/default/SOUL.md")).unwrap(),
+            "# Identidade\n\nNova diretriz."
+        );
+
+        // Nome fora de SOUL.md/MEMORY.md/USER.md: 400 literal do Node (o param
+        // decodificado também não escapa do diretório do perfil).
+        for filename in ["NOTES.md", "..%2F..%2Fsegredo"] {
+            let invalid = send(
+                state.clone(),
+                Method::PUT,
+                &format!("/api/v1/brain/memory/markdown/{filename}"),
+                &auth,
+                Some(r#"{"content":"x"}"#),
+            )
+            .await;
+            assert_eq!(invalid.status, StatusCode::BAD_REQUEST, "{filename}");
+            assert_eq!(
+                invalid.json,
+                json!({ "error": "Arquivo inválido. Permitidos: SOUL.md, MEMORY.md ou USER.md." })
+            );
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn post_e_delete_de_entrada_na_lane_serial() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        let (worker_url, server) = fake_embeddings_worker().await;
+        let state = state.with_python_worker(
+            calmon_services::python_worker::PythonWorkerConfig::new(worker_url),
+        );
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/memory/entries",
+            &auth,
+            Some(r#"{"scope":"user","title":"  Preferência  ","content":"  Usa WAL no SQLite  ","tags":["SQLite","wal"],"confidence":0.7,"source":"teste"}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        let entry = &created.json["created"];
+        let id = entry["id"].as_str().unwrap().to_owned();
+        assert_eq!(entry["scope"], "user");
+        assert_eq!(entry["title"], "Preferência");
+        assert_eq!(entry["content"], "Usa WAL no SQLite");
+        assert_eq!(entry["tags"], json!(["sqlite", "wal"]));
+        assert_eq!(entry["confidence"], 0.7);
+        assert_eq!(entry["source"], "teste");
+        assert_eq!(created.json["entries"].as_array().unwrap().len(), 3);
+        assert_eq!(created.json["lane_job"]["job_type"], "memory.entry_add");
+        assert_eq!(created.json["lane_job"]["session_id"], "memory:default");
+
+        let deleted = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/memory/entries/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status, StatusCode::OK);
+        assert_eq!(deleted.json["entries"].as_array().unwrap().len(), 2);
+
+        // Segunda remoção: a mensagem da task vira o 404 do Node.
+        let missing = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/memory/entries/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            json!({ "error": "Fato não encontrado na memória do perfil ativo." })
+        );
+
+        // Validação do store: título curto → 400 com a mensagem do Node.
+        let invalid = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/memory/entries",
+            &auth,
+            Some(r#"{"title":"x","content":"conteúdo"}"#),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            invalid.json,
+            json!({ "error": "Informe título (mín. 2 caracteres) e conteúdo para salvar o fato na memória." })
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn memoria_sem_sessao_responde_401() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        for (method, uri) in [
+            (Method::GET, "/api/v1/brain/memory/markdown"),
+            (Method::PUT, "/api/v1/brain/memory/markdown/SOUL.md"),
+            (Method::GET, "/api/v1/brain/memory/entries"),
+            (Method::POST, "/api/v1/brain/memory/entries"),
+            (Method::DELETE, "/api/v1/brain/memory/entries/mem_x"),
+        ] {
+            let response = send(state.clone(), method, uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized");
+            assert!(response.json.get("error").is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn memoria_sem_escritor_responde_503_nas_leituras() {
+        let (state, fixture) = brain_app().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        let auth = [("x-calmon-session", SESSION)];
+        for uri in [
+            "/api/v1/brain/memory/markdown",
+            "/api/v1/brain/memory/entries",
+        ] {
+            let response = send(state.clone(), Method::GET, uri, &auth, None).await;
+            assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+            assert_eq!(response.json["code"], "service_unavailable");
+        }
+
+        // Escritas continuam sem rota sem a flag (o Express atende).
+        let put = send(
+            state,
+            Method::PUT,
+            "/api/v1/brain/memory/markdown/SOUL.md",
+            &auth,
+            Some(r#"{"content":"x"}"#),
+        )
+        .await;
+        assert_eq!(put.status, StatusCode::NOT_FOUND);
     }
 
     /// Cria `sandbox_sessions` no banco do fixture e devolve o repositório.

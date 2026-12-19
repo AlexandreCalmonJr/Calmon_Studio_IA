@@ -528,8 +528,8 @@ mod tests {
 
     use super::{
         brand_color_slug, brand_kit_to_css, clean_brand_colors, clean_brand_components,
-        clean_brand_text, next_brand_version, BrandKitError, BrandKitsRepository,
-        BRAND_KITS_NAMESPACE, MAX_BRAND_KITS,
+        clean_brand_text, clean_brand_typography, next_brand_version, BrandKitError,
+        BrandKitsRepository, BRAND_KITS_NAMESPACE, MAX_BRAND_KITS,
     };
 
     fn seeded_db(dir: &std::path::Path) -> std::path::PathBuf {
@@ -604,6 +604,49 @@ mod tests {
     }
 
     #[test]
+    fn tipografia_normaliza_campos_e_limita_em_24() {
+        let rows = clean_brand_typography(Some(&json!([
+            {"label": " Título ", "spec": "32/1.2", "sample": "Aa"},
+            {"label": "", "spec": "x"},
+            null,
+            {"label": "Sem spec"},
+            "texto"
+        ])));
+        let rows = rows.as_array().unwrap();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(
+            rows[0],
+            json!({"label": "Título", "spec": "32/1.2", "sample": "Aa"})
+        );
+        assert_eq!(
+            rows[1],
+            json!({"label": "Sem spec", "spec": "", "sample": ""})
+        );
+
+        // Cortes: label/spec em 80, sample em 180.
+        let long = "a".repeat(200);
+        let clamped = clean_brand_typography(Some(&json!([
+            {"label": long, "spec": long, "sample": long}
+        ])));
+        assert_eq!(clamped[0]["label"].as_str().unwrap().len(), 80);
+        assert_eq!(clamped[0]["spec"].as_str().unwrap().len(), 80);
+        assert_eq!(clamped[0]["sample"].as_str().unwrap().len(), 180);
+
+        let many: Vec<Value> = (0..30)
+            .map(|index| json!({"label": format!("n{index}")}))
+            .collect();
+        assert_eq!(
+            clean_brand_typography(Some(&Value::Array(many)))
+                .as_array()
+                .unwrap()
+                .len(),
+            super::MAX_BRAND_TYPOGRAPHY
+        );
+        assert_eq!(clean_brand_typography(None), json!([]));
+        assert_eq!(clean_brand_typography(Some(&json!("x"))), json!([]));
+    }
+
+    #[test]
     fn componentes_usam_files_numerico_com_clamp() {
         let components = clean_brand_components(Some(&json!([
             {"name": "Botão", "files": 3},
@@ -630,6 +673,19 @@ mod tests {
             components[3],
             json!({"name": "Sem arquivos", "kind": "UI", "files": 0})
         );
+
+        let many: Vec<Value> = (0..70)
+            .map(|index| json!({"name": format!("c{index}")}))
+            .collect();
+        assert_eq!(
+            clean_brand_components(Some(&Value::Array(many)))
+                .as_array()
+                .unwrap()
+                .len(),
+            super::MAX_BRAND_COMPONENTS
+        );
+        assert_eq!(clean_brand_components(None), json!([]));
+        assert_eq!(clean_brand_components(Some(&json!("x"))), json!([]));
     }
 
     #[test]
@@ -828,6 +884,42 @@ mod tests {
                 "UPDATE app_state_snapshots SET payload_json = 'não é json' WHERE namespace = ?",
                 [BRAND_KITS_NAMESPACE],
             )
+            .unwrap();
+        assert_eq!(repo.list_kits().unwrap(), json!([]));
+    }
+
+    #[test]
+    fn payload_nulo_ou_blob_vira_lista_vazia() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("brain.db");
+        std::fs::write(&db, []).unwrap();
+        let repo = BrandKitsRepository::writable(&db).unwrap();
+        // Coluna anulável: NULL é o caso `!row?.payload_json` do Node.
+        repo.connection()
+            .execute_batch(
+                "CREATE TABLE app_state_snapshots (
+                    namespace TEXT PRIMARY KEY,
+                    payload_json,
+                    updated_at TEXT NOT NULL
+                 );
+                 INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
+                 VALUES ('brand_kits', NULL, '2026-01-01T00:00:00.000Z');",
+            )
+            .unwrap();
+        assert_eq!(repo.list_kits().unwrap(), json!([]));
+
+        // BLOB não é texto: também vira lista vazia, nunca erro.
+        repo.connection()
+            .execute(
+                "UPDATE app_state_snapshots SET payload_json = X'5B5D' WHERE namespace = ?",
+                [BRAND_KITS_NAMESPACE],
+            )
+            .unwrap();
+        assert_eq!(repo.list_kits().unwrap(), json!([]));
+
+        // Linha ausente também é lista vazia.
+        repo.connection()
+            .execute("DELETE FROM app_state_snapshots", [])
             .unwrap();
         assert_eq!(repo.list_kits().unwrap(), json!([]));
     }

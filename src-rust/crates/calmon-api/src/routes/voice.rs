@@ -6,11 +6,11 @@
 //! |---|---|---|---|---|---|
 //! | 1 | `GET /voice/briefing` | sessão | `userProfiles`, `approvals`, `sentinelIncidents`, `savedWorkflows` (headers) + função pura | 200 `{assistant_name,user_name,greeting,briefing_line,pending_approvals,open_incidents,active_workflows,quick_prompts,generated_at}` | **migrada** |
 //! | 2 | `POST /voice/converse` | sessão | IA (`runHybridInference`) + estado do Node | `{transcript,practice_mode,attachment_*}` → `{reply,detected_wake_word,...,timestamp}`; 400 | adiada (IA) |
-//! | 3 | `GET /voice/engines` | sessão | probes HTTP de Kokoro e do worker Python | 200 `{engines,voices,localStatus,manifest}` | adiada (worker Python/TTS) |
+//! | 3 | `GET /voice/engines` | sessão | probes HTTP de Kokoro (`KOKORO_TTS_URL`) e do worker Python | 200 `{engines,voices,localStatus,manifest}` | **migrada** |
 //! | 4 | `GET /voice/local-models` | sessão | constante + `PIPER_BIN_PATH` | 200 `{manifest,piperConfigured}` | **migrada** |
 //! | 5 | `POST /voice/tts/sentences` | sessão | função pura (`splitSpeechSentences`) | `{text}` → `{sentences}` | **migrada** |
-//! | 6 | `POST /voice/tts` | sessão | síntese neural (provedores/cofre) | `{text,model,voice,speed}` → áudio base64; 400/502 | adiada (TTS) |
-//! | 7 | `POST /voice/transcribe` | sessão + rate limit | STT + áudio base64 (10 MB) | `{audio_base64,mime_type,language}` → `{text,...}`; 400/422/502 | adiada (STT/áudio) |
+//! | 6 | `POST /voice/tts` | sessão | worker local `/tts` (nuvem adiada) | `{text,model,voice,speed}` → áudio base64 normalizado; 400 | **migrada** |
+//! | 7 | `POST /voice/transcribe` | sessão + rate limit | worker local `/voice/transcribe` (nuvem adiada) + áudio base64 (10 MB) | `{audio_base64,mime_type,language}` → `{text,...}`; 400/422/429 | **migrada** |
 //! | 8 | `GET /push/config` | sessão | `pushBridgeConfig` + notificações (header) | 200 payload de `getPushConfigPayload()` | **migrada** |
 //! | 9 | `PUT /push/config` | sessão | grava `push_bridge_config` + memória | patch → mesmo payload; 400 | **migrada sob flag** |
 //! | 10 | `POST /push/test` | sessão | memória + WebSocket `push_notification` | `{channel,title,body}` → `{notification,config}` | adiada (WS + estado) |
@@ -29,11 +29,30 @@
 //!
 //! ## Fronteira
 //!
-//! As 13 adiadas dependem de IA/TTS/STT (`converse`, `tts`, `transcribe`),
-//! áudio binário, probes do worker Python (`engines`), WebSocket (`push/test`,
+//! As 10 adiadas dependem de IA (`converse`), WebSocket (`push/test`,
 //! `heartbeat`, `commands`, `decide`), estado efêmero insubstituível do Node
 //! (`companion/pair`, `devices/pair/*`) ou ZIP binário (`android-app/*`).
-//! Nenhuma síntese/transcrição de áudio foi reimplementada.
+//!
+//! ## Voz local (TTS/STT) e catálogo
+//!
+//! `POST /voice/tts` e `POST /voice/transcribe` falam com o worker FastAPI
+//! local (`calmon_services::python_worker`): `/tts` e `/voice/transcribe`. A
+//! cascata do Node tem provedores de nuvem que exigem chave/rede externa e
+//! ficam adiados: no TTS, Kokoro HTTP direto (`KOKORO_TTS_URL`), Google Chirp 3,
+//! ElevenLabs Flash, Cartesia Sonic, OpenAI TTS e Edge Neural; no STT, Groq,
+//! OpenAI e Gemini. Sem motor disponível o Node devolve o fallback do TTS
+//! (`{audioBase64:null, mimeType:'audio/mpeg', provider:'none', fallback:true}`,
+//! que o navegador lê em voz alta) e o 422 da transcrição; o Axum reproduz
+//! esses desfechos. `GET /voice/engines` sonda `/health` do Kokoro (800 ms) e do
+//! worker (600 ms) como o Node; serviço fora do ar vira
+//! `nao_iniciado`/`nao_configurado`.
+//!
+//! Diferenças declaradas: o cooldown de 60 s após 503 do worker no TTS
+//! (`sidecarUnavailableUntilMs`) é estado de módulo do Node e não foi portado;
+//! os timeouts do worker são os do cliente Rust (`LONG_TIMEOUT_MS`, 30 s) em
+//! vez dos 6 s/12 s do Node; e o corpo do `/voice/transcribe` aceita até 12 MiB
+//! no Axum (o parser do Node corta em 8 MiB, abaixo do teto de 10 MB do
+//! handler), o que deixa o 400 de áudio grande observável.
 //!
 //! ## Estado via headers internos (o Node segue fonte da verdade)
 //!
@@ -48,20 +67,21 @@
 //! `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag o Express atende.
 
 use axum::body::Bytes;
-use axum::extract::{Json, Path, State};
+use axum::extract::{DefaultBodyLimit, Extension, Json, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use calmon_services::python_worker::{call_worker_route, PythonWorker, PythonWorkerConfig};
 use calmon_storage::{
-    build_push_config_payload, js_string, js_trim, js_truthy, merge_push_config, StorageError,
-    VoiceRepository,
+    build_push_config_payload, js_len, js_number, js_slice, js_string, js_trim, js_truthy,
+    merge_push_config, StorageError, VoiceRepository,
 };
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
+use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -88,6 +108,24 @@ pub const MAX_RECENT_PUSH_NOTIFICATIONS_HEADER_BYTES: usize = 8_192;
 /// Teto da lista de dispositivos pareados da memória do Node.
 pub const MAX_PAIRED_DEVICES_HEADER_BYTES: usize = 8_192;
 
+/// URL default do Kokoro (mesma de `audioSynthesis.ts`/`voiceCompanionRouter.ts`).
+pub const DEFAULT_KOKORO_TTS_URL: &str = "http://127.0.0.1:8880";
+/// Timeout da sonda `/health` do Kokoro em `GET /voice/engines`.
+pub const KOKORO_HEALTH_TIMEOUT_MS: u64 = 800;
+/// Timeout da sonda `/health` do worker Python em `GET /voice/engines`.
+pub const SIDECAR_HEALTH_TIMEOUT_MS: u64 = 600;
+/// `rawText.slice(0, 1200)` do `POST /voice/tts`.
+pub const TTS_TEXT_MAX_UNITS: usize = 1_200;
+/// Teto de `audio_base64` do `POST /voice/transcribe` (10 MB de caracteres).
+pub const MAX_AUDIO_BASE64_CHARS: usize = 10 * 1024 * 1024;
+/// Limite de corpo do Axum para o áudio (12 MiB): acima do teto de 10 MB do
+/// handler, para o 400 do Node continuar observável.
+pub const MAX_TRANSCRIBE_BODY_BYTES: usize = 12 * 1024 * 1024;
+/// `RATE_LIMITS.voiceTranscribe` (20 por minuto).
+pub const VOICE_TRANSCRIBE_RATE_LIMIT: u32 = 20;
+/// Janela do rate limit de `POST /voice/transcribe`.
+pub const VOICE_TRANSCRIBE_WINDOW_MS: u64 = 60_000;
+
 pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.voice_writer.is_some();
 
@@ -99,8 +137,14 @@ pub fn router(state: AppState) -> Router<AppState> {
 
     let mut routes = Router::new()
         .route("/api/v1/voice/briefing", get(briefing))
+        .route("/api/v1/voice/engines", get(voice_engines))
         .route("/api/v1/voice/local-models", get(local_models))
+        .route("/api/v1/voice/tts", post(voice_tts))
         .route("/api/v1/voice/tts/sentences", post(tts_sentences))
+        .route(
+            "/api/v1/voice/transcribe",
+            post(voice_transcribe).layer(DefaultBodyLimit::max(MAX_TRANSCRIBE_BODY_BYTES)),
+        )
         .route("/api/v1/push/config", push_config)
         .route("/api/v1/companion/state", get(companion_state))
         .route("/api/v1/companion/script", get(companion_script))
@@ -398,6 +442,254 @@ async fn tts_sentences(headers: HeaderMap, body: Bytes) -> Result<Json<Value>, V
     Ok(Json(json!({ "sentences": sentences })))
 }
 
+// ---------------------------------------------------------- voz local (TTS/STT)
+
+/// Configuração do worker: a injetada no estado ou, em produção, a do ambiente.
+fn worker_config(state: &AppState) -> PythonWorkerConfig {
+    match state.python_worker.as_deref() {
+        Some(config) => config.clone(),
+        None => PythonWorkerConfig::from_env(),
+    }
+}
+
+/// `GET {url}/health` com timeout curto: `None` quando o serviço não responde.
+async fn probe_health(config: &PythonWorkerConfig, timeout_ms: u64) -> Option<Value> {
+    call_worker_route(config, "/health", "GET", None, Some(timeout_ms)).await
+}
+
+/// 3. `GET /voice/engines`: catálogo de vozes + sondas do Kokoro e do worker.
+async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
+    let kokoro_url = std::env::var("KOKORO_TTS_URL")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_KOKORO_TTS_URL.to_owned());
+    let kokoro_config = PythonWorkerConfig::new(kokoro_url);
+    let sidecar_config = worker_config(&state);
+
+    // Node sonda em sequência; em paralelo o pior caso cai de 1,4 s para 800 ms.
+    let (kokoro_probe, sidecar_probe) = tokio::join!(
+        probe_health(&kokoro_config, KOKORO_HEALTH_TIMEOUT_MS),
+        probe_health(&sidecar_config, SIDECAR_HEALTH_TIMEOUT_MS),
+    );
+    let kokoro_online = kokoro_probe.is_some();
+    let sidecar_online = sidecar_probe.is_some();
+    let sidecar_payload = sidecar_probe.unwrap_or(Value::Null);
+
+    // `payload.sidecar?.embeddings || payload.embeddings || 'fallback'`.
+    let sidecar_embeddings = sidecar_payload
+        .get("sidecar")
+        .and_then(|sidecar| sidecar.get("embeddings"))
+        .filter(|value| js_truthy(value))
+        .or_else(|| sidecar_payload.get("embeddings").filter(|value| js_truthy(value)))
+        .map(js_string)
+        .unwrap_or_else(|| "fallback".to_owned());
+    // `payload.sidecar?.tts || payload.tts || {}`.
+    let sidecar_tts = sidecar_payload
+        .get("sidecar")
+        .and_then(|sidecar| sidecar.get("tts"))
+        .filter(|value| js_truthy(value))
+        .or_else(|| sidecar_payload.get("tts").filter(|value| js_truthy(value)))
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let tts_flag = |name: &str| sidecar_tts.get(name).map(js_truthy).unwrap_or(false);
+    let piper_bin = std::env::var("PIPER_BIN_PATH")
+        .map(|value| !value.is_empty())
+        .unwrap_or(false);
+
+    Json(json!({
+        "engines": voice_engine_labels_pt(),
+        "voices": voice_catalog_pt_br(),
+        "localStatus": {
+            "kokoro_local": if kokoro_online || tts_flag("kokoro_onnx") { "online" } else { "nao_iniciado" },
+            "piper_local": if piper_bin || tts_flag("piper") { "configurado" } else { "nao_configurado" },
+            "python_sidecar": if sidecar_online { "online" } else { "nao_iniciado" },
+            "embeddings": sidecar_embeddings,
+        },
+        "manifest": LOCAL_VOICE_MODEL_MANIFEST.to_vec(),
+    }))
+}
+
+/// 6. `POST /voice/tts`: sintetiza pelo worker local.
+///
+/// Só os motores locais (`kokoro_local`/`piper_local`) chamam o worker, como no
+/// Node; os motores de nuvem (Google/ElevenLabs/Cartesia/OpenAI) e o Edge
+/// Neural ficam adiados, então o desfecho é o fallback que o navegador lê.
+async fn voice_tts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, VoiceError> {
+    let value = parse_json_body(&headers, &body)?;
+    // `String(req.body?.text || '').trim().slice(0, 1200)`.
+    let raw = match value.get("text") {
+        Some(text) if js_truthy(text) => js_string(text),
+        _ => String::new(),
+    };
+    let raw = js_slice(js_trim(&raw), TTS_TEXT_MAX_UNITS);
+    let text = format_text_for_natural_speech(&raw);
+    if text.is_empty() {
+        return Err(VoiceError::detail(
+            StatusCode::BAD_REQUEST,
+            "Texto vazio para síntese de voz.",
+            "api_error",
+        ));
+    }
+
+    // `String(req.body?.model || '')`, `String(req.body?.voice || 'female_1')`.
+    let engine = match value.get("model") {
+        Some(model) if js_truthy(model) => js_trim(&js_string(model)).to_owned(),
+        _ => String::new(),
+    };
+    let voice = match value.get("voice") {
+        Some(voice) if js_truthy(voice) => js_trim(&js_string(voice)).to_owned(),
+        _ => "female_1".to_owned(),
+    };
+    // `Math.max(0.75, Math.min(1.8, Number(req.body?.speed || 1.0)))`.
+    let speed_value = value
+        .get("speed")
+        .filter(|speed| js_truthy(speed))
+        .cloned()
+        .unwrap_or_else(|| json!(1.0));
+    let speed = js_number(&speed_value);
+    let speed = if speed.is_nan() {
+        speed
+    } else {
+        speed.min(1.8).max(0.75)
+    };
+
+    let mut result: Option<Value> = None;
+    if engine == "kokoro_local" || engine == "piper_local" {
+        let worker = PythonWorker::new(worker_config(&state));
+        let payload = json!({
+            "text": text,
+            "voice": voice,
+            "speed": speed,
+            "engine": engine,
+        });
+        if let Some(data) = worker.tts(&payload).await {
+            // `if (!data.audioBase64) return null`.
+            if let Some(audio) = data.get("audioBase64").filter(|audio| js_truthy(audio)) {
+                let mime_type = data
+                    .get("mimeType")
+                    .filter(|mime| js_truthy(mime))
+                    .map(js_string)
+                    .unwrap_or_else(|| "audio/mpeg".to_owned());
+                let provider = data
+                    .get("provider")
+                    .filter(|provider| js_truthy(provider))
+                    .map(js_string)
+                    .unwrap_or_else(|| "python_worker_tts".to_owned());
+                result = Some(json!({
+                    "audioBase64": js_string(audio),
+                    "mimeType": mime_type,
+                    "provider": provider,
+                }));
+            }
+        }
+    }
+
+    // `EMPTY_RESULT` de `audioSynthesis.ts`: nenhum motor respondeu.
+    let payload = result.unwrap_or_else(|| {
+        json!({
+            "audioBase64": Value::Null,
+            "mimeType": "audio/mpeg",
+            "provider": "none",
+            "fallback": true,
+        })
+    });
+    Ok(Json(normalize_tts_audio_payload(payload)))
+}
+
+/// 7. `POST /voice/transcribe`: transcreve pelo worker local.
+///
+/// Texto/transcrição já fornecidos voltam como `client_bridge`; áudio inválido
+/// ou acima de 10 MB → 400; sem provedor disponível → 422, como no Node.
+async fn voice_transcribe(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, VoiceError> {
+    // O parser do corpo roda antes do rate limit no Express (middleware global).
+    let value = parse_json_body(&headers, &body)?;
+    // `expressRateLimit('voice/transcribe', 20, 60_000)`, chaveado pela sessão.
+    let decision = state.rate_limiter.check(
+        "voice/transcribe",
+        &format!("session:{}", session.session_id),
+        VOICE_TRANSCRIBE_RATE_LIMIT,
+        VOICE_TRANSCRIBE_WINDOW_MS,
+    );
+    if !decision.allowed {
+        let seconds = ((decision.retry_after_ms as f64) / 1000.0).ceil() as u64;
+        return Err(VoiceError::detail(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!(
+                "Limite de requisições atingido em voice/transcribe. Tente novamente em {seconds}s."
+            ),
+            "rate_limited",
+        ));
+    }
+
+    // `String(req.body?.text || req.body?.transcript || '')`.
+    let provided = match value.get("text") {
+        Some(text) if js_truthy(text) => js_string(text),
+        _ => match value.get("transcript") {
+            Some(text) if js_truthy(text) => js_string(text),
+            _ => String::new(),
+        },
+    };
+    let provided = js_trim(&provided).to_owned();
+    if !provided.is_empty() {
+        return Ok(Json(json!({
+            "text": provided,
+            "transcript": provided,
+            "engine": "client_bridge",
+        })));
+    }
+
+    let raw_base64 = match value.get("audio_base64") {
+        Some(audio) if js_truthy(audio) => js_string(audio),
+        _ => String::new(),
+    };
+    let raw_base64 = js_trim(&raw_base64).to_owned();
+    if raw_base64.is_empty() || js_len(&raw_base64) > MAX_AUDIO_BASE64_CHARS {
+        return Err(VoiceError::detail(
+            StatusCode::BAD_REQUEST,
+            "Áudio inválido ou acima do limite permitido.",
+            "api_error",
+        ));
+    }
+    // `String(req.body?.language || 'pt').slice(0, 5)`.
+    let language = match value.get("language") {
+        Some(language) if js_truthy(language) => js_string(language),
+        _ => "pt".to_owned(),
+    };
+    let language = js_slice(&language, 5);
+
+    let worker = PythonWorker::new(worker_config(&state));
+    let payload = json!({ "audio_base64": raw_base64, "language": language });
+    if let Some(data) = worker.transcribe(&payload).await {
+        // `workerResult?.ok && workerResult.text?.trim()`.
+        let ok = data.get("ok").map(js_truthy).unwrap_or(false);
+        let text = data.get("text").map(js_string).unwrap_or_default();
+        let text = js_trim(&text);
+        if ok && !text.is_empty() {
+            return Ok(Json(json!({
+                "transcript": text,
+                "provider": "python_worker_whisper",
+                "model": "faster-whisper",
+            })));
+        }
+    }
+
+    Err(VoiceError::detail(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "Nenhum provedor de transcrição (Groq, OpenAI, Gemini ou Whisper local) disponível. Adicione uma chave em Configurações → Modelos & Provedores.",
+        "unprocessable_entity",
+    ))
+}
+
 /// 8. `GET /push/config`.
 async fn push_config_get(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     Ok(Json(object_header(
@@ -591,6 +883,69 @@ fn parse_json_body(headers: &HeaderMap, body: &Bytes) -> Result<Value, VoiceErro
 }
 
 // ------------------------------------------------------- funções puras (Node)
+
+/// `VOICE_ENGINE_LABELS_PT` de `ttsEngine.ts:21-29` (mesma ordem de chaves).
+pub fn voice_engine_labels_pt() -> Value {
+    json!({
+        "google_chirp3": "Google Chirp 3 HD / Gemini TTS",
+        "kokoro_local": "Kokoro-82M Local (Offline)",
+        "piper_local": "Piper TTS Local (Offline CPU)",
+        "cartesia_sonic": "Cartesia Sonic (Baixa Latência)",
+        "elevenlabs_flash": "ElevenLabs Flash v2.5",
+        "openai_tts": "OpenAI Voz Neural",
+        "edge_neural": "Edge Neural PT-BR (Gratuito)",
+    })
+}
+
+/// `VOICE_CATALOG_PT_BR` de `ttsEngine.ts:31-120`.
+pub fn voice_catalog_pt_br() -> Value {
+    json!([
+        { "id": "pt-BR-Chirp3-HD-Aoede", "engine": "google_chirp3", "label": "Google Aoede (Natural PT-BR)", "locale": "pt-BR", "gender": "feminina", "offlineCapable": false },
+        { "id": "pt-BR-Chirp3-HD-Charon", "engine": "google_chirp3", "label": "Google Charon (Conversacional PT-BR)", "locale": "pt-BR", "gender": "masculina", "offlineCapable": false },
+        { "id": "pf_dora", "engine": "kokoro_local", "label": "Kokoro Dora (Local PT-BR)", "locale": "pt-BR", "gender": "feminina", "offlineCapable": true },
+        { "id": "pm_alex", "engine": "kokoro_local", "label": "Kokoro Alex (Local PT-BR)", "locale": "pt-BR", "gender": "masculina", "offlineCapable": true },
+        { "id": "pm_santa", "engine": "kokoro_local", "label": "Kokoro Santa (Local PT-BR)", "locale": "pt-BR", "gender": "masculina", "offlineCapable": true },
+        { "id": "pt_BR-faber-medium", "engine": "piper_local", "label": "Piper Faber (Offline Leve CPU)", "locale": "pt-BR", "gender": "masculina", "offlineCapable": true },
+        { "id": "sonic-ptbr-warm", "engine": "cartesia_sonic", "label": "Cartesia Sonic (Ultra-baixa latência)", "locale": "pt-BR", "gender": "neutra", "offlineCapable": false },
+        { "id": "eleven-flash-ptbr", "engine": "elevenlabs_flash", "label": "ElevenLabs Flash v2.5 (Expressiva)", "locale": "pt-BR", "gender": "feminina", "offlineCapable": false },
+        { "id": "alloy", "engine": "openai_tts", "label": "OpenAI Alloy (Neural)", "locale": "pt-BR", "gender": "neutra", "offlineCapable": false },
+        { "id": "pt-BR-AntonioNeural", "engine": "edge_neural", "label": "Antonio Neural (Edge PT-BR)", "locale": "pt-BR", "gender": "masculina", "offlineCapable": false },
+        { "id": "pt-BR-FranciscaNeural", "engine": "edge_neural", "label": "Francisca Neural (Edge PT-BR)", "locale": "pt-BR", "gender": "feminina", "offlineCapable": false },
+    ])
+}
+
+/// `normalizeTtsAudioPayload` de `ttsEngine.ts:167-179`: mantém o payload e
+/// garante `audioBase64`/`audio_base64` e `mimeType`/`mime_type` (camelCase e
+/// alias snake_case), preservando a ordem de chaves do spread do Node.
+pub fn normalize_tts_audio_payload(payload: Value) -> Value {
+    let mut map = match payload {
+        Value::Object(map) => map,
+        other => {
+            let mut map = Map::new();
+            map.insert("value".to_owned(), other);
+            map
+        }
+    };
+    // `payload.audioBase64 ?? payload.audio_base64 ?? null`.
+    let audio = map
+        .get("audioBase64")
+        .filter(|value| !value.is_null())
+        .or_else(|| map.get("audio_base64").filter(|value| !value.is_null()))
+        .cloned()
+        .unwrap_or(Value::Null);
+    // `String(payload.mimeType ?? payload.mime_type ?? 'audio/mpeg')`.
+    let mime_type = map
+        .get("mimeType")
+        .filter(|value| !value.is_null())
+        .or_else(|| map.get("mime_type").filter(|value| !value.is_null()))
+        .map(js_string)
+        .unwrap_or_else(|| "audio/mpeg".to_owned());
+    map.insert("audioBase64".to_owned(), audio.clone());
+    map.insert("audio_base64".to_owned(), audio);
+    map.insert("mimeType".to_owned(), Value::String(mime_type.clone()));
+    map.insert("mime_type".to_owned(), Value::String(mime_type));
+    Value::Object(map)
+}
 
 /// `buildContextualGreeting` de `voiceCompanion.ts:97-127`.
 pub fn build_contextual_greeting(
@@ -1066,7 +1421,10 @@ mod tests {
         let (state, _fixture) = voice_app().await;
         for (method, uri) in [
             (Method::GET, "/api/v1/voice/briefing"),
+            (Method::GET, "/api/v1/voice/engines"),
             (Method::GET, "/api/v1/voice/local-models"),
+            (Method::POST, "/api/v1/voice/tts"),
+            (Method::POST, "/api/v1/voice/transcribe"),
             (Method::POST, "/api/v1/voice/tts/sentences"),
             (Method::GET, "/api/v1/push/config"),
             (Method::GET, "/api/v1/companion/state"),
@@ -1258,6 +1616,310 @@ mod tests {
         assert_eq!(invalid.json["code"], "invalid_json");
     }
 
+    // ------------------------------------------------- voz local (worker falso)
+
+    /// Worker FastAPI falso em porta efêmera com os contratos do worker real.
+    async fn fake_voice_worker() -> (String, tokio::task::JoinHandle<()>) {
+        async fn health() -> axum::Json<Value> {
+            axum::Json(json!({
+                "status": "online",
+                "sidecar": {
+                    "embeddings": "sentence-transformers",
+                    "tts": { "kokoro_onnx": true, "piper": true },
+                },
+            }))
+        }
+        async fn tts(axum::Json(body): axum::Json<Value>) -> axum::Json<Value> {
+            axum::Json(json!({
+                "audioBase64": "QUJD",
+                "mimeType": "audio/wav",
+                "provider": format!("worker-{}", body["engine"].as_str().unwrap_or("?")),
+            }))
+        }
+        async fn transcribe(axum::Json(body): axum::Json<Value>) -> axum::Json<Value> {
+            axum::Json(json!({
+                "ok": true,
+                "available": true,
+                "text": format!("  eco:{}  ", body["language"].as_str().unwrap_or("?")),
+                "language": body["language"],
+                "confidence": 0.9,
+                "duration_seconds": 1.5,
+                "error": null,
+            }))
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route("/health", axum::routing::get(health))
+            .route("/tts", axum::routing::post(tts))
+            .route("/voice/transcribe", axum::routing::post(transcribe));
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}"), task)
+    }
+
+    fn worker_state(state: AppState, url: &str) -> AppState {
+        state.with_python_worker(calmon_services::python_worker::PythonWorkerConfig::new(url))
+    }
+
+    #[tokio::test]
+    async fn tts_local_chama_o_worker_e_normaliza_o_payload() {
+        let (state, _fixture) = voice_app().await;
+        let (worker_url, server) = fake_voice_worker().await;
+        let state = worker_state(state, &worker_url);
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/voice/tts",
+            &[("x-calmon-session", SESSION)],
+            Some(
+                r#"{"text":"Olá **mundo**, veja https://a.com/x","model":"kokoro_local","voice":"pf_dora","speed":1}"#,
+            ),
+        )
+        .await;
+        server.abort();
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["audioBase64"], "QUJD");
+        assert_eq!(response.json["audio_base64"], "QUJD");
+        assert_eq!(response.json["mimeType"], "audio/wav");
+        assert_eq!(response.json["mime_type"], "audio/wav");
+        assert_eq!(response.json["provider"], "worker-kokoro_local");
+        let keys: Vec<&str> = response
+            .json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                "audioBase64",
+                "mimeType",
+                "provider",
+                "audio_base64",
+                "mime_type"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn tts_com_texto_vazio_responde_400() {
+        let (state, _fixture) = voice_app().await;
+        for body in [r#"{"text":"   "}"#, "{}", r#"{"text":0}"#] {
+            let response = request(
+                state.clone(),
+                Method::POST,
+                "/api/v1/voice/tts",
+                &[("x-calmon-session", SESSION)],
+                Some(body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(
+                response.json["detail"],
+                "Texto vazio para síntese de voz.",
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn transcribe_chama_o_worker_e_devolve_o_contrato_do_node() {
+        let (state, _fixture) = voice_app().await;
+        let (worker_url, server) = fake_voice_worker().await;
+        let state = worker_state(state, &worker_url);
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/voice/transcribe",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"audio_base64":"QUJD","language":"pt-BR"}"#),
+        )
+        .await;
+        server.abort();
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.json,
+            json!({
+                "transcript": "eco:pt-BR",
+                "provider": "python_worker_whisper",
+                "model": "faster-whisper",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn transcribe_com_texto_ja_fornecido_nao_chama_o_worker() {
+        let (state, _fixture) = voice_app().await;
+        // Worker inalcançável de propósito: o caminho client_bridge não usa rede.
+        let state = worker_state(state, "http://127.0.0.1:1");
+        let response = request(
+            state,
+            Method::POST,
+            "/api/v1/voice/transcribe",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"transcript":"  já transcrito  "}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.json,
+            json!({
+                "text": "já transcrito",
+                "transcript": "já transcrito",
+                "engine": "client_bridge",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn transcribe_com_audio_ausente_ou_grande_responde_400() {
+        let (state, _fixture) = voice_app().await;
+        for body in [r#"{}"#.to_owned(), r#"{"audio_base64":"   "}"#.to_owned()] {
+            let response = request(
+                state.clone(),
+                Method::POST,
+                "/api/v1/voice/transcribe",
+                &[("x-calmon-session", SESSION)],
+                Some(&body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(
+                response.json["detail"],
+                "Áudio inválido ou acima do limite permitido.",
+                "{body}"
+            );
+        }
+
+        // Acima dos 10 MB de caracteres do handler (o corpo cabe nos 12 MiB).
+        let oversized =
+            json!({ "audio_base64": "A".repeat(10 * 1024 * 1024 + 1) }).to_string();
+        let too_large = request(
+            state,
+            Method::POST,
+            "/api/v1/voice/transcribe",
+            &[("x-calmon-session", SESSION)],
+            Some(&oversized),
+        )
+        .await;
+        assert_eq!(too_large.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            too_large.json["detail"],
+            "Áudio inválido ou acima do limite permitido."
+        );
+    }
+
+    #[tokio::test]
+    async fn worker_offline_mantem_o_desfecho_do_node() {
+        let (state, _fixture) = voice_app().await;
+        let state = worker_state(state, "http://127.0.0.1:1");
+
+        let tts = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/voice/tts",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"text":"olá","model":"kokoro_local"}"#),
+        )
+        .await;
+        assert_eq!(tts.status, StatusCode::OK);
+        assert_eq!(tts.json["audioBase64"], Value::Null);
+        assert_eq!(tts.json["provider"], "none");
+        assert_eq!(tts.json["fallback"], true);
+        assert_eq!(tts.json["mimeType"], "audio/mpeg");
+
+        let transcribe = request(
+            state,
+            Method::POST,
+            "/api/v1/voice/transcribe",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"audio_base64":"QUJD"}"#),
+        )
+        .await;
+        assert_eq!(transcribe.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            transcribe.json["detail"],
+            "Nenhum provedor de transcrição (Groq, OpenAI, Gemini ou Whisper local) disponível. Adicione uma chave em Configurações → Modelos & Provedores."
+        );
+    }
+
+    #[tokio::test]
+    async fn engines_devolve_catalogo_e_status_das_sondas() {
+        let (state, _fixture) = voice_app().await;
+        let (worker_url, server) = fake_voice_worker().await;
+        let state = worker_state(state, &worker_url);
+        let response = request(
+            state,
+            Method::GET,
+            "/api/v1/voice/engines",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        server.abort();
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.json["engines"]["kokoro_local"],
+            "Kokoro-82M Local (Offline)"
+        );
+        assert_eq!(
+            response.json["engines"]["edge_neural"],
+            "Edge Neural PT-BR (Gratuito)"
+        );
+        assert_eq!(response.json["voices"].as_array().unwrap().len(), 11);
+        assert_eq!(response.json["voices"][0]["id"], "pt-BR-Chirp3-HD-Aoede");
+        // O worker falso reporta as duas capacidades, então o status não
+        // depende dos probes reais do host.
+        assert_eq!(response.json["localStatus"]["python_sidecar"], "online");
+        assert_eq!(
+            response.json["localStatus"]["embeddings"],
+            "sentence-transformers"
+        );
+        assert_eq!(response.json["localStatus"]["kokoro_local"], "online");
+        assert_eq!(response.json["localStatus"]["piper_local"], "configurado");
+        assert_eq!(response.json["manifest"].as_array().unwrap().len(), 2);
+        let keys: Vec<&str> = response
+            .json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, vec!["engines", "voices", "localStatus", "manifest"]);
+    }
+
+    #[tokio::test]
+    async fn transcribe_respeita_o_rate_limit_por_sessao() {
+        let (state, _fixture) = voice_app().await;
+        for _ in 0..super::VOICE_TRANSCRIBE_RATE_LIMIT {
+            let response = request(
+                state.clone(),
+                Method::POST,
+                "/api/v1/voice/transcribe",
+                &[("x-calmon-session", SESSION)],
+                Some("{}"),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        }
+        let limited = request(
+            state,
+            Method::POST,
+            "/api/v1/voice/transcribe",
+            &[("x-calmon-session", SESSION)],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+        assert!(limited.json["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Limite de requisições atingido em voice/transcribe."));
+    }
+
     #[tokio::test]
     async fn leituras_de_estado_repassam_o_header() {
         let (state, _fixture) = voice_app().await;
@@ -1393,9 +2055,6 @@ mod tests {
         let (state, _fixture) = voice_app().await;
         for (method, uri) in [
             (Method::POST, "/api/v1/voice/converse"),
-            (Method::GET, "/api/v1/voice/engines"),
-            (Method::POST, "/api/v1/voice/tts"),
-            (Method::POST, "/api/v1/voice/transcribe"),
             (Method::POST, "/api/v1/push/test"),
             (Method::POST, "/api/v1/companion/pair"),
             (Method::POST, "/api/v1/companion/heartbeat"),

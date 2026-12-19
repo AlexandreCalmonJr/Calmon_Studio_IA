@@ -458,7 +458,12 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1004 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1021 testes verdes, 0 falhas.
+
+Voz real e memória do cérebro migraram sobre o worker HTTP:
+`voice/engines`, `voice/tts` e `voice/transcribe` (motores locais; provedores de
+nuvem declarados) e `memory/markdown` + `memory/entries` (listar/criar/apagar)
+com vetorização pelo worker e gravações na lane serial sob o lease `brain`.
 
 O supervisor do servidor Python foi portado
 (`control_plane/python_supervisor.rs`: ciclo de vida, health-check, restart com

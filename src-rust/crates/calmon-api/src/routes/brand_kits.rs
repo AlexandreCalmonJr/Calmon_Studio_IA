@@ -26,12 +26,14 @@
 //! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as 3
 //! rotas de escrita não existem aqui e o Express atende como hoje.
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use calmon_contracts::DetailCodeError;
 use calmon_storage::{BrandKitError, BrandKitsRepository, StorageError};
 use serde_json::{json, Map, Value};
 
@@ -61,15 +63,27 @@ pub fn router(state: AppState) -> Router<AppState> {
     Router::new().merge(routes)
 }
 
-/// Erro local: os 400/404 de handler saem `{detail, code}` (o wrapper do
-/// Express acrescenta o code); [`ApiError`] fica para 401/403/503/500.
+/// Erro local: os 400/404 de handler saem `{detail, code}`
+/// ([`DetailCodeError`]; o wrapper do Express acrescenta o code);
+/// [`ApiError`] fica para 401/403/503/500 e para o corpo JSON inválido.
 enum BrandKitsError {
     Api(ApiError),
     Detail {
         status: StatusCode,
-        code: &'static str,
-        detail: String,
+        body: DetailCodeError,
     },
+}
+
+impl BrandKitsError {
+    fn detail(status: StatusCode, code: &str, detail: impl Into<String>) -> Self {
+        Self::Detail {
+            status,
+            body: DetailCodeError {
+                detail: detail.into(),
+                code: code.to_owned(),
+            },
+        }
+    }
 }
 
 impl From<ApiError> for BrandKitsError {
@@ -81,11 +95,11 @@ impl From<ApiError> for BrandKitsError {
 impl From<BrandKitError> for BrandKitsError {
     fn from(value: BrandKitError) -> Self {
         match value {
-            BrandKitError::EmptyName => Self::Detail {
-                status: StatusCode::BAD_REQUEST,
-                code: "api_error",
-                detail: "Informe o nome do kit.".to_owned(),
-            },
+            BrandKitError::EmptyName => Self::detail(
+                StatusCode::BAD_REQUEST,
+                "api_error",
+                "Informe o nome do kit.",
+            ),
             BrandKitError::Storage(err) => storage_error(err),
         }
     }
@@ -95,21 +109,13 @@ impl IntoResponse for BrandKitsError {
     fn into_response(self) -> Response {
         match self {
             Self::Api(error) => error.into_response(),
-            Self::Detail {
-                status,
-                code,
-                detail,
-            } => (status, Json(json!({ "detail": detail, "code": code }))).into_response(),
+            Self::Detail { status, body } => (status, Json(body)).into_response(),
         }
     }
 }
 
 fn not_found(detail: impl Into<String>) -> BrandKitsError {
-    BrandKitsError::Detail {
-        status: StatusCode::NOT_FOUND,
-        code: "not_found",
-        detail: detail.into(),
-    }
+    BrandKitsError::detail(StatusCode::NOT_FOUND, "not_found", detail)
 }
 
 fn storage_path(state: &AppState) -> Result<std::path::PathBuf, BrandKitsError> {
@@ -127,11 +133,45 @@ fn storage_error(err: StorageError) -> BrandKitsError {
     ApiError::internal("Falha ao consultar os dados dos brand kits.").into()
 }
 
-fn body_value(body: Option<Json<Value>>) -> Value {
-    match body {
-        Some(Json(value)) => value,
-        None => Value::Object(Map::new()),
+/// `express.json()` do Node: só interpreta corpo com Content-Type JSON.
+fn is_json_content_type(headers: &HeaderMap) -> bool {
+    let Some(raw) = headers.get(header::CONTENT_TYPE) else {
+        return false;
+    };
+    let Ok(raw) = raw.to_str() else {
+        return false;
+    };
+    let essence = raw
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    essence == "application/json"
+        || (essence.starts_with("application/") && essence.ends_with("+json"))
+}
+
+/// Corpo JSON como `express.json()`: sem Content-Type JSON o corpo é ignorado
+/// (`{}`), corpo vazio vira `{}`, e JSON inválido (inclusive a violação de
+/// `strict`, que exige objeto ou array) responde 400 no envelope da API.
+fn read_body(headers: &HeaderMap, bytes: &[u8]) -> Result<Value, BrandKitsError> {
+    if !is_json_content_type(headers) || bytes.is_empty() {
+        return Ok(Value::Object(Map::new()));
     }
+    let text = String::from_utf8_lossy(bytes);
+    let first = text
+        .chars()
+        .find(|character| !calmon_storage::is_js_whitespace(*character));
+    if !matches!(first, Some('{') | Some('[')) {
+        return Err(ApiError::bad_request(
+            "bad_request",
+            "Corpo JSON deve ser um objeto ou array.",
+        )
+        .into());
+    }
+    serde_json::from_str(&text).map_err(|err| {
+        ApiError::bad_request("bad_request", format!("Corpo JSON inválido: {err}")).into()
+    })
 }
 
 /// Lê o namespace numa conexão READ-ONLY (`rusqlite` é síncrono).
@@ -201,9 +241,10 @@ async fn export_kit(
 /// 2. `POST /brand-kits` (201/400).
 async fn create_kit(
     State(state): State<AppState>,
-    body: Option<Json<Value>>,
+    headers: HeaderMap,
+    bytes: Bytes,
 ) -> Result<(StatusCode, Json<Value>), BrandKitsError> {
-    let body = body_value(body);
+    let body = read_body(&headers, &bytes)?;
     let kit = run_write(&state, move |repo| repo.create_kit(&body)).await?;
     Ok((StatusCode::CREATED, Json(json!({ "kit": kit }))))
 }
@@ -212,9 +253,10 @@ async fn create_kit(
 async fn update_kit(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    body: Option<Json<Value>>,
+    headers: HeaderMap,
+    bytes: Bytes,
 ) -> Result<Json<Value>, BrandKitsError> {
-    let body = body_value(body);
+    let body = read_body(&headers, &bytes)?;
     let kit = run_write(&state, move |repo| {
         repo.update_kit(&id, &body).map_err(BrandKitError::Storage)
     })
@@ -273,15 +315,28 @@ mod tests {
         headers: &[(&str, &str)],
         body: Option<&str>,
     ) -> Response {
+        send_with_content_type(state, method, uri, headers, body, Some("application/json")).await
+    }
+
+    async fn send_with_content_type(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+        content_type: Option<&str>,
+    ) -> Response {
         let mut builder = Request::builder().method(method).uri(uri);
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
         let request = match body {
-            Some(raw) => builder
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(raw.to_owned()))
-                .unwrap(),
+            Some(raw) => {
+                if let Some(content_type) = content_type {
+                    builder = builder.header(header::CONTENT_TYPE, content_type);
+                }
+                builder.body(Body::from(raw.to_owned())).unwrap()
+            }
             None => builder.body(Body::empty()).unwrap(),
         };
         let response = build_app(state).oneshot(request).await.unwrap();
@@ -406,9 +461,28 @@ mod tests {
             export.json["css"],
             ":root {\n  --brand-prim-ria: #ff0000;\n}"
         );
+        // `JSON.stringify(kit, null, 2)`: string esperada fixa (independe do
+        // serializador do próprio teste).
         assert_eq!(
             export.json["json"].as_str().unwrap(),
-            serde_json::to_string_pretty(&export.json["kit"]).unwrap()
+            r##"{
+  "id": "kit_seed",
+  "name": "Semente",
+  "status": "Ativo",
+  "description": "",
+  "version": "v1.4",
+  "colors": [
+    {
+      "name": "Primária",
+      "role": "acao",
+      "hex": "#ff0000"
+    }
+  ],
+  "typography": [],
+  "components": [],
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "updatedAt": "2026-01-01T00:00:00.000Z"
+}"##
         );
 
         let missing = send(
@@ -568,7 +642,7 @@ mod tests {
         let state = state.with_brand_kits_writer(writer);
         let auth = [("x-calmon-session", SESSION)];
 
-        for body in [r#"{"name":"   "}"#, r#"{}"#, "null"] {
+        for body in [r#"{"name":"   "}"#, r#"{}"#] {
             let invalid = send(
                 state.clone(),
                 Method::POST,
@@ -608,5 +682,192 @@ mod tests {
         // Nada foi persistido pelas tentativas inválidas.
         let listed = send(state, Method::GET, "/api/v1/brand-kits", &auth, None).await;
         assert_eq!(listed.json, json!({ "kits": [] }));
+    }
+
+    #[tokio::test]
+    async fn corpo_sem_content_type_e_json_invalido() {
+        let (state, fixture) = brand_app().await;
+        let (writer, _lease_dir) = brand_writer(fixture.db.path(), 500);
+        let state = state.with_brand_kits_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        // Sem Content-Type JSON o corpo é ignorado (`express.json`): o POST
+        // cai na validação de nome do handler.
+        let ignored = send_with_content_type(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brand-kits",
+            &auth,
+            Some(r#"{"name":"Kit"}"#),
+            Some("text/plain"),
+        )
+        .await;
+        assert_eq!(ignored.status, StatusCode::BAD_REQUEST);
+        assert_eq!(ignored.json["detail"], "Informe o nome do kit.");
+
+        // JSON malformado responde no envelope da API, não no texto do Axum.
+        let malformed = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brand-kits",
+            &auth,
+            Some("{"),
+        )
+        .await;
+        assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
+        assert_eq!(malformed.json["code"], "bad_request");
+        assert!(malformed.json["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Corpo JSON inválido"));
+        assert_eq!(malformed.json["error"], malformed.json["detail"]);
+
+        // `strict` do body-parser: só objeto ou array.
+        let scalar = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brand-kits",
+            &auth,
+            Some("null"),
+        )
+        .await;
+        assert_eq!(scalar.status, StatusCode::BAD_REQUEST);
+        assert_eq!(scalar.json["code"], "bad_request");
+        assert_eq!(
+            scalar.json["detail"],
+            "Corpo JSON deve ser um objeto ou array."
+        );
+
+        // Corpo vazio com Content-Type JSON vira `{}` (body-parser).
+        let empty = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brand-kits",
+            &auth,
+            Some(""),
+        )
+        .await;
+        assert_eq!(empty.status, StatusCode::BAD_REQUEST);
+        assert_eq!(empty.json["detail"], "Informe o nome do kit.");
+
+        // PUT sem Content-Type ignora o corpo mas ainda faz o bump de versão.
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brand-kits",
+            &auth,
+            Some(r#"{"name":"Base"}"#),
+        )
+        .await;
+        let id = created.json["kit"]["id"].as_str().unwrap().to_owned();
+        let updated = send_with_content_type(
+            state,
+            Method::PUT,
+            &format!("/api/v1/brand-kits/{id}"),
+            &auth,
+            Some("nome=outro"),
+            Some("text/plain"),
+        )
+        .await;
+        assert_eq!(updated.status, StatusCode::OK);
+        assert_eq!(updated.json["kit"]["name"], "Base");
+        assert_eq!(updated.json["kit"]["version"], "v1.1");
+    }
+
+    #[tokio::test]
+    async fn teto_de_40_kits_via_post() {
+        let (state, fixture) = brand_app().await;
+        let (writer, _lease_dir) = brand_writer(fixture.db.path(), 500);
+        let state = state.with_brand_kits_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        for index in 0..41 {
+            let created = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/brand-kits",
+                &auth,
+                Some(&format!(r#"{{"name":"kit {index}"}}"#)),
+            )
+            .await;
+            assert_eq!(created.status, StatusCode::CREATED, "kit {index}");
+        }
+        let listed = send(state, Method::GET, "/api/v1/brand-kits", &auth, None).await;
+        let kits = listed.json["kits"].as_array().unwrap();
+        assert_eq!(kits.len(), 40);
+        // Mais novo primeiro; o mais antigo caiu.
+        assert_eq!(kits[0]["name"], "kit 40");
+        assert_eq!(kits[39]["name"], "kit 1");
+    }
+
+    #[tokio::test]
+    async fn csrf_bloqueia_escrita_autenticada_por_cookie() {
+        let (state, fixture) = brand_app().await;
+        let (writer, _lease_dir) = brand_writer(fixture.db.path(), 500);
+        let state = state.with_brand_kits_writer(writer);
+
+        let blocked = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brand-kits",
+            &[("cookie", "calmon_session=sess-ana")],
+            Some(r#"{"name":"Kit"}"#),
+        )
+        .await;
+        assert_eq!(blocked.status, StatusCode::FORBIDDEN);
+        assert_eq!(blocked.json["code"], "forbidden");
+        assert!(blocked.json.get("error").is_none());
+
+        // Leitura (método seguro) com o mesmo cookie continua liberada.
+        let listed = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brand-kits",
+            &[("cookie", "calmon_session=sess-ana")],
+            None,
+        )
+        .await;
+        assert_eq!(listed.status, StatusCode::OK);
+
+        // Com o token double-submit a escrita passa.
+        let allowed = send(
+            state,
+            Method::POST,
+            "/api/v1/brand-kits",
+            &[
+                ("cookie", "calmon_session=sess-ana; calmon_csrf=tok"),
+                ("x-csrf-token", "tok"),
+            ],
+            Some(r#"{"name":"Kit"}"#),
+        )
+        .await;
+        assert_eq!(allowed.status, StatusCode::CREATED, "{:?}", allowed.json);
+    }
+
+    #[tokio::test]
+    async fn lease_ocupado_responde_503() {
+        let (state, fixture) = brand_app().await;
+        let lease_dir = tempfile::tempdir().unwrap();
+        let writer = crate::writer::DomainWriter::new(
+            "brand-kits",
+            fixture.db.path(),
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path())),
+            std::time::Duration::from_millis(150),
+        );
+        let state = state.with_brand_kits_writer(std::sync::Arc::new(writer));
+        let held = calmon_storage::WriterCoordinator::new(lease_dir.path())
+            .acquire(calmon_storage::WriterMode::Rust)
+            .unwrap();
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brand-kits",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"name":"Bloqueado"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "writer_busy");
+        held.release().unwrap();
     }
 }

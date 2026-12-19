@@ -2031,9 +2031,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
-    use crate::control_plane::python_supervisor::testing::{
-        test_config, FakeProbe, FakeSpawner,
-    };
+    use crate::control_plane::python_supervisor::testing::{test_config, FakeProbe, FakeSpawner};
     use crate::control_plane::python_supervisor::PythonSupervisor;
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};

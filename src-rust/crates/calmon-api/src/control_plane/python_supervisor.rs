@@ -55,7 +55,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use calmon_services::python_worker::{
-    normalize_worker_url, read_worker_token, call_worker_route, PythonWorkerConfig,
+    call_worker_route, normalize_worker_url, read_worker_token, PythonWorkerConfig,
     DEFAULT_PYTHON_WORKER_URL,
 };
 use serde::{Deserialize, Serialize};
@@ -452,14 +452,14 @@ pub fn parse_sidecar_port(url: &str, fallback: u16) -> u16 {
         Some(index) => &trimmed[index + 3..],
         None => trimmed,
     };
-    let authority = authority
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or_default();
+    let authority = authority.split(['/', '?', '#']).next().unwrap_or_default();
     let port_part = if let Some(rest) = authority.strip_prefix('[') {
         rest.split_once(']').map(|(_, after)| after).unwrap_or("")
     } else {
-        authority.rsplit_once(':').map(|(_, port)| port).unwrap_or("")
+        authority
+            .rsplit_once(':')
+            .map(|(_, port)| port)
+            .unwrap_or("")
     };
     match port_part.trim_start_matches(':').parse::<u16>() {
         Ok(port) if port > 0 => port,
@@ -792,9 +792,7 @@ impl PythonSupervisor {
             }
             let config = &self.inner.config;
             match config.command.split_first() {
-                Some((program, args)) => {
-                    (program.clone(), args.to_vec(), config.cwd.clone())
-                }
+                Some((program, args)) => (program.clone(), args.to_vec(), config.cwd.clone()),
                 None => (String::new(), Vec::new(), config.cwd.clone()),
             }
         };
@@ -1232,7 +1230,10 @@ mod tests {
     async fn wait_until(condition: impl Fn() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !condition() {
-            assert!(Instant::now() < deadline, "condição não satisfeita no prazo");
+            assert!(
+                Instant::now() < deadline,
+                "condição não satisfeita no prazo"
+            );
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
