@@ -13,6 +13,7 @@ pub mod media;
 pub mod models;
 pub mod notebooks;
 pub mod packs;
+pub mod presentations;
 pub mod remote_control;
 pub mod security;
 pub mod skills;

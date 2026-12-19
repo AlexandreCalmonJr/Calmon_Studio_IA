@@ -458,7 +458,14 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 977 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1004 testes verdes, 0 falhas.
+
+O supervisor do servidor Python foi portado
+(`control_plane/python_supervisor.rs`: ciclo de vida, health-check, restart com
+backoff, stop gracioso e status no formato do Node) e as rotas `system/sidecar`
+`GET/start/stop` migraram; o `calmon-api` faz autostart no boot quando
+habilitado, tornando o worker Python componente de primeira classe do produto
+local-first.
 
 O worker Python passou a ser componente de primeira classe: o transporte default
 é o servidor FastAPI completo via HTTP (`PYTHON_SIDECAR_URL`/`PYTHON_WORKER_URL`),

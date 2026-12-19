@@ -7,9 +7,9 @@
 //! | 1 | `GET /system/health` | pública | kill-switch via header | **migrada** |
 //! | 2 | `GET /system/health/details` | sessão | `BOOT_TIME`/versão do Node, métricas do worker Python, telemetria de rotas em memória | adiada (estado do processo Node) |
 //! | 3 | `GET /system/metrics` | sessão | fila/métricas do worker Python (HTTP), telemetria de rotas em memória, benchmark do store | adiada (worker Python + estado do Node) |
-//! | 4 | `GET /system/sidecar` | sessão | estado do supervisor via header | **migrada** |
-//! | 5 | `POST /system/sidecar/start` | sessão + admin/developer | supervisor do worker Python (processo) | adiada (worker Python/processo) |
-//! | 6 | `POST /system/sidecar/stop` | sessão + admin/developer | supervisor do worker Python (processo) | adiada (worker Python/processo) |
+//! | 4 | `GET /system/sidecar` | sessão | supervisor Rust quando injetado; senão estado via header | **migrada** |
+//! | 5 | `POST /system/sidecar/start` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
+//! | 6 | `POST /system/sidecar/stop` | sessão + admin/developer | supervisor do worker Python (processo) | **migrada com supervisor** |
 //! | 7 | `GET /system/resources` | sessão | memória/CPU do SO + header `X-Calmon-Network-Isolated` | **migrada** (disco declarado) |
 //! | 8 | `GET /system/onboarding` | sessão | header `X-Calmon-Onboarding` | **migrada** |
 //! | 9 | `POST /system/onboarding/complete` | sessão | grava `security_flags` (flags via header) | **migrada sob flag** (`security`) |
@@ -38,16 +38,16 @@
 //!
 //! ## Fronteira declarada
 //!
-//! As 8 rotas adiadas dependem do estado insubstituível do processo Node:
+//! As 6 rotas adiadas dependem do estado insubstituível do processo Node:
 //! `BOOT_TIME`, versão do Node, métricas/fila do worker Python e telemetria de
-//! rotas vivem só na memória (`health/details`, `metrics`); o supervisor do
-//! sidecar é um processo Python com restart/pid (`sidecar/start`, `sidecar/stop`);
+//! rotas vivem só na memória (`health/details`, `metrics`);
 //! `serverLogs` é um buffer em memória mutado por todas as rotas (`server-logs`,
 //! `server-logs/clear`); o bundle de diagnóstico mistura logs em memória,
 //! conectividade de provedores e o perfil de hardware detectado no Node
 //! (`diagnostics-bundle`); e `check-release` faz uma chamada HTTPS ao GitHub
 //! (`check-release`). O Axum não tem fonte equivalente para esse estado e o
-//! `calmon-api` não tem cliente HTTP de saída.
+//! `calmon-api` não expõe um cliente HTTP próprio de saída (a sonda do sidecar
+//! usa o cliente do worker em `calmon-services`).
 //!
 //! ## Leituras
 //!
@@ -97,6 +97,16 @@
 //!   vai para o `tracing` em vez do buffer `serverLogs`.
 //! - `POST /approvals/:id/decide`: decide sobre o snapshot `approvals`
 //!   persistido (a memória do Node pode ter itens ainda não gravados).
+//! - `GET /system/sidecar`: com `AppState::python_supervisor` responde do
+//!   supervisor Rust; sem ele mantém a leitura do header interno
+//!   `X-Calmon-Sidecar-Status` (o Node devolve um estado `unavailable` default
+//!   quando não há supervisor registrado).
+//! - `POST /system/sidecar/start|stop`: só existem quando o supervisor foi
+//!   injetado (404 sem ele, pela convenção das rotas opcionais do Axum; o Node
+//!   responde 503 `sidecar_unavailable`). Com supervisor, as respostas são as
+//!   do Express: start devolve 200/503 com o status, stop devolve 200 com o
+//!   status. A configuração por ambiente do supervisor está documentada em
+//!   `control_plane/python_supervisor.rs`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
@@ -197,6 +207,17 @@ pub fn router(state: AppState) -> Router<AppState> {
 
     // Rotas com papel: admin e admin/developer.
     let mut role_routes = Router::new();
+    if state.python_supervisor.is_some() {
+        // `POST /system/sidecar/start|stop` do Express: requireAuth +
+        // requireRole('admin','developer'). Sem supervisor injetado as rotas
+        // não existem (a convenção das rotas opcionais deste roteador).
+        role_routes = role_routes.merge(
+            Router::new()
+                .route("/api/v1/system/sidecar/start", post(start_sidecar))
+                .route("/api/v1/system/sidecar/stop", post(stop_sidecar))
+                .route_layer(middleware::from_fn(require_admin_or_developer_role)),
+        );
+    }
     if security_writes {
         role_routes = role_routes
             .merge(
@@ -1195,10 +1216,30 @@ async fn health(headers: HeaderMap) -> Result<Json<calmon_contracts::HealthRespo
     )))
 }
 
+/// Converte o status do supervisor no contrato da rota.
+fn sidecar_status_response(
+    status: crate::control_plane::python_supervisor::SidecarStatus,
+) -> calmon_contracts::SidecarStatusResponse {
+    calmon_contracts::SidecarStatusResponse {
+        state: status.state,
+        url: status.url,
+        pid: status.pid.map(i64::from),
+        restarts: status.restarts,
+        last_error: status.last_error,
+    }
+}
+
 /// `GET /system/sidecar`.
+///
+/// Com um supervisor injetado no `AppState`, responde do processo Rust. Sem
+/// ele, mantém a leitura do header interno preenchido pelo proxy do Express.
 async fn sidecar(
+    State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<calmon_contracts::SidecarStatusResponse>, ApiError> {
+    if let Some(supervisor) = &state.python_supervisor {
+        return Ok(Json(sidecar_status_response(supervisor.status())));
+    }
     let raw = required_state_header(
         &headers,
         SIDECAR_STATUS_HEADER,
@@ -1217,6 +1258,40 @@ async fn sidecar(
         )
     })?;
     Ok(Json(status))
+}
+
+/// `POST /system/sidecar/start`: 200 com o status, ou 503 quando a subida
+/// falha (mesmo contrato do Express, inclusive o corpo).
+async fn start_sidecar(State(state): State<AppState>) -> Response {
+    let Some(supervisor) = state.python_supervisor.clone() else {
+        return SystemRouteError::Fail {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "sidecar_unavailable",
+            message: "Supervisor do sidecar não está ativo.".to_owned(),
+        }
+        .into_response();
+    };
+    let started = supervisor.start().await;
+    let code = if started {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    (code, Json(sidecar_status_response(supervisor.status()))).into_response()
+}
+
+/// `POST /system/sidecar/stop`: encerra o processo e devolve o status.
+async fn stop_sidecar(State(state): State<AppState>) -> Response {
+    let Some(supervisor) = state.python_supervisor.clone() else {
+        return SystemRouteError::Fail {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "sidecar_unavailable",
+            message: "Supervisor do sidecar não está ativo.".to_owned(),
+        }
+        .into_response();
+    };
+    supervisor.stop().await;
+    Json(sidecar_status_response(supervisor.status())).into_response()
 }
 
 /// `GET /system/onboarding`.
@@ -1956,6 +2031,10 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
+    use crate::control_plane::python_supervisor::testing::{
+        test_config, FakeProbe, FakeSpawner,
+    };
+    use crate::control_plane::python_supervisor::PythonSupervisor;
     use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
 
@@ -2406,6 +2485,122 @@ mod tests {
             json["detail"],
             "Troca de senha inicial obrigatória antes de acessar o sistema."
         );
+    }
+
+    /// Supervisor com dublês de processo/sonda (nenhum processo real).
+    fn sidecar_supervisor() -> (Arc<PythonSupervisor>, Arc<FakeSpawner>, Arc<FakeProbe>) {
+        let spawner = Arc::new(FakeSpawner::new());
+        let probe = Arc::new(FakeProbe::new(false));
+        let supervisor =
+            PythonSupervisor::with_processes(test_config(), spawner.clone(), probe.clone());
+        (Arc::new(supervisor), spawner, probe)
+    }
+
+    /// Sessão válida + supervisor injetado no `AppState`.
+    async fn authenticated_app_with_supervisor() -> (AppState, Fixture, Arc<PythonSupervisor>) {
+        let (state, fixture) = authenticated_app().await;
+        let (supervisor, _spawner, _probe) = sidecar_supervisor();
+        (
+            state.with_python_supervisor(supervisor.clone()),
+            fixture,
+            supervisor,
+        )
+    }
+
+    #[tokio::test]
+    async fn sidecar_get_com_supervisor_ignora_o_header_do_node() {
+        let (state, _fixture, _supervisor) = authenticated_app_with_supervisor().await;
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/system/sidecar",
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Sidecar-Status", SIDECAR_JSON),
+            ],
+            None,
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.content_type.as_deref(), Some("application/json"));
+        // Estado inicial do supervisor Rust, não o JSON do header.
+        assert_eq!(response.json["state"], "stopped");
+        assert_eq!(response.json["url"], "http://127.0.0.1:8001");
+        assert_eq!(response.json["pid"], Value::Null);
+        assert_eq!(response.json["restarts"], 0);
+        assert_eq!(response.json["lastError"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn sidecar_start_e_stop_com_supervisor() {
+        let (state, _fixture, _supervisor) = authenticated_app_with_supervisor().await;
+
+        let started = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/system/sidecar/start",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(started.status, StatusCode::OK);
+        assert_eq!(started.json["state"], "running");
+        assert_eq!(started.json["pid"], 1_000);
+        assert_eq!(started.json["restarts"], 0);
+
+        let stopped = send(
+            state,
+            Method::POST,
+            "/api/v1/system/sidecar/stop",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(stopped.status, StatusCode::OK);
+        assert_eq!(stopped.json["state"], "stopped");
+        assert_eq!(stopped.json["pid"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn sidecar_start_e_stop_sem_sessao_respondem_401() {
+        let (state, _fixture, _supervisor) = authenticated_app_with_supervisor().await;
+        for uri in [
+            "/api/v1/system/sidecar/start",
+            "/api/v1/system/sidecar/stop",
+        ] {
+            let response = send(state.clone(), Method::POST, uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized", "{uri}");
+            assert!(response.json.get("error").is_none(), "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn sidecar_start_e_stop_com_papel_nao_admin_respondem_403() {
+        let (state, _fixture, _supervisor) = authenticated_app_with_supervisor().await;
+        for uri in [
+            "/api/v1/system/sidecar/start",
+            "/api/v1/system/sidecar/stop",
+        ] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                uri,
+                &[("x-calmon-session", AUDITOR)],
+                None,
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(response.json["code"], "forbidden", "{uri}");
+            assert!(
+                response.json["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("admin ou developer"),
+                "{uri}"
+            );
+        }
     }
 
     #[tokio::test]

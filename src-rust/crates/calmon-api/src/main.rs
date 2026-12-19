@@ -31,6 +31,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Servidor Python como componente de primeira classe: o supervisor sobe
+    // o worker quando habilitado (mesmo autostart do Node).
+    state = state.with_python_supervisor(Arc::new(
+        calmon_api::control_plane::python_supervisor::PythonSupervisor::from_env(),
+    ));
+    if let Some(supervisor) = state.python_supervisor.clone() {
+        supervisor.autostart().await;
+    }
+
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     tracing::info!(port, "calmon-api (Axum) ouvindo em 127.0.0.1");
 

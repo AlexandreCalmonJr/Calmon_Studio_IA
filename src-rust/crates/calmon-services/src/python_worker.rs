@@ -205,8 +205,12 @@ impl PythonWorker {
 
     /// `POST /rag/extract-facts`.
     pub async fn extract_facts(&self, text: &str) -> Option<Value> {
-        self.post("/rag/extract-facts", &serde_json::json!({ "text": text }), LONG_TIMEOUT_MS)
-            .await
+        self.post(
+            "/rag/extract-facts",
+            &serde_json::json!({ "text": text }),
+            LONG_TIMEOUT_MS,
+        )
+        .await
     }
 
     /// `POST /openclaw/sync`.
@@ -256,7 +260,8 @@ impl PythonWorker {
 
     /// `GET /jobs/{job_id}`.
     pub async fn job_status(&self, job_id: &str) -> Option<Value> {
-        self.get(&format!("/jobs/{job_id}"), DEFAULT_TIMEOUT_MS).await
+        self.get(&format!("/jobs/{job_id}"), DEFAULT_TIMEOUT_MS)
+            .await
     }
 
     async fn get(&self, path: &str, timeout_ms: u64) -> Option<Value> {
@@ -346,17 +351,11 @@ mod tests {
         let worker = PythonWorker::new(PythonWorkerConfig::new(base_url));
         assert_eq!(worker.ping().await.unwrap()["path"], "/health");
         assert_eq!(worker.ping().await.unwrap()["method"], "GET");
-        let embeddings = worker
-            .embeddings(&json!({ "text": "oi" }))
-            .await
-            .unwrap();
+        let embeddings = worker.embeddings(&json!({ "text": "oi" })).await.unwrap();
         assert_eq!(embeddings["method"], "POST");
         assert_eq!(embeddings["path"], "/embeddings");
         assert_eq!(embeddings["body"]["text"], "oi");
-        assert_eq!(
-            worker.job_status("abc").await.unwrap()["path"],
-            "/jobs/abc"
-        );
+        assert_eq!(worker.job_status("abc").await.unwrap()["path"], "/jobs/abc");
         assert_eq!(
             worker.code_symbols("workspace", 7).await.unwrap()["body"]["max_files"],
             7

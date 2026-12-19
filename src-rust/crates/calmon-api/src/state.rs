@@ -142,6 +142,11 @@ pub struct AppState {
     /// Ponte stdio do worker Python (`python_worker.py`). Quando presente, o
     /// cérebro a prefere ao cliente HTTP.
     pub python_bridge: Option<Arc<crate::python_bridge::PythonWorkerBridge>>,
+    /// Supervisor do processo do worker Python (`server/python_sidecar/`).
+    /// `None` mantém `GET /system/sidecar` lendo o estado pelo header interno e
+    /// deixa `POST /system/sidecar/start|stop` fora do roteador. O processo dono
+    /// injeta uma instância com [`AppState::with_python_supervisor`].
+    pub python_supervisor: Option<Arc<crate::control_plane::python_supervisor::PythonSupervisor>>,
     /// Fila serial por sessão do processo (snapshot em `GET /python/status`).
     pub lane_queue: Arc<crate::lane_queue::SessionLaneQueue>,
     /// Barramento dos clientes WebSocket atendidos pelo servidor nativo do
@@ -191,6 +196,7 @@ impl AppState {
             )),
             python_worker: None,
             python_bridge: None,
+            python_supervisor: None,
             lane_queue: Arc::new(crate::lane_queue::SessionLaneQueue::default()),
             realtime: Arc::new(RealtimeHub::new()),
         }
@@ -373,6 +379,16 @@ impl AppState {
     /// Anexa a ponte stdio do worker Python.
     pub fn with_python_bridge(mut self, bridge: crate::python_bridge::PythonWorkerBridge) -> Self {
         self.python_bridge = Some(Arc::new(bridge));
+        self
+    }
+
+    /// Anexa o supervisor do processo do worker Python (habilita as rotas
+    /// `sidecar/start`/`stop` e faz `GET /system/sidecar` responder dele).
+    pub fn with_python_supervisor(
+        mut self,
+        supervisor: Arc<crate::control_plane::python_supervisor::PythonSupervisor>,
+    ) -> Self {
+        self.python_supervisor = Some(supervisor);
         self
     }
 

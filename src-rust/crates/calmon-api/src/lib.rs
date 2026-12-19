@@ -33,6 +33,7 @@ pub fn build_app(state: AppState) -> Router {
         .merge(routes::workspace::router(state.clone()))
         .merge(routes::knowledge::router(state.clone()))
         .merge(routes::packs::router(state.clone()))
+        .merge(routes::presentations::router(state.clone()))
         .merge(routes::remote_control::router(state.clone()))
         .merge(routes::maestro::router(state.clone()))
         .merge(routes::sync::router(state.clone()))

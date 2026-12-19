@@ -1405,17 +1405,14 @@ async fn python_status(
             &config, "/health", "GET", None, None,
         )
         .await
-        .ok_or_else(|| {
-            worker_error("Worker Python 3.11 indisponível no momento.".to_owned())
-        })?;
+        .ok_or_else(|| worker_error("Worker Python 3.11 indisponível no momento.".to_owned()))?;
         if let Some(object) = ping.as_object_mut() {
             object.insert(
                 "elapsed_ms".to_owned(),
                 Value::from((started.elapsed().as_millis() as i64).max(0)),
             );
         }
-        let lanes =
-            serde_json::to_value(state.lane_queue.get_snapshot()).unwrap_or(Value::Null);
+        let lanes = serde_json::to_value(state.lane_queue.get_snapshot()).unwrap_or(Value::Null);
         return Ok(Json(json!({
             "worker": ping,
             "workspace_slug": workspace_slug,

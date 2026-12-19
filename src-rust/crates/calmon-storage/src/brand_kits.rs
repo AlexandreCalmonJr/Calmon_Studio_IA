@@ -103,12 +103,11 @@ pub fn is_valid_brand_hex(hex: &str) -> bool {
 
 /// `STATUSES.includes(value)` → o status canônico, se válido.
 pub fn valid_brand_status(value: &Value) -> Option<&'static str> {
-    match value.as_str()? {
-        "Ativo" => Some("Ativo"),
-        "Rascunho" => Some("Rascunho"),
-        "Arquivado" => Some("Arquivado"),
-        _ => None,
-    }
+    let text = value.as_str()?;
+    BRAND_STATUSES
+        .iter()
+        .copied()
+        .find(|status| *status == text)
 }
 
 /// `cleanColors(value)`.
@@ -340,14 +339,17 @@ impl BrandKitsRepository {
     }
 
     /// `loadStateNamespace<BrandKit[]>('brand_kits')` com `Array.isArray`.
+    ///
+    /// `!row?.payload_json`: NULL (e tipos que não são texto, como BLOB) viram
+    /// lista vazia em vez de erro.
     fn load_kits(&self) -> Result<Vec<Value>, StorageError> {
-        let raw = self
+        let payload = self
             .conn
             .query_row(LOAD_STATE_SQL, [BRAND_KITS_NAMESPACE], |row| {
-                row.get::<_, String>(0)
+                row.get::<_, rusqlite::types::Value>(0)
             })
             .optional()?;
-        let Some(raw) = raw else {
+        let Some(rusqlite::types::Value::Text(raw)) = payload else {
             return Ok(Vec::new());
         };
         match serde_json::from_str::<Value>(&raw) {

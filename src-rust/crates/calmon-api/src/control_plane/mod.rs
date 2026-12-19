@@ -45,6 +45,7 @@ pub mod offline_brain;
 pub mod orchestration;
 pub mod password_hash;
 pub mod policy;
+pub mod python_supervisor;
 pub mod realtime;
 pub mod redaction;
 pub mod registry;

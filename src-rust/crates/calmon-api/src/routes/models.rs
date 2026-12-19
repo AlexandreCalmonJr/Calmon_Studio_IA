@@ -3265,10 +3265,7 @@ mod tests {
         .await;
 
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
-        assert_eq!(
-            response.json["storage_security"]["owner_user_id"],
-            "ana"
-        );
+        assert_eq!(response.json["storage_security"]["owner_user_id"], "ana");
         assert_eq!(
             response.json["storage_security"]["cookie_name"],
             "calmon_provider_vault"
@@ -3387,14 +3384,7 @@ mod tests {
                 "Informe a chave de API do provedor NVIDIA.",
             ),
         ] {
-            let response = send(
-                state.clone(),
-                Method::PUT,
-                uri,
-                &json_headers(vec![]),
-                body,
-            )
-            .await;
+            let response = send(state.clone(), Method::PUT, uri, &json_headers(vec![]), body).await;
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{uri}");
             assert!(
                 response.json["detail"].as_str().unwrap().contains(expected),

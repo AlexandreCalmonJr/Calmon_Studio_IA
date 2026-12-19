@@ -166,9 +166,7 @@ pub fn clean_presentation_bullets(value: Option<&Value>) -> Vec<String> {
 /// `LAYOUTS.includes(String(value))`: devolve o layout canônico quando válido.
 pub fn valid_slide_layout(value: &Value) -> Option<String> {
     let label = js_string(value);
-    SLIDE_LAYOUTS
-        .contains(&label.as_str())
-        .then_some(label)
+    SLIDE_LAYOUTS.contains(&label.as_str()).then_some(label)
 }
 
 /// Item reconhecido da resposta de IA: id do slide existente e campos opcionais.
@@ -365,7 +363,10 @@ impl PresentationsRepository {
         deck.insert("title".to_owned(), Value::from(title));
         deck.insert("subtitle".to_owned(), Value::from(subtitle));
         deck.insert("theme".to_owned(), Value::from(theme));
-        deck.insert("slides".to_owned(), Value::Array(vec![Value::Object(slide)]));
+        deck.insert(
+            "slides".to_owned(),
+            Value::Array(vec![Value::Object(slide)]),
+        );
         deck.insert("createdAt".to_owned(), Value::from(now.clone()));
         deck.insert("updatedAt".to_owned(), Value::from(now));
         let deck = Value::Object(deck);
@@ -431,11 +432,7 @@ impl PresentationsRepository {
     }
 
     /// `POST /presentations/:id/slides`.
-    pub fn add_slide(
-        &self,
-        deck_id: &str,
-        body: &Value,
-    ) -> Result<AddSlideOutcome, StorageError> {
+    pub fn add_slide(&self, deck_id: &str, body: &Value) -> Result<AddSlideOutcome, StorageError> {
         let tx = ImmediateTx::begin(&self.conn)?;
         let mut decks = self.load_decks()?;
         let Some(index) = decks.iter().position(|deck| deck_id_matches(deck, deck_id)) else {
@@ -722,7 +719,10 @@ mod tests {
 
     #[test]
     fn layout_usa_string_do_valor_e_lista_fechada() {
-        assert_eq!(valid_slide_layout(&json!("titulo")), Some("titulo".to_owned()));
+        assert_eq!(
+            valid_slide_layout(&json!("titulo")),
+            Some("titulo".to_owned())
+        );
         assert_eq!(
             valid_slide_layout(&json!(["duas-colunas"])),
             Some("duas-colunas".to_owned())
@@ -837,7 +837,10 @@ mod tests {
             .unwrap();
         assert_eq!(kept["title"], "Novo");
 
-        assert!(repo.update_deck("nada", &json!({"title": "x"})).unwrap().is_none());
+        assert!(repo
+            .update_deck("nada", &json!({"title": "x"}))
+            .unwrap()
+            .is_none());
         assert!(repo.get_deck(&id).unwrap().is_some());
         assert!(repo.get_deck("nada").unwrap().is_none());
 
@@ -900,7 +903,8 @@ mod tests {
             UpdateSlideOutcome::Missing
         );
         assert_eq!(
-            repo.update_slide("deck_nada", &slide_id, &json!({})).unwrap(),
+            repo.update_slide("deck_nada", &slide_id, &json!({}))
+                .unwrap(),
             UpdateSlideOutcome::Missing
         );
 
@@ -932,14 +936,23 @@ mod tests {
                 .unwrap();
             assert!(matches!(outcome, AddSlideOutcome::Added { .. }));
         }
-        assert_eq!(repo.get_deck(&id).unwrap().unwrap()["slides"].as_array().unwrap().len(), MAX_PRESENTATION_SLIDES);
+        assert_eq!(
+            repo.get_deck(&id).unwrap().unwrap()["slides"]
+                .as_array()
+                .unwrap()
+                .len(),
+            MAX_PRESENTATION_SLIDES
+        );
         assert_eq!(
             repo.add_slide(&id, &json!({"title": "além"})).unwrap(),
             AddSlideOutcome::SlideLimit
         );
         // Nada além do limite foi persistido.
         assert_eq!(
-            repo.get_deck(&id).unwrap().unwrap()["slides"].as_array().unwrap().len(),
+            repo.get_deck(&id).unwrap().unwrap()["slides"]
+                .as_array()
+                .unwrap()
+                .len(),
             MAX_PRESENTATION_SLIDES
         );
         assert_eq!(
@@ -998,10 +1011,7 @@ mod tests {
         assert_eq!(none.updated, 0);
         assert_eq!(repo.get_deck(&id).unwrap().unwrap(), before);
 
-        assert!(repo
-            .apply_ai_edit("deck_nada", &[])
-            .unwrap()
-            .is_none());
+        assert!(repo.apply_ai_edit("deck_nada", &[]).unwrap().is_none());
     }
 
     #[test]
@@ -1028,7 +1038,8 @@ mod tests {
         }]);
         repo.save_decks(seeded.as_array().unwrap()).unwrap();
 
-        let typed = PresentationDeck::from_value(repo.get_deck("deck_seed").unwrap().unwrap()).unwrap();
+        let typed =
+            PresentationDeck::from_value(repo.get_deck("deck_seed").unwrap().unwrap()).unwrap();
         assert_eq!(typed.slides[0].notes.as_deref(), Some("nota"));
         assert_eq!(typed.extra["future_deck_field"], json!([1, 2]));
         assert_eq!(typed.slides[0].extra["future_field"], json!({"x": 1}));
