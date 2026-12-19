@@ -13,7 +13,7 @@
 //! | 3 | `POST /remote/input` | mouse/teclado | `{ok, kind}` | **migrada sob a flag** (Win32 nativo + limites do Express) |
 //! | 4 | `GET /remote/clipboard` | `Get-Clipboard` + cache | `{text, updated_at}` | **migrada sob a flag + ponte** (clipboard nativo) |
 //! | 5 | `POST /remote/clipboard` | `Set-Clipboard` + cache + WS `clipboard_sync` | `{ok, updated_at}` | **migrada sob a flag + ponte** (clipboard nativo, limite 16000) |
-//! | 6 | `POST /remote/system-action` | PowerShell + `serverState.approvals` (SQLite) + WS + rate limit | `{ok, action, tier, ...}`; 202/400/403 | adiada (aprovações em `serverState` + WS) |
+//! | 6 | `POST /remote/system-action` | allowlist + `app_state_snapshots['approvals']` + `audit_logs` + host + WS + rate limit | `{ok, action, tier, ...}`; 202/400/403/423/429 | **migrada sob a flag** (allowlist, aprovação persistida sob lease e evento pela ponte) |
 //! | 7 | `POST /remote/notification` | só memória (WS `mobile_notification`) | `{ok:true}` | **migrada sob a flag + ponte** |
 //! | 8 | `POST /remote/upload` | grava arquivo em `~/Downloads/CalmonReceive/<actor>` + WS | `{ok, filename, size_bytes, path}`; 201/400/429/500 | **migrada sob a flag + ponte** |
 //! | 9 | `GET /remote/screen-peek` | captura de tela + rate limit | `{ok, mime_type, image_base64}`; 500 | **migrada sob a flag** (script fixo, timeout 6 s) |
@@ -24,10 +24,42 @@
 //!
 //! ## Fronteira declarada
 //!
-//! `system-action` continua adiada: as ações de nível 2 dependem de
-//! `serverState.approvals` (cache em memória sobre o SQLite), da auditoria e de
-//! eventos WS, e migrar só o nível 1 dividiria a mesma rota entre dois donos.
 //! `ring`/`battery` dependem do dono do WebSocket.
+//!
+//! ## `POST /remote/system-action`
+//!
+//! Allowlist idêntica ao Express: `admin_command` responde 403
+//! (`{ok:false, detail}`); `lock_screen` e `list_services` são de nível 1 e
+//! executam direto no host; `power_sleep`, `restart_service` e `winget_list` são
+//! de nível 2 e exigem uma aprovação com `status: "approved"` para a MESMA
+//! `action_type`. Sem aprovação válida a rota cria o pedido no formato do Node
+//! (`apr_remote_<base36(ms)>_<6 hex>`, `task_id`, `agent_role`,
+//! `action_type`, `target`, `reason`, `risk_level`, `status`, `created_at`) e
+//! responde 202. A aprovação é consumida (`status: "executed"`) antes da
+//! execução, impedindo replay.
+//!
+//! O Node guarda os pedidos em `serverState.approvals` (memória) e o router
+//! nem persiste a criação (`recordApprovalEntry` sem store); no Axum o
+//! snapshot durável é `app_state_snapshots['approvals']`
+//! ([`calmon_storage::APPROVALS_NAMESPACE`], o mesmo lido por `GET /approvals`
+//! e decidido por `POST /approvals/:id/decide`) e a trilha vai para
+//! `audit_logs`. Leitura, transição e auditoria acontecem numa única transação
+//! `BEGIN IMMEDIATE` sob o lease de `remote-control`; sem lease a rota responde
+//! 503 como as demais escritas do domínio. Enquanto Node e Axum rodam juntos,
+//! uma aprovação criada aqui não aparece na memória do Express (e vice-versa):
+//! é a fronteira declarada do split.
+//!
+//! O evento `approval_requested` (`{id, action, actor}`) sai pela ponte quando
+//! ela existe; sem a ponte o pedido continua registrado e decidível por HTTP.
+//! O Kill Switch é lido do header interno `X-Calmon-Kill-Switch` (convenção das
+//! rotas migradas; o Express não contém `remote-control` hoje) e responde 423
+//! `{detail, code: "kill_switch_active"}`. O rate limit é 15/min por sessão.
+//!
+//! As ações executam processos FIXOS: scripts PowerShell constantes
+//! (`list_services`, `power_sleep`, `restart_service` com o nome já saneado em
+//! `[A-Za-z0-9_.-]`) e executáveis com argumentos fixos (`rundll32.exe
+//! user32.dll,LockWorkStation` e `winget list --count 15`), com timeout de 6 s
+//! e sem shell. Em SO não-Windows elas respondem `ok:false` (mesmas mensagens).
 //!
 //! As operações no SO rodam por [`crate::platform::HostControl`]: Win32 nativo
 //! (`keybd_event`, `mouse_event`, `SendInput`, cursor e clipboard) sem shell
@@ -47,31 +79,41 @@
 //!
 //! Tudo que executa no host só existe no Axum com `CALMON_RUST_WRITES`
 //! contendo `remote-control` (posse do domínio, ADR-008). Os POSTs adquirem o
-//! lease (`media`, `input`, `slides`, `clipboard`, `wol`, `upload`); as leituras
+//! lease (`media`, `input`, `slides`, `clipboard`, `wol`, `upload`); em
+//! `system-action` o lease cobre só a gravação de aprovação/auditoria (as ações
+//! de nível 1 e a execução depois da aprovação rodam fora dele). As leituras
 //! (`status`, `clipboard`, `screen-peek`) não. `status`/`clipboard`/`upload`/
-//! `notification` também exigem a ponte de eventos. Sem a flag as rotas não
-//! existem aqui e o Express atende como hoje.
+//! `notification` também exigem a ponte de eventos; `system-action` só a usa
+//! para o evento `approval_requested` quando ela existe. Sem a flag as rotas
+//! não existem aqui e o Express atende como hoje.
 
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Request, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use calmon_contracts::DetailCodeError;
-use calmon_storage::{js_len, js_slice, js_string, js_trim, js_truthy, StorageError};
+use calmon_storage::{
+    js_len, js_slice, js_string, js_trim, js_truthy, StorageError, StudiosRepository,
+    APPROVALS_NAMESPACE,
+};
 use serde_json::{json, Map, Value};
 use sqlx::Row;
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
 };
+use crate::control_plane::clock::base36;
 use crate::error::ApiError;
 use crate::event_bridge::{RealtimeEvent, RealtimeTarget};
 use crate::platform::{HostControl, HostError};
@@ -94,7 +136,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/remote/media", post(remote_media))
         .route("/api/v1/remote/input", post(remote_input))
         .route("/api/v1/remote/slides", post(remote_slides))
-        .route("/api/v1/remote/screen-peek", get(screen_peek));
+        .route("/api/v1/remote/screen-peek", get(screen_peek))
+        .route("/api/v1/remote/system-action", post(system_action));
     // `notification`/`upload`/`clipboard`/`status` só existem quando a ponte de
     // eventos está configurada: sem ela o Express continua atendendo as rotas
     // (a flag sozinha não basta) e o cache de clipboard não é dividido.
@@ -155,6 +198,7 @@ async fn require_admin(request: Request, next: Next) -> Response {
 
 /// Erro local: 400/500 de handler saem `{detail, code}` como no wrapper do
 /// Express; [`ApiError`] cobre 401/403/503/500 do lease.
+#[derive(Debug)]
 enum RemoteError {
     Api(ApiError),
     Express {
@@ -695,6 +739,512 @@ async fn count_paired_devices(state: &AppState) -> i64 {
     }
 }
 
+// ---------------------------------------------- ação de sistema (allowlist)
+
+/// Teto do snapshot de aprovações (`MAX_MEMORY_APPROVALS` do Node).
+pub const MAX_REMOTE_APPROVALS: usize = 500;
+/// Limite de `POST /remote/system-action` por sessão/janela.
+pub const SYSTEM_ACTION_LIMIT: u32 = 15;
+/// Janela do rate limit em milissegundos.
+pub const SYSTEM_ACTION_WINDOW_MS: u64 = 60_000;
+/// Timeout de cada processo de controle (o `execFile` do Express usa 6000 ms).
+pub const SYSTEM_PROCESS_TIMEOUT: Duration = Duration::from_secs(6);
+/// Ações de nível 1: executam direto no host, sem aprovação.
+pub const TIER1_ACTIONS: &[&str] = &["lock_screen", "list_services"];
+/// Ações de nível 2: exigem aprovação aprovada e consumida.
+pub const TIER2_ACTIONS: &[&str] = &["power_sleep", "restart_service", "winget_list"];
+/// Ação administrativa livre: recusada por segurança (texto do Express).
+pub const ADMIN_COMMAND_DETAIL: &str =
+    "Execução de comando administrativo livre desativada por segurança. Utilize apenas ações permitidas.";
+/// Ação fora da allowlist (texto do Express).
+pub const UNSUPPORTED_ACTION_DETAIL: &str = "Ação de sistema não suportada.";
+/// `service_name` vazio depois do saneamento (texto do Express).
+pub const INVALID_SERVICE_DETAIL: &str = "Informe service_name válido.";
+/// Detalhe de sucesso do `restart_service` (`out.error || 'Serviço reiniciado.'`).
+pub const SERVICE_RESTARTED_DETAIL: &str = "Serviço reiniciado.";
+/// Rótulo da contenção pelo Kill Switch (convenção das rotas migradas).
+pub const KILL_SWITCH_LABEL: &str = "execução de ação de sistema remota";
+/// Script FIXO de listagem de serviços: idêntico ao do Express.
+pub const LIST_SERVICES_SCRIPT: &str =
+    "Get-Service | Select-Object -First 25 Name, DisplayName, Status | ConvertTo-Json";
+/// Script FIXO de suspensão: idêntico ao do Express.
+pub const POWER_SLEEP_SCRIPT: &str = "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState(\"Suspend\", $false, $false)";
+/// `out.stderr` vazio no Node vira esta mensagem genérica do `execFile`.
+pub const GENERIC_PROCESS_ERROR: &str = "Falha ao executar comando de controle.";
+/// Timeout do `execFile` do Express.
+pub const PROCESS_TIMEOUT_ERROR: &str = "Tempo limite ao executar comando de controle.";
+
+/// Executor das ações de sistema do host.
+///
+/// O [`HostControl`] de [`crate::platform`] cobre entrada/clipboard/captura; as
+/// ações administrativas do Express precisam de processos fixos (PowerShell
+/// sem interpolação arbitrária ou executáveis com argumentos fixos), então o
+/// executor fica aqui atrás de um trait que os testes substituem por um dublê.
+pub trait SystemActionRunner: std::fmt::Debug + Send + Sync {
+    /// Bloqueia a estação de trabalho (`rundll32 user32.dll,LockWorkStation`).
+    fn lock_screen(&self) -> Result<(), HostError>;
+    /// Lista os 25 primeiros serviços em JSON (`Get-Service | ConvertTo-Json`).
+    fn list_services(&self) -> Result<String, HostError>;
+    /// Suspende a máquina (`SetSuspendState("Suspend", ...)`).
+    fn power_sleep(&self) -> Result<(), HostError>;
+    /// Lista pacotes instalados (`winget list --count 15`).
+    fn winget_list(&self) -> Result<String, HostError>;
+    /// Reinicia um serviço já saneado (`Restart-Service -Name '<svc>' -Force`).
+    fn restart_service(&self, service: &str) -> Result<String, HostError>;
+}
+
+/// Executor real: processos fixos no Windows, `Unsupported` no restante (a
+/// mesma mensagem do Express).
+#[derive(Debug, Default)]
+pub struct NativeSystemActions;
+
+impl SystemActionRunner for NativeSystemActions {
+    fn lock_screen(&self) -> Result<(), HostError> {
+        run_fixed_process("rundll32.exe", &["user32.dll,LockWorkStation"]).map(|_| ())
+    }
+
+    fn list_services(&self) -> Result<String, HostError> {
+        run_powershell_script(LIST_SERVICES_SCRIPT)
+    }
+
+    fn power_sleep(&self) -> Result<(), HostError> {
+        run_powershell_script(POWER_SLEEP_SCRIPT).map(|_| ())
+    }
+
+    fn winget_list(&self) -> Result<String, HostError> {
+        run_fixed_process("winget", &["list", "--count", "15"])
+    }
+
+    fn restart_service(&self, service: &str) -> Result<String, HostError> {
+        if !is_safe_service_name(service) {
+            return Err(HostError::Failed(INVALID_SERVICE_DETAIL.to_owned()));
+        }
+        // O nome só chega aqui com `[A-Za-z0-9_.-]`: nada de citação arbitrária.
+        run_powershell_script(&format!("Restart-Service -Name '{service}' -Force"))
+    }
+}
+
+/// Executa um processo com argumentos FIXOS e timeout, devolvendo o stdout
+/// aparado como o `execFile` do Express.
+fn run_fixed_process(program: &str, args: &[&str]) -> Result<String, HostError> {
+    if !cfg!(windows) {
+        return Err(HostError::Unsupported);
+    }
+    let mut command = Command::new(program);
+    command.args(args);
+    run_process_with_timeout(command)
+}
+
+/// Executa um script PowerShell FIXO (sem entrada do usuário interpolada).
+fn run_powershell_script(script: &str) -> Result<String, HostError> {
+    if !cfg!(windows) {
+        return Err(HostError::Unsupported);
+    }
+    let mut command = Command::new("powershell");
+    command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    run_process_with_timeout(command)
+}
+
+/// `spawn` + espera com timeout: mata o processo e responde o mesmo erro do
+/// `execFile` quando ele estoura os 6 s.
+fn run_process_with_timeout(mut command: Command) -> Result<String, HostError> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| HostError::Failed(format!("{GENERIC_PROCESS_ERROR} {err}")))?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                let mut stdout = String::new();
+                let mut stderr = String::new();
+                if let Some(mut out) = child.stdout.take() {
+                    let _ = out.read_to_string(&mut stdout);
+                }
+                if let Some(mut err) = child.stderr.take() {
+                    let _ = err.read_to_string(&mut stderr);
+                }
+                let status = child
+                    .wait()
+                    .map_err(|err| HostError::Failed(format!("{GENERIC_PROCESS_ERROR} {err}")))?;
+                if !status.success() {
+                    let message = stderr.trim();
+                    return Err(HostError::Failed(if message.is_empty() {
+                        GENERIC_PROCESS_ERROR.to_owned()
+                    } else {
+                        message.to_owned()
+                    }));
+                }
+                return Ok(stdout.trim().to_owned());
+            }
+            Ok(None) if started.elapsed() >= SYSTEM_PROCESS_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(HostError::Failed(PROCESS_TIMEOUT_ERROR.to_owned()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            Err(err) => {
+                let _ = child.kill();
+                return Err(HostError::Failed(format!("{GENERIC_PROCESS_ERROR} {err}")));
+            }
+        }
+    }
+}
+
+/// `String(service_name || '').replace(/[^a-zA-Z0-9_.-]/g, '')`.
+pub fn sanitize_service_name(raw: &str) -> String {
+    raw.chars().filter(|ch| is_safe_service_char(*ch)).collect()
+}
+
+fn is_safe_service_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-')
+}
+
+/// Nome já saneado e não vazio (nenhum metacaractere chega ao PowerShell).
+fn is_safe_service_name(service: &str) -> bool {
+    !service.is_empty() && service.chars().all(is_safe_service_char)
+}
+
+/// `crypto.randomBytes(bytes).toString('hex')`.
+pub fn random_hex(bytes: usize) -> String {
+    let mut buffer = vec![0_u8; bytes];
+    let _ = getrandom::getrandom(&mut buffer);
+    buffer.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Pedido de aprovação no formato do `recordApprovalEntry` do Express.
+pub fn new_approval_entry(
+    action: &str,
+    actor: &str,
+    target: &str,
+    created_at: &str,
+    epoch_ms: u128,
+) -> Value {
+    json!({
+        "id": format!("apr_remote_{}_{}", base36(epoch_ms), random_hex(3)),
+        "task_id": format!("remote_{action}"),
+        "agent_role": "system_admin",
+        "action_type": action,
+        "target": target,
+        "reason": format!("Solicitação remota de {actor}: {action}"),
+        "risk_level": "high",
+        "status": "pending",
+        "created_at": created_at,
+    })
+}
+
+/// Resultado da passagem pelo snapshot de aprovações.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ApprovalStep {
+    /// Pedido criado (202).
+    Pending { approval_id: String },
+    /// Aprovação aprovada encontrada e consumida (executa a ação).
+    Approved { approval_id: String },
+}
+
+/// Executa uma ação de host fora do runtime assíncrono.
+async fn execute_system<T, F>(
+    runner: Arc<dyn SystemActionRunner>,
+    op: F,
+) -> Result<Result<T, HostError>, RemoteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&dyn SystemActionRunner) -> Result<T, HostError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || op(runner.as_ref()))
+        .await
+        .map_err(|err| {
+            ApiError::internal(format!("Tarefa de ação de sistema falhou: {err}")).into()
+        })
+}
+
+/// 6. `POST /remote/system-action`.
+async fn system_action(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<(StatusCode, Json<Value>), RemoteError> {
+    perform_system_action(
+        &state,
+        &session,
+        &headers,
+        body,
+        Arc::new(NativeSystemActions),
+    )
+    .await
+}
+
+/// Núcleo testável do handler: o executor de processos é injetado.
+async fn perform_system_action(
+    state: &AppState,
+    session: &SessionUser,
+    headers: &HeaderMap,
+    body: Result<Json<Value>, JsonRejection>,
+    runner: Arc<dyn SystemActionRunner>,
+) -> Result<(StatusCode, Json<Value>), RemoteError> {
+    let decision = state.rate_limiter.check(
+        "remote/system-action",
+        &session.session_id,
+        SYSTEM_ACTION_LIMIT,
+        SYSTEM_ACTION_WINDOW_MS,
+    );
+    if !decision.allowed {
+        let seconds = ((decision.retry_after_ms as f64) / 1000.0).ceil() as u64;
+        return Err(RemoteError::Express {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            detail: format!(
+                "Limite de requisições atingido em remote/system-action. Tente novamente em {seconds}s."
+            ),
+            code: "rate_limited",
+        });
+    }
+
+    // Contenção: o estado do Kill Switch vive no Express e chega pelo header
+    // interno (mesma convenção de `chat`/`workspace`).
+    let killed = crate::routes::chat::kill_switch(headers).map_err(|_| RemoteError::Express {
+        status: StatusCode::BAD_REQUEST,
+        detail: "Header X-Calmon-Kill-Switch deve ser \"1\" ou \"0\".".to_owned(),
+        code: "invalid_kill_switch_header",
+    })?;
+    if killed {
+        return Err(RemoteError::Express {
+            status: StatusCode::LOCKED,
+            detail: format!("Kill Switch Global ativo: {KILL_SWITCH_LABEL} está contida."),
+            code: "kill_switch_active",
+        });
+    }
+
+    let body = json_body(body)?;
+    let action = js_trim(&string_or(body.get("action"), "")).to_owned();
+    // `typeof req.body?.approval_id === 'string' ? ...trim() : ''`.
+    let approval_id_from_body = body
+        .get("approval_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_owned();
+    // `user?.username || 'admin'`.
+    let actor = if session.username.is_empty() {
+        "admin".to_owned()
+    } else {
+        session.username.clone()
+    };
+
+    if action == "admin_command" {
+        return Ok((
+            StatusCode::FORBIDDEN,
+            Json(json!({ "ok": false, "detail": ADMIN_COMMAND_DETAIL })),
+        ));
+    }
+
+    if action == "lock_screen" {
+        let outcome = execute_system(runner, |runner| runner.lock_screen()).await?;
+        return Ok((
+            StatusCode::OK,
+            Json(json!({ "ok": outcome.is_ok(), "action": action, "tier": 1 })),
+        ));
+    }
+
+    if action == "list_services" {
+        let outcome = execute_system(runner, |runner| runner.list_services()).await?;
+        let ok = outcome.is_ok();
+        // `out.stdout ? JSON.parse(out.stdout) : []` com try/catch → `[]`.
+        let services = match &outcome {
+            Ok(stdout) if !stdout.is_empty() => {
+                serde_json::from_str(stdout).unwrap_or_else(|_| Value::Array(Vec::new()))
+            }
+            _ => Value::Array(Vec::new()),
+        };
+        return Ok((
+            StatusCode::OK,
+            Json(json!({ "ok": ok, "action": action, "tier": 1, "services": services })),
+        ));
+    }
+
+    if TIER2_ACTIONS.contains(&action.as_str()) {
+        let now_iso = crate::routes::auth::now_iso();
+        let epoch_ms = now_ms();
+        let target = state.host.hostname();
+        let action_for_write = action.clone();
+        let actor_for_write = actor.clone();
+        let approval_for_write = approval_id_from_body.clone();
+        // `user?.role === 'admin'` do Express (o middleware já garante no HTTP).
+        let can_use_approval = session.role == Role::Admin;
+
+        // Leitura + transição + auditoria numa transação sob o lease do domínio.
+        let step = run_write(state, move |db_path| {
+            let repo = StudiosRepository::writable(db_path)?;
+            let conn = repo.connection();
+            conn.execute_batch("BEGIN IMMEDIATE")?;
+            let outcome = (|| -> Result<ApprovalStep, StorageError> {
+                let mut approvals = match repo.load_snapshot(APPROVALS_NAMESPACE)? {
+                    Some(Value::Array(items)) => items,
+                    _ => Vec::new(),
+                };
+                let approved_index = if can_use_approval && !approval_for_write.is_empty() {
+                    approvals.iter().position(|entry| {
+                        entry.get("id").and_then(Value::as_str) == Some(approval_for_write.as_str())
+                            && entry.get("action_type").and_then(Value::as_str)
+                                == Some(action_for_write.as_str())
+                            && entry.get("status").and_then(Value::as_str) == Some("approved")
+                    })
+                } else {
+                    None
+                };
+                if let Some(index) = approved_index {
+                    // Consome a aprovação para impedir replay.
+                    if let Some(object) = approvals[index].as_object_mut() {
+                        object.insert("status".to_owned(), Value::String("executed".to_owned()));
+                    }
+                    repo.save_snapshot(APPROVALS_NAMESPACE, &Value::Array(approvals), &now_iso)?;
+                    let audit_id = format!("aud_{}_{}", base36(epoch_ms), random_hex(8));
+                    conn.execute(
+                        "INSERT INTO audit_logs (id, action, actor, resource, detail, created_at) \
+                         VALUES (?, ?, ?, ?, ?, ?)",
+                        (
+                            audit_id.as_str(),
+                            format!("remote.admin.{action_for_write}"),
+                            actor_for_write.as_str(),
+                            target.as_str(),
+                            format!(
+                                "Executado por {actor_for_write} via aprovação {approval_for_write}"
+                            ),
+                            now_iso.as_str(),
+                        ),
+                    )?;
+                    return Ok(ApprovalStep::Approved {
+                        approval_id: approval_for_write,
+                    });
+                }
+                let entry = new_approval_entry(
+                    &action_for_write,
+                    &actor_for_write,
+                    &target,
+                    &now_iso,
+                    epoch_ms,
+                );
+                let approval_id = entry
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                approvals.insert(0, entry);
+                approvals.truncate(MAX_REMOTE_APPROVALS);
+                repo.save_snapshot(APPROVALS_NAMESPACE, &Value::Array(approvals), &now_iso)?;
+                Ok(ApprovalStep::Pending { approval_id })
+            })();
+            match outcome {
+                Ok(step) => {
+                    conn.execute_batch("COMMIT")?;
+                    Ok(step)
+                }
+                Err(err) => {
+                    let _ = conn.execute_batch("ROLLBACK");
+                    Err(err)
+                }
+            }
+        })
+        .await?;
+
+        match step {
+            ApprovalStep::Pending { approval_id } => {
+                if let Some(bridge) = state.event_bridge.clone() {
+                    let event = RealtimeEvent::broadcast(
+                        "approval_requested",
+                        json!({ "id": approval_id.clone(), "action": action, "actor": actor }),
+                    );
+                    if let Err(err) = bridge.send(&event).await {
+                        tracing::warn!(
+                            error = %err,
+                            "ponte de eventos indisponível em POST /remote/system-action"
+                        );
+                    }
+                } else {
+                    tracing::debug!(
+                        "sem ponte de eventos: approval_requested não emitido em POST /remote/system-action"
+                    );
+                }
+                return Ok((
+                    StatusCode::ACCEPTED,
+                    Json(json!({
+                        "ok": false,
+                        "requires_approval": true,
+                        "approval_id": approval_id,
+                        "tier": 2,
+                        "detail": "Ação administrativa aguardando aprovação explícita no servidor.",
+                    })),
+                ));
+            }
+            ApprovalStep::Approved { .. } => {}
+        }
+
+        return match action.as_str() {
+            "power_sleep" => {
+                let outcome = execute_system(runner, |runner| runner.power_sleep()).await?;
+                Ok((
+                    StatusCode::OK,
+                    Json(json!({ "ok": outcome.is_ok(), "action": action, "tier": 2 })),
+                ))
+            }
+            "winget_list" => {
+                let outcome = execute_system(runner, |runner| runner.winget_list()).await?;
+                let (ok, output) = match outcome {
+                    // `out.stdout.slice(0, 4000)` em unidades UTF-16.
+                    Ok(stdout) => (true, js_slice(&stdout, 4_000)),
+                    Err(_) => (false, String::new()),
+                };
+                Ok((
+                    StatusCode::OK,
+                    Json(json!({ "ok": ok, "action": action, "tier": 2, "output": output })),
+                ))
+            }
+            "restart_service" => {
+                let service = sanitize_service_name(&string_or(body.get("service_name"), ""));
+                if service.is_empty() {
+                    return Err(RemoteError::Express {
+                        status: StatusCode::BAD_REQUEST,
+                        detail: INVALID_SERVICE_DETAIL.to_owned(),
+                        code: "api_error",
+                    });
+                }
+                let service_for_task = service.clone();
+                let outcome = execute_system(runner, move |runner| {
+                    runner.restart_service(&service_for_task)
+                })
+                .await?;
+                let (ok, detail) = match outcome {
+                    Ok(_) => (true, SERVICE_RESTARTED_DETAIL.to_owned()),
+                    Err(err) => (false, err.to_string()),
+                };
+                Ok((
+                    StatusCode::OK,
+                    Json(json!({
+                        "ok": ok,
+                        "action": action,
+                        "service": service,
+                        "tier": 2,
+                        "detail": detail,
+                    })),
+                ))
+            }
+            _ => Err(RemoteError::Express {
+                status: StatusCode::BAD_REQUEST,
+                detail: UNSUPPORTED_ACTION_DETAIL.to_owned(),
+                code: "api_error",
+            }),
+        };
+    }
+
+    Err(RemoteError::Express {
+        status: StatusCode::BAD_REQUEST,
+        detail: UNSUPPORTED_ACTION_DETAIL.to_owned(),
+        code: "api_error",
+    })
+}
+
 /// 7. `POST /remote/notification` (flag do domínio + ponte de eventos).
 ///
 /// Mesmo corpo observável do Express: `title` (120), `body` (500) e
@@ -1020,16 +1570,19 @@ mod tests {
     use std::time::Duration;
 
     use axum::body::Body;
-    use axum::http::{header, Method, Request, StatusCode};
+    use axum::http::{header, HeaderMap, Method, Request, StatusCode};
+    use axum::response::IntoResponse;
+    use axum::Json;
     use http_body_util::BodyExt;
     use serde_json::{json, Value};
+    use sqlx::Row;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tower::ServiceExt;
 
     use calmon_storage::js_len;
 
-    use super::MAX_CLIPBOARD_UNITS;
+    use super::{perform_system_action, SystemActionRunner, MAX_CLIPBOARD_UNITS};
     use crate::auth::test_support::{Fixture, FixtureBuilder};
     use crate::event_bridge::{EventBridge, InternalToken};
     use crate::platform::{HostControl, HostError, UNSUPPORTED_DETAIL};
@@ -2204,5 +2757,479 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("Limite de requisições atingido em remote/upload."));
+    }
+
+    // ------------------------------------------------ ação de sistema (dublê)
+
+    /// Executor dublê: registra as chamadas em vez de tocar no SO real.
+    #[derive(Debug)]
+    struct FakeSystemActions {
+        calls: std::sync::Mutex<Vec<String>>,
+        services: String,
+        winget: String,
+        restart_error: Option<HostError>,
+        lock_error: Option<HostError>,
+    }
+
+    impl Default for FakeSystemActions {
+        fn default() -> Self {
+            Self {
+                calls: std::sync::Mutex::new(Vec::new()),
+                services: "[]".to_owned(),
+                winget: String::new(),
+                restart_error: None,
+                lock_error: None,
+            }
+        }
+    }
+
+    impl FakeSystemActions {
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+
+        fn record(&self, call: impl Into<String>) {
+            self.calls.lock().unwrap().push(call.into());
+        }
+    }
+
+    impl SystemActionRunner for FakeSystemActions {
+        fn lock_screen(&self) -> Result<(), HostError> {
+            self.record("lock_screen");
+            match &self.lock_error {
+                Some(err) => Err(err.clone()),
+                None => Ok(()),
+            }
+        }
+
+        fn list_services(&self) -> Result<String, HostError> {
+            self.record("list_services");
+            Ok(self.services.clone())
+        }
+
+        fn power_sleep(&self) -> Result<(), HostError> {
+            self.record("power_sleep");
+            Ok(())
+        }
+
+        fn winget_list(&self) -> Result<String, HostError> {
+            self.record("winget_list");
+            Ok(self.winget.clone())
+        }
+
+        fn restart_service(&self, service: &str) -> Result<String, HostError> {
+            self.record(format!("restart_service:{service}"));
+            match &self.restart_error {
+                Some(err) => Err(err.clone()),
+                None => Ok(String::new()),
+            }
+        }
+    }
+
+    fn admin_session() -> crate::auth::SessionUser {
+        crate::auth::SessionUser {
+            session_id: ADMIN.to_owned(),
+            username: "ana".to_owned(),
+            role: crate::auth::Role::Admin,
+            display_name: "ana".to_owned(),
+            must_change_password: false,
+        }
+    }
+
+    fn approved_entry(id: &str, action: &str, status: &str) -> Value {
+        json!({
+            "id": id,
+            "task_id": format!("remote_{action}"),
+            "agent_role": "system_admin",
+            "action_type": action,
+            "target": "fake-host",
+            "reason": format!("Solicitação remota de ana: {action}"),
+            "risk_level": "high",
+            "status": status,
+            "created_at": "2026-01-01T00:00:00.000Z",
+        })
+    }
+
+    /// Fixture com as tabelas de estado/auditoria do Node e, opcionalmente,
+    /// aprovações já persistidas no namespace `approvals`.
+    async fn app_with_state_tables(approvals: Option<Value>) -> (AppState, Fixture) {
+        let builder = FixtureBuilder::new().await;
+        for ddl in [
+            "CREATE TABLE app_state_snapshots (
+                namespace TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )",
+            "CREATE TABLE audit_logs (
+                id TEXT PRIMARY KEY,
+                action TEXT NOT NULL,
+                actor TEXT NOT NULL DEFAULT 'system',
+                resource TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )",
+        ] {
+            sqlx::query(ddl).execute(builder.pool()).await.unwrap();
+        }
+        if let Some(approvals) = approvals {
+            sqlx::query(
+                "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) \
+                 VALUES ('approvals', ?1, '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(approvals.to_string())
+            .execute(builder.pool())
+            .await
+            .unwrap();
+        }
+        let fixture = builder.finish().await;
+        (
+            AppState::new("4.4.0")
+                .with_storage(fixture.db.clone())
+                .with_host(std::sync::Arc::new(FakeHost::default())),
+            fixture,
+        )
+    }
+
+    async fn read_namespace(fixture: &Fixture, namespace: &str) -> Value {
+        let row = fixture
+            .db
+            .fetch_optional(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
+                &[calmon_storage::Param::Text(namespace.to_owned())],
+            )
+            .await
+            .unwrap()
+            .expect("namespace presente");
+        serde_json::from_str(&row.get::<String, _>("payload_json")).unwrap()
+    }
+
+    const SYSTEM_ACTION: &str = "/api/v1/remote/system-action";
+
+    #[tokio::test]
+    async fn system_action_sem_sessao_responde_401() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let response = send(state, Method::POST, SYSTEM_ACTION, &[], Some("{}")).await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(response.json["code"], "unauthorized");
+    }
+
+    #[tokio::test]
+    async fn system_action_papel_nao_admin_responde_403() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let response = send(
+            state,
+            Method::POST,
+            SYSTEM_ACTION,
+            &[("x-calmon-session", AUDITOR)],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN);
+        assert_eq!(response.json["code"], "forbidden");
+    }
+
+    #[tokio::test]
+    async fn system_action_allowlist_bloqueia_admin_command_e_acao_desconhecida() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let auth = [("x-calmon-session", ADMIN)];
+
+        let admin_command = send(
+            state.clone(),
+            Method::POST,
+            SYSTEM_ACTION,
+            &auth,
+            Some(r#"{"action":"admin_command"}"#),
+        )
+        .await;
+        assert_eq!(admin_command.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            admin_command.json,
+            json!({"ok": false, "detail": super::ADMIN_COMMAND_DETAIL})
+        );
+
+        for body in [r#"{"action":"shutdown"}"#, "{}", r#"{"action":123}"#] {
+            let unknown = send(
+                state.clone(),
+                Method::POST,
+                SYSTEM_ACTION,
+                &auth,
+                Some(body),
+            )
+            .await;
+            assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(
+                unknown.json,
+                json!({"detail": "Ação de sistema não suportada.", "code": "api_error"}),
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn system_action_acao_permitida_com_host_duble() {
+        let (state, fixture) = app_with_state_tables(None).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let session = admin_session();
+        let headers = HeaderMap::new();
+
+        let fake = Arc::new(FakeSystemActions::default());
+        let (status, Json(body)) = perform_system_action(
+            &state,
+            &session,
+            &headers,
+            Ok(Json(json!({"action":"lock_screen"}))),
+            fake.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, json!({"ok": true, "action": "lock_screen", "tier": 1}));
+        assert_eq!(fake.calls(), vec!["lock_screen"]);
+
+        let fake = Arc::new(FakeSystemActions {
+            services: r#"[{"Name":"Spooler","Status":"Running"}]"#.to_owned(),
+            ..Default::default()
+        });
+        let (status, Json(body)) = perform_system_action(
+            &state,
+            &session,
+            &headers,
+            Ok(Json(json!({"action":" list_services "}))),
+            fake.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["action"], "list_services");
+        assert_eq!(body["tier"], 1);
+        assert_eq!(body["services"][0]["Name"], "Spooler");
+        assert_eq!(fake.calls(), vec!["list_services"]);
+    }
+
+    #[tokio::test]
+    async fn system_action_nivel_2_cria_aprovacao_pendente_e_emite_evento() {
+        let (state, fixture) = app_with_state_tables(None).await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let (port, captured) = fake_event_endpoint(200).await;
+        let state = state
+            .with_remote_control_writer(writer)
+            .with_event_bridge(bridge_to(port));
+        let response = send(
+            state,
+            Method::POST,
+            SYSTEM_ACTION,
+            &[("x-calmon-session", ADMIN)],
+            Some(r#"{"action":"power_sleep"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::ACCEPTED);
+        assert_eq!(response.json["ok"], false);
+        assert_eq!(response.json["requires_approval"], true);
+        assert_eq!(response.json["tier"], 2);
+        assert_eq!(
+            response.json["detail"],
+            "Ação administrativa aguardando aprovação explícita no servidor."
+        );
+        let approval_id = response.json["approval_id"].as_str().unwrap().to_owned();
+        assert!(approval_id.starts_with("apr_remote_"));
+
+        let raw = captured.await.unwrap();
+        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let event: Value = serde_json::from_slice(&raw[split..]).unwrap();
+        assert_eq!(event["type"], "approval_requested");
+        assert_eq!(event["payload"]["id"], approval_id);
+        assert_eq!(event["payload"]["action"], "power_sleep");
+        assert_eq!(event["payload"]["actor"], "ana");
+
+        let saved = read_namespace(&fixture, "approvals").await;
+        assert_eq!(saved[0]["id"], approval_id);
+        assert_eq!(saved[0]["task_id"], "remote_power_sleep");
+        assert_eq!(saved[0]["agent_role"], "system_admin");
+        assert_eq!(saved[0]["action_type"], "power_sleep");
+        assert_eq!(saved[0]["target"], "fake-host");
+        assert_eq!(saved[0]["reason"], "Solicitação remota de ana: power_sleep");
+        assert_eq!(saved[0]["risk_level"], "high");
+        assert_eq!(saved[0]["status"], "pending");
+        assert!(saved[0]["created_at"].as_str().unwrap().ends_with('Z'));
+    }
+
+    #[tokio::test]
+    async fn system_action_aprovacao_aprovada_executa_uma_vez_e_audita() {
+        let id = "apr_remote_teste_abcdef";
+        let (state, fixture) =
+            app_with_state_tables(Some(json!([approved_entry(id, "power_sleep", "approved")])))
+                .await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let session = admin_session();
+        let headers = HeaderMap::new();
+        let fake = Arc::new(FakeSystemActions::default());
+
+        let (status, Json(body)) = perform_system_action(
+            &state,
+            &session,
+            &headers,
+            Ok(Json(json!({"action":"power_sleep", "approval_id": id}))),
+            fake.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, json!({"ok": true, "action": "power_sleep", "tier": 2}));
+        assert_eq!(fake.calls(), vec!["power_sleep"]);
+
+        let saved = read_namespace(&fixture, "approvals").await;
+        assert_eq!(saved[0]["status"], "executed");
+
+        let row = fixture
+            .db
+            .fetch_optional(
+                "SELECT action, actor, resource, detail FROM audit_logs",
+                &[],
+            )
+            .await
+            .unwrap()
+            .expect("auditoria persistida");
+        assert_eq!(row.get::<String, _>("action"), "remote.admin.power_sleep");
+        assert_eq!(row.get::<String, _>("actor"), "ana");
+        assert_eq!(row.get::<String, _>("resource"), "fake-host");
+        assert_eq!(
+            row.get::<String, _>("detail"),
+            format!("Executado por ana via aprovação {id}")
+        );
+
+        // Replay: a aprovação já consumida não executa de novo; o pedido é
+        // recriado como pendente (mesmo comportamento do Express).
+        let (status, Json(body)) = perform_system_action(
+            &state,
+            &session,
+            &headers,
+            Ok(Json(json!({"action":"power_sleep", "approval_id": id}))),
+            fake.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(body["requires_approval"], true);
+        assert_ne!(body["approval_id"], id);
+        assert_eq!(fake.calls(), vec!["power_sleep"]);
+    }
+
+    #[tokio::test]
+    async fn system_action_kill_switch_responde_423_e_header_invalido_400() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+
+        let contained = send(
+            state.clone(),
+            Method::POST,
+            SYSTEM_ACTION,
+            &[
+                ("x-calmon-session", ADMIN),
+                ("x-calmon-kill-switch", "1"),
+            ],
+            Some(r#"{"action":"lock_screen"}"#),
+        )
+        .await;
+        assert_eq!(contained.status, StatusCode::LOCKED);
+        assert_eq!(
+            contained.json,
+            json!({
+                "detail": "Kill Switch Global ativo: execução de ação de sistema remota está contida.",
+                "code": "kill_switch_active",
+            })
+        );
+
+        let invalid = send(
+            state,
+            Method::POST,
+            SYSTEM_ACTION,
+            &[
+                ("x-calmon-session", ADMIN),
+                ("x-calmon-kill-switch", "x"),
+            ],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+        assert_eq!(invalid.json["code"], "invalid_kill_switch_header");
+    }
+
+    #[tokio::test]
+    async fn system_action_rate_limit_de_15_por_minuto_por_sessao() {
+        let (state, fixture) = remote_app().await;
+        let (writer, _lease) = remote_writer(fixture.db.path(), 500);
+        let state = state.with_remote_control_writer(writer);
+        let auth = [("x-calmon-session", ADMIN)];
+        for attempt in 0..15 {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                SYSTEM_ACTION,
+                &auth,
+                Some(r#"{"action":"inexistente"}"#),
+            )
+            .await;
+            assert_eq!(
+                response.status,
+                StatusCode::BAD_REQUEST,
+                "tentativa {attempt}"
+            );
+        }
+        let refused = send(
+            state,
+            Method::POST,
+            SYSTEM_ACTION,
+            &auth,
+            Some(r#"{"action":"inexistente"}"#),
+        )
+        .await;
+        assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(refused.json["code"], "rate_limited");
+        assert!(refused.json["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("Limite de requisições atingido em remote/system-action."));
+    }
+
+    #[tokio::test]
+    async fn system_action_sem_writer_responde_503_no_handler() {
+        let (state, _fixture) = remote_app().await;
+        let outcome = perform_system_action(
+            &state,
+            &admin_session(),
+            &HeaderMap::new(),
+            Ok(Json(json!({"action":"power_sleep"}))),
+            Arc::new(FakeSystemActions::default()),
+        )
+        .await;
+        let error = match outcome {
+            Ok(_) => panic!("sem writer a rota de nível 2 deve falhar"),
+            Err(error) => error,
+        };
+        let response = error.into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["code"], "service_unavailable");
+    }
+
+    #[test]
+    fn nome_de_servico_e_saneado_como_o_express() {
+        assert_eq!(
+            super::sanitize_service_name("Spooler; Remove-Item C:\\"),
+            "SpoolerRemove-ItemC"
+        );
+        assert_eq!(super::sanitize_service_name("meu.servico_1-2"), "meu.servico_1-2");
+        assert_eq!(super::sanitize_service_name("'; whoami; '"), "whoami");
     }
 }

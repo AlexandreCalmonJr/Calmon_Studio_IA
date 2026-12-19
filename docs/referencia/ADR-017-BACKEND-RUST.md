@@ -458,7 +458,13 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1029 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1057 testes verdes, 0 falhas.
+
+`GET/POST /agents/:role/package/export|import` migraram sobre o módulo ZIP
+(manifesto, SHA-256, limites, segredos e transação sob o lease `agents`; o
+import aceita só ZIP armazenado até existir inflate) e `POST
+/remote/system-action` migrou com a allowlist do Node, aprovação de uso único,
+rate limit 15/min, Kill Switch e execução por comandos fixos/saneados.
 
 `POST /openclaw/sync` ganhou superfície no Axum (não existia rota Node): resolve
 o workspace ativo sob o lease `brain`, envia só o slug ao worker e devolve o

@@ -28,8 +28,8 @@
 //! | 22 | `GET /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada** (SQLite read-only) |
 //! | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` + arquivos + auditoria | adiada (disco + auditoria) |
 //! | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | idem 23 | adiada (idem) |
-//! | 25 | `GET /agents/:role/package/export` | sessão | núcleo + referências → ZIP | adiada (binário) |
-//! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | adiada (binário) |
+//! | 25 | `GET /agents/:role/package/export` | sessão | núcleo + referências → ZIP | **migrada** (ZIP armazenado) |
+//! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | **migrada sob flag** (só ZIP armazenado) |
 //! | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
 //! | 28 | `POST /agents/:role/task` | sessão | IA + histórico + `app_tasks` | **migrada sob flag** (runtime + lease `agents`) |
 //! | 29 | `POST /agents/:role/stream` | sessão | IA + SSE | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP` + lease `agents`) |
@@ -61,25 +61,30 @@
 //!   espalharia índices de array/string; não é caso de uso da API).
 
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
-use axum::extract::{Extension, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::body::to_bytes;
+use axum::extract::{Extension, Path, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use calmon_storage::{
     agent_memory_key, infer_external_provider_from_model, is_gemini_model_id,
-    is_valid_agent_role_slug, js_string, js_truthy, normalize_agent_role_slug,
-    normalize_persisted_agent_memory_entries, normalize_reference_path, AgentReference,
-    AgentsRepository, StorageError,
+    is_valid_agent_role_slug, js_len, js_number, js_slice, js_string, js_trim, js_truthy,
+    normalize_agent_role_slug, normalize_persisted_agent_memory_entries, normalize_reference_path,
+    AgentReference, AgentsRepository, StorageError, AGENTS_LIST_NAMESPACE, MAX_REFERENCE_BYTES,
 };
+use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
+use crate::control_plane::zip::{read_zip, ZipError, ZipWriter};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -105,6 +110,40 @@ pub const MAX_AGENT_MEMORIES_HEADER_BYTES: usize = 32_768;
 /// Configuração híbrida (mesmo teto do `sync`).
 pub const MAX_HYBRID_CONFIG_HEADER_BYTES: usize = 2_048;
 
+// Limites do pacote do agente (`skillPackage.ts` + contrato do plano).
+/// `MAX_SOUL_CHARS`/`MAX_MEMORY_CHARS` do `agentsRouter.ts`.
+const MAX_SOUL_CHARS: usize = 24_000;
+/// `MAX_MEMORY_CHARS` do `agentsRouter.ts`.
+const MAX_MEMORY_CHARS: usize = 24_000;
+/// `MAX_SKILL_CHARS` do `agentsRouter.ts`.
+const MAX_SKILL_CHARS: usize = 32_000;
+/// Teto do corpo `.zip` do import (8 MB, `express.raw`).
+const MAX_PACKAGE_BYTES: usize = 8 * 1024 * 1024;
+/// Soma máxima das referências do pacote (4 MB).
+const MAX_PACKAGE_REFERENCES_BYTES: usize = 4 * 1024 * 1024;
+/// `MAX_REFERENCES_PER_AGENT` de `skillPackage.ts`.
+const MAX_PACKAGE_REFERENCES: usize = 20;
+/// Cota de escrita do import: 30 operações por minuto por dono.
+const PACKAGE_WRITE_LIMIT: usize = 30;
+/// Janela da cota de escrita do import.
+const PACKAGE_WRITE_WINDOW: Duration = Duration::from_secs(60);
+/// Formato do `manifest.json` do pacote.
+const PACKAGE_MANIFEST_FORMAT: &str = "calmon-agent-package";
+/// Versão do `manifest.json` do pacote.
+const PACKAGE_MANIFEST_VERSION: i64 = 1;
+/// Arquivos de núcleo aceitos no pacote.
+const PACKAGE_CORE_FILES: [&str; 3] = ["SOUL.md", "MEMORY.md", "SKILL.md"];
+
+// Limites da validação do `SKILL.md` (`skillPackage.ts`).
+/// `MAX_NAME_CHARS`.
+const MAX_SKILL_NAME_CHARS: usize = 64;
+/// `MAX_DESCRIPTION_CHARS`.
+const MAX_SKILL_DESCRIPTION_CHARS: usize = 1_024;
+/// `MAX_SKILL_BODY_LINES`.
+const MAX_SKILL_BODY_LINES: usize = 250;
+/// `MAX_SKILL_BODY_CHARS`.
+const MAX_SKILL_BODY_CHARS: usize = 32_000;
+
 pub fn router(state: AppState) -> Router<AppState> {
     let mut routes = Router::new()
         .route("/api/v1/agents/{role}/versions", get(agent_versions))
@@ -116,6 +155,16 @@ pub fn router(state: AppState) -> Router<AppState> {
         )
         .route("/api/v1/agents/{role}/references", get(list_references))
         .route("/api/v1/agents/{role}/history", get(agent_history))
+        .route(
+            "/api/v1/agents/{role}/package/export",
+            get(export_agent_package),
+        )
+        // O import fica sempre registrado: sem o lease `agents` ele responde
+        // 503 (o fallback Express continua sendo a rota do Node sem a flag).
+        .route(
+            "/api/v1/agents/{role}/package/import",
+            post(import_agent_package),
+        )
         .route("/api/v1/tools", get(tools))
         .route("/api/v1/agents/{role}", get(get_agent));
 
@@ -158,6 +207,8 @@ pub fn router(state: AppState) -> Router<AppState> {
 enum AgentsError {
     Api(ApiError),
     Detail { status: StatusCode, detail: String },
+    /// Resposta de erro com campos extras do Express (`errors`, `findings`).
+    Body { status: StatusCode, body: Value },
 }
 
 impl From<ApiError> for AgentsError {
@@ -172,6 +223,10 @@ impl AgentsError {
             status,
             detail: detail.into(),
         }
+    }
+
+    fn body(status: StatusCode, body: Value) -> Self {
+        Self::Body { status, body }
     }
 }
 
@@ -195,6 +250,13 @@ impl IntoResponse for AgentsError {
                 Json(serde_json::json!({ "detail": detail, "code": code_for(status) })),
             )
                 .into_response(),
+            Self::Body { status, mut body } => {
+                if let Value::Object(map) = &mut body {
+                    map.entry("code".to_owned())
+                        .or_insert_with(|| Value::String(code_for(status).to_owned()));
+                }
+                (status, Json(body)).into_response()
+            }
         }
     }
 }
@@ -525,6 +587,139 @@ async fn get_reference(
         .ok_or_else(|| AgentsError::detail(StatusCode::NOT_FOUND, "Referência não encontrada."))
 }
 
+/// 25. `GET /agents/:role/package/export` — ZIP armazenado com o núcleo, as
+/// referências e o `manifest.json` (`sha256` e bytes por arquivo).
+///
+/// Diferença declarada: sem o registro de blueprints do Node, o `blueprint` do
+/// manifesto e o `proper_name` vêm do `agents_list`/`agent_cores` do SQLite e
+/// não há semeadura do pacote (`hydrateInstalledPackResourcesForUser`).
+async fn export_agent_package(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Response, AgentsError> {
+    let role = read_package_role(&role)?;
+    let owner = session.username;
+    let role_for_read = role.clone();
+    let (core, references, agent) = run_read(&state, move |repo| {
+        let core = repo.get_agent_core(&owner, &role_for_read)?;
+        let references = repo.list_references(&owner, &role_for_read)?;
+        let agents: Option<Value> = repo.load_namespace(AGENTS_LIST_NAMESPACE)?;
+        let agent = agents.and_then(|value| match value {
+            Value::Array(items) => items.into_iter().find(|item| {
+                item.get("role").and_then(Value::as_str) == Some(role_for_read.as_str())
+            }),
+            _ => None,
+        });
+        Ok((core, references, agent))
+    })
+    .await?;
+
+    if core.is_null() && agent.is_none() {
+        return Err(AgentsError::detail(
+            StatusCode::NOT_FOUND,
+            "Especialista não encontrado.",
+        ));
+    }
+
+    let proper_name = agent
+        .as_ref()
+        .and_then(|agent| agent.get("proper_name"))
+        .filter(|value| js_truthy(value))
+        .map(js_string)
+        .unwrap_or_else(|| role.clone());
+    let core_text = |key: &str| -> String {
+        core.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let soul = core_text("soul_markdown");
+    let memory = core_text("memory_markdown");
+    let skill = core_text("skill_markdown");
+    let blueprint_version = core
+        .get("blueprint_version")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        .max(0);
+    let filename_version = if blueprint_version == 0 {
+        1
+    } else {
+        blueprint_version
+    };
+    let blueprint = match core.get("blueprint_id").and_then(Value::as_str) {
+        Some(id) => serde_json::json!({ "id": id, "version": blueprint_version }),
+        None => Value::Null,
+    };
+    let license = parse_skill_package(&skill)
+        .frontmatter
+        .license
+        .unwrap_or_else(|| "não declarada".to_owned());
+
+    let mut entries: Vec<(String, String)> = vec![
+        ("SOUL.md".to_owned(), soul),
+        ("MEMORY.md".to_owned(), memory),
+        ("SKILL.md".to_owned(), skill),
+    ];
+    entries.extend(
+        references
+            .iter()
+            .map(|reference| (reference.path.clone(), reference.content_markdown.clone())),
+    );
+
+    let files: Vec<Value> = entries
+        .iter()
+        .map(|(path, content)| {
+            serde_json::json!({
+                "path": path,
+                "sha256": sha256_hex(content),
+                "bytes": content.len(),
+            })
+        })
+        .collect();
+    let manifest = serde_json::json!({
+        "format": PACKAGE_MANIFEST_FORMAT,
+        "version": PACKAGE_MANIFEST_VERSION,
+        "generated_at": state.gateway.clock().now_iso(),
+        "agent": { "role": role, "proper_name": proper_name },
+        "blueprint": blueprint,
+        "license": license,
+        "files": files,
+    });
+    let manifest_text = serde_json::to_string_pretty(&manifest)
+        .map_err(|err| ApiError::internal(format!("Falha ao serializar o manifesto: {err}")))?;
+
+    let modified_ms = state.gateway.clock().now_ms();
+    let mut writer = ZipWriter::new();
+    writer
+        .add_entry("manifest.json", manifest_text.as_bytes(), modified_ms)
+        .map_err(zip_write_error)?;
+    for (path, content) in &entries {
+        writer
+            .add_entry(path, content.as_bytes(), modified_ms)
+            .map_err(zip_write_error)?;
+    }
+    let zip = writer.finish().map_err(zip_write_error)?;
+
+    let disposition = format!("attachment; filename=\"{role}-package-v{filename_version}.zip\"");
+    let mut response = Response::new(axum::body::Body::from(zip));
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&disposition)
+            .map_err(|_| ApiError::internal("Nome do pacote inválido para o header."))?,
+    );
+    Ok(response)
+}
+
+fn zip_write_error(err: ZipError) -> AgentsError {
+    ApiError::internal(format!("Falha ao montar o ZIP do pacote: {err}")).into()
+}
+
 #[derive(Debug, Deserialize)]
 struct HistoryQuery {
     session_id: Option<String>,
@@ -703,6 +898,837 @@ async fn delete_agent_route(
     let owner = session.username;
     run_write(&state, move |repo| repo.delete_agent_route(&owner, &role)).await?;
     Ok(Json(serde_json::json!({ "deleted": true })))
+}
+
+/// 26. `POST /agents/:role/package/import` — corpo `.zip` cru
+/// (`application/zip` ou `application/octet-stream`), até 8 MB.
+///
+/// O `readZipBody` do Node aceita qualquer ZIP do `jszip`; aqui só entradas
+/// armazenadas (método 0) são aceitas: o `jszip` comprime em DEFLATE por
+/// padrão e o [`read_zip`] do Rust recusa esse método até existir inflate.
+/// O erro lista o método e pede reexportação com compressão armazenada.
+async fn import_agent_package(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    Extension(session): Extension<SessionUser>,
+    request: Request,
+) -> Result<(StatusCode, Json<Value>), AgentsError> {
+    let role = read_package_role(&role)?;
+    let owner = session.username;
+
+    // 404 antes do corpo, como o `agentsRouter`: sem blueprint no Rust, o
+    // papel precisa existir no núcleo ou no `agents_list` do SQLite.
+    let (core, agent) = {
+        let owner = owner.clone();
+        let role = role.clone();
+        run_read(&state, move |repo| {
+            let core = repo.get_agent_core(&owner, &role)?;
+            let agents: Option<Value> = repo.load_namespace(AGENTS_LIST_NAMESPACE)?;
+            let agent = agents.and_then(|value| match value {
+                Value::Array(items) => items.into_iter().find(|item| {
+                    item.get("role").and_then(Value::as_str) == Some(role.as_str())
+                }),
+                _ => None,
+            });
+            Ok((core, agent))
+        })
+        .await?
+    };
+    if core.is_null() && agent.is_none() {
+        return Err(AgentsError::detail(
+            StatusCode::NOT_FOUND,
+            "Especialista não encontrado.",
+        ));
+    }
+    if package_write_budget_exceeded(&owner) {
+        return Err(AgentsError::detail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Muitas importações. Tente novamente em 1 minuto.",
+        ));
+    }
+
+    let content_type = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_owned();
+    let mime = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    if mime != "application/zip" && mime != "application/octet-stream" {
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "Envie o pacote .zip no corpo da requisição.",
+        ));
+    }
+    let raw = read_package_body(request).await?;
+    if raw.is_empty() {
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "Envie o pacote .zip no corpo da requisição.",
+        ));
+    }
+
+    let entries = match read_zip(&raw) {
+        Ok(entries) => entries,
+        Err(ZipError::UnsupportedCompression(method)) => {
+            let label = if method == 8 {
+                "deflate"
+            } else {
+                "não armazenado"
+            };
+            return Err(AgentsError::detail(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "Pacote .zip com compressão {label} (método {method}) não é suportado; \
+                     reexporte com compressão armazenada (stored)."
+                ),
+            ));
+        }
+        Err(_) => {
+            return Err(AgentsError::detail(
+                StatusCode::BAD_REQUEST,
+                "Arquivo .zip inválido ou corrompido.",
+            ))
+        }
+    };
+    let mut by_name: std::collections::HashMap<&str, &[u8]> =
+        std::collections::HashMap::new();
+    let mut file_names: Vec<&str> = Vec::new();
+    for entry in &entries {
+        if entry.is_dir {
+            continue;
+        }
+        by_name.insert(entry.name.as_str(), entry.data.as_slice());
+        file_names.push(entry.name.as_str());
+    }
+    let read_text = |name: &str| -> Option<String> {
+        by_name
+            .get(name)
+            .map(|data| String::from_utf8_lossy(data).into_owned())
+    };
+
+    for name in &file_names {
+        if name.contains("..")
+            || name.starts_with('/')
+            || name.contains('\\')
+            || !allowed_package_name(name)
+        {
+            return Err(AgentsError::detail(
+                StatusCode::BAD_REQUEST,
+                format!("Arquivo não permitido no pacote: {name}"),
+            ));
+        }
+    }
+
+    let manifest_text = read_text("manifest.json").filter(|text| !text.is_empty());
+    let Some(manifest_text) = manifest_text else {
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "manifest.json ausente no pacote.",
+        ));
+    };
+    let manifest: Value = serde_json::from_str(&manifest_text).map_err(|_| {
+        AgentsError::detail(StatusCode::BAD_REQUEST, "manifest.json inválido.")
+    })?;
+    let format_ok =
+        manifest.get("format") == Some(&Value::String(PACKAGE_MANIFEST_FORMAT.to_owned()));
+    let version_ok = manifest
+        .get("version")
+        .map(|value| js_number(value) == PACKAGE_MANIFEST_VERSION as f64)
+        .unwrap_or(false);
+    if !format_ok || !version_ok {
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "Formato de pacote não suportado.",
+        ));
+    }
+    let Some(manifest_files) = manifest.get("files").and_then(Value::as_array) else {
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "manifest.json sem lista de arquivos.",
+        ));
+    };
+    for item in manifest_files {
+        let path = match item.get("path") {
+            Some(value) if js_truthy(value) => js_string(value),
+            _ => String::new(),
+        };
+        if !allowed_package_name(&path) {
+            return Err(AgentsError::detail(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "Caminho inválido no manifesto: {}",
+                    if path.is_empty() {
+                        "(vazio)".to_owned()
+                    } else {
+                        path
+                    }
+                ),
+            ));
+        }
+        let Some(data) = by_name.get(path.as_str()) else {
+            return Err(AgentsError::detail(
+                StatusCode::BAD_REQUEST,
+                format!("Arquivo do manifesto ausente no pacote: {path}"),
+            ));
+        };
+        let expected_bytes = item.get("bytes").map(js_number).unwrap_or(f64::NAN);
+        let text = String::from_utf8_lossy(data);
+        if data.len() as f64 != expected_bytes
+            || sha256_hex(&text) != js_string_or_empty(item.get("sha256"))
+        {
+            return Err(AgentsError::detail(
+                StatusCode::BAD_REQUEST,
+                format!("Hash ou tamanho divergente em {path}."),
+            ));
+        }
+    }
+
+    let soul = read_text("SOUL.md").unwrap_or_default();
+    let memory = read_text("MEMORY.md").unwrap_or_default();
+    let skill = read_text("SKILL.md").unwrap_or_default();
+    if js_trim(&soul).is_empty() && js_trim(&memory).is_empty() && js_trim(&skill).is_empty() {
+        return Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "Pacote sem SOUL.md, MEMORY.md ou SKILL.md.",
+        ));
+    }
+    if js_len(&soul) > MAX_SOUL_CHARS || js_len(&memory) > MAX_MEMORY_CHARS {
+        return Err(AgentsError::detail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "SOUL/MEMORY excede 24.000 caracteres.",
+        ));
+    }
+    if js_len(&skill) > MAX_SKILL_CHARS {
+        return Err(AgentsError::detail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "SKILL excede 32.000 caracteres.",
+        ));
+    }
+    if !js_trim(&skill).is_empty() {
+        let errors = validate_skill_markdown(&skill);
+        if !errors.is_empty() {
+            return Err(AgentsError::body(
+                StatusCode::BAD_REQUEST,
+                serde_json::json!({ "detail": "SKILL.md inválido.", "errors": errors }),
+            ));
+        }
+    }
+
+    let reference_names: Vec<String> = file_names
+        .iter()
+        .filter_map(|name| normalize_reference_path(name))
+        .collect();
+    let mut reference_bytes: usize = 0;
+    let mut references: Vec<(String, String, String, String)> = Vec::new();
+    for path in &reference_names {
+        let content = read_text(path).unwrap_or_default();
+        let bytes = content.len();
+        if bytes > MAX_REFERENCE_BYTES as usize {
+            return Err(AgentsError::detail(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                format!("Referência acima de 256 KB: {path}"),
+            ));
+        }
+        reference_bytes += bytes;
+        references.push((
+            path.clone(),
+            reference_title_from_markdown(&content),
+            reference_when_to_load_from_markdown(&content),
+            content,
+        ));
+    }
+    if reference_bytes > MAX_PACKAGE_REFERENCES_BYTES {
+        return Err(AgentsError::detail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Referências do pacote acima de 4 MB.",
+        ));
+    }
+    if references.len() > MAX_PACKAGE_REFERENCES {
+        return Err(AgentsError::detail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Pacote acima de 20 referências.",
+        ));
+    }
+
+    let mut secret_entries: Vec<(&str, &str)> = vec![
+        ("SOUL.md", soul.as_str()),
+        ("MEMORY.md", memory.as_str()),
+        ("SKILL.md", skill.as_str()),
+    ];
+    secret_entries.extend(
+        references
+            .iter()
+            .map(|(path, _, _, content)| (path.as_str(), content.as_str())),
+    );
+    let findings: Vec<String> = secret_entries
+        .iter()
+        .flat_map(|(label, content)| {
+            detect_secrets(content)
+                .into_iter()
+                .map(move |secret| format!("{label}: {secret}"))
+        })
+        .collect();
+    if !findings.is_empty() {
+        return Err(AgentsError::body(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            serde_json::json!({ "detail": "Pacote com possível segredo.", "findings": findings }),
+        ));
+    }
+
+    let reference_values: Vec<Value> = references
+        .iter()
+        .map(|(path, title, when_to_load, content)| {
+            serde_json::json!({
+                "path": path,
+                "title": title,
+                "when_to_load": when_to_load,
+                "content_markdown": content,
+            })
+        })
+        .collect();
+    let owner_for_write = owner.clone();
+    let role_for_write = role.clone();
+    let (core_after, references_after) = run_write(&state, move |repo| {
+        let core = repo.import_agent_package(
+            &owner_for_write,
+            &role_for_write,
+            &soul,
+            &memory,
+            &skill,
+            &reference_values,
+        )?;
+        let references = repo.list_references(&owner_for_write, &role_for_write)?;
+        Ok((core, references))
+    })
+    .await?;
+
+    let view = package_view(&role, agent.as_ref(), &core_after, &references_after);
+    let mut out = Map::new();
+    out.insert("imported".to_owned(), Value::Bool(true));
+    out.insert("files".to_owned(), Value::from(file_names.len()));
+    if let Value::Object(fields) = view {
+        out.extend(fields);
+    }
+    Ok((StatusCode::CREATED, Json(Value::Object(out))))
+}
+
+/// Lê o corpo do import até 8 MB, traduzindo o estouro no 413 do Express.
+async fn read_package_body(request: Request) -> Result<axum::body::Bytes, AgentsError> {
+    match to_bytes(request.into_body(), MAX_PACKAGE_BYTES).await {
+        Ok(bytes) => Ok(bytes),
+        Err(err) if is_length_limit_error(&err) => Err(AgentsError::detail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Pacote acima de 8 MB.",
+        )),
+        Err(_) => Err(AgentsError::detail(
+            StatusCode::BAD_REQUEST,
+            "Corpo inválido: envie um arquivo .zip.",
+        )),
+    }
+}
+
+fn is_length_limit_error(err: &axum::Error) -> bool {
+    use std::error::Error as StdError;
+    err.source()
+        .and_then(|source| source.downcast_ref::<http_body_util::LengthLimitError>())
+        .is_some()
+}
+
+/// `allowedName` do import: manifesto, núcleo ou `references/<slug>.md`.
+fn allowed_package_name(name: &str) -> bool {
+    name == "manifest.json"
+        || PACKAGE_CORE_FILES.iter().any(|file| *file == name)
+        || normalize_reference_path(name).is_some()
+}
+
+/// `String(value || '')` para campos opcionais do manifesto.
+fn js_string_or_empty(value: Option<&Value>) -> String {
+    match value {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => String::new(),
+    }
+}
+
+/// SHA-256 hexadecimal (mesmo hash do `sha256Hex` do Node).
+fn sha256_hex(text: &str) -> String {
+    let digest = Sha256::digest(text.as_bytes());
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Janela deslizante do `ensureWriteBudget` (30 operações por minuto por dono).
+fn package_write_budget_exceeded(owner_user_id: &str) -> bool {
+    static BUCKETS: OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Vec<Instant>>>,
+    > = OnceLock::new();
+    let buckets = BUCKETS
+        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let Ok(mut buckets) = buckets.lock() else {
+        return false;
+    };
+    let now = Instant::now();
+    let entries = buckets.entry(owner_user_id.to_owned()).or_default();
+    entries.retain(|at| now.duration_since(*at) < PACKAGE_WRITE_WINDOW);
+    if entries.len() >= PACKAGE_WRITE_LIMIT {
+        return true;
+    }
+    entries.push(now);
+    false
+}
+
+/// `buildAgentPackageView` do Express (sem o registro de blueprints do Node).
+fn package_view(
+    role: &str,
+    agent: Option<&Value>,
+    core: &Value,
+    references: &[AgentReference],
+) -> Value {
+    let agent_field = |key: &str| -> Option<String> {
+        agent
+            .and_then(|agent| agent.get(key))
+            .filter(|value| js_truthy(value))
+            .map(js_string)
+    };
+    let proper_name = agent_field("proper_name").unwrap_or_else(|| role.to_owned());
+    let name = agent_field("name").unwrap_or_else(|| role.to_owned());
+    let core_text = |key: &str| -> String {
+        core.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let references: Vec<Value> = references.iter().map(AgentReference::summary_json).collect();
+    let blueprint_version = core
+        .get("blueprint_version")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        .max(0);
+    let blueprint = match core.get("blueprint_id").and_then(Value::as_str) {
+        Some(id) => serde_json::json!({
+            "id": id,
+            "version": blueprint_version,
+            "appliedVersion": blueprint_version,
+        }),
+        None => Value::Null,
+    };
+    serde_json::json!({
+        "agent": { "role": role, "proper_name": proper_name, "name": name },
+        "soul_markdown": core_text("soul_markdown"),
+        "memory_markdown": core_text("memory_markdown"),
+        "skill_markdown": core_text("skill_markdown"),
+        "references": references,
+        "readiness": evaluate_agent_core_readiness(core),
+        "blueprint": blueprint,
+    })
+}
+
+/// `evaluateAgentCoreReadiness` de `agentCoreEngine.ts`.
+fn evaluate_agent_core_readiness(core: &Value) -> Value {
+    let text = |key: &str| -> &str {
+        core.get(key).and_then(Value::as_str).unwrap_or("")
+    };
+    let has_soul = js_len(js_trim(text("soul_markdown"))) >= 30;
+    let has_memory = js_len(js_trim(text("memory_markdown"))) >= 20;
+    let has_skill = js_len(js_trim(text("skill_markdown"))) >= 30;
+    let has_fallback = !text("fallback_provider").is_empty() && !text("fallback_model").is_empty();
+    let has_mcp = core
+        .get("allowed_mcp_servers")
+        .and_then(Value::as_array)
+        .map(|items| !items.is_empty())
+        .unwrap_or(false);
+    let has_primary = !text("primary_provider").is_empty() && !text("primary_model").is_empty();
+    let checks = [has_primary, has_soul, has_memory, has_fallback, has_mcp];
+    let passed = checks.iter().filter(|check| **check).count();
+    let completeness = ((passed as f64 / checks.len() as f64) * 100.0).round() as i64;
+    serde_json::json!({
+        "completenessPct": completeness,
+        "hasSoul": has_soul,
+        "hasMemory": has_memory,
+        "hasSkill": has_skill,
+        "hasFallback": has_fallback,
+        "hasMcp": has_mcp,
+        "orchestrationLabel": orchestration_mode_label(text("orchestration_mode")),
+        "autonomyLabel": autonomy_policy_label(text("autonomy_policy")),
+        "blueprintVersion": core.get("blueprint_version").and_then(Value::as_i64).unwrap_or(0),
+        "customized": core.get("customized_at").map(js_truthy).unwrap_or(false),
+    })
+}
+
+fn orchestration_mode_label(mode: &str) -> String {
+    match mode {
+        "direct" => "Direto (1 passo)",
+        "react" => "ReAct (Pensar → Ferramenta → Observar)",
+        "plan_execute_verify" => "Planejar → Executar → Verificar",
+        "plan_critique_blueprint" => "Planejar → Criticar → Blueprint",
+        other => other,
+    }
+    .to_owned()
+}
+
+fn autonomy_policy_label(policy: &str) -> String {
+    match policy {
+        "ask" => "Sempre pedir aprovação",
+        "auto_safe" => "Autônomo em leitura/ações seguras",
+        "auto" => "Autonomia completa com teto de custo",
+        other => other,
+    }
+    .to_owned()
+}
+
+/// `referenceTitleFromMarkdown`: primeiro `# Título`, até 200 unidades.
+fn reference_title_from_markdown(content: &str) -> String {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let regex = RE.get_or_init(|| Regex::new(r"(?m)^#\s+(.+)$").ok());
+    match regex.as_ref().and_then(|regex| regex.captures(content)) {
+        Some(captures) => js_slice(
+            captures.get(1).map(|m| m.as_str()).unwrap_or("").trim(),
+            200,
+        ),
+        None => String::new(),
+    }
+}
+
+/// `referenceWhenToLoadFromMarkdown`: `**Quando carregar:** ...`, até 500.
+fn reference_when_to_load_from_markdown(content: &str) -> String {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let regex = RE.get_or_init(|| Regex::new(r"(?m)\*\*Quando carregar:\*\*\s*(.+)$").ok());
+    match regex.as_ref().and_then(|regex| regex.captures(content)) {
+        Some(captures) => js_slice(
+            captures.get(1).map(|m| m.as_str()).unwrap_or("").trim(),
+            500,
+        ),
+        None => String::new(),
+    }
+}
+
+/// `SECRET_PATTERNS` de `skillPackage.ts` (só os rótulos são devolvidos).
+fn secret_patterns() -> &'static Vec<(&'static str, Regex)> {
+    static PATTERNS: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        [
+            ("chave NVIDIA (nvapi-)", r"\bnvapi-[A-Za-z0-9_-]{16,}"),
+            ("chave OpenAI (sk-)", r"\bsk-[A-Za-z0-9]{20,}"),
+            (
+                "token GitHub (ghp_/gho_/ghs_)",
+                r"\bgh[pous]_[A-Za-z0-9]{20,}",
+            ),
+            ("chave AWS (AKIA)", r"\bAKIA[0-9A-Z]{16}\b"),
+            ("chave Google (AIza)", r"\bAIza[0-9A-Za-z_-]{30,}"),
+            ("token Slack (xox)", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
+            (
+                "chave privada PEM",
+                r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----",
+            ),
+            (
+                "JWT",
+                r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+            ),
+            (
+                "senha em texto claro",
+                r#"(?i)(?:password|senha|passwd)\s*[:=]\s*["']?[^\s"']{8,}"#,
+            ),
+        ]
+        .iter()
+        .filter_map(|(label, pattern)| Regex::new(pattern).ok().map(|regex| (*label, regex)))
+        .collect()
+    })
+}
+
+/// `detectSecrets`: rótulos dos padrões presentes (nunca o valor).
+fn detect_secrets(text: &str) -> Vec<String> {
+    secret_patterns()
+        .iter()
+        .filter(|(_, pattern)| pattern.is_match(text))
+        .map(|(label, _)| (*label).to_owned())
+        .collect()
+}
+
+/// Frontmatter do `SKILL.md` lido pelo parser reduzido de `skillPackage.ts`.
+struct SkillFrontmatter {
+    name: String,
+    description: String,
+    license: Option<String>,
+}
+
+/// Resultado de `parseSkillPackage` (só os campos usados nesta rota).
+struct ParsedSkill {
+    frontmatter: SkillFrontmatter,
+    body: String,
+    frontmatter_found: bool,
+}
+
+/// `parseSkillPackage` de `skillPackage.ts` (subconjunto declarado): escalares,
+/// strings com aspas e block scalars; listas/metadados não são lidos.
+fn parse_skill_package(raw: &str) -> ParsedSkill {
+    let text = raw
+        .strip_prefix('\u{FEFF}')
+        .unwrap_or(raw)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let Some((block, body)) = split_skill_frontmatter(&text) else {
+        return ParsedSkill {
+            frontmatter: SkillFrontmatter {
+                name: String::new(),
+                description: String::new(),
+                license: None,
+            },
+            body: js_trim(&text).to_owned(),
+            frontmatter_found: false,
+        };
+    };
+    let record = parse_frontmatter_block(&block);
+    let scalar = |key: &str| record.get(key).cloned().unwrap_or_default();
+    let license = scalar("license").trim().to_owned();
+    ParsedSkill {
+        frontmatter: SkillFrontmatter {
+            name: scalar("name").trim().to_owned(),
+            description: scalar("description").trim().to_owned(),
+            license: if license.is_empty() {
+                None
+            } else {
+                Some(license)
+            },
+        },
+        body: body.trim_start_matches('\n').to_owned(),
+        frontmatter_found: true,
+    }
+}
+
+/// `/^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/` sobre o texto normalizado.
+fn split_skill_frontmatter(text: &str) -> Option<(String, String)> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let regex = RE.get_or_init(|| Regex::new(r"(?s)^---\n(.*?)\n---(?:\n|$)(.*)$").ok());
+    let captures = regex.as_ref()?.captures(text)?;
+    Some((
+        captures.get(1).map(|m| m.as_str()).unwrap_or("").to_owned(),
+        captures.get(2).map(|m| m.as_str()).unwrap_or("").to_owned(),
+    ))
+}
+
+/// Parser YAML reduzido do frontmatter (chave → escalar/block scalar).
+fn parse_frontmatter_block(block: &str) -> std::collections::HashMap<String, String> {
+    let lines: Vec<&str> = block.split('\n').collect();
+    let mut record = std::collections::HashMap::new();
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            index += 1;
+            continue;
+        }
+        if line.starts_with(|ch: char| ch == ' ' || ch == '\t') {
+            // Linha indentada órfã: ignorada, como no parser do Node.
+            index += 1;
+            continue;
+        }
+        let Some((key, rest)) = split_frontmatter_key(line) else {
+            index += 1;
+            continue;
+        };
+        let rest = rest.trim();
+        if matches!(rest, "|" | ">" | "|-" | "|+" | ">-" | ">+") {
+            let (value, next) = parse_block_scalar(rest, &lines, index + 1);
+            record.insert(key.to_owned(), value);
+            index = next;
+            continue;
+        }
+        if rest.is_empty() {
+            // Bloco aninhado (metadata, allowed-tools...): a validação usada
+            // aqui não lê esses campos, só avança as linhas indentadas.
+            let mut next = index + 1;
+            while next < lines.len()
+                && (lines[next].trim().is_empty()
+                    || lines[next].starts_with(|ch: char| ch == ' ' || ch == '\t'))
+            {
+                next += 1;
+            }
+            index = next;
+            continue;
+        }
+        record.insert(key.to_owned(), parse_frontmatter_scalar(rest));
+        index += 1;
+    }
+    record
+}
+
+/// `/^([A-Za-z0-9_-]+):(.*)$/`.
+fn split_frontmatter_key(line: &str) -> Option<(&str, &str)> {
+    let colon = line.find(':')?;
+    let key = &line[..colon];
+    if key.is_empty()
+        || !key
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+    {
+        return None;
+    }
+    Some((key, &line[colon + 1..]))
+}
+
+/// `parseScalar`: aspas duplas/simples e comentário inline precedido de espaço.
+fn parse_frontmatter_scalar(raw: &str) -> String {
+    let value = raw.trim();
+    if value.is_empty() {
+        return String::new();
+    }
+    if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
+        return serde_json::from_str::<String>(value)
+            .unwrap_or_else(|_| value[1..value.len() - 1].to_owned());
+    }
+    if value.len() >= 2 && value.starts_with('\'') && value.ends_with('\'') {
+        return value[1..value.len() - 1].replace("''", "'");
+    }
+    for (index, ch) in value.char_indices() {
+        if ch == '#' && index > 0 {
+            let previous = value[..index].chars().last().unwrap_or(' ');
+            if previous.is_whitespace() {
+                return value[..index].trim().to_owned();
+            }
+        }
+    }
+    value.to_owned()
+}
+
+/// Block scalar (`|`, `>`, com chomping opcional) do frontmatter.
+fn parse_block_scalar(header: &str, lines: &[&str], start: usize) -> (String, usize) {
+    let folded = header.starts_with('>');
+    let chomp = header.chars().nth(1).unwrap_or(' ');
+    let mut raw: Vec<&str> = Vec::new();
+    let mut index = start;
+    while index < lines.len() {
+        let line = lines[index];
+        if line.trim().is_empty() {
+            raw.push("");
+            index += 1;
+            continue;
+        }
+        if !line.starts_with(|ch: char| ch == ' ' || ch == '\t') {
+            break;
+        }
+        raw.push(line);
+        index += 1;
+    }
+    while raw.last() == Some(&"") {
+        raw.pop();
+    }
+    let indent = raw
+        .iter()
+        .filter(|line| !line.is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let content: Vec<String> = raw
+        .iter()
+        .map(|line| {
+            if line.is_empty() {
+                String::new()
+            } else {
+                line.chars().skip(indent).collect()
+            }
+        })
+        .collect();
+    let value = if folded {
+        let mut paragraphs: Vec<String> = Vec::new();
+        let mut buffer: Vec<String> = Vec::new();
+        for line in &content {
+            if line.is_empty() {
+                if !buffer.is_empty() {
+                    paragraphs.push(buffer.join(" "));
+                    buffer.clear();
+                }
+                paragraphs.push(String::new());
+            } else {
+                buffer.push(line.clone());
+            }
+        }
+        if !buffer.is_empty() {
+            paragraphs.push(buffer.join(" "));
+        }
+        paragraphs.join("\n")
+    } else {
+        content.join("\n")
+    };
+    let value = match chomp {
+        '-' => value.trim_end_matches('\n').to_owned(),
+        '+' => format!("{}\n", value.trim_end_matches('\n')),
+        _ => {
+            if value.is_empty() {
+                String::new()
+            } else {
+                format!("{}\n", value.trim_end_matches('\n'))
+            }
+        }
+    };
+    (value, index)
+}
+
+/// Erros de `validateSkillPackage(parseSkillPackage(skill))` usados no 400.
+fn validate_skill_markdown(raw: &str) -> Vec<String> {
+    let parsed = parse_skill_package(raw);
+    let mut errors: Vec<String> = Vec::new();
+    if !parsed.frontmatter_found {
+        errors.push(
+            "Frontmatter ausente: o arquivo deve começar com um bloco --- ... ---.".to_owned(),
+        );
+    }
+    let name = parsed.frontmatter.name.trim();
+    if name.is_empty() {
+        errors.push("Campo obrigatório ausente: name.".to_owned());
+    } else {
+        if js_len(name) > MAX_SKILL_NAME_CHARS {
+            errors.push(format!("name excede {MAX_SKILL_NAME_CHARS} caracteres."));
+        }
+        if !skill_name_pattern()
+            .map(|pattern| pattern.is_match(name))
+            .unwrap_or(true)
+        {
+            errors.push(
+                "name deve usar apenas minúsculas, números e hífens (sem hífen duplo ou nas pontas)."
+                    .to_owned(),
+            );
+        }
+    }
+    let description = parsed.frontmatter.description.trim();
+    if description.is_empty() {
+        errors.push("Campo obrigatório ausente: description.".to_owned());
+    } else if js_len(description) > MAX_SKILL_DESCRIPTION_CHARS {
+        errors.push(format!(
+            "description excede {MAX_SKILL_DESCRIPTION_CHARS} caracteres."
+        ));
+    }
+    if js_trim(&parsed.body).is_empty() {
+        errors.push("Corpo do SKILL.md vazio.".to_owned());
+    } else {
+        let body_lines = parsed.body.split('\n').count();
+        if body_lines > MAX_SKILL_BODY_LINES {
+            errors.push(format!(
+                "Corpo com {body_lines} linhas excede o limite de {MAX_SKILL_BODY_LINES}."
+            ));
+        }
+        let body_len = js_len(&parsed.body);
+        if body_len > MAX_SKILL_BODY_CHARS {
+            errors.push(format!(
+                "Corpo com {body_len} caracteres excede o limite de {MAX_SKILL_BODY_CHARS}."
+            ));
+        }
+    }
+    let all_text = format!("{description}\n{}", parsed.body);
+    for secret in detect_secrets(&all_text) {
+        errors.push(format!("Possível segredo detectado: {secret}."));
+    }
+    errors
+}
+
+/// `SKILL_NAME_PATTERN` (`/^[a-z0-9]+(?:-[a-z0-9]+)*$/`).
+fn skill_name_pattern() -> Option<&'static Regex> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[a-z0-9]+(?:-[a-z0-9]+)*$").ok())
+        .as_ref()
 }
 
 /// 30. `POST /agents/apply-model-recommendations`.
@@ -2407,5 +3433,424 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         holder.release().unwrap();
+    }
+
+    // ---- pacote do agente (export/import) ----
+
+    const SOUL: &str =
+        "# SOUL — Tutor\n\n## Missão\nEnsinar com clareza, rigor técnico e memória dedicada.";
+    const MEMORY: &str = "# MEMORY — Tutor\n\n- Contexto persistente isolado deste núcleo.";
+    const SKILL: &str = "---\nname: tutor\nlicense: MIT\ndescription: Use quando o aluno pedir ajuda.\n---\n\n## Como usar\n\nCorpo do skill.";
+    const SOUL_IMPORT: &str = "# SOUL importado\n\nConteúdo atualizado pelo import do pacote.";
+    const REF_B: &str = "# Referência B\n\n**Quando carregar:** sempre que o tema aparecer.";
+
+    /// `agent_cores` com o schema do Node (só as colunas usadas pelo núcleo).
+    const AGENT_CORES_DDL: &str = "CREATE TABLE agent_cores (
+        owner_user_id TEXT NOT NULL,
+        agent_role TEXT NOT NULL,
+        workspace_slug TEXT NOT NULL,
+        orchestration_mode TEXT NOT NULL DEFAULT 'plan_execute_verify',
+        max_steps INTEGER NOT NULL DEFAULT 8,
+        max_delegation_depth INTEGER NOT NULL DEFAULT 2,
+        primary_provider TEXT NOT NULL DEFAULT 'gemini',
+        primary_model TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+        fallback_provider TEXT NOT NULL DEFAULT 'openai',
+        fallback_model TEXT NOT NULL DEFAULT 'gpt-4.1-mini',
+        autonomy_policy TEXT NOT NULL DEFAULT 'auto_safe',
+        daily_budget_usd REAL NOT NULL DEFAULT 5.0,
+        allowed_mcp_servers_json TEXT NOT NULL DEFAULT '[\"mcp_local_workspace\"]',
+        soul_markdown TEXT NOT NULL DEFAULT '',
+        memory_markdown TEXT NOT NULL DEFAULT '',
+        skill_markdown TEXT NOT NULL DEFAULT '',
+        blueprint_id TEXT,
+        blueprint_version INTEGER NOT NULL DEFAULT 0,
+        package_hash TEXT,
+        customized_at TEXT,
+        cron_schedule TEXT,
+        pack_id TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (owner_user_id, agent_role)
+    )";
+
+    fn sql_quote(text: &str) -> String {
+        format!("'{}'", text.replace('\'', "''"))
+    }
+
+    /// Resposta crua (headers e bytes) para o export binário e o import.
+    struct RawResponse {
+        status: StatusCode,
+        headers: axum::http::HeaderMap,
+        bytes: Vec<u8>,
+    }
+
+    async fn send_raw(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> RawResponse {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        let response = build_app(state)
+            .oneshot(builder.body(Body::from(body)).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes().to_vec();
+        RawResponse {
+            status,
+            headers,
+            bytes,
+        }
+    }
+
+    async fn agents_app_with_package(com_writer: bool) -> (AppState, Fixture, tempfile::TempDir) {
+        let (state, fixture, lease_dir) = if com_writer {
+            agents_app_with_writer().await
+        } else {
+            let (state, fixture) = agents_app().await;
+            (state, fixture, tempfile::tempdir().unwrap())
+        };
+        let path = fixture.db.path().to_path_buf();
+        let connection = calmon_storage::ChatRepository::writable(&path).unwrap();
+        connection.connection().execute_batch(AGENT_CORES_DDL).unwrap();
+        connection
+            .connection()
+            .execute_batch(&format!(
+                "INSERT INTO agent_cores
+                    (owner_user_id, agent_role, workspace_slug, soul_markdown,
+                     memory_markdown, skill_markdown, blueprint_id, blueprint_version, updated_at)
+                 VALUES ('ana', 'tutor', 'agent_tutor', {}, {}, {}, 'bp_tutor', 3,
+                         '2026-01-01T00:00:00.000Z')",
+                sql_quote(SOUL),
+                sql_quote(MEMORY),
+                sql_quote(SKILL),
+            ))
+            .unwrap();
+        (state, fixture, lease_dir)
+    }
+
+    /// ZIP armazenado com `manifest.json` calculado sobre `files`.
+    fn build_package_zip(files: &[(&str, &str)]) -> Vec<u8> {
+        let manifest_files: Vec<Value> = files
+            .iter()
+            .map(|(path, content)| {
+                serde_json::json!({
+                    "path": path,
+                    "sha256": super::sha256_hex(content),
+                    "bytes": content.len(),
+                })
+            })
+            .collect();
+        let manifest = serde_json::json!({
+            "format": "calmon-agent-package",
+            "version": 1,
+            "generated_at": "2026-01-01T00:00:00.000Z",
+            "agent": { "role": "tutor", "proper_name": "Tutor" },
+            "blueprint": null,
+            "license": "MIT",
+            "files": manifest_files,
+        });
+        let manifest_text = serde_json::to_string_pretty(&manifest).unwrap();
+        let mut writer = crate::control_plane::zip::ZipWriter::new();
+        writer.add_entry("manifest.json", manifest_text.as_bytes(), 0).unwrap();
+        for (path, content) in files {
+            writer.add_entry(path, content.as_bytes(), 0).unwrap();
+        }
+        writer.finish().unwrap()
+    }
+
+    /// ZIP mínimo com o método de compressão pedido (para o caso deflate).
+    fn zip_cru(name: &str, data: &[u8], method: u16) -> Vec<u8> {
+        fn u16le(out: &mut Vec<u8>, value: u16) {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        fn u32le(out: &mut Vec<u8>, value: u32) {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        let crc = crate::control_plane::zip::crc32(data);
+        let size = data.len() as u32;
+        let mut out = Vec::new();
+        u32le(&mut out, 0x0403_4b50);
+        u16le(&mut out, 20);
+        u16le(&mut out, 0x0800);
+        u16le(&mut out, method);
+        u16le(&mut out, 0);
+        u16le(&mut out, 0);
+        u32le(&mut out, crc);
+        u32le(&mut out, size);
+        u32le(&mut out, size);
+        u16le(&mut out, name.len() as u16);
+        u16le(&mut out, 0);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(data);
+        let offset_central = out.len() as u32;
+
+        let mut central = Vec::new();
+        u32le(&mut central, 0x0201_4b50);
+        u16le(&mut central, 20);
+        u16le(&mut central, 20);
+        u16le(&mut central, 0x0800);
+        u16le(&mut central, method);
+        u16le(&mut central, 0);
+        u16le(&mut central, 0);
+        u32le(&mut central, crc);
+        u32le(&mut central, size);
+        u32le(&mut central, size);
+        u16le(&mut central, name.len() as u16);
+        u16le(&mut central, 0);
+        u16le(&mut central, 0);
+        u16le(&mut central, 0);
+        u16le(&mut central, 0);
+        u32le(&mut central, 0);
+        u32le(&mut central, 0);
+        central.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&central);
+
+        u32le(&mut out, 0x0605_4b50);
+        u16le(&mut out, 0);
+        u16le(&mut out, 0);
+        u16le(&mut out, 1);
+        u16le(&mut out, 1);
+        u32le(&mut out, central.len() as u32);
+        u32le(&mut out, offset_central);
+        u16le(&mut out, 0);
+        out
+    }
+
+    #[tokio::test]
+    async fn export_monta_zip_com_manifesto_e_headers() {
+        let (state, _fixture, _lease_dir) = agents_app_with_package(false).await;
+        let response = send_raw(
+            state,
+            Method::GET,
+            "/api/v1/agents/tutor/package/export",
+            &[("x-calmon-session", SESSION)],
+            Vec::new(),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.headers.get(header::CONTENT_TYPE).unwrap(),
+            "application/zip"
+        );
+        assert_eq!(
+            response.headers.get(header::CONTENT_DISPOSITION).unwrap(),
+            "attachment; filename=\"tutor-package-v3.zip\""
+        );
+
+        let entries = crate::control_plane::zip::read_zip(&response.bytes).unwrap();
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["manifest.json", "SOUL.md", "MEMORY.md", "SKILL.md", "references/a.md"]
+        );
+        assert_eq!(entries[1].data, SOUL.as_bytes());
+        assert_eq!(entries[4].data, b"conteudo");
+
+        let manifest: Value = serde_json::from_slice(&entries[0].data).unwrap();
+        assert_eq!(manifest["format"], "calmon-agent-package");
+        assert_eq!(manifest["version"], 1);
+        assert_eq!(manifest["agent"]["role"], "tutor");
+        assert_eq!(manifest["agent"]["proper_name"], "tutor");
+        assert_eq!(manifest["license"], "MIT");
+        assert_eq!(
+            manifest["blueprint"],
+            serde_json::json!({"id": "bp_tutor", "version": 3})
+        );
+        let files = manifest["files"].as_array().unwrap();
+        assert_eq!(files.len(), 4);
+        assert_eq!(files[0]["path"], "SOUL.md");
+        assert_eq!(files[0]["sha256"], super::sha256_hex(SOUL));
+        assert_eq!(files[0]["bytes"], SOUL.len());
+        assert_eq!(files[3]["path"], "references/a.md");
+    }
+
+    #[tokio::test]
+    async fn import_de_zip_armazenado_grava_nucleo_e_referencias() {
+        let (state, fixture, _lease_dir) = agents_app_with_package(true).await;
+        let zip = build_package_zip(&[
+            ("SOUL.md", SOUL_IMPORT),
+            ("MEMORY.md", MEMORY),
+            ("SKILL.md", SKILL),
+            ("references/b.md", REF_B),
+        ]);
+        let response = send_raw(
+            state,
+            Method::POST,
+            "/api/v1/agents/tutor/package/import",
+            &[
+                ("x-calmon-session", SESSION),
+                ("content-type", "application/zip"),
+            ],
+            zip,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        let json: Value = serde_json::from_slice(&response.bytes).unwrap();
+        assert_eq!(json["imported"], true);
+        assert_eq!(json["files"], 5);
+        assert_eq!(json["agent"]["role"], "tutor");
+        assert_eq!(json["soul_markdown"], SOUL_IMPORT);
+        assert_eq!(json["skill_markdown"], SKILL);
+        assert_eq!(json["references"].as_array().unwrap().len(), 1);
+        assert_eq!(json["references"][0]["path"], "references/b.md");
+        assert_eq!(json["references"][0]["title"], "Referência B");
+        assert_eq!(json["readiness"]["hasSoul"], true);
+
+        let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        let core = repo.get_agent_core("ana", "tutor").unwrap();
+        assert_eq!(core["soul_markdown"], SOUL_IMPORT);
+        assert_eq!(core["blueprint_version"], 3);
+        assert!(!core["customized_at"].is_null());
+        let references = repo.list_references("ana", "tutor").unwrap();
+        assert_eq!(references.len(), 1);
+        assert_eq!(references[0].path, "references/b.md");
+        assert_eq!(references[0].content_markdown, REF_B);
+        assert!(references[0].content_hash.starts_with("sha256:"));
+    }
+
+    #[tokio::test]
+    async fn import_de_zip_deflate_responde_erro_claro() {
+        let (state, _fixture, _lease_dir) = agents_app_with_package(true).await;
+        let response = send_raw(
+            state,
+            Method::POST,
+            "/api/v1/agents/tutor/package/import",
+            &[
+                ("x-calmon-session", SESSION),
+                ("content-type", "application/zip"),
+            ],
+            zip_cru("SOUL.md", b"comprimido", 8),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        let json: Value = serde_json::from_slice(&response.bytes).unwrap();
+        let detail = json["detail"].as_str().unwrap();
+        assert!(detail.contains("deflate"), "{detail}");
+        assert!(detail.contains("stored"), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn pacote_de_papel_inexistente_responde_404() {
+        let (state, _fixture, _lease_dir) = agents_app_with_package(true).await;
+        let zip = build_package_zip(&[("SOUL.md", SOUL_IMPORT)]);
+        let import = send_raw(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents/fantasma/package/import",
+            &[
+                ("x-calmon-session", SESSION),
+                ("content-type", "application/zip"),
+            ],
+            zip,
+        )
+        .await;
+        assert_eq!(import.status, StatusCode::NOT_FOUND);
+        let json: Value = serde_json::from_slice(&import.bytes).unwrap();
+        assert_eq!(json["detail"], "Especialista não encontrado.");
+        assert_eq!(json["code"], "not_found");
+
+        let export = send_raw(
+            state,
+            Method::GET,
+            "/api/v1/agents/fantasma/package/export",
+            &[("x-calmon-session", SESSION)],
+            Vec::new(),
+        )
+        .await;
+        assert_eq!(export.status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn import_de_corpo_invalido_responde_400() {
+        let (state, _fixture, _lease_dir) = agents_app_with_package(true).await;
+        let auth = [("x-calmon-session", SESSION)];
+        let mut zip_headers = auth.to_vec();
+        zip_headers.push(("content-type", "application/zip"));
+
+        let not_zip = send_raw(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents/tutor/package/import",
+            &zip_headers,
+            b"isto nao e um zip".to_vec(),
+        )
+        .await;
+        assert_eq!(not_zip.status, StatusCode::BAD_REQUEST);
+        let json: Value = serde_json::from_slice(&not_zip.bytes).unwrap();
+        assert_eq!(json["detail"], "Arquivo .zip inválido ou corrompido.");
+
+        let empty = send_raw(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents/tutor/package/import",
+            &zip_headers,
+            Vec::new(),
+        )
+        .await;
+        assert_eq!(empty.status, StatusCode::BAD_REQUEST);
+        let json: Value = serde_json::from_slice(&empty.bytes).unwrap();
+        assert_eq!(json["detail"], "Envie o pacote .zip no corpo da requisição.");
+
+        let wrong_type = send_raw(
+            state,
+            Method::POST,
+            "/api/v1/agents/tutor/package/import",
+            &[
+                ("x-calmon-session", SESSION),
+                ("content-type", "text/plain"),
+            ],
+            build_package_zip(&[("SOUL.md", SOUL_IMPORT)]),
+        )
+        .await;
+        assert_eq!(wrong_type.status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn rotas_de_pacote_sem_sessao_respondem_401() {
+        let (state, _fixture, _lease_dir) = agents_app_with_package(true).await;
+        for (method, uri, content_type) in [
+            (Method::GET, "/api/v1/agents/tutor/package/export", None),
+            (
+                Method::POST,
+                "/api/v1/agents/tutor/package/import",
+                Some("application/zip"),
+            ),
+        ] {
+            let mut headers: Vec<(&str, &str)> = Vec::new();
+            if let Some(content_type) = content_type {
+                headers.push(("content-type", content_type));
+            }
+            let response = send_raw(state.clone(), method, uri, &headers, Vec::new()).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            let json: Value = serde_json::from_slice(&response.bytes).unwrap();
+            assert_eq!(json["code"], "unauthorized", "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn import_sem_writer_responde_503() {
+        let (state, _fixture, _lease_dir) = agents_app_with_package(false).await;
+        let zip = build_package_zip(&[("SOUL.md", SOUL_IMPORT)]);
+        let response = send_raw(
+            state,
+            Method::POST,
+            "/api/v1/agents/tutor/package/import",
+            &[
+                ("x-calmon-session", SESSION),
+                ("content-type", "application/zip"),
+            ],
+            zip,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        let json: Value = serde_json::from_slice(&response.bytes).unwrap();
+        assert_eq!(json["code"], "service_unavailable");
     }
 }

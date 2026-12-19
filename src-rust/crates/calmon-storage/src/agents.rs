@@ -28,8 +28,8 @@
 //! | 22 | `GET /agents/:role/references/:referencePath` | sessão | `agent_references` | **migrada** (SQLite read-only) |
 //! | 23 | `PUT /agents/:role/references/:referencePath` | sessão | `agent_references` + arquivos do workspace + auditoria | adiada (disco + auditoria) |
 //! | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | idem 23 | adiada (idem) |
-//! | 25 | `GET /agents/:role/package/export` | sessão | `agent_cores` + `agent_references` → ZIP | adiada (binário) |
-//! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | adiada (binário) |
+//! | 25 | `GET /agents/:role/package/export` | sessão | `agent_cores` + `agent_references` → ZIP | **migrada** (ZIP armazenado montado no Axum) |
+//! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | **migrada sob flag** (transação de núcleo + referências) |
 //! | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | adiada (IA) |
 //! | 28 | `POST /agents/:role/task` | sessão | IA + histórico + `app_tasks` | adiada (IA) |
 //! | 29 | `POST /agents/:role/stream` | sessão | IA + SSE + histórico | adiada (IA/streaming) |
@@ -46,11 +46,12 @@
 //!
 //! ## Escritas
 //!
-//! Só as 4 rotas cujo efeito persistido é um único namespace de
-//! `app_state_snapshots` (`agent_memories`, `agent_routes`, `agents_list`).
-//! Referências e pacotes ficam no Node porque `agentPackagesRepo` também
-//! grava arquivos do workspace e `audit_logs`; agentes CRUD mexem em três
-//! namespaces e na memória viva do processo.
+//! Os namespaces de `app_state_snapshots` (`agent_memories`, `agent_routes`,
+//! `agents_list`) e, no import de pacote, `agent_cores` + `agent_references`
+//! numa transação `BEGIN IMMEDIATE`. Referências avulsas e pacotes (PUT/restore)
+//! ficam no Node porque `agentPackagesRepo` também grava arquivos do workspace
+//! e `audit_logs`; agentes CRUD mexem em três namespaces e na memória viva do
+//! processo.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -58,6 +59,8 @@ use std::path::Path;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+use sha2::{Digest, Sha256};
 
 use crate::workflows::{fold_diacritics, js_slice};
 use crate::write_support::ImmediateTx;
@@ -88,6 +91,21 @@ pub fn normalize_owner_user_id(value: &str) -> String {
         LEGACY_OWNER_USER_ID.to_owned()
     } else {
         clean.to_owned()
+    }
+}
+
+/// `deriveAgentWorkspaceSlug`: `agent_<papel normalizado>` (ou `agent_agent`).
+fn derive_agent_workspace_slug(agent_role: &str) -> String {
+    let safe = normalize_agent_role_slug(agent_role);
+    format!("agent_{}", if safe.is_empty() { "agent" } else { &safe })
+}
+
+/// `String(value || fallback)` para as colunas TEXT do núcleo.
+fn non_empty(value: String, fallback: &str) -> String {
+    if value.is_empty() {
+        fallback.to_owned()
+    } else {
+        value
     }
 }
 
@@ -392,6 +410,161 @@ impl AgentsRepository {
             )
             .optional()?;
         Ok(row)
+    }
+
+    /// Colunas de `agent_cores` na ordem de [`AgentsRepository::hydrate_agent_core`].
+    const AGENT_CORE_COLUMNS: &'static str = "owner_user_id, agent_role, workspace_slug, \
+        orchestration_mode, max_steps, max_delegation_depth, primary_provider, primary_model, \
+        fallback_provider, fallback_model, autonomy_policy, daily_budget_usd, \
+        allowed_mcp_servers_json, soul_markdown, memory_markdown, skill_markdown, \
+        blueprint_id, blueprint_version, package_hash, customized_at, cron_schedule, \
+        pack_id, status, updated_at";
+
+    /// `hydrateAgentCoreRow` de `agentsRepo.ts`: linha → objeto do núcleo.
+    fn hydrate_agent_core(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+        let agent_role: String = row.get(1)?;
+        let workspace_slug: String = row.get(2)?;
+        let orchestration_mode: String = row.get(3)?;
+        let max_steps: i64 = row.get(4)?;
+        let max_delegation_depth: i64 = row.get(5)?;
+        let primary_provider: String = row.get(6)?;
+        let primary_model: String = row.get(7)?;
+        let fallback_provider: String = row.get(8)?;
+        let fallback_model: String = row.get(9)?;
+        let autonomy_policy: String = row.get(10)?;
+        let daily_budget_usd: Option<f64> = row.get(11)?;
+        let allowed_mcp_servers_json: String = row.get(12)?;
+        let soul_markdown: String = row.get(13)?;
+        let memory_markdown: String = row.get(14)?;
+        let skill_markdown: String = row.get(15)?;
+        let blueprint_id: Option<String> = row.get(16)?;
+        let blueprint_version: i64 = row.get(17)?;
+        let package_hash: Option<String> = row.get(18)?;
+        let customized_at: Option<String> = row.get(19)?;
+        let cron_schedule: Option<String> = row.get(20)?;
+        let pack_id: Option<String> = row.get(21)?;
+        let status: String = row.get(22)?;
+        let updated_at: String = row.get(23)?;
+
+        let allowed_mcp_servers = match serde_json::from_str::<Value>(&allowed_mcp_servers_json) {
+            Ok(Value::Array(items)) => items,
+            _ => vec![Value::String("mcp_local_workspace".to_owned())],
+        };
+        let mut out = Map::new();
+        out.insert("agent_role".to_owned(), Value::String(agent_role.clone()));
+        out.insert(
+            "workspace_slug".to_owned(),
+            Value::String(if workspace_slug.is_empty() {
+                derive_agent_workspace_slug(&agent_role)
+            } else {
+                workspace_slug
+            }),
+        );
+        out.insert(
+            "orchestration_mode".to_owned(),
+            Value::String(non_empty(orchestration_mode, "plan_execute_verify")),
+        );
+        out.insert(
+            "max_steps".to_owned(),
+            Value::from(if max_steps == 0 { 8 } else { max_steps }),
+        );
+        out.insert(
+            "max_delegation_depth".to_owned(),
+            Value::from(if max_delegation_depth == 0 {
+                2
+            } else {
+                max_delegation_depth
+            }),
+        );
+        out.insert(
+            "primary_provider".to_owned(),
+            Value::String(non_empty(primary_provider, "gemini")),
+        );
+        out.insert(
+            "primary_model".to_owned(),
+            Value::String(non_empty(primary_model, "gemini-2.5-flash")),
+        );
+        out.insert(
+            "fallback_provider".to_owned(),
+            Value::String(non_empty(fallback_provider, "openai")),
+        );
+        out.insert(
+            "fallback_model".to_owned(),
+            Value::String(non_empty(fallback_model, "gpt-4.1-mini")),
+        );
+        out.insert(
+            "autonomy_policy".to_owned(),
+            Value::String(non_empty(autonomy_policy, "auto_safe")),
+        );
+        out.insert(
+            "daily_budget_usd".to_owned(),
+            Value::from(
+                daily_budget_usd
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(5.0),
+            ),
+        );
+        out.insert(
+            "allowed_mcp_servers".to_owned(),
+            Value::Array(allowed_mcp_servers),
+        );
+        out.insert("soul_markdown".to_owned(), Value::String(soul_markdown));
+        out.insert("memory_markdown".to_owned(), Value::String(memory_markdown));
+        out.insert("skill_markdown".to_owned(), Value::String(skill_markdown));
+        out.insert(
+            "blueprint_id".to_owned(),
+            blueprint_id.map_or(Value::Null, Value::String),
+        );
+        out.insert(
+            "blueprint_version".to_owned(),
+            Value::from(blueprint_version.max(0)),
+        );
+        out.insert(
+            "package_hash".to_owned(),
+            package_hash.map_or(Value::Null, Value::String),
+        );
+        out.insert(
+            "customized_at".to_owned(),
+            customized_at.map_or(Value::Null, Value::String),
+        );
+        out.insert(
+            "cron_schedule".to_owned(),
+            cron_schedule.map_or(Value::Null, Value::String),
+        );
+        out.insert(
+            "pack_id".to_owned(),
+            pack_id.map_or(Value::Null, Value::String),
+        );
+        out.insert(
+            "status".to_owned(),
+            Value::String(if status == "paused" {
+                "paused".to_owned()
+            } else {
+                "active".to_owned()
+            }),
+        );
+        out.insert("updated_at".to_owned(), Value::String(updated_at));
+        Ok(Value::Object(out))
+    }
+
+    /// `findAgentCore(owner, role)` hidratado: `null` quando o dono ainda não
+    /// tem núcleo para o papel (o `getAgentCore` do Node semeia; aqui não há
+    /// blueprint para semear e a rota decide o 404).
+    pub fn get_agent_core(
+        &self,
+        owner_user_id: &str,
+        agent_role: &str,
+    ) -> Result<Value, StorageError> {
+        let role = normalize_agent_role_slug(agent_role);
+        let sql = format!(
+            "SELECT {} FROM agent_cores WHERE owner_user_id = ?1 AND agent_role = ?2",
+            Self::AGENT_CORE_COLUMNS
+        );
+        let row = self
+            .conn
+            .query_row(&sql, params![owner_user_id, role], Self::hydrate_agent_core)
+            .optional()?;
+        Ok(row.unwrap_or(Value::Null))
     }
 
     /// `listAgentHistoryMessages(owner, role, session)`: 200 mais antigas.
@@ -718,6 +891,184 @@ impl AgentsRepository {
         tx.commit()
     }
 
+    /// `POST /agents/:role/package/import`: núcleo + referências numa transação.
+    ///
+    /// Reproduz o efeito em SQLite do Node (`upsertAgentCore` seguido da
+    /// substituição das referências): SOUL/MEMORY/SKILL, `customized_at`,
+    /// `package_hash` e as referências importadas (as ausentes são apagadas).
+    /// A sincronização dos arquivos do workspace e o `audit_logs` do
+    /// `agentPackagesRepo` do Node não acontecem aqui.
+    #[cfg(any(test, feature = "test-writable", feature = "writer"))]
+    pub fn import_agent_package(
+        &self,
+        owner_user_id: &str,
+        agent_role: &str,
+        soul_markdown: &str,
+        memory_markdown: &str,
+        skill_markdown: &str,
+        references: &[Value],
+    ) -> Result<Value, StorageError> {
+        let owner = normalize_owner_user_id(owner_user_id);
+        let role = normalize_agent_role_slug(agent_role);
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let now = self.now_iso()?;
+        let existing = self.get_agent_core(&owner, &role)?;
+        let package_hash =
+            compute_agent_package_hash(soul_markdown, memory_markdown, skill_markdown);
+
+        if existing.is_null() {
+            self.conn.execute(
+                "INSERT INTO agent_cores
+                    (owner_user_id, agent_role, workspace_slug, soul_markdown,
+                     memory_markdown, skill_markdown, package_hash, customized_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    owner,
+                    role,
+                    derive_agent_workspace_slug(&role),
+                    soul_markdown,
+                    memory_markdown,
+                    skill_markdown,
+                    package_hash,
+                    now,
+                    now
+                ],
+            )?;
+        } else {
+            let current = |key: &str| existing.get(key).and_then(Value::as_str).unwrap_or("");
+            let package_changed = current("soul_markdown") != soul_markdown
+                || current("memory_markdown") != memory_markdown
+                || current("skill_markdown") != skill_markdown;
+            let customized_at: Option<String> = if package_changed {
+                Some(now.clone())
+            } else {
+                existing
+                    .get("customized_at")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            };
+            self.conn.execute(
+                "UPDATE agent_cores SET soul_markdown = ?1, memory_markdown = ?2,
+                    skill_markdown = ?3, package_hash = ?4, customized_at = ?5,
+                    updated_at = ?6
+                 WHERE owner_user_id = ?7 AND agent_role = ?8",
+                params![
+                    soul_markdown,
+                    memory_markdown,
+                    skill_markdown,
+                    package_hash,
+                    customized_at,
+                    now,
+                    owner,
+                    role
+                ],
+            )?;
+        }
+
+        self.replace_agent_references(&owner, &role, references, &now)?;
+        tx.commit()?;
+        self.get_agent_core(&owner, &role)
+    }
+
+    /// Substitui as referências do dono+papel pelas importadas (UPSERT do Node).
+    #[cfg(any(test, feature = "test-writable", feature = "writer"))]
+    fn replace_agent_references(
+        &self,
+        owner: &str,
+        role: &str,
+        references: &[Value],
+        now: &str,
+    ) -> Result<(), StorageError> {
+        let mut statement = self.conn.prepare(
+            "SELECT path FROM agent_references WHERE owner_user_id = ?1 AND agent_role = ?2",
+        )?;
+        let existing_paths: Vec<String> = statement
+            .query_map(params![owner, role], |row| row.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        drop(statement);
+
+        let imported: std::collections::HashSet<String> = references
+            .iter()
+            .filter_map(|reference| reference.get("path").and_then(Value::as_str))
+            .filter_map(normalize_reference_path)
+            .collect();
+        for path in existing_paths {
+            if !imported.contains(&path) {
+                self.conn.execute(
+                    "DELETE FROM agent_references
+                     WHERE owner_user_id = ?1 AND agent_role = ?2 AND path = ?3",
+                    params![owner, role, path],
+                )?;
+            }
+        }
+
+        for reference in references {
+            let raw_path = reference.get("path").and_then(Value::as_str).unwrap_or("");
+            // O router já valida; caminho inválido aqui seria bug e é ignorado.
+            let Some(path) = normalize_reference_path(raw_path) else {
+                continue;
+            };
+            let content = reference
+                .get("content_markdown")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let title = js_slice(
+                reference.get("title").and_then(Value::as_str).unwrap_or(""),
+                200,
+            );
+            let when_to_load = js_slice(
+                reference
+                    .get("when_to_load")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                500,
+            );
+            let existing = self
+                .conn
+                .query_row(
+                    "SELECT id, skill_slug FROM agent_references
+                     WHERE owner_user_id = ?1 AND agent_role = ?2 AND path = ?3",
+                    params![owner, role, path],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?;
+            let (id, skill_slug) = match existing {
+                Some((id, skill_slug)) => (id, skill_slug),
+                None => (new_reference_id(&path, self.now_ms()?), String::new()),
+            };
+            let content_hash = format!("sha256:{}", sha256_hex(content));
+            self.conn.execute(
+                "INSERT INTO agent_references (
+                    id, owner_user_id, agent_role, skill_slug, path, title, when_to_load,
+                    content_markdown, content_hash, size_bytes, origin, created_at, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'user', ?11, ?11)
+                 ON CONFLICT(owner_user_id, agent_role, path) DO UPDATE SET
+                    skill_slug = excluded.skill_slug,
+                    title = excluded.title,
+                    when_to_load = excluded.when_to_load,
+                    content_markdown = excluded.content_markdown,
+                    content_hash = excluded.content_hash,
+                    size_bytes = excluded.size_bytes,
+                    origin = excluded.origin,
+                    updated_at = excluded.updated_at",
+                params![
+                    id,
+                    owner,
+                    role,
+                    skill_slug,
+                    path,
+                    title,
+                    when_to_load,
+                    content,
+                    content_hash,
+                    content.len() as i64,
+                    now
+                ],
+            )?;
+        }
+        Ok(())
+    }
+
     /// `POST /agents/apply-model-recommendations`.
     ///
     /// `None` quando o namespace `agents_list` não existe: sem o catálogo
@@ -764,6 +1115,50 @@ impl AgentsRepository {
         tx.commit()?;
         Ok(Some(updated))
     }
+}
+
+/// SHA-256 hexadecimal (mesmo hash do `sha256Hex` do Node).
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+fn sha256_hex(text: &str) -> String {
+    let digest = Sha256::digest(text.as_bytes());
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// `computeAgentPackageHash`: SHA-256 de SOUL + MEMORY + SKILL normalizados.
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+fn compute_agent_package_hash(soul: &str, memory: &str, skill: &str) -> String {
+    let normalize = |value: &str| {
+        crate::chat::js_trim(&value.replace("\r\n", "\n").replace('\r', "\n")).to_owned()
+    };
+    sha256_hex(&format!(
+        "{}\n---\n{}\n---\n{}",
+        normalize(soul),
+        normalize(memory),
+        normalize(skill)
+    ))
+}
+
+/// `Number(value).toString(36)` para o id das referências.
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+fn base36(mut value: u64) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    if value == 0 {
+        return "0".to_owned();
+    }
+    let mut out = Vec::new();
+    while value > 0 {
+        out.push(DIGITS[(value % 36) as usize]);
+        value /= 36;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Id opaco de referência no formato do Node (`ref_<base36>_<6 hex>`).
+#[cfg(any(test, feature = "test-writable", feature = "writer"))]
+fn new_reference_id(path: &str, now_ms: i64) -> String {
+    let suffix = sha256_hex(&format!("{path}:{now_ms}"));
+    format!("ref_{}_{}", base36(now_ms.max(0) as u64), &suffix[..6])
 }
 
 #[cfg(test)]
