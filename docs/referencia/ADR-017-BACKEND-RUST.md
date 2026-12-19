@@ -458,7 +458,18 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 781 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 806 testes verdes, 0 falhas.
+
+Também avançaram os grupos restantes: rotas em disco do workspace (`import`,
+leitura de arquivo do projeto com guardas de caminho/segredo/Vault, `ide/apply`
+e restore de checkpoint; `export-zip` adiado por depender de crate de ZIP) e 18
+rotas do `systemRouter` (resources, telemetria/feedback, webhooks, approvals,
+audit, kill-switch, performance-mode, backup, onboarding, discovery,
+client-errors, hardware), com 8 adiadas por dependerem do worker Python, do
+estado em memória do Node ou de rede externa. O proxy do Express ainda precisa
+encaminhar as novas rotas e injetar os headers internos (`X-Calmon-Kill-Switch`,
+`X-Calmon-Vault-Locked`, `X-Calmon-Security-Flags`) para elas receberem tráfego
+fora do modo frontdoor.
 
 As escritas de skills (6) e notebooks (7) também migraram sob os leases
 `skills`/`notebooks`, com os corpos e coerções do Express; no upload de

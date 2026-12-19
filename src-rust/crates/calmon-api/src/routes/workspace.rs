@@ -8,23 +8,23 @@
 //! | `GET /workspace/projects/:id/memory` | **migrada** | só lê `projectMemories` |
 //! | `GET /workspace/projects/:id/git-history` | **migrada** | só lê `ideCheckpoints` |
 //! | `GET /workspace/projects/:id/preview` | **migrada** | só lê `workspaceProjects`; HTML puro |
+//! | `GET /workspace/projects/:id/file` | **migrada** | `ideFiles`/`workspaceProjects`/Vault por header + arquivo do disco |
 //! | `POST /workspace/open-root` | **migrada** | POST sem efeito: resposta estática (web mode) |
 //! | `POST /workspace/projects/:id/open-folder` | **migrada** | só lê `workspaceProjects` |
 //! | `POST /workspace/projects/:id/open-code` | **migrada** | POST sem efeito: resposta estática |
 //! | `GET /ide/workspace` | **migrada** | só lê `ideFiles`/`ideCheckpoints`/`vaultLocked` |
+//! | `GET /architecture/analyze` | **migrada** | analisador portado em `control_plane/architecture.rs` (raiz = cwd) |
+//! | `POST /workspace/symbols` | **migrada** | cliente do worker Python (`calmon-services::python_worker`) com confinamento do caminho ao cwd |
 //! | `DELETE /workspace/projects/:id` | **migrada sob flag** | muta projeto/memória e persiste 4 namespaces |
 //! | `POST /workspace/projects/:id/memory` | **migrada sob flag** | `unshift` em `projectMemories` + persistência |
 //! | `POST /workspace/projects/:id/rollback` | **migrada sob flag** | muta `ideFiles` a partir do checkpoint |
 //! | `POST /workspace/projects/:id/dockerize` | **migrada sob flag** | cria/atualiza `Dockerfile` em `ideFiles` |
 //! | `POST /workspace/projects/:id/files/write` | **migrada sob flag** | muta `ideFiles`+checkpoints (path guard/vault) |
-//! | `POST /workspace/import` | adiada | lê o disco do processo Node (`readdir` do cwd) |
-//! | `GET /workspace/projects/:id/file` | adiada | disco + `ideFiles` + Vault Lock; resposta até 200k |
-//! | `GET /workspace/projects/:id/export-zip` | adiada | binário (ZIP) gerado por JSZip |
-//! | `GET /architecture/analyze` | **migrada** | analisador portado em `control_plane/architecture.rs` (raiz = cwd) |
+//! | `POST /workspace/import` | **migrada sob flag** | lista a pasta (disco) e insere o projeto no snapshot |
 //! | `POST /ide/propose` | **migrada sob flag** | permissão da matriz + IA opcional no runtime (timeout 5 s) + incidente sob lease `workspace` |
-//! | `POST /ide/apply` | adiada | WebSocket + auditoria + extensões permitidas |
-//! | `POST /ide/checkpoints/:id/restore` | adiada | WebSocket + auditoria |
-//! | `POST /workspace/symbols` | **migrada** | cliente do worker Python (`calmon-services::python_worker`) com confinamento do caminho ao cwd |
+//! | `POST /ide/apply` | **migrada sob flag** | `ideFiles`+checkpoint + `audit_logs`; evento WS pela ponte (se configurada) |
+//! | `POST /ide/checkpoints/:id/restore` | **migrada sob flag** | rollback de checkpoint + `audit_logs`; evento WS pela ponte |
+//! | `GET /workspace/projects/:id/export-zip` | adiada | binário (ZIP) gerado por JSZip |
 //!
 //! ## Leitura (sem flag)
 //!
@@ -35,6 +35,10 @@
 //! do teto → **400**. Nada é truncado: estado grande é omitido no proxy e o
 //! Axum responde 503 para o Express atender.
 //!
+//! `GET /workspace/projects/:id/file` também lê o arquivo do disco do processo
+//! (mesmo path guard `resolveSafeProjectPath`), cortado em 200 000 unidades
+//! UTF-16 como o `slice(0, 200_000)` do Node.
+//!
 //! ## Escrita (Lote E, sob `CALMON_RUST_WRITES=workspace`)
 //!
 //! Cada escrita roda sob o lease do [`crate::writer::DomainWriter`] com uma
@@ -42,19 +46,30 @@
 //! `app_state_snapshots` é a fonte da verdade (sem headers de estado). O proxy
 //! do Express não cai no handler Express quando a flag está ligada.
 //!
+//! `POST /ide/apply` e `POST /ide/checkpoints/:id/restore` gravam a auditoria em
+//! `audit_logs` (mesmo `recordAuditEntry` do Node) na MESMA transação da
+//! mutação. O `broadcastRealtimeEvent` do Express vira, quando a ponte
+//! [`crate::event_bridge`] está configurada, um POST best-effort ao endpoint
+//! interno; sem a ponte o evento WS permanece no Express (diferença declarada).
+//!
 //! Regras de segurança preservadas nas rotas migradas: path guard
-//! (`resolveSafeProjectFilePath`), hard-block de segredos/bancos e Vault Lock.
-//! A allowlist de extensões (`normalizeSafeIdePath`) permanece exclusiva das
-//! rotas adiadas `export-zip`/`ide/apply`, que seguem intactas no Express.
+//! (`resolveSafeProjectFilePath`), hard-block de segredos/bancos, Vault Lock e
+//! allowlist de extensões (`normalizeSafeIdePath`, usada por `ide/apply`).
+//! `GET /workspace/projects/:id/export-zip` continua intacta no Express.
 
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use calmon_storage::{WorkspaceError, WorkspaceRepository, WriteProjectFileInput};
+use calmon_storage::{
+    WorkspaceError, WorkspaceRepository, WriteProjectFileInput, IDE_CHECKPOINTS_NAMESPACE,
+    IDE_FILES_NAMESPACE, MAX_PERSISTED_CHECKPOINTS, PROJECT_MEMORIES_NAMESPACE,
+    WORKSPACE_PROJECTS_NAMESPACE,
+};
 use serde_json::{json, Value};
+use std::path::PathBuf;
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
@@ -97,6 +112,7 @@ pub fn router(state: AppState) -> Router<AppState> {
             get(git_history),
         )
         .route("/api/v1/workspace/projects/{id}/preview", get(preview))
+        .route("/api/v1/workspace/projects/{id}/file", get(project_file))
         .route("/api/v1/workspace/open-root", post(open_root))
         .route("/api/v1/ide/propose", post(ide_propose))
         .route("/api/v1/workspace/symbols", post(workspace_symbols))
@@ -110,6 +126,12 @@ pub fn router(state: AppState) -> Router<AppState> {
     if writes_enabled {
         routes = routes
             .route("/api/v1/workspace/projects/{id}", axum::routing::delete(delete_project))
+            .route("/api/v1/workspace/import", post(import_project))
+            .route("/api/v1/ide/apply", post(ide_apply))
+            .route(
+                "/api/v1/ide/checkpoints/{id}/restore",
+                post(ide_restore),
+            )
             .route(
                 "/api/v1/workspace/projects/{id}/files/write",
                 post(write_project_file),
@@ -303,6 +325,199 @@ async fn ide_workspace(headers: HeaderMap) -> Result<Json<Value>, ApiError> {
         "checkpoints": checkpoints.into_iter().take(25).collect::<Vec<_>>(),
         "vault_locked": vault_locked,
     })))
+}
+
+/// `GET /workspace/projects/:id/file`: `ideFiles` (header) vence o disco;
+/// sem correspondência, resolve o caminho dentro da pasta do projeto e lê o
+/// arquivo cortado em 200 000 unidades UTF-16 (`slice(0, 200_000)` do Node).
+async fn project_file(
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Result<Json<Value>, WorkspaceRouteError> {
+    let file_path = query_path_value(query.as_deref()).trim().to_owned();
+    if file_path.is_empty() {
+        return Err(fail_error(
+            StatusCode::BAD_REQUEST,
+            "missing_file_path",
+            "Informe o parâmetro path do arquivo.",
+        ));
+    }
+    if calmon_storage::is_hard_blocked_workspace_path(&file_path) {
+        return Err(fail_error(
+            StatusCode::FORBIDDEN,
+            "protected_file",
+            "Acesso a segredos e bancos de dados é bloqueado nesta rota.",
+        ));
+    }
+
+    let files_raw = state_header(
+        &headers,
+        IDE_FILES_HEADER,
+        MAX_IDE_FILES_HEADER_BYTES,
+        "invalid_ide_files_header",
+    )?;
+    let files = parse_array(files_raw, IDE_FILES_HEADER, "invalid_ide_files_header")?;
+    if let Some(file) = files
+        .iter()
+        .find(|file| matches!(file.get("path"), Some(Value::String(path)) if path == &file_path))
+    {
+        // `res.json({path, content, source})`: chave com valor `undefined` é omitida.
+        let mut body = serde_json::Map::new();
+        body.insert(
+            "path".to_owned(),
+            file.get("path").cloned().unwrap_or(Value::Null),
+        );
+        if let Some(content) = file.get("content") {
+            body.insert("content".to_owned(), content.clone());
+        }
+        body.insert("source".to_owned(), Value::String("ide_store".to_owned()));
+        return Ok(Json(Value::Object(body)));
+    }
+
+    let projects_raw = state_header(
+        &headers,
+        WORKSPACE_PROJECTS_HEADER,
+        MAX_WORKSPACE_PROJECTS_HEADER_BYTES,
+        "invalid_workspace_projects_header",
+    )?;
+    let projects = parse_array(
+        projects_raw,
+        WORKSPACE_PROJECTS_HEADER,
+        "invalid_workspace_projects_header",
+    )?;
+    let project_path = projects
+        .iter()
+        .find(|project| {
+            project
+                .get("id")
+                .map(|value| js_string(value) == id)
+                .unwrap_or(false)
+        })
+        .and_then(|project| project.get("path"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let base_dir = if !project_path.is_empty() && std::path::Path::new(&project_path).exists() {
+        PathBuf::from(&project_path)
+    } else {
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    };
+    let target = project_relative_file_path(&project_path, &file_path);
+    let resolved = calmon_storage::resolve_safe_project_path(&base_dir, &target).map_err(
+        |message| fail_error(StatusCode::BAD_REQUEST, "path_outside_workspace", message),
+    )?;
+    if calmon_storage::is_protected_secret_path(&file_path) && vault_locked_header(&headers)? {
+        return Err(fail_error(
+            StatusCode::FORBIDDEN,
+            "vault_locked",
+            "Vault Lock ativo: arquivo sensível protegido.",
+        ));
+    }
+    if !std::fs::metadata(&resolved)
+        .map(|metadata| metadata.is_file())
+        .unwrap_or(false)
+    {
+        return Err(fail_error(
+            StatusCode::NOT_FOUND,
+            "file_not_found",
+            format!("Arquivo \"{file_path}\" não encontrado."),
+        ));
+    }
+    let bytes = std::fs::read(&resolved).map_err(|error| {
+        ApiError::internal(format!("Falha ao ler o arquivo do workspace: {error}"))
+    })?;
+    // `readFileSync(..., 'utf8')` substitui UTF-8 inválido por U+FFFD.
+    let content = calmon_storage::js_slice(&String::from_utf8_lossy(&bytes), 200_000);
+    Ok(Json(json!({
+        "path": file_path,
+        "content": content,
+        "source": "workspace_fs",
+    })))
+}
+
+/// `req.query.path` do Express (qs): valores repetidos viram array e o
+/// `String(...)` da rota junta com vírgula; `+` decodifica como espaço.
+fn query_path_value(raw: Option<&str>) -> String {
+    let Some(raw) = raw else {
+        return String::new();
+    };
+    let mut values: Vec<String> = Vec::new();
+    for pair in raw.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if form_decode(key) == "path" {
+            values.push(form_decode(value));
+        }
+    }
+    values.join(",")
+}
+
+/// `decodeURIComponent` com `+` como espaço (form do `qs`): percentual
+/// malformado permanece literal e bytes inválidos viram U+FFFD.
+fn form_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => {
+                out.push(b' ');
+                index += 1;
+            }
+            b'%' => {
+                let decoded = bytes
+                    .get(index + 1)
+                    .copied()
+                    .and_then(hex_value)
+                    .zip(bytes.get(index + 2).copied().and_then(hex_value));
+                match decoded {
+                    Some((high, low)) => {
+                        out.push((high << 4) | low);
+                        index += 3;
+                    }
+                    None => {
+                        out.push(b'%');
+                        index += 1;
+                    }
+                }
+            }
+            byte => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// `projectRelativeFilePath`: o import grava `files` prefixados com a pasta do
+/// projeto, então o prefixo é removido antes de resolver no disco.
+fn project_relative_file_path(project_path: &str, file_path: &str) -> String {
+    let base = project_path.replace('\\', "/");
+    let base = base.trim_end_matches('/');
+    let target = file_path.replace('\\', "/");
+    if !base.is_empty()
+        && base != "."
+        && base != "/"
+        && target.starts_with(&format!("{base}/"))
+    {
+        // `target.slice(base.length + 1)`: o prefixo é o mesmo texto, então o
+        // índice em bytes coincide com o de unidades UTF-16.
+        return target[base.len() + 1..].to_owned();
+    }
+    file_path.to_owned()
 }
 
 async fn now_iso(state: &AppState) -> Result<String, ApiError> {
@@ -535,6 +750,580 @@ async fn write_project_file(
     })
     .await?;
     Ok(Json(response))
+}
+
+// ------------------------------------------------- escritas adicionais
+
+fn fail_error(
+    status: StatusCode,
+    code: &'static str,
+    message: impl Into<String>,
+) -> WorkspaceRouteError {
+    WorkspaceRouteError::Fail {
+        status,
+        code,
+        message: message.into(),
+    }
+}
+
+/// `BEGIN IMMEDIATE` … `COMMIT`, com `ROLLBACK` quando a operação falha (a
+/// conexão também desfaz a transação aberta no `Drop`).
+fn in_immediate_tx<T>(
+    repo: &WorkspaceRepository,
+    op: impl FnOnce() -> Result<T, WorkspaceError>,
+) -> Result<T, WorkspaceError> {
+    repo.connection().execute_batch("BEGIN IMMEDIATE")?;
+    match op() {
+        Ok(value) => {
+            repo.connection().execute_batch("COMMIT")?;
+            Ok(value)
+        }
+        Err(error) => {
+            let _ = repo.connection().execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
+}
+
+/// `saveStateNamespace` (`maintenanceRepo.ts`): upsert do snapshot na
+/// conexão do lease (mesma SQL do `calmon-storage`).
+const SAVE_STATE_SQL: &str = "INSERT INTO app_state_snapshots \
+     (namespace, payload_json, updated_at) VALUES (?1, ?2, ?3) \
+     ON CONFLICT(namespace) DO UPDATE SET \
+     payload_json = excluded.payload_json, updated_at = excluded.updated_at";
+
+/// `appendAuditLog` do store (`sqliteBrainStore.ts`).
+const INSERT_AUDIT_LOG_SQL: &str = "INSERT INTO audit_logs \
+     (id, action, actor, resource, detail, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+
+fn save_workspace_namespace(
+    repo: &WorkspaceRepository,
+    namespace: &str,
+    payload: &Value,
+    now: &str,
+) -> Result<(), WorkspaceError> {
+    let raw = serde_json::to_string(payload)
+        .map_err(|error| WorkspaceError::Storage(calmon_storage::StorageError::Json(error)))?;
+    repo.connection()
+        .prepare_cached(SAVE_STATE_SQL)?
+        .execute((namespace, raw, now))?;
+    Ok(())
+}
+
+/// `persistWorkspace`: os quatro namespaces com checkpoints cortados em 60.
+fn persist_workspace_state(
+    repo: &WorkspaceRepository,
+    projects: &[Value],
+    files: &[Value],
+    checkpoints: &[Value],
+    memories: &[(String, Value)],
+    now: &str,
+) -> Result<(), WorkspaceError> {
+    save_workspace_namespace(
+        repo,
+        WORKSPACE_PROJECTS_NAMESPACE,
+        &Value::Array(projects.to_vec()),
+        now,
+    )?;
+    save_workspace_namespace(repo, IDE_FILES_NAMESPACE, &Value::Array(files.to_vec()), now)?;
+    let trimmed: Vec<Value> = checkpoints
+        .iter()
+        .take(MAX_PERSISTED_CHECKPOINTS)
+        .cloned()
+        .collect();
+    save_workspace_namespace(
+        repo,
+        IDE_CHECKPOINTS_NAMESPACE,
+        &Value::Array(trimmed),
+        now,
+    )?;
+    let entries: Vec<Value> = memories
+        .iter()
+        .map(|(key, value)| Value::Array(vec![Value::String(key.clone()), value.clone()]))
+        .collect();
+    save_workspace_namespace(repo, PROJECT_MEMORIES_NAMESPACE, &Value::Array(entries), now)?;
+    Ok(())
+}
+
+/// `recordAuditEntry(entry, store)` → `appendAuditLog`: id
+/// `aud_<ms base36>_<16 hex>` e ator vazio vira `system`.
+fn append_workspace_audit(
+    repo: &WorkspaceRepository,
+    action: &str,
+    actor: &str,
+    resource: &str,
+    detail: &str,
+    now: &str,
+) -> Result<(), WorkspaceError> {
+    let id = format!("aud_{}_{}", base36(epoch_millis()), hex_suffix(8));
+    let actor = if actor.is_empty() { "system" } else { actor };
+    repo.connection()
+        .execute(INSERT_AUDIT_LOG_SQL, (id, action, actor, resource, detail, now))?;
+    Ok(())
+}
+
+/// `Date.now()`.
+fn epoch_millis() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0)
+}
+
+/// `Number.prototype.toString(36)`.
+fn base36(mut value: u128) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    if value == 0 {
+        return "0".to_owned();
+    }
+    let mut digits = Vec::new();
+    while value > 0 {
+        digits.push(DIGITS[(value % 36) as usize]);
+        value /= 36;
+    }
+    digits.reverse();
+    String::from_utf8(digits).expect("base36 é ASCII")
+}
+
+/// `POST /workspace/import` sob lease: lista até 40 entradas da pasta (disco),
+/// cria o projeto e persiste os quatro namespaces (201).
+///
+/// Diferença declarada: a ordem de `readdir` é a do sistema de arquivos (como
+/// no Node), então a lista de arquivos pode variar entre execuções.
+async fn import_project(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), WorkspaceRouteError> {
+    let body = body_value(body);
+    let raw_folder = body
+        .get("folder_path")
+        .filter(|value| js_truthy(value))
+        .map(js_string)
+        .unwrap_or_default();
+    let raw_folder = raw_folder.trim().to_owned();
+    if raw_folder.is_empty() {
+        return Err(fail_error(
+            StatusCode::BAD_REQUEST,
+            "missing_folder_path",
+            "Informe o caminho relativo da pasta do projeto.",
+        ));
+    }
+    let root = std::env::current_dir().map_err(|error| {
+        ApiError::internal(format!("Diretório atual indisponível: {error}"))
+    })?;
+    let resolved_dir = calmon_storage::resolve_safe_project_path(&root, &raw_folder)
+        .map_err(|message| fail_error(StatusCode::BAD_REQUEST, "invalid_folder_path", message))?;
+    if !std::fs::metadata(&resolved_dir)
+        .map(|metadata| metadata.is_dir())
+        .unwrap_or(false)
+    {
+        return Err(fail_error(
+            StatusCode::NOT_FOUND,
+            "folder_not_found",
+            "Pasta não encontrada no diretório de trabalho.",
+        ));
+    }
+    let entries = std::fs::read_dir(&resolved_dir).map_err(|error| {
+        ApiError::internal(format!("Falha ao listar a pasta do projeto: {error}"))
+    })?;
+    let mut detected: Vec<String> = Vec::new();
+    for entry in entries.take(40) {
+        let entry = entry.map_err(|error| {
+            ApiError::internal(format!("Falha ao listar a pasta do projeto: {error}"))
+        })?;
+        let file_type = entry.file_type().map_err(|error| {
+            ApiError::internal(format!("Falha ao inspecionar a pasta do projeto: {error}"))
+        })?;
+        if file_type.is_file() {
+            detected.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    let prefix = raw_folder.trim_end_matches('/');
+    let files: Vec<Value> = detected
+        .iter()
+        .map(|name| Value::String(format!("{prefix}/{name}")))
+        .collect();
+    let project_name = {
+        let raw = body
+            .get("name")
+            .filter(|value| js_truthy(value))
+            .map(js_string)
+            .unwrap_or_else(|| {
+                resolved_dir
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            });
+        calmon_storage::js_slice(raw.trim(), 80)
+    };
+    let id = format!(
+        "proj_{}_{}",
+        calmon_storage::js_slice(&project_slug(&project_name), 28),
+        base36(epoch_millis())
+    );
+    let file_count = files.len();
+
+    let response = run_workspace_write(&state, move |repo, now| {
+        in_immediate_tx(repo, || {
+            let mut projects = repo.load_projects()?;
+            let files_snapshot = repo.load_ide_files()?;
+            let checkpoints = repo.load_checkpoints()?;
+            let memories = repo.load_memories()?;
+            let created = json!({
+                "id": id,
+                "name": project_name,
+                "description": format!(
+                    "Projeto importado de {raw_folder} ({file_count} arquivos detectados)."
+                ),
+                "path": raw_folder,
+                "files": files,
+                "created_at": now,
+            });
+            projects.insert(0, created.clone());
+            persist_workspace_state(
+                repo,
+                &projects,
+                &files_snapshot,
+                &checkpoints,
+                &memories,
+                now,
+            )?;
+            Ok(created)
+        })
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+/// `toLowerCase().replace(/[^a-z0-9]+/g, '_')` do id do projeto importado.
+fn project_slug(name: &str) -> String {
+    let lowered = name.to_lowercase();
+    let mut out = String::new();
+    let mut in_gap = false;
+    for character in lowered.chars() {
+        if character.is_ascii_lowercase() || character.is_ascii_digit() {
+            out.push(character);
+            in_gap = false;
+        } else if !in_gap {
+            out.push('_');
+            in_gap = true;
+        }
+    }
+    out
+}
+
+/// `normalizeSafeIdePath`: path guard contra o cwd + allowlist de extensões.
+fn normalize_safe_ide_path(raw_path: &str) -> Result<String, String> {
+    let root = std::env::current_dir()
+        .map_err(|_| "Diretório atual do projeto indisponível.".to_owned())?;
+    let resolved = calmon_storage::resolve_safe_project_path(&root, raw_path)?;
+    let relative = resolved
+        .strip_prefix(&root)
+        .map_err(|_| "Caminho fora da raiz do projeto.".to_owned())?;
+    let rel = relative.to_string_lossy().replace('\\', "/");
+    if rel.is_empty() || rel.starts_with("..") || std::path::Path::new(&rel).is_absolute() {
+        return Err("Caminho fora da raiz do projeto.".to_owned());
+    }
+    let base = rel.rsplit('/').next().unwrap_or("");
+    let extension = js_extname(base).to_lowercase();
+    if base != "Dockerfile" && !calmon_storage::ALLOWED_IDE_EXTENSIONS.contains(&extension.as_str())
+    {
+        let shown = if extension.is_empty() {
+            "(sem extensão)".to_owned()
+        } else {
+            extension
+        };
+        return Err(format!("Extensão de arquivo não permitida na IDE: {shown}"));
+    }
+    Ok(rel)
+}
+
+/// `path.extname` (último ponto fora da posição 0: `.env` → `""`,
+/// `..a` → `.a`, `a.` → `.`).
+fn js_extname(base: &str) -> String {
+    match base.rfind('.') {
+        None | Some(0) => String::new(),
+        Some(index) => base[index..].to_owned(),
+    }
+}
+
+/// Emite um evento WS pela ponte Axum → Express, quando configurada.
+///
+/// Best-effort, como o `broadcastRealtimeEvent` do Node (que não falha a
+/// rota); sem a ponte o evento permanece no Express (diferença declarada).
+async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
+    if let Some(bridge) = state.event_bridge.as_ref() {
+        let _ = bridge
+            .send(&crate::event_bridge::RealtimeEvent::broadcast(
+                event_type,
+                payload,
+            ))
+            .await;
+    }
+}
+
+/// `POST /ide/apply` sob lease: valida o caminho (allowlist), grava arquivo e
+/// checkpoint em `ide_files`/`ide_checkpoints`, audita e persiste.
+async fn ide_apply(
+    State(state): State<AppState>,
+    Extension(user): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, WorkspaceRouteError> {
+    let body = body_value(body);
+    let raw_file_path = body
+        .get("file_path")
+        .filter(|value| js_truthy(value))
+        .map(js_string)
+        .unwrap_or_default();
+    let raw_file_path = raw_file_path.trim().to_owned();
+    let content = body
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let agent_name = body
+        .get("agent_name")
+        .filter(|value| js_truthy(value))
+        .map(js_string)
+        .unwrap_or_else(|| "Dante (IDE)".to_owned())
+        .trim()
+        .to_owned();
+    if raw_file_path.is_empty() {
+        return Err(fail_error(
+            StatusCode::BAD_REQUEST,
+            "missing_file_path",
+            "Caminho de arquivo obrigatório.",
+        ));
+    }
+    let file_path = normalize_safe_ide_path(&raw_file_path)
+        .map_err(|message| fail_error(StatusCode::BAD_REQUEST, "invalid_file_path", message))?;
+    let label = body
+        .get("label")
+        .filter(|value| js_truthy(value))
+        .map(js_string)
+        .unwrap_or_else(|| format!("Alteração aplicada em {file_path}"))
+        .trim()
+        .to_owned();
+    let kill_switch_active = match crate::routes::chat::kill_switch(&headers) {
+        Ok(active) => active,
+        Err(_) => {
+            return Err(WorkspaceRouteError::Api(ApiError::bad_request(
+                "invalid_kill_switch_header",
+                "Header X-Calmon-Kill-Switch deve ser \"1\" ou \"0\".",
+            )))
+        }
+    };
+    if kill_switch_active {
+        return Err(fail_error(
+            StatusCode::FORBIDDEN,
+            "kill_switch_active",
+            "Kill Switch Global ativo: alterações de código estão bloqueadas.",
+        ));
+    }
+    if calmon_storage::is_hard_blocked_workspace_path(&file_path) {
+        return Err(fail_error(
+            StatusCode::FORBIDDEN,
+            "protected_file",
+            "Edição de segredos e bancos de dados é bloqueada nesta rota.",
+        ));
+    }
+    if calmon_storage::is_protected_secret_path(&file_path) && vault_locked_header(&headers)? {
+        return Err(fail_error(
+            StatusCode::FORBIDDEN,
+            "vault_locked",
+            "Vault Lock ativo: desbloqueie o cofre com PIN antes de editar arquivos protegidos.",
+        ));
+    }
+    let actor = if user.username.is_empty() {
+        "admin".to_owned()
+    } else {
+        user.username.clone()
+    };
+    let event_path = file_path.clone();
+
+    let (file, checkpoint) = run_workspace_write(&state, move |repo, now| {
+        in_immediate_tx(repo, || {
+            let projects = repo.load_projects()?;
+            let mut files = repo.load_ide_files()?;
+            let mut checkpoints = repo.load_checkpoints()?;
+            let memories = repo.load_memories()?;
+
+            let index = files.iter().position(|file| {
+                matches!(file.get("path"), Some(Value::String(path)) if path == &file_path)
+            });
+            let previous_content = index
+                .and_then(|index| files[index].get("content").cloned())
+                .unwrap_or_else(|| Value::String(String::new()));
+            let file = match index {
+                Some(index) => {
+                    let object = files[index].as_object_mut().ok_or_else(|| {
+                        WorkspaceError::Storage(calmon_storage::StorageError::InvalidPath(
+                            "ide_files contém uma entrada que não é objeto".to_owned(),
+                        ))
+                    })?;
+                    object.insert("content".to_owned(), Value::String(content.clone()));
+                    object.insert("updated_at".to_owned(), Value::String(now.to_owned()));
+                    files[index].clone()
+                }
+                None => {
+                    let created = json!({
+                        "path": file_path,
+                        "language": if file_path.ends_with(".md") { "markdown" } else { "typescript" },
+                        "content": content,
+                        "protected": calmon_storage::is_protected_secret_path(&file_path),
+                        "updated_at": now,
+                    });
+                    files.push(created.clone());
+                    created
+                }
+            };
+            let checkpoint_id = repo.generate_id("chk", 8)?;
+            let checkpoint = json!({
+                "id": checkpoint_id,
+                "file_path": file_path,
+                "label": label,
+                "agent_name": agent_name,
+                "previous_content": previous_content,
+                "new_content": content,
+                "created_at": now,
+            });
+            checkpoints.insert(0, checkpoint.clone());
+            // `recordAuditEntry` grava a auditoria antes do `persistWorkspace`.
+            append_workspace_audit(
+                repo,
+                "ide.apply_diff",
+                &actor,
+                &file_path,
+                &format!("Checkpoint {checkpoint_id} criado ({label})"),
+                now,
+            )?;
+            persist_workspace_state(repo, &projects, &files, &checkpoints, &memories, now)?;
+            Ok((file, checkpoint))
+        })
+    })
+    .await?;
+
+    emit_realtime(
+        &state,
+        "ide_checkpoint_created",
+        json!({ "checkpoint": checkpoint, "file_path": event_path }),
+    )
+    .await;
+    Ok(Json(json!({ "file": file, "checkpoint": checkpoint })))
+}
+
+/// `POST /ide/checkpoints/:id/restore` sob lease: desfaz o checkpoint no
+/// arquivo, cria o checkpoint de reversão, audita e persiste.
+async fn ide_restore(
+    State(state): State<AppState>,
+    Extension(user): Extension<SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, WorkspaceRouteError> {
+    let actor = if user.username.is_empty() {
+        "admin".to_owned()
+    } else {
+        user.username.clone()
+    };
+    let checkpoint_id = id.clone();
+
+    let (file, revert) = run_workspace_write(&state, move |repo, now| {
+        in_immediate_tx(repo, || {
+            let projects = repo.load_projects()?;
+            let mut files = repo.load_ide_files()?;
+            let mut checkpoints = repo.load_checkpoints()?;
+            let memories = repo.load_memories()?;
+
+            let Some(index) = checkpoints.iter().position(|checkpoint| {
+                matches!(checkpoint.get("id"), Some(Value::String(value)) if value == &checkpoint_id)
+            }) else {
+                return Err(WorkspaceError::not_found(
+                    "checkpoint_not_found",
+                    "Checkpoint não encontrado.",
+                ));
+            };
+            let checkpoint = checkpoints[index].clone();
+            let target = checkpoint.get("file_path").cloned().unwrap_or(Value::Null);
+            let Some(file_index) = files
+                .iter()
+                .position(|file| file.get("path") == Some(&target))
+            else {
+                return Err(WorkspaceError::not_found(
+                    "checkpoint_file_not_found",
+                    "Arquivo associado ao checkpoint não encontrado.",
+                ));
+            };
+
+            let before_revert = files[file_index].get("content").cloned();
+            let restored_content = checkpoint.get("previous_content").cloned();
+            {
+                let object = files[file_index].as_object_mut().ok_or_else(|| {
+                    WorkspaceError::Storage(calmon_storage::StorageError::InvalidPath(
+                        "ide_files contém uma entrada que não é objeto".to_owned(),
+                    ))
+                })?;
+                match &restored_content {
+                    Some(value) => {
+                        object.insert("content".to_owned(), value.clone());
+                    }
+                    // `file.content = undefined`: a chave some no JSON.
+                    None => {
+                        object.remove("content");
+                    }
+                }
+                object.insert("updated_at".to_owned(), Value::String(now.to_owned()));
+            }
+            let file_path = files[file_index].get("path").cloned().unwrap_or(Value::Null);
+            let label = checkpoint
+                .get("label")
+                .map(js_string)
+                .unwrap_or_default();
+            let revert_id = repo.generate_id("chk_rev", 6)?;
+            let mut revert = serde_json::Map::new();
+            revert.insert("id".to_owned(), Value::String(revert_id));
+            revert.insert("file_path".to_owned(), file_path.clone());
+            revert.insert(
+                "label".to_owned(),
+                Value::String(format!(
+                    "Revertido para antes de \"{}\"",
+                    calmon_storage::js_slice(&label, 42)
+                )),
+            );
+            revert.insert(
+                "agent_name".to_owned(),
+                Value::String("Sistema · Rollback 1-Clique".to_owned()),
+            );
+            if let Some(before) = before_revert {
+                revert.insert("previous_content".to_owned(), before);
+            }
+            if let Some(restored) = &restored_content {
+                revert.insert("new_content".to_owned(), restored.clone());
+            }
+            revert.insert("created_at".to_owned(), Value::String(now.to_owned()));
+            let revert = Value::Object(revert);
+            checkpoints.insert(0, revert.clone());
+
+            append_workspace_audit(
+                repo,
+                "ide.restore_checkpoint",
+                &actor,
+                &js_string(&file_path),
+                &format!("Rollback executado a partir do checkpoint {checkpoint_id}"),
+                now,
+            )?;
+            persist_workspace_state(repo, &projects, &files, &checkpoints, &memories, now)?;
+            Ok((files[file_index].clone(), revert))
+        })
+    })
+    .await?;
+
+    emit_realtime(
+        &state,
+        "ide_checkpoint_created",
+        json!({ "checkpoint": revert, "file_path": file.get("path").cloned().unwrap_or(Value::Null) }),
+    )
+    .await;
+    Ok(Json(json!({ "restored": true, "file": file, "checkpoint": revert })))
 }
 
 // ------------------------------------------------------------- headers
@@ -1336,6 +2125,19 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+        sqlx::query(
+            "CREATE TABLE audit_logs (
+                id TEXT PRIMARY KEY,
+                action TEXT NOT NULL,
+                actor TEXT NOT NULL DEFAULT 'system',
+                resource TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
         for (namespace, payload) in [
             ("workspace_projects", r#"[{"id":"p1","name":"Projeto"}]"#),
             ("ide_files", "[]"),
@@ -1359,6 +2161,47 @@ mod tests {
         )
     }
 
+    /// Regrava um namespace de `app_state_snapshots` depois do fixture estar
+    /// somente-leitura na API (mesma técnica do teste do `/ide/propose`).
+    fn seed_namespace(fixture: &Fixture, namespace: &str, payload: &str) {
+        let repo = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        repo.connection()
+            .execute(
+                "INSERT OR REPLACE INTO app_state_snapshots (namespace, payload_json, updated_at) \
+                 VALUES (?1, ?2, '2026-01-01T00:00:00.000Z')",
+                (namespace, payload),
+            )
+            .unwrap();
+    }
+
+    /// Lê um namespace de `app_state_snapshots` pela conexão somente-leitura.
+    async fn load_snapshot(fixture: &Fixture, namespace: &str) -> serde_json::Value {
+        use calmon_storage::Param;
+        use sqlx::Row;
+        let row = fixture
+            .db
+            .fetch_optional(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
+                &[Param::Text(namespace.to_owned())],
+            )
+            .await
+            .unwrap();
+        row.map(|row| serde_json::from_str(&row.get::<String, _>("payload_json")).unwrap())
+            .unwrap_or(serde_json::Value::Null)
+    }
+
+    /// Ações de `audit_logs` na ordem de inserção.
+    async fn audit_actions(fixture: &Fixture) -> Vec<String> {
+        use sqlx::Row;
+        fixture
+            .db
+            .fetch_all("SELECT action FROM audit_logs ORDER BY created_at, id", &[])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.get::<String, _>("action"))
+            .collect()
+    }
     fn workspace_writer(
         db: &std::path::Path,
         timeout_ms: u64,
@@ -1498,13 +2341,420 @@ mod tests {
         held.release().unwrap();
     }
 
-    /// Sem a flag, as 5 escritas continuam no Express: o Axum não as expõe.
+    // ------------------------------------------------- escritas adicionais
+
+    #[tokio::test]
+    async fn import_le_a_pasta_e_persiste_o_projeto() {
+        let (state, fixture) = workspace_app().await;
+        let (writer, _lease_dir) = workspace_writer(fixture.db.path(), 500);
+        let state = state.with_workspace_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workspace/import",
+            &auth,
+            Some(r#"{"folder_path":".","name":"Meu Projeto"}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+        assert_eq!(created.json["name"], "Meu Projeto");
+        assert!(created.json["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("proj_meu_projeto_"));
+        assert_eq!(created.json["path"], ".");
+        assert!(created.json["description"]
+            .as_str()
+            .unwrap()
+            .starts_with("Projeto importado de . ("));
+        let files = created.json["files"].as_array().unwrap();
+        assert!(!files.is_empty(), "o cwd do teste tem arquivos");
+        assert!(files
+            .iter()
+            .all(|file| file.as_str().unwrap().starts_with("./")));
+        assert!(created.json["created_at"].as_str().unwrap().ends_with('Z'));
+        let projects = load_snapshot(&fixture, "workspace_projects").await;
+        assert_eq!(projects[0]["id"], created.json["id"]);
+        assert_eq!(projects[1]["id"], "p1");
+
+        let missing = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workspace/import",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+        assert_eq!(missing.json["error"]["code"], "missing_folder_path");
+
+        let escape = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workspace/import",
+            &auth,
+            Some(r#"{"folder_path":"../fora"}"#),
+        )
+        .await;
+        assert_eq!(escape.status, StatusCode::BAD_REQUEST);
+        assert_eq!(escape.json["error"]["code"], "invalid_folder_path");
+
+        let absent = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workspace/import",
+            &auth,
+            Some(r#"{"folder_path":"pasta-que-nao-existe-xyz"}"#),
+        )
+        .await;
+        assert_eq!(absent.status, StatusCode::NOT_FOUND);
+        assert_eq!(absent.json["error"]["code"], "folder_not_found");
+
+        let unauthenticated = send(
+            state,
+            Method::POST,
+            "/api/v1/workspace/import",
+            &[],
+            Some(r#"{"folder_path":"."}"#),
+        )
+        .await;
+        assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn project_file_le_do_ide_store_e_do_disco_com_guardas() {
+        let (state, _fixture) = authenticated_app().await;
+        let project_dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project_dir.path().join("docs")).unwrap();
+        std::fs::write(project_dir.path().join("docs").join("a.md"), "olá mundo").unwrap();
+        let projects = serde_json::to_string(&serde_json::json!([
+            {"id": "p1", "path": project_dir.path().to_string_lossy()}
+        ]))
+        .unwrap();
+        let headers = vec![
+            ("x-calmon-session", SESSION),
+            ("X-Calmon-Workspace-Projects", projects.as_str()),
+            (
+                "X-Calmon-Ide-Files",
+                r#"[{"path":"src/ide.ts","content":"const x = 1;"}]"#,
+            ),
+            ("X-Calmon-Vault-Locked", "0"),
+        ];
+
+        let ide = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file?path=src/ide.ts",
+            &headers,
+            None,
+        )
+        .await;
+        assert_eq!(ide.status, StatusCode::OK);
+        assert_eq!(ide.json["source"], "ide_store");
+        assert_eq!(ide.json["content"], "const x = 1;");
+
+        let disk = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file?path=docs%2Fa.md",
+            &headers,
+            None,
+        )
+        .await;
+        assert_eq!(disk.status, StatusCode::OK, "{}", disk.body);
+        assert_eq!(disk.json["source"], "workspace_fs");
+        assert_eq!(disk.json["path"], "docs/a.md");
+        assert_eq!(disk.json["content"], "olá mundo");
+
+        let missing = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file",
+            &headers,
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+        assert_eq!(missing.json["error"]["code"], "missing_file_path");
+
+        let blocked = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file?path=.env",
+            &headers,
+            None,
+        )
+        .await;
+        assert_eq!(blocked.status, StatusCode::FORBIDDEN);
+        assert_eq!(blocked.json["error"]["code"], "protected_file");
+
+        let escape = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file?path=../fora.txt",
+            &headers,
+            None,
+        )
+        .await;
+        assert_eq!(escape.status, StatusCode::BAD_REQUEST);
+        assert_eq!(escape.json["error"]["code"], "path_outside_workspace");
+
+        let mut locked_headers = headers.clone();
+        locked_headers[3] = ("X-Calmon-Vault-Locked", "1");
+        let locked = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file?path=id_rsa",
+            &locked_headers,
+            None,
+        )
+        .await;
+        assert_eq!(locked.status, StatusCode::FORBIDDEN);
+        assert_eq!(locked.json["error"]["code"], "vault_locked");
+
+        let not_found = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file?path=docs/missing.md",
+            &headers,
+            None,
+        )
+        .await;
+        assert_eq!(not_found.status, StatusCode::NOT_FOUND);
+        assert_eq!(not_found.json["error"]["code"], "file_not_found");
+
+        let no_state = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file?path=x",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(no_state.status, StatusCode::SERVICE_UNAVAILABLE);
+
+        let unauthenticated = send(
+            state,
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file?path=x",
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn ide_apply_grava_checkpoint_e_auditoria() {
+        let (state, fixture) = workspace_app().await;
+        let (writer, _lease_dir) = workspace_writer(fixture.db.path(), 500);
+        let state = state.with_workspace_writer(writer);
+        let auth = [("x-calmon-session", SESSION), ("X-Calmon-Vault-Locked", "0")];
+
+        let applied = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/apply",
+            &auth,
+            Some(r#"{"file_path":"src/a.ts","content":"const a = 1;","label":"primeiro"}"#),
+        )
+        .await;
+        assert_eq!(applied.status, StatusCode::OK, "{}", applied.body);
+        assert_eq!(applied.json["file"]["path"], "src/a.ts");
+        assert_eq!(applied.json["checkpoint"]["label"], "primeiro");
+        assert_eq!(applied.json["checkpoint"]["agent_name"], "Dante (IDE)");
+        assert!(applied.json["checkpoint"]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("chk_"));
+
+        let again = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/apply",
+            &auth,
+            Some(r#"{"file_path":"src/a.ts","content":"const a = 2;"}"#),
+        )
+        .await;
+        assert_eq!(again.status, StatusCode::OK);
+        assert_eq!(again.json["checkpoint"]["label"], "Alteração aplicada em src/a.ts");
+        assert_eq!(again.json["checkpoint"]["previous_content"], "const a = 1;");
+
+        let files = load_snapshot(&fixture, "ide_files").await;
+        assert_eq!(files[0]["content"], "const a = 2;");
+        let checkpoints = load_snapshot(&fixture, "ide_checkpoints").await;
+        assert_eq!(checkpoints.as_array().unwrap().len(), 2);
+        let actions = audit_actions(&fixture).await;
+        assert_eq!(actions.len(), 2);
+        assert!(actions.iter().all(|action| action == "ide.apply_diff"));
+
+        let missing = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/apply",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+        assert_eq!(missing.json["error"]["code"], "missing_file_path");
+
+        let extension = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/apply",
+            &auth,
+            Some(r#"{"file_path":"src/a.exe","content":"x"}"#),
+        )
+        .await;
+        assert_eq!(extension.status, StatusCode::BAD_REQUEST);
+        assert_eq!(extension.json["error"]["code"], "invalid_file_path");
+
+        let escape = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/apply",
+            &auth,
+            Some(r#"{"file_path":"../fora.ts","content":"x"}"#),
+        )
+        .await;
+        assert_eq!(escape.status, StatusCode::BAD_REQUEST);
+        assert_eq!(escape.json["error"]["code"], "invalid_file_path");
+
+        let kill_switch = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/apply",
+            &[("x-calmon-session", SESSION), ("X-Calmon-Kill-Switch", "1")],
+            Some(r#"{"file_path":"src/a.ts","content":"x"}"#),
+        )
+        .await;
+        assert_eq!(kill_switch.status, StatusCode::FORBIDDEN);
+        assert_eq!(kill_switch.json["error"]["code"], "kill_switch_active");
+
+        let protected = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/apply",
+            &auth,
+            Some(r#"{"file_path":"secrets.json","content":"x"}"#),
+        )
+        .await;
+        assert_eq!(protected.status, StatusCode::FORBIDDEN);
+        assert_eq!(protected.json["error"]["code"], "protected_file");
+
+        let vault_locked = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/apply",
+            &[("x-calmon-session", SESSION), ("X-Calmon-Vault-Locked", "1")],
+            Some(r#"{"file_path":"senha.txt","content":"x"}"#),
+        )
+        .await;
+        assert_eq!(vault_locked.status, StatusCode::FORBIDDEN);
+        assert_eq!(vault_locked.json["error"]["code"], "vault_locked");
+
+        let unauthenticated = send(
+            state,
+            Method::POST,
+            "/api/v1/ide/apply",
+            &[],
+            Some(r#"{"file_path":"src/a.ts","content":"x"}"#),
+        )
+        .await;
+        assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn ide_restore_desfaz_checkpoint_e_audita() {
+        let (state, fixture) = workspace_app().await;
+        seed_namespace(
+            &fixture,
+            "ide_files",
+            r#"[{"path":"src/a.ts","content":"novo","updated_at":"2026-01-01T00:00:00.000Z"}]"#,
+        );
+        seed_namespace(
+            &fixture,
+            "ide_checkpoints",
+            r#"[{"id":"chk_1","file_path":"src/a.ts","label":"edição","previous_content":"antigo","new_content":"novo","created_at":"2026-01-01T00:00:00.000Z"}]"#,
+        );
+        let (writer, _lease_dir) = workspace_writer(fixture.db.path(), 500);
+        let state = state.with_workspace_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let restored = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/checkpoints/chk_1/restore",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(restored.status, StatusCode::OK, "{}", restored.body);
+        assert_eq!(restored.json["restored"], true);
+        assert_eq!(restored.json["file"]["content"], "antigo");
+        assert!(restored.json["checkpoint"]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("chk_rev_"));
+        assert_eq!(
+            restored.json["checkpoint"]["label"],
+            "Revertido para antes de \"edição\""
+        );
+        let files = load_snapshot(&fixture, "ide_files").await;
+        assert_eq!(files[0]["content"], "antigo");
+        assert_eq!(audit_actions(&fixture).await, vec!["ide.restore_checkpoint"]);
+
+        let unknown = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/checkpoints/chk_nao_existe/restore",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+        assert_eq!(unknown.json["error"]["code"], "checkpoint_not_found");
+
+        seed_namespace(
+            &fixture,
+            "ide_checkpoints",
+            r#"[{"id":"chk_2","file_path":"outro.ts","label":"x","previous_content":"y","created_at":"2026-01-01T00:00:00.000Z"}]"#,
+        );
+        let without_file = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/checkpoints/chk_2/restore",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(without_file.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            without_file.json["error"]["code"],
+            "checkpoint_file_not_found"
+        );
+
+        let unauthenticated = send(
+            state,
+            Method::POST,
+            "/api/v1/ide/checkpoints/chk_1/restore",
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(unauthenticated.status, StatusCode::UNAUTHORIZED);
+    }
+
+    /// Sem a flag, as escritas continuam no Express: o Axum não as expõe.
+    /// `GET .../file` é leitura e agora existe (responde 503 sem os headers).
     #[tokio::test]
     async fn dominio_workspace_adiado_nao_e_exposto_no_axum() {
         let (state, _fixture) = authenticated_app().await;
         let deferred: &[(Method, &str, StatusCode)] = &[
             (Method::POST, "/api/v1/workspace/import", StatusCode::NOT_FOUND),
-            (Method::GET, "/api/v1/workspace/projects/p1/file?path=x", StatusCode::NOT_FOUND),
             (Method::GET, "/api/v1/workspace/projects/p1/export-zip", StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/ide/apply", StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/ide/checkpoints/chk_1/restore", StatusCode::NOT_FOUND),
@@ -1528,5 +2778,16 @@ mod tests {
                 assert_eq!(response.json["code"], "not_found", "{method} {uri}");
             }
         }
+        // Migrada como leitura: sem os headers internos o Axum responde 503.
+        let file = send(
+            state,
+            Method::GET,
+            "/api/v1/workspace/projects/p1/file?path=x",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(file.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(file.json["code"], "service_unavailable");
     }
 }
