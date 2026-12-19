@@ -12,6 +12,11 @@
 //! | [`BrainRepository::add_mcp_server`] | `POST /brain/mcp/servers` |
 //! | [`BrainRepository::toggle_mcp_server_approval`] | `PATCH /brain/mcp/servers/:id/approval` |
 //! | [`BrainRepository::delete_mcp_server`] | `DELETE /brain/mcp/servers/:id` |
+//! | [`BrainRepository::update_mcp_server_discovery`] | `POST /brain/mcp/servers/:id/discover` |
+//! | [`BrainRepository::record_mcp_tool_log`] | `POST /brain/mcp/servers/:id/invoke` |
+//! | [`BrainRepository::list_mcp_tool_logs`] | `POST /brain/mcp/servers/:id/invoke` |
+//! | [`BrainRepository::database_health`] | `POST /brain/mcp/servers/:id/invoke` (`workspace.health_report`) |
+//! | [`BrainRepository::create_sqlite_backup`] | `POST /brain/mcp/servers/:id/invoke` (`workspace.snapshot_backup`) |
 //!
 //! O restante do domínio depende do worker Python, do runtime MCP, do
 //! agendador/canais em memória, de ZIP/binário, do sandbox do SO ou do cofre e
@@ -130,7 +135,7 @@ impl BrainRepository {
     pub fn list_mcp_servers(&self) -> Result<Value, StorageError> {
         let mut out = Map::new();
         out.insert("servers".to_owned(), Value::Array(self.mcp_servers()?));
-        out.insert("logs".to_owned(), Value::Array(self.mcp_tool_logs()?));
+        out.insert("logs".to_owned(), Value::Array(self.list_mcp_tool_logs(25)?));
         Ok(Value::Object(out))
     }
 
@@ -451,6 +456,158 @@ impl BrainRepository {
         Ok(())
     }
 
+    // ==================== MCP: DESCOBERTA E LOGS ====================
+
+    /// `updateMcpServerDiscovery(id, status, tools)` do store do Node.
+    ///
+    /// Atualiza `status`, `tools_json`, `last_checked_at` e `updated_at`,
+    /// devolvendo o servidor relido. Sem auditoria (o Node também não audita).
+    pub fn update_mcp_server_discovery(
+        &self,
+        id: &str,
+        status: &str,
+        tools: &Value,
+    ) -> Result<Value, BrainError> {
+        self.mcp_server_by_id(id)?
+            .ok_or_else(|| BrainError::Message("Servidor MCP não encontrado.".to_owned()))?;
+        let now = self.now_iso()?;
+        self.conn.execute(
+            "UPDATE mcp_servers SET status = ?1, tools_json = ?2, last_checked_at = ?3, updated_at = ?3 WHERE id = ?4",
+            params![status, tools.to_string(), now, id],
+        )?;
+        self.mcp_server_by_id(id)?
+            .ok_or_else(|| BrainError::Message("Servidor MCP não encontrado.".to_owned()))
+    }
+
+    /// `recordMcpToolLog(entry)` do store do Node: grava e devolve o log.
+    ///
+    /// O `output_summary` persistido é cortado em 600 unidades, mas o objeto
+    /// devolvido mantém o valor original (como `{ id, ...entry, created_at }`).
+    pub fn record_mcp_tool_log(&self, entry: &Value) -> Result<Value, BrainError> {
+        let created_at = self.now_iso()?;
+        let id = format!("mcplog_{}_{}", base36(now_ms()), self.random_hex(2)?);
+        let server_id = string_or(entry.get("server_id"), "");
+        let server_name = string_or(entry.get("server_name"), "");
+        let tool_name = string_or(entry.get("tool_name"), "");
+        let arguments_json = string_or(entry.get("arguments_json"), "{}");
+        let status = string_or(entry.get("status"), "success");
+        let output_summary = string_or(entry.get("output_summary"), "");
+        let duration_ms = entry
+            .get("duration_ms")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.0)
+            .max(0.0) as i64;
+        let actor = string_or(entry.get("actor"), "");
+        let actor = if actor.is_empty() {
+            "admin".to_owned()
+        } else {
+            actor
+        };
+
+        self.conn.execute(
+            "INSERT INTO mcp_tool_logs
+              (id, server_id, server_name, tool_name, arguments_json, status, output_summary, duration_ms, actor, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                id,
+                server_id,
+                server_name,
+                tool_name,
+                arguments_json,
+                status,
+                js_slice(&output_summary, 600),
+                duration_ms,
+                actor,
+                created_at
+            ],
+        )?;
+
+        let mut out = Map::new();
+        out.insert("id".to_owned(), Value::String(id));
+        if let Some(map) = entry.as_object() {
+            for (key, value) in map {
+                out.insert(key.clone(), value.clone());
+            }
+        }
+        out.insert("created_at".to_owned(), Value::String(created_at));
+        Ok(Value::Object(out))
+    }
+
+    /// `listMcpToolLogs(limit)` do store do Node (default 25, faixa 1..100).
+    pub fn list_mcp_tool_logs(&self, limit: i64) -> Result<Vec<Value>, StorageError> {
+        let raw = if limit == 0 { 25 } else { limit };
+        let safe_limit = raw.clamp(1, 100);
+        let mut stmt = self.conn.prepare(LIST_MCP_LOGS_SQL)?;
+        let rows = stmt.query_map([safe_limit], row_to_mcp_log)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// `getDatabaseHealth()` do store do Node: journal mode, `quick_check(1)`,
+    /// tamanho do arquivo principal e integridade.
+    pub fn database_health(&self) -> Result<Value, StorageError> {
+        let journal_mode: String =
+            self.conn
+                .pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        let integrity: String = self
+            .conn
+            .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+        let db_path: String = self.conn.query_row(
+            "SELECT file FROM pragma_database_list WHERE name = 'main'",
+            [],
+            |row| row.get(0),
+        )?;
+        let db_size_bytes = std::fs::metadata(&db_path)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        Ok(serde_json::json!({
+            "ok": integrity.to_lowercase() == "ok",
+            "journalMode": journal_mode.to_lowercase(),
+            "dbSizeBytes": db_size_bytes,
+            "integrity": integrity,
+        }))
+    }
+
+    /// `createSqliteBackupAsync()` do store do Node: `VACUUM INTO` em
+    /// `{dataDir}/backups/brain-backup-{stamp}.db`, auditoria e registro.
+    pub fn create_sqlite_backup(&self) -> Result<Value, BrainError> {
+        let created_at = self.now_iso()?;
+        let stamp = created_at.replace(':', "-").replace('.', "-");
+        let filename = format!("brain-backup-{stamp}.db");
+        let db_path: String = self.conn.query_row(
+            "SELECT file FROM pragma_database_list WHERE name = 'main'",
+            [],
+            |row| row.get(0),
+        )?;
+        let backups_dir = Path::new(&db_path)
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("backups");
+        std::fs::create_dir_all(&backups_dir).map_err(|source| StorageError::Io {
+            path: backups_dir.clone(),
+            source,
+        })?;
+        let target = backups_dir.join(&filename);
+        let literal = target.to_string_lossy().replace('\'', "''");
+        self.conn.execute_batch(&format!("VACUUM INTO '{literal}'"))?;
+        let size_bytes = std::fs::metadata(&target)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        self.append_audit_log(
+            "brain.sqlite.backup",
+            "admin",
+            &filename,
+            &format!("Snapshot SQLite assíncrono gerado ({size_bytes} bytes)"),
+            &created_at,
+        )?;
+        Ok(serde_json::json!({
+            "filename": filename,
+            "path": target.to_string_lossy(),
+            "size_bytes": size_bytes,
+            "created_at": created_at,
+        }))
+    }
+
     // ==================== INTERNOS ====================
 
     fn mcp_servers(&self) -> Result<Vec<Value>, StorageError> {
@@ -466,12 +623,6 @@ impl BrainRepository {
             Some(row) => Ok(Some(row_to_mcp_server(row)?)),
             None => Ok(None),
         }
-    }
-
-    fn mcp_tool_logs(&self) -> Result<Vec<Value>, StorageError> {
-        let mut stmt = self.conn.prepare(LIST_MCP_LOGS_SQL)?;
-        let rows = stmt.query_map([25], row_to_mcp_log)?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     fn identity_row(&self) -> Result<Option<IdentityRow>, StorageError> {
@@ -982,6 +1133,57 @@ mod tests {
         assert!(matches!(builtin, BrainError::Message(message) if message.contains("nativos")));
         let missing = repo.toggle_mcp_server_approval("mcp_x", true).unwrap_err();
         assert!(matches!(missing, BrainError::Message(message) if message == "Servidor MCP não encontrado."));
+    }
+
+    #[test]
+    fn mcp_discovery_logs_health_e_backup() {
+        let (_dir, repo) = seeded();
+        let tools = json!([{
+            "name": "eco",
+            "description": "Ecoa",
+            "requires_approval": false,
+            "input_hint": "{}",
+        }]);
+        let updated = repo
+            .update_mcp_server_discovery("mcp_builtin", "online", &tools)
+            .unwrap();
+        assert_eq!(updated["status"], "online");
+        assert_eq!(updated["tools"][0]["name"], "eco");
+        assert!(updated["last_checked_at"].is_string());
+        let missing = repo
+            .update_mcp_server_discovery("mcp_x", "online", &tools)
+            .unwrap_err();
+        assert!(matches!(missing, BrainError::Message(message) if message == "Servidor MCP não encontrado."));
+
+        let log = repo
+            .record_mcp_tool_log(&json!({
+                "server_id": "mcp_builtin",
+                "server_name": "MCP Nativo",
+                "tool_name": "eco",
+                "arguments_json": "{}",
+                "status": "success",
+                "output_summary": "ok",
+                "duration_ms": 3,
+                "actor": "admin",
+            }))
+            .unwrap();
+        assert!(log["id"].as_str().unwrap().starts_with("mcplog_"));
+        assert!(log["created_at"].is_string());
+        let listed = repo.list_mcp_tool_logs(25).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0]["tool_name"], "eco");
+        assert_eq!(repo.list_mcp_servers().unwrap()["logs"].as_array().unwrap().len(), 1);
+
+        let health = repo.database_health().unwrap();
+        assert_eq!(health["ok"], true);
+        assert_eq!(health["integrity"], "ok");
+        assert_eq!(health["journalMode"], "wal");
+        assert!(health["dbSizeBytes"].as_u64().unwrap() > 0);
+
+        let backup = repo.create_sqlite_backup().unwrap();
+        assert!(backup["filename"].as_str().unwrap().starts_with("brain-backup-"));
+        assert!(std::path::Path::new(backup["path"].as_str().unwrap()).exists());
+        assert!(backup["size_bytes"].as_u64().unwrap() > 0);
     }
 
     #[test]

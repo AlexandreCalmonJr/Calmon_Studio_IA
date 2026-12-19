@@ -1653,15 +1653,16 @@ async fn run_assistant_command(
         accumulated
     };
     let latency_ms = (started.elapsed().as_millis() as i64).max(1);
+    let route = crate::control_plane::maestro_engine::route_maestro_command(&input.prompt);
+    let cascade_tier = serde_json::to_value(
+        crate::control_plane::maestro_engine::select_cascade_tier(&input.prompt),
+    )
+    .ok()
+    .and_then(|value| value.as_str().map(str::to_owned))
+    .unwrap_or_else(|| "hybrid_specialist".to_owned());
     Ok(AssistantCommandOutcome {
-        // `routeMaestroCommand` ainda não foi portado: a rota declarada é a de
-        // conversa, com o rótulo do Maestro.
-        route: serde_json::json!({
-            "domain": "chat",
-            "specialistLabelPt": "Maestro Calmon",
-            "actionKind": "chat",
-        }),
-        cascade_tier: "balanced".to_owned(),
+        route: serde_json::to_value(route).unwrap_or(Value::Null),
+        cascade_tier,
         orchestration,
         reply,
         llm: serde_json::json!({

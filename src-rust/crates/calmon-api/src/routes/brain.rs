@@ -29,8 +29,8 @@
 //! | 23 | `GET /mcp/servers` | sessão | lê `mcp_servers` + `mcp_tool_logs` | **migrada** |
 //! | 24 | `POST /mcp/servers` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
 //! | 25 | `PATCH /mcp/servers/:id/approval` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
-//! | 26 | `POST /mcp/servers/:id/discover` | sessão + admin | runtime MCP stdio/HTTP + grava | adiada (runtime MCP) |
-//! | 27 | `POST /mcp/servers/:id/invoke` | sessão + admin | runtime MCP + worker Python + grava logs | adiada (runtime MCP/IA) |
+//! | 26 | `POST /mcp/servers/:id/discover` | sessão + admin | runtime MCP stdio/HTTP + grava | **migrada sob flag** |
+//! | 27 | `POST /mcp/servers/:id/invoke` | sessão + admin | runtime MCP + worker Python + grava logs | **migrada sob flag** |
 //! | 28 | `DELETE /mcp/servers/:id` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
 //! | 29 | `POST /export` | sessão | snapshot do runtime + empacota `calmon-pack` | adiada (estado do Node) |
 //! | 30 | `POST /import` | sessão | fila serial + grava pacote + callbacks | adiada (estado do Node) |
@@ -58,12 +58,13 @@
 //!
 //! ## Fronteira declarada
 //!
-//! As 43 adiadas dependem do worker Python (memória/fila/reindexação), do
-//! runtime MCP stdio/HTTP (discover/invoke), do daemon do agendador e do
-//! gateway de canais (estado em memória + envio externo), do sandbox do SO,
-//! de ZIP/binário (bundle/backup), do pacote `calmon-pack` ou do estado
-//! insubstituível do Node (workspace ativo, perfis ativos, infraestrutura).
-//! Nada disso foi reimplementado: o Axum só assume as bordas SQLite.
+//! As rotas adiadas dependem do worker Python (memória/fila/reindexação), do
+//! daemon do agendador e do gateway de canais (estado em memória + envio
+//! externo), do sandbox do SO, de ZIP/binário (bundle/backup), do pacote
+//! `calmon-pack` ou do estado insubstituível do Node (workspace ativo, perfis
+//! ativos, infraestrutura). O runtime MCP de discover/invoke está migrado
+//! ([`crate::control_plane::mcp_supervisor`]); `GET /mcp/runtime` segue no Node.
+//! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
 //!
 //! ## Escrita
 //!
@@ -78,11 +79,16 @@ use axum::response::IntoResponse;
 use axum::routing::{delete, get, patch, post};
 use axum::{Extension, Json, Router};
 use calmon_contracts::DetailCodeError;
-use calmon_storage::{js_truthy, BrainError, BrainRepository, StorageError};
+use calmon_storage::{
+    js_string, js_trim, js_truthy, BrainError, BrainRepository, StorageError,
+};
 use serde_json::{json, Map, Value};
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, Role, SessionUser,
+};
+use crate::control_plane::mcp_supervisor::{
+    DiscoveryStatus, McpRuntimeSupervisor, McpServerModel, McpSupervisorStore, McpToolDescriptor,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -107,6 +113,14 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route(
                 "/api/v1/brain/mcp/servers/{id}/approval",
                 patch(approve_mcp_server),
+            )
+            .route(
+                "/api/v1/brain/mcp/servers/{id}/discover",
+                post(discover_mcp_server),
+            )
+            .route(
+                "/api/v1/brain/mcp/servers/{id}/invoke",
+                post(invoke_mcp_server),
             )
             .route("/api/v1/brain/mcp/servers/{id}", delete(delete_mcp_server));
     }
@@ -399,6 +413,490 @@ async fn delete_mcp_server(
         .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
     let value = run_read(&state, |repo| repo.list_mcp_servers()).await?;
     Ok(Json(value))
+}
+
+// ==================== MCP: DESCOBERTA E INVOCAÇÃO ====================
+
+/// Store em memória entregue ao supervisor: o SQLite é lido antes e gravado
+/// depois da chamada assíncrona, sob o lease `brain`.
+struct BrainMcpSnapshotStore {
+    workspaces_dir: std::path::PathBuf,
+    servers: Vec<McpServerModel>,
+}
+
+impl McpSupervisorStore for BrainMcpSnapshotStore {
+    fn workspaces_dir(&self) -> std::path::PathBuf {
+        self.workspaces_dir.clone()
+    }
+
+    fn list_mcp_servers(&self) -> Result<Vec<McpServerModel>, String> {
+        Ok(self.servers.clone())
+    }
+
+    fn update_mcp_server_discovery(
+        &self,
+        _server_id: &str,
+        _status: &str,
+        _tools: &[McpToolDescriptor],
+    ) -> Result<(), String> {
+        // A rota grava o resultado depois de `discover_tools`, sob o lease.
+        Ok(())
+    }
+}
+
+/// Diretório de dados (pai do `brain.db`).
+fn data_dir(state: &AppState) -> Result<std::path::PathBuf, BrainRouteError> {
+    Ok(storage_path(state)?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from(".")))
+}
+
+/// `{dataDir}/workspaces`, o `workspacesDir` do Node.
+fn workspaces_dir(state: &AppState) -> Result<std::path::PathBuf, BrainRouteError> {
+    Ok(data_dir(state)?.join("workspaces"))
+}
+
+/// Garante `{dataDir}/workspaces` (o construtor do store Node cria) e devolve.
+fn ensure_workspaces_dir(state: &AppState) -> Result<std::path::PathBuf, BrainRouteError> {
+    let dir = workspaces_dir(state)?;
+    std::fs::create_dir_all(&dir).map_err(|error| {
+        ApiError::internal(format!(
+            "Falha ao preparar o diretório de workspaces MCP: {error}"
+        ))
+    })?;
+    Ok(dir)
+}
+
+/// `String(value || '')` do JS.
+fn body_text(value: Option<&Value>) -> String {
+    match value {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => String::new(),
+    }
+}
+
+async fn read_mcp_server_rows(state: &AppState) -> Result<Vec<Value>, BrainRouteError> {
+    let value = run_read(state, |repo| {
+        repo.list_mcp_servers().map(|value| value["servers"].clone())
+    })
+    .await?;
+    Ok(value.as_array().cloned().unwrap_or_default())
+}
+
+async fn read_mcp_log_rows(state: &AppState) -> Result<Value, BrainRouteError> {
+    run_read(state, |repo| repo.list_mcp_tool_logs(25).map(Value::Array)).await
+}
+
+fn find_mcp_server(servers: &[Value], id: &str) -> Option<Value> {
+    servers
+        .iter()
+        .find(|server| server.get("id").and_then(Value::as_str) == Some(id))
+        .cloned()
+}
+
+fn mcp_server_model(value: &Value) -> Result<McpServerModel, BrainRouteError> {
+    serde_json::from_value(value.clone()).map_err(|_| BrainRouteError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({ "error": "Servidor MCP inválido." }),
+    })
+}
+
+fn mcp_not_found() -> BrainRouteError {
+    BrainRouteError::Body {
+        status: StatusCode::NOT_FOUND,
+        body: json!({ "error": "Servidor MCP não encontrado." }),
+    }
+}
+
+/// Erro de escrita MCP no formato literal `{error}` do Express.
+fn mcp_write_error(error: BrainError, fallback: &str) -> BrainRouteError {
+    let message = match error {
+        BrainError::Message(message) => message,
+        BrainError::Storage(err) => {
+            tracing::warn!(error = %err, "falha de SQLite na rota MCP do cérebro");
+            fallback.to_owned()
+        }
+    };
+    BrainRouteError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({ "error": message }),
+    }
+}
+
+/// Mensagem de erro de uma rota auxiliar do invoke (o `err.message` do Node).
+fn route_error_text(error: BrainRouteError) -> String {
+    match error {
+        BrainRouteError::Body { body, .. } => body
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("Falha ao executar ferramenta MCP.")
+            .to_owned(),
+        BrainRouteError::ErrorBody { error, .. } => error,
+        BrainRouteError::Detail { detail, .. } => detail,
+        BrainRouteError::Api(_) => "Falha ao executar ferramenta MCP.".to_owned(),
+    }
+}
+
+/// `Math.max(1, Date.now() - startedMs)`.
+fn elapsed_ms(started: std::time::Instant) -> i64 {
+    (started.elapsed().as_millis() as i64).max(1)
+}
+
+/// `(bytes / 1024).toFixed(1)`.
+fn size_kb(value: &Value) -> String {
+    let bytes = value.get("size_bytes").and_then(Value::as_f64).unwrap_or(0.0);
+    format!("{:.1}", bytes / 1024.0)
+}
+
+/// Grava um log de ferramenta MCP sob o lease `brain`.
+async fn record_mcp_log(state: &AppState, entry: Value) -> Result<Value, BrainRouteError> {
+    run_write(state, move |repo| repo.record_mcp_tool_log(&entry))
+        .await?
+        .map_err(|error| mcp_write_error(error, "Falha ao registrar o log da ferramenta MCP."))
+}
+
+/// 26. `POST /mcp/servers/:id/discover` (admin).
+async fn discover_mcp_server(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, BrainRouteError> {
+    require_admin(&session)?;
+    let servers = read_mcp_server_rows(&state).await?;
+    let server_value = find_mcp_server(&servers, &id).ok_or_else(mcp_not_found)?;
+    let server = mcp_server_model(&server_value)?;
+
+    if server.is_builtin {
+        let tools = serde_json::to_value(&server.tools).unwrap_or_else(|_| json!([]));
+        let write_id = id.clone();
+        let updated = run_write(&state, move |repo| {
+            repo.update_mcp_server_discovery(&write_id, "online", &tools)
+        })
+        .await?
+        .map_err(|error| mcp_write_error(error, "Falha ao gravar a descoberta do servidor MCP."))?;
+        let servers = read_mcp_server_rows(&state).await?;
+        let count = updated
+            .get("tools")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
+        return Ok(Json(json!({
+            "server": updated,
+            "servers": servers,
+            "detail": format!("{count} ferramentas nativas prontas para execução."),
+        })));
+    }
+
+    let snapshot = BrainMcpSnapshotStore {
+        workspaces_dir: ensure_workspaces_dir(&state)?,
+        servers: servers
+            .iter()
+            .filter_map(|value| serde_json::from_value::<McpServerModel>(value.clone()).ok())
+            .collect(),
+    };
+    let discovery = McpRuntimeSupervisor::new(snapshot)
+        .discover_tools(&server, None)
+        .await;
+    let persist_status = if discovery.status == DiscoveryStatus::Online {
+        "online"
+    } else {
+        "standby"
+    };
+    let tools = serde_json::to_value(&discovery.tools).unwrap_or_else(|_| json!([]));
+    let write_id = id.clone();
+    let updated = run_write(&state, move |repo| {
+        repo.update_mcp_server_discovery(&write_id, persist_status, &tools)
+    })
+    .await?
+    .map_err(|error| mcp_write_error(error, "Falha ao gravar a descoberta do servidor MCP."))?;
+    let servers = read_mcp_server_rows(&state).await?;
+    Ok(Json(json!({
+        "server": updated,
+        "servers": servers,
+        "detail": discovery.detail,
+        "protocol": "JSON-RPC 2.0",
+    })))
+}
+
+/// `memory.search_hybrid`: busca híbrida no workspace ativo via worker Python
+/// (ponte stdio quando configurada; senão `/rag/query`, como `POST /memory/search`).
+async fn hybrid_search_payload(state: &AppState, payload: Value) -> Result<Value, String> {
+    match state.python_bridge.clone() {
+        Some(bridge) => match bridge.call("hybrid_search", payload).await {
+            Ok((mut result, elapsed)) => {
+                if let Some(object) = result.as_object_mut() {
+                    object.insert("elapsed_ms".to_owned(), Value::from(elapsed));
+                }
+                Ok(result)
+            }
+            Err(message) => Err(message),
+        },
+        None => {
+            let config = match state.python_worker.as_deref() {
+                Some(config) => config.clone(),
+                None => calmon_services::python_worker::PythonWorkerConfig::from_env(),
+            };
+            calmon_services::python_worker::call_worker_route(
+                &config,
+                "/rag/query",
+                "POST",
+                Some(&payload),
+                None,
+            )
+            .await
+            .ok_or_else(|| "Falha ao executar busca híbrida no Worker Python.".to_owned())
+        }
+    }
+}
+
+/// Executa a ferramenta escolhida, como a cadeia `if/else` do handler Node.
+async fn dispatch_mcp_tool(
+    state: &AppState,
+    owner: &str,
+    server: &McpServerModel,
+    tool_name: &str,
+    arguments: &Value,
+) -> Result<(Value, String), String> {
+    match tool_name {
+        "memory.search_hybrid" => {
+            let query = match arguments.get("query") {
+                Some(value) if js_truthy(value) => js_string(value),
+                _ => "sqlite wal".to_owned(),
+            };
+            let query = js_trim(&query).to_owned();
+            let (db_path, slug) = open_active_workspace(state, owner)
+                .await
+                .map_err(route_error_text)?;
+            let payload = json!({
+                "db_path": db_path.to_string_lossy(),
+                "workspace_slug": &slug,
+                "query": &query,
+                "limit": 5,
+            });
+            let result = hybrid_search_payload(state, payload).await?;
+            let hits = result
+                .get("hits")
+                .and_then(Value::as_array)
+                .map(Vec::len)
+                .unwrap_or(0);
+            let elapsed = result
+                .get("elapsed_ms")
+                .and_then(Value::as_i64)
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "undefined".to_owned());
+            Ok((
+                result,
+                format!("{hits} resultado(s) híbridos para \"{query}\" em {elapsed} ms"),
+            ))
+        }
+        "memory.list_facts" => {
+            let scope = match arguments.get("scope").and_then(Value::as_str) {
+                Some("user") => Some(calmon_storage::MemoryScope::User),
+                Some("memory") => Some(calmon_storage::MemoryScope::Memory),
+                _ => None,
+            };
+            run_active_workspace_store(state, owner, move |store| {
+                let entries = store
+                    .list_memory_entries(scope)
+                    .map_err(|error| error.to_string())?;
+                let output = json!({
+                    "workspace": store.slug(),
+                    "count": entries.len(),
+                    "entries": entries
+                        .iter()
+                        .take(10)
+                        .map(|entry| serde_json::to_value(entry).unwrap_or(Value::Null))
+                        .collect::<Vec<_>>(),
+                });
+                let summary = format!(
+                    "{} fato(s) retornados do perfil \"{}\"",
+                    entries.len(),
+                    store.slug()
+                );
+                Ok((output, summary))
+            })
+            .await
+            .map_err(route_error_text)
+        }
+        "workspace.health_report" => {
+            let db = run_read(state, |repo| repo.database_health())
+                .await
+                .map_err(route_error_text)?;
+            let workspace = run_active_workspace_store(state, owner, |store| {
+                store
+                    .get_index_stats()
+                    .map(|stats| serde_json::to_value(stats).unwrap_or(Value::Null))
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(route_error_text)?;
+            let lanes =
+                serde_json::to_value(state.lane_queue.get_snapshot()).unwrap_or(Value::Null);
+            let journal = db
+                .get("journalMode")
+                .and_then(Value::as_str)
+                .unwrap_or("wal")
+                .to_uppercase();
+            let integrity = db.get("integrity").and_then(Value::as_str).unwrap_or("ok");
+            let chunks = workspace
+                .get("chunks")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            Ok((
+                json!({ "db": db, "workspace": workspace, "lanes": lanes }),
+                format!("SQLite {journal} ({integrity}) · {chunks} chunks indexados"),
+            ))
+        }
+        "workspace.snapshot_backup" => {
+            let (_, slug) = open_active_workspace(state, owner)
+                .await
+                .map_err(route_error_text)?;
+            let task_state = state.clone();
+            let handle = state.lane_queue.enqueue(
+                crate::lane_queue::LaneJobOptions::new(
+                    format!("mcp:{}", server.id),
+                    "mcp.workspace_backup",
+                    move || async move {
+                        run_write(&task_state, |repo| repo.create_sqlite_backup())
+                            .await
+                            .map_err(brain_error_message)?
+                            .map_err(|error| match error {
+                                BrainError::Message(message) => message,
+                                BrainError::Storage(err) => err.to_string(),
+                            })
+                    },
+                )
+                .with_workspace_slug(slug)
+                .with_summarize(|backup: &Value| {
+                    format!(
+                        "Backup MCP \"{}\" gerado ({} KB)",
+                        backup
+                            .get("filename")
+                            .and_then(Value::as_str)
+                            .unwrap_or(""),
+                        size_kb(backup)
+                    )
+                }),
+            );
+            let outcome = handle.await.map_err(|error| error.message)?;
+            let result = outcome.result;
+            let summary = format!(
+                "Snapshot \"{}\" gerado ({} KB)",
+                result
+                    .get("filename")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                size_kb(&result)
+            );
+            Ok((result, summary))
+        }
+        _ if !server.is_builtin => {
+            let snapshot = BrainMcpSnapshotStore {
+                workspaces_dir: ensure_workspaces_dir(state).map_err(route_error_text)?,
+                servers: vec![server.clone()],
+            };
+            let invoked = McpRuntimeSupervisor::new(snapshot)
+                .invoke_tool(server, tool_name, arguments.clone(), None)
+                .await?;
+            Ok((invoked.output, invoked.summary))
+        }
+        _ => Ok((
+            json!({
+                "server": server.name,
+                "tool": tool_name,
+                "status": "acknowledged",
+                "note": "Ferramenta nativa registrada e auditada pelo Gateway MCP.",
+            }),
+            format!(
+                "Ferramenta \"{tool_name}\" despachada via {}",
+                server.transport.upper()
+            ),
+        )),
+    }
+}
+
+/// 27. `POST /mcp/servers/:id/invoke` (admin).
+async fn invoke_mcp_server(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    require_admin(&session)?;
+    let body = body_value(body);
+    let tool_name = js_trim(&body_text(body.get("tool_name"))).to_owned();
+    let arguments = match body.get("arguments") {
+        Some(value @ (Value::Object(_) | Value::Array(_))) => value.clone(),
+        _ => json!({}),
+    };
+    let started = std::time::Instant::now();
+
+    let servers = read_mcp_server_rows(&state).await?;
+    let server_value = find_mcp_server(&servers, &id).ok_or_else(mcp_not_found)?;
+    let server = mcp_server_model(&server_value)?;
+    let arguments_json = serde_json::to_string(&arguments).unwrap_or_else(|_| "{}".to_owned());
+
+    if !server.is_approved {
+        let entry = json!({
+            "server_id": &server.id,
+            "server_name": &server.name,
+            "tool_name": if tool_name.is_empty() { "unknown".to_owned() } else { tool_name.clone() },
+            "arguments_json": arguments_json,
+            "status": "blocked",
+            "output_summary": "Execução bloqueada: aprove este servidor MCP antes de invocar ferramentas.",
+            "duration_ms": elapsed_ms(started),
+            "actor": "admin",
+        });
+        let log = record_mcp_log(&state, entry).await?;
+        return Err(BrainRouteError::Body {
+            status: StatusCode::FORBIDDEN,
+            body: json!({
+                "error": "Este servidor MCP ainda não foi aprovado. Ative a aprovação antes de executar.",
+                "log": log,
+            }),
+        });
+    }
+
+    match dispatch_mcp_tool(&state, &session.username, &server, &tool_name, &arguments).await {
+        Ok((output, summary)) => {
+            let entry = json!({
+                "server_id": &server.id,
+                "server_name": &server.name,
+                "tool_name": &tool_name,
+                "arguments_json": arguments_json,
+                "status": "success",
+                "output_summary": &summary,
+                "duration_ms": elapsed_ms(started),
+                "actor": "admin",
+            });
+            let log = record_mcp_log(&state, entry).await?;
+            let logs = read_mcp_log_rows(&state).await?;
+            Ok(Json(json!({
+                "output": output,
+                "summary": summary,
+                "log": log,
+                "logs": logs,
+            })))
+        }
+        Err(message) => {
+            let entry = json!({
+                "server_id": &server.id,
+                "server_name": &server.name,
+                "tool_name": if tool_name.is_empty() { "unknown".to_owned() } else { tool_name.clone() },
+                "arguments_json": arguments_json,
+                "status": "error",
+                "output_summary": &message,
+                "duration_ms": elapsed_ms(started),
+                "actor": "admin",
+            });
+            let log = record_mcp_log(&state, entry).await?;
+            Err(BrainRouteError::Body {
+                status: StatusCode::BAD_REQUEST,
+                body: json!({ "error": message, "log": log }),
+            })
+        }
+    }
 }
 
 /// `Number(req.body?.<key> ?? default)` clampado em 0..1.
@@ -1346,6 +1844,154 @@ mod tests {
                 "code": "forbidden",
             })
         );
+    }
+
+    #[tokio::test]
+    async fn mcp_discover_embutido_404_bloqueado_e_403() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let forbidden = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/mcp/servers/mcp_builtin/discover",
+            &[("x-calmon-session", "sess-carla")],
+            None,
+        )
+        .await;
+        assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+        assert_eq!(forbidden.json["code"], "forbidden");
+
+        let missing = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/mcp/servers/mcp_x/discover",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            json!({ "error": "Servidor MCP não encontrado." })
+        );
+
+        let builtin = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/mcp/servers/mcp_builtin/discover",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(builtin.status, StatusCode::OK);
+        assert_eq!(builtin.json["server"]["id"], "mcp_builtin");
+        assert_eq!(builtin.json["server"]["status"], "online");
+        assert_eq!(
+            builtin.json["detail"],
+            "0 ferramentas nativas prontas para execução."
+        );
+        assert!(builtin.json["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|server| server["id"] == "mcp_builtin" && server["status"] == "online"));
+
+        // Servidor externo com comando fora da allowlist: bloqueado e
+        // persistido como standby.
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/mcp/servers",
+            &auth,
+            Some(r#"{"name":"MCP Bloqueado","transport":"stdio","endpoint":"bash"}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        let id = created.json["created"]["id"].as_str().unwrap().to_owned();
+        let discovered = send(
+            state.clone(),
+            Method::POST,
+            &format!("/api/v1/brain/mcp/servers/{id}/discover"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(discovered.status, StatusCode::OK);
+        assert_eq!(discovered.json["server"]["status"], "standby");
+        assert_eq!(discovered.json["protocol"], "JSON-RPC 2.0");
+        assert_eq!(
+            discovered.json["detail"],
+            "Binário \"bash\" não está na allowlist MCP stdio (node, python3)."
+        );
+    }
+
+    #[tokio::test]
+    async fn mcp_invoke_bloqueado_sem_aprovacao_e_feliz_embutido() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let blocked = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/mcp/servers/mcp_builtin/invoke",
+            &auth,
+            Some(r#"{"tool_name":"native.ping","arguments":{"x":1}}"#),
+        )
+        .await;
+        assert_eq!(blocked.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            blocked.json["error"],
+            "Este servidor MCP ainda não foi aprovado. Ative a aprovação antes de executar."
+        );
+        assert_eq!(blocked.json["log"]["status"], "blocked");
+        assert_eq!(blocked.json["log"]["tool_name"], "native.ping");
+        assert_eq!(blocked.json["log"]["arguments_json"], "{\"x\":1}");
+        assert_eq!(blocked.json["log"]["actor"], "admin");
+
+        let approved = send(
+            state.clone(),
+            Method::PATCH,
+            "/api/v1/brain/mcp/servers/mcp_builtin/approval",
+            &auth,
+            Some(r#"{"is_approved":true}"#),
+        )
+        .await;
+        assert_eq!(approved.status, StatusCode::OK);
+
+        let invoked = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/mcp/servers/mcp_builtin/invoke",
+            &auth,
+            Some(r#"{"tool_name":"native.ping"}"#),
+        )
+        .await;
+        assert_eq!(invoked.status, StatusCode::OK);
+        assert_eq!(invoked.json["output"]["status"], "acknowledged");
+        assert_eq!(invoked.json["output"]["server"], "MCP Nativo");
+        assert_eq!(invoked.json["output"]["tool"], "native.ping");
+        assert_eq!(
+            invoked.json["summary"],
+            "Ferramenta \"native.ping\" despachada via STDIO"
+        );
+        assert_eq!(invoked.json["log"]["status"], "success");
+        assert_eq!(invoked.json["logs"].as_array().unwrap().len(), 2);
+
+        let forbidden = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/mcp/servers/mcp_builtin/invoke",
+            &[("x-calmon-session", "sess-carla")],
+            Some(r#"{"tool_name":"native.ping"}"#),
+        )
+        .await;
+        assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+        assert_eq!(forbidden.json["code"], "forbidden");
     }
 
     #[tokio::test]

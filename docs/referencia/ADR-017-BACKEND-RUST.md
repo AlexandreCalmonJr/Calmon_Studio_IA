@@ -458,7 +458,21 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 678 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 717 testes verdes, 0 falhas.
+
+### Motores portados em paralelo
+
+`control_plane/maestro_engine.rs` porta `maestroEngine.ts` (rota do Maestro,
+cascade tier, parser de automação, cálculo rápido, professor, dashboard,
+reflexão e playbooks; 18 testes) e `control_plane/mcp_supervisor.rs` porta
+`mcpSupervisor.ts` (validação HTTP/stdio, discover, invoke, probe e status;
+6 testes). O `/assistant/command` já usa a rota e o cascade tier reais do
+Maestro; os ramos determinísticos de execução do Maestro seguem no Express. As
+rotas `POST /mcp/servers/:id/discover|invoke` migraram sobre o supervisor
+(admin, lease `brain`, logs de ferramenta e ferramentas `memory.*`/
+`workspace.*`) e `control_plane/offline_brain.rs` porta `offlineBrainEngine.ts`
+(PII para a nuvem, intenções offline por similaridade, cache semântico,
+governança, auditoria, backup e checkpoints) com o banco injetado por trait.
 
 ### Pré-requisitos do cérebro: workspace store e fila de sessões
 
