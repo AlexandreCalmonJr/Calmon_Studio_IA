@@ -81,7 +81,9 @@ use calmon_storage::{
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -481,7 +483,11 @@ async fn voice_engines(State(state): State<AppState>) -> Json<Value> {
         .get("sidecar")
         .and_then(|sidecar| sidecar.get("embeddings"))
         .filter(|value| js_truthy(value))
-        .or_else(|| sidecar_payload.get("embeddings").filter(|value| js_truthy(value)))
+        .or_else(|| {
+            sidecar_payload
+                .get("embeddings")
+                .filter(|value| js_truthy(value))
+        })
         .map(js_string)
         .unwrap_or_else(|| "fallback".to_owned());
     // `payload.sidecar?.tts || payload.tts || {}`.
@@ -1718,8 +1724,7 @@ mod tests {
             .await;
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
             assert_eq!(
-                response.json["detail"],
-                "Texto vazio para síntese de voz.",
+                response.json["detail"], "Texto vazio para síntese de voz.",
                 "{body}"
             );
         }
@@ -1788,15 +1793,13 @@ mod tests {
             .await;
             assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
             assert_eq!(
-                response.json["detail"],
-                "Áudio inválido ou acima do limite permitido.",
+                response.json["detail"], "Áudio inválido ou acima do limite permitido.",
                 "{body}"
             );
         }
 
         // Acima dos 10 MB de caracteres do handler (o corpo cabe nos 12 MiB).
-        let oversized =
-            json!({ "audio_base64": "A".repeat(10 * 1024 * 1024 + 1) }).to_string();
+        let oversized = json!({ "audio_base64": "A".repeat(10 * 1024 * 1024 + 1) }).to_string();
         let too_large = request(
             state,
             Method::POST,

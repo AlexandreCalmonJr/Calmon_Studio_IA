@@ -276,14 +276,17 @@ impl PresentationsRepository {
 
     /// `loadStateNamespace<PresentationDeck[]>('presentation_decks')` com
     /// `Array.isArray`: JSON inválido ou payload que não é array → lista vazia.
+    ///
+    /// `!row?.payload_json`: NULL (e tipos que não são texto, como BLOB) viram
+    /// lista vazia em vez de erro, como em `brand_kits`.
     fn load_decks(&self) -> Result<Vec<Value>, StorageError> {
-        let raw = self
+        let payload = self
             .conn
             .query_row(LOAD_STATE_SQL, [PRESENTATION_DECKS_NAMESPACE], |row| {
-                row.get::<_, String>(0)
+                row.get::<_, rusqlite::types::Value>(0)
             })
             .optional()?;
-        let Some(raw) = raw else {
+        let Some(rusqlite::types::Value::Text(raw)) = payload else {
             return Ok(Vec::new());
         };
         match serde_json::from_str::<Value>(&raw) {
@@ -804,6 +807,42 @@ mod tests {
                 "UPDATE app_state_snapshots SET payload_json = 'não é json' WHERE namespace = ?",
                 [PRESENTATION_DECKS_NAMESPACE],
             )
+            .unwrap();
+        assert_eq!(repo.list_decks().unwrap(), json!([]));
+    }
+
+    #[test]
+    fn payload_nulo_ou_blob_vira_lista_vazia() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("brain.db");
+        std::fs::write(&db, []).unwrap();
+        let repo = PresentationsRepository::writable(&db).unwrap();
+        // Coluna anulável: NULL é o caso `!row?.payload_json` do Node.
+        repo.connection()
+            .execute_batch(
+                "CREATE TABLE app_state_snapshots (
+                    namespace TEXT PRIMARY KEY,
+                    payload_json,
+                    updated_at TEXT NOT NULL
+                 );
+                 INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
+                 VALUES ('presentation_decks', NULL, '2026-01-01T00:00:00.000Z');",
+            )
+            .unwrap();
+        assert_eq!(repo.list_decks().unwrap(), json!([]));
+
+        // BLOB não é texto: também vira lista vazia, nunca erro.
+        repo.connection()
+            .execute(
+                "UPDATE app_state_snapshots SET payload_json = X'5B5D' WHERE namespace = ?",
+                [PRESENTATION_DECKS_NAMESPACE],
+            )
+            .unwrap();
+        assert_eq!(repo.list_decks().unwrap(), json!([]));
+
+        // Linha ausente também é lista vazia.
+        repo.connection()
+            .execute("DELETE FROM app_state_snapshots", [])
             .unwrap();
         assert_eq!(repo.list_decks().unwrap(), json!([]));
     }

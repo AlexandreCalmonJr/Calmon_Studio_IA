@@ -458,7 +458,12 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1021 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1026 testes verdes, 0 falhas.
+
+`GET/PUT /models/hardware` migraram: o GET junta o advisor de hardware com o
+`/hardware/scan` do worker e o PUT normaliza o perfil e grava
+`app_state_snapshots['hardware_profile']` sob o lease `models` (o Node mantém
+esse estado em memória; a persistência Rust é uma diferença declarada).
 
 Voz real e memória do cérebro migraram sobre o worker HTTP:
 `voice/engines`, `voice/tts` e `voice/transcribe` (motores locais; provedores de
@@ -696,3 +701,18 @@ ainda dependem do Node. O `POST /agents/:role/playground` e o
 responde (`agent_name`, `response`, telemetria de tokens estimada) e o task grava
 `agent_conversation_history` + `app_tasks` sob o lease `agents`, com o caminho
 degradado `llm_unavailable` (200) e o 502 `agent_task_failed` do Node.
+
+### Estúdios: Brand Kits e Apresentações
+
+Dois domínios CRUD novos migraram inteiros para o Axum, sem duplicar lógica de
+estado: `brand-kits` (`calmon-storage/src/brand_kits.rs`,
+`calmon-api/src/routes/brand_kits.rs`) e `presentations`
+(`presentations.rs` nos dois crates). Ambos usam os MESMOS namespaces do Node
+(`brand_kits` e `presentation_decks` em `app_state_snapshots`), escrevem sob
+lease (`CALMON_RUST_WRITES=brand-kits|presentations`) e releem o SQLite a cada
+requisição. O proxy de escrita do Express é registrado antes do router da API e
+NÃO tem fallback para o Express quando a flag está ligada (ADR-008); com a flag
+desligada o Node segue atendendo. O export de Apresentações reutiliza o motor de
+artefatos (fallback determinístico sem IA) e o `ai-edit` exige runtime de IA
+(502 sem ele). Examples de equivalência Node × Rust foram adicionados em
+`calmon-storage/examples/`.

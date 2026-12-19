@@ -5,9 +5,9 @@
 //! | # | Rota | Auth | Estado / banco / rede | Situação |
 //! |---|---|---|---|---|
 //! | 1 | `GET /models` | sessão | cofre (payload da sessão) + probe Ollama | adiada (cofre + rede) |
-//! | 2 | `GET /models/hardware` | sessão | estado do Node + worker Python (`/hardware/scan`) | adiada (worker Python + probe) |
+//! | 2 | `GET /models/hardware` | sessão | estado via header/persistido + worker Python (`/hardware/scan`) | **migrada** (probe do Ollama adiado) |
 //! | 3 | `POST /models/detect-provider` | sessão | função pura (prefixo da chave) | **migrada** |
-//! | 4 | `PUT /models/hardware` | sessão | muta perfis de hardware do Node | adiada (estado do Node) |
+//! | 4 | `PUT /models/hardware` | sessão | grava `app_state_snapshots['hardware_profile']` | **migrada sob flag** (`models`, lease) |
 //! | 5 | `PUT /models/providers` | sessão + admin | muta conectividade/config híbrida do Node | adiada (estado do Node) |
 //! | 6 | `POST /models/recommendations/apply` | sessão | muta `agentsList`/`agentVersions` + advisor | adiada (estado do Node + multi-namespace) |
 //! | 7 | `POST /models/arena` | sessão | IA (`runHybridInference`) + cofre | adiada (IA + cofre) |
@@ -38,9 +38,9 @@
 //! cifram/decifram/selam usam `vault.rs` sob o lease do domínio `models`
 //! (`CALMON_RUST_WRITES=models`, lease/epoch do `DomainWriter`) ou apenas leem
 //! metadados pelo `ModelsRepository` READ-ONLY. Continuam no Express as rotas
-//! que dependem de `serverState` mutável, probes HTTP, IA, SSE, worker Python ou
-//! do PIN da Sentinela (1, 2, 4–7, 12, 13, 26). A rota 21 só faz `SELECT` de
-//! metadados (a coluna `encrypted_api_key` nem é lida).
+//! que dependem de `serverState` mutável, probes HTTP, IA, SSE ou do PIN da
+//! Sentinela (1, 5–7, 12, 13, 26). A rota 21 só faz `SELECT` de metadados (a
+//! coluna `encrypted_api_key` nem é lida).
 //!
 //! ## Estado via headers internos (o Node segue fonte da verdade)
 //!
@@ -55,6 +55,37 @@
 //!
 //! Header ausente → 503 (o proxy cai no Express); inválido/acima do teto → 400.
 //! O estado grande é OMITIDO, nunca truncado.
+//!
+//! ## Hardware (`GET|PUT /models/hardware`)
+//!
+//! `hardwareProfiles`, `activeHardwareProfileId` e `providerConnectivity` são
+//! memória do processo Node (`docs/referencia/backend-map/01-node.md`: "Memória
+//! apenas"): não existe namespace no SQLite. Para a rota funcionar sem o Node,
+//! o Axum resolve o estado nesta ordem:
+//!
+//! 1. header interno `X-Calmon-Hardware-State`
+//!    (`{profiles, active_profile_id, provider_connectivity, ollama_probe}`),
+//!    que o proxy pode preencher a partir do `serverState`;
+//! 2. namespace `app_state_snapshots['hardware_profile']`, gravado pelo `PUT`;
+//! 3. defaults do boot do Express: `DEFAULT_HARDWARE_PROFILES` (sem a detecção
+//!    da máquina real, que depende de `os.cpus`/`nvidia-smi` do Node) e
+//!    conectividade `true/true/isGeminiApiConfigured()`.
+//!
+//! O `GET` chama o worker Python `POST /hardware/scan` e anexa
+//! `worker_hardware` ao advisor (sem worker, devolve o advisor puro, como o
+//! `null` do Node). O `hardware_scan` tipado usa o timeout longo do worker
+//! (30 s), não os 900 ms do Node; falha de rede vira `None` nos dois. O probe do
+//! Ollama (`/api/tags`) continua no Express porque `calmon-api` não tem cliente
+//! HTTP de rede: sem `ollama_probe` no estado, a resposta usa o fallback do Node
+//! `{reachable:false, latencyMs:0, models:[]}`.
+//! As recomendações são o porte fiel de `computeAgentRecommendations`
+//! (`hardwareAdvisor.ts`) sobre `agents_list` do SQLite (o Node usa o
+//! `serverState.agentsList` hidratado da mesma fonte; sem o namespace a lista
+//! sai vazia).
+//!
+//! O `PUT` reproduz a normalização do Express (trims, `ram_gb` 4–256,
+//! `vram_gb` 0–96, URL legada do Ollama) e grava o namespace sob o lease
+//! `models`; o Node não reinicia o Ollama nessa rota. Sem writer responde 503.
 //!
 //! ## Probes e cotas adiados
 //!
@@ -84,7 +115,8 @@
 //! `CALMON_RUST_WRITES=models` liga as escritas do cofre: `POST /models/vault`,
 //! `DELETE /models/vault/:keyId`, `POST /models/vault/:keyId/default`, `PUT|
 //! DELETE /settings/provider-keys/:provider`, `POST
-//! /settings/provider-keys/:provider/default` e `POST /models/hybrid-config`:
+//! /settings/provider-keys/:provider/default`, `POST /models/hybrid-config` e
+//! `PUT /models/hardware` (namespace `hardware_profile`):
 //! lease → epoch → conexão gravável → `BEGIN IMMEDIATE`, com a mesma validação
 //! de provedor/URL, a mesma máscara, o mesmo envelope selado no cookie e a
 //! mesma auditoria do Express. Sem a chave mestre
@@ -102,16 +134,18 @@ use calmon_contracts::{
     AgentRecommendationSummary, CuratedHfModel, DetectProviderResponse, JsNumber,
     ProviderVaultKeyItem, ProviderVaultKeysResponse,
 };
+use calmon_services::python_worker::{PythonWorker, PythonWorkerConfig};
 use calmon_storage::{
     build_secure_vault_cookie_header, decrypt_provider_secret, encrypt_provider_secret,
     external_provider, external_provider_name, js_slice_range, js_string, js_trim, js_truthy,
-    mask_api_key, normalize_provider_id, seal_vault_cookie_envelope, unseal_vault_cookie_envelope,
-    validate_provider_base_url, vault_key_from_env, CookieVaultEntry, CookieVaultEnvelope,
-    EncryptedVaultRecord, ModelsRepository, ProviderVaultKeyRecord, StorageError,
-    UpsertProviderVaultKeyInput, VaultRepoError, VaultRepository, EXTERNAL_PROVIDER_IDS,
-    VAULT_COOKIE_MAX_AGE_SECONDS, VAULT_COOKIE_NAME,
+    mask_api_key, normalize_js_numbers, normalize_provider_id, seal_vault_cookie_envelope,
+    unseal_vault_cookie_envelope, validate_provider_base_url, vault_key_from_env, CookieVaultEntry,
+    CookieVaultEnvelope, EncryptedVaultRecord, ModelsRepository, Param, ProviderVaultKeyRecord,
+    ReadOnlyDb, StorageError, UpsertProviderVaultKeyInput, VaultRepoError, VaultRepository,
+    EXTERNAL_PROVIDER_IDS, VAULT_COOKIE_MAX_AGE_SECONDS, VAULT_COOKIE_NAME,
 };
 use serde_json::{Map, Value};
+use sqlx::Row;
 
 use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
@@ -131,6 +165,17 @@ pub const AGENT_RECOMMENDATIONS_HEADER: &str = "x-calmon-agent-recommendations";
 pub const MAX_HARDWARE_PROFILE_HEADER_BYTES: usize = 2_048;
 /// Teto das recomendações compactas (31 agentes × ~300 B).
 pub const MAX_AGENT_RECOMMENDATIONS_HEADER_BYTES: usize = 12_288;
+/// Estado de hardware do `serverState` (perfis, perfil ativo, conectividade e
+/// resultado do probe do Ollama) serializado pelo proxy.
+pub const HARDWARE_STATE_HEADER: &str = "x-calmon-hardware-state";
+/// Teto do estado de hardware (perfis + conectividade + probe do Ollama).
+pub const MAX_HARDWARE_STATE_HEADER_BYTES: usize = 16_384;
+/// Namespace de `app_state_snapshots` gravado por `PUT /models/hardware`.
+pub const HARDWARE_PROFILE_NAMESPACE: &str = "hardware_profile";
+/// Namespace do catálogo de agentes (mesma fonte do `serverState.agentsList`).
+const AGENTS_LIST_NAMESPACE: &str = "agents_list";
+/// URL local padrão do Ollama (`normalizeOllamaProfileUrl`).
+const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434";
 
 pub fn router(state: AppState) -> Router<AppState> {
     // Leituras do cofre sempre; escritas só com o lease do domínio `models`
@@ -177,6 +222,12 @@ pub fn router(state: AppState) -> Router<AppState> {
 
     let session_routes = Router::new()
         .route("/api/v1/models/detect-provider", post(detect_provider))
+        // GET sempre; PUT responde 503 sem o lease `models` (o handler checa o
+        // writer), em vez de sumir a rota.
+        .route(
+            "/api/v1/models/hardware",
+            get(hardware_advisor).put(save_hardware_profile),
+        )
         .route(
             "/api/v1/models/huggingface/curated",
             get(curated_huggingface),
@@ -356,6 +407,502 @@ fn recommendation_error() -> ApiError {
              {{agent_role, recommended_model, reason, execution_mode}} em cada item."
         ),
     )
+}
+
+// ---------------------------------------------------------------------------
+// Hardware (GET|PUT /models/hardware).
+//
+// `hardwareProfiles`, `activeHardwareProfileId` e `providerConnectivity` são
+// memória do processo Node (nada é persistido no SQLite). O estado chega pelo
+// header interno `X-Calmon-Hardware-State` quando o proxy o envia; senão o
+// `PUT` grava o namespace `hardware_profile`, que o `GET` lê de volta. Sem
+// nenhum dos dois valem os defaults do boot do Express. O probe do Ollama fica
+// no Express (`fetchOllamaLocalModels`): o header pode trazê-lo pronto.
+// ---------------------------------------------------------------------------
+
+/// Probe do Ollama (`fetchOllamaLocalModels`) no subconjunto do advisor.
+#[derive(Debug, Clone, Default)]
+struct OllamaProbe {
+    reachable: bool,
+    latency_ms: f64,
+    installed: Vec<String>,
+}
+
+impl OllamaProbe {
+    fn from_json(value: Option<&Value>) -> Self {
+        let Some(object) = value.and_then(Value::as_object) else {
+            return Self::default();
+        };
+        Self {
+            reachable: object.get("reachable").map(js_truthy).unwrap_or(false),
+            latency_ms: js_number(object.get("latencyMs")).unwrap_or(0.0),
+            installed: object
+                .get("models")
+                .and_then(Value::as_array)
+                .map(|models| {
+                    models
+                        .iter()
+                        .filter_map(|model| model.get("name"))
+                        .filter(|name| js_truthy(name))
+                        .map(js_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// Estado de hardware resolvido (header do proxy, namespace ou defaults).
+#[derive(Debug, Clone)]
+struct HardwareState {
+    profiles: Vec<Value>,
+    active_profile_id: String,
+    connectivity: Map<String, Value>,
+    ollama_probe: OllamaProbe,
+}
+
+impl HardwareState {
+    fn from_json(value: &Value) -> Self {
+        Self {
+            profiles: value
+                .get("profiles")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            active_profile_id: value
+                .get("active_profile_id")
+                .map(js_string)
+                .unwrap_or_default(),
+            connectivity: value
+                .get("provider_connectivity")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_else(default_provider_connectivity),
+            ollama_probe: OllamaProbe::from_json(value.get("ollama_probe")),
+        }
+    }
+}
+
+/// `serverState.providerConnectivity` no boot do Express.
+fn default_provider_connectivity() -> Map<String, Value> {
+    let mut connectivity = Map::new();
+    connectivity.insert("ollama_connected".to_owned(), Value::Bool(true));
+    connectivity.insert("huggingface_connected".to_owned(), Value::Bool(true));
+    connectivity.insert(
+        "gemini_connected".to_owned(),
+        Value::Bool(is_gemini_api_configured()),
+    );
+    connectivity
+}
+
+/// `DEFAULT_HARDWARE_PROFILES` de `hardwareAdvisor.ts` (primeiro ativo).
+///
+/// A detecção da máquina real (`detectRealMachineHardwareProfile`) depende de
+/// `os.cpus`/`nvidia-smi` do processo Node e não é portada.
+fn default_hardware_profiles() -> Vec<Value> {
+    vec![
+        hardware_profile_json(
+            "nb-engenharia",
+            "Notebook Principal (Engenharia)",
+            "Administrador",
+            "Intel Core i7 / Ryzen 7 (16 threads)",
+            32.0,
+            "NVIDIA RTX 4060 Laptop",
+            8.0,
+            DEFAULT_OLLAMA_URL,
+            true,
+        ),
+        hardware_profile_json(
+            "nb-pessoal",
+            "Notebook Pessoal & Estudos (Casa)",
+            "Perfil Pessoal",
+            "Intel Core i5 / Apple M2 (8 núcleos)",
+            16.0,
+            "GPU Integrada (Compartilhada)",
+            2.0,
+            DEFAULT_OLLAMA_URL,
+            false,
+        ),
+    ]
+}
+
+/// Objeto `NotebookHardwareProfile` na ordem dos campos do Node.
+#[allow(clippy::too_many_arguments)]
+fn hardware_profile_json(
+    id: &str,
+    label: &str,
+    owner: &str,
+    cpu: &str,
+    ram_gb: f64,
+    gpu_name: &str,
+    vram_gb: f64,
+    ollama_url: &str,
+    is_active: bool,
+) -> Value {
+    serde_json::json!({
+        "id": id,
+        "label": label,
+        "owner": owner,
+        "cpu": cpu,
+        "ram_gb": JsNumber(ram_gb),
+        "gpu_name": gpu_name,
+        "vram_gb": JsNumber(vram_gb),
+        "ollama_url": ollama_url,
+        "is_active": is_active,
+    })
+}
+
+/// `X-Calmon-Hardware-State` como objeto (ausente → `None`, inválido → 400).
+fn hardware_state_header(headers: &HeaderMap) -> Result<Option<Value>, ModelsError> {
+    let Some(value) = headers.get(HARDWARE_STATE_HEADER) else {
+        return Ok(None);
+    };
+    let invalid = |detail: String| {
+        ModelsError::Api(ApiError::bad_request(
+            "invalid_hardware_state_header",
+            detail,
+        ))
+    };
+    let raw = value.to_str().map_err(|_| {
+        invalid(format!(
+            "Header {HARDWARE_STATE_HEADER} inválido (não ASCII)."
+        ))
+    })?;
+    if raw.len() > MAX_HARDWARE_STATE_HEADER_BYTES {
+        return Err(invalid(format!(
+            "Header {HARDWARE_STATE_HEADER} excede {MAX_HARDWARE_STATE_HEADER_BYTES} bytes."
+        )));
+    }
+    let parsed: Value = serde_json::from_str(raw).map_err(|_| {
+        invalid(format!(
+            "Header {HARDWARE_STATE_HEADER} deve ser um objeto JSON."
+        ))
+    })?;
+    if !parsed.is_object() {
+        return Err(invalid(format!(
+            "Header {HARDWARE_STATE_HEADER} deve ser um objeto JSON."
+        )));
+    }
+    Ok(Some(parsed))
+}
+
+/// Caminho do SQLite ou 503 (as rotas de hardware leem/escrevem `app_state_snapshots`).
+fn hardware_storage(state: &AppState) -> Result<std::sync::Arc<ReadOnlyDb>, ModelsError> {
+    state.storage.clone().ok_or_else(|| {
+        ModelsError::Api(ApiError::service_unavailable(
+            "Storage SQLite não configurado para models.",
+        ))
+    })
+}
+
+/// `loadStateNamespace`: lê um namespace já parseado (`None` ausente ou JSON
+/// inválido).
+async fn read_app_state(
+    storage: &ReadOnlyDb,
+    namespace: &str,
+) -> Result<Option<Value>, ModelsError> {
+    let row = storage
+        .fetch_optional(
+            "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
+            &[Param::Text(namespace.to_owned())],
+        )
+        .await
+        .map_err(|err| ModelsError::Api(storage_error(err)))?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let raw: String = row.try_get("payload_json").map_err(|err| {
+        ModelsError::Api(ApiError::internal(format!(
+            "Falha ao ler o estado de hardware no SQLite: {err}"
+        )))
+    })?;
+    Ok(serde_json::from_str(&raw).ok())
+}
+
+/// `callPythonWorkerRoute('/hardware/scan')`: `None` quando o worker está offline.
+async fn scan_worker_hardware(state: &AppState) -> Option<Value> {
+    let config = match state.python_worker.as_deref() {
+        Some(config) => config.clone(),
+        None => PythonWorkerConfig::from_env(),
+    };
+    PythonWorker::new(config)
+        .hardware_scan(&serde_json::json!({}))
+        .await
+}
+
+/// Estado atual: header do proxy → namespace persistido → defaults do Express.
+fn resolve_hardware_state(
+    header_state: Option<&Value>,
+    persisted: Option<&Value>,
+    headers: &HeaderMap,
+) -> Result<HardwareState, ModelsError> {
+    if let Some(value) = header_state.or(persisted) {
+        let mut hardware = HardwareState::from_json(value);
+        if hardware.profiles.is_empty() {
+            hardware.profiles = default_hardware_profiles();
+        }
+        return Ok(hardware);
+    }
+
+    // Fallback do proxy atual: só o perfil ativo em `X-Calmon-Hardware-Profile`.
+    let mut profiles = default_hardware_profiles();
+    if let Some(value) = headers.get(HARDWARE_PROFILE_HEADER) {
+        let raw = value.to_str().map_err(|_| {
+            ModelsError::Api(ApiError::bad_request(
+                "invalid_hardware_profile_header",
+                format!("Header {HARDWARE_PROFILE_HEADER} inválido (não ASCII)."),
+            ))
+        })?;
+        let parsed: Value = serde_json::from_str(raw).map_err(|_| {
+            ModelsError::Api(ApiError::bad_request(
+                "invalid_hardware_profile_header",
+                format!("Header {HARDWARE_PROFILE_HEADER} deve ser um objeto JSON."),
+            ))
+        })?;
+        if !parsed.is_object() {
+            return Err(ModelsError::Api(ApiError::bad_request(
+                "invalid_hardware_profile_header",
+                format!("Header {HARDWARE_PROFILE_HEADER} deve ser um objeto JSON."),
+            )));
+        }
+        profiles = vec![parsed];
+    }
+    let active_profile_id = profiles
+        .first()
+        .and_then(|profile| profile.get("id"))
+        .filter(|id| js_truthy(id))
+        .map(js_string)
+        .unwrap_or_else(|| "local_machine_real".to_owned());
+    Ok(HardwareState {
+        profiles,
+        active_profile_id,
+        connectivity: default_provider_connectivity(),
+        ollama_probe: OllamaProbe::default(),
+    })
+}
+
+/// `GET /api/v1/models/hardware`.
+async fn hardware_advisor(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ModelsError> {
+    let header_state = hardware_state_header(&headers)?;
+    let storage = hardware_storage(&state)?;
+    // `Promise.all([advisor, worker])`: o scan roda junto da leitura do estado.
+    let (worker_hardware, persisted, agents) = tokio::join!(
+        scan_worker_hardware(&state),
+        read_app_state(&storage, HARDWARE_PROFILE_NAMESPACE),
+        read_app_state(&storage, AGENTS_LIST_NAMESPACE),
+    );
+    let persisted = persisted?;
+    let agents = agents?;
+    let hardware = resolve_hardware_state(header_state.as_ref(), persisted.as_ref(), &headers)?;
+    let agents = agents
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default();
+
+    let mut payload = build_hardware_advisor_payload(&hardware, &agents);
+    if let Some(worker_hardware) = worker_hardware {
+        if let Some(object) = payload.as_object_mut() {
+            object.insert("worker_hardware".to_owned(), worker_hardware);
+        }
+    }
+    Ok(Json(payload))
+}
+
+/// `PUT /api/v1/models/hardware` (só com `CALMON_RUST_WRITES=models`).
+async fn save_hardware_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Result<Json<Value>, ModelsError> {
+    let Json(body) = body.map_err(|_| ModelsError::InvalidJson)?;
+    let header_state = hardware_state_header(&headers)?;
+    let storage = hardware_storage(&state)?;
+    let agents = read_app_state(&storage, AGENTS_LIST_NAMESPACE).await?;
+    drop(storage);
+
+    // Estado lido, mutado e gravado sob o MESMO lease: dois PUTs concorrentes
+    // não perdem atualização (o Express muta a memória de forma atômica).
+    let hardware = run_models_write(&state, move |repo| {
+        let persisted = read_app_state_sync(repo, HARDWARE_PROFILE_NAMESPACE)?;
+        let mut hardware =
+            resolve_hardware_state(header_state.as_ref(), persisted.as_ref(), &headers)?;
+
+        // `incomingProfile && typeof incomingProfile === 'object'` (array conta).
+        let incoming_profile = body
+            .get("profile")
+            .filter(|value| value.is_object() || value.is_array());
+        let incoming_active = match body.get("active_profile_id") {
+            Some(value) if js_truthy(value) => Some(js_string(value)),
+            _ => None,
+        };
+
+        if let Some(raw) = incoming_profile {
+            let normalized = normalize_hardware_profile(raw);
+            let id = normalized.get("id").map(js_string).unwrap_or_default();
+            match hardware
+                .profiles
+                .iter()
+                .position(|profile| profile.get("id").map(js_string).as_deref() == Some(id.as_str()))
+            {
+                Some(index) => hardware.profiles[index] = normalized,
+                None => hardware.profiles.push(normalized),
+            }
+            hardware.active_profile_id = id;
+        } else if let Some(active) = incoming_active {
+            if hardware
+                .profiles
+                .iter()
+                .any(|profile| profile.get("id").map(js_string).as_deref() == Some(active.as_str()))
+            {
+                hardware.active_profile_id = active;
+            }
+        }
+
+        let to_persist = serde_json::json!({
+            "profiles": hardware.profiles.clone(),
+            "active_profile_id": hardware.active_profile_id.clone(),
+            "provider_connectivity": Value::Object(hardware.connectivity.clone()),
+        });
+        save_app_state(repo, HARDWARE_PROFILE_NAMESPACE, &to_persist)?;
+        Ok(hardware)
+    })
+    .await?;
+
+    let agents = agents
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default();
+    Ok(Json(build_hardware_advisor_payload(&hardware, &agents)))
+}
+
+/// Lê um namespace pela conexão gravável do lease (sem `OptionalExtension`,
+/// que não é dependência direta do `calmon-api`).
+fn read_app_state_sync(
+    repo: &VaultRepository,
+    namespace: &str,
+) -> Result<Option<Value>, ModelsError> {
+    let mut statement = repo
+        .connection()
+        .prepare("SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1")
+        .map_err(|err| {
+            ModelsError::Api(ApiError::internal(format!(
+                "Falha ao ler o estado de hardware: {err}"
+            )))
+        })?;
+    let mut rows = statement.query((namespace,)).map_err(|err| {
+        ModelsError::Api(ApiError::internal(format!(
+            "Falha ao ler o estado de hardware: {err}"
+        )))
+    })?;
+    let Some(row) = rows.next().map_err(|err| {
+        ModelsError::Api(ApiError::internal(format!(
+            "Falha ao ler o estado de hardware: {err}"
+        )))
+    })?
+    else {
+        return Ok(None);
+    };
+    let raw: String = row.get(0).map_err(|err| {
+        ModelsError::Api(ApiError::internal(format!(
+            "Falha ao ler o estado de hardware: {err}"
+        )))
+    })?;
+    Ok(serde_json::from_str(&raw).ok())
+}
+
+/// Grava um namespace em `app_state_snapshots` pela conexão do lease.
+fn save_app_state(
+    repo: &VaultRepository,
+    namespace: &str,
+    value: &Value,
+) -> Result<(), ModelsError> {
+    let mut normalized = value.clone();
+    // `JSON.stringify` do JS: 16.0 vira `16`, como o `persistStateNamespace`.
+    normalize_js_numbers(&mut normalized);
+    let payload = serde_json::to_string(&normalized)
+        .map_err(|err| ModelsError::Api(ApiError::internal(err.to_string())))?;
+    let now = repo
+        .now_iso()
+        .map_err(|err| ModelsError::Api(storage_error(err)))?;
+    repo.connection()
+        .execute(
+            "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) \
+             VALUES (?1, ?2, ?3) \
+             ON CONFLICT(namespace) DO UPDATE SET \
+               payload_json = excluded.payload_json, updated_at = excluded.updated_at",
+            (namespace, payload, now),
+        )
+        .map_err(|err| {
+            ModelsError::Api(ApiError::internal(format!(
+                "Falha ao gravar o estado de hardware: {err}"
+            )))
+        })?;
+    Ok(())
+}
+
+/// `normalizeOllamaProfileUrl` (URL legada da LAN vira o Ollama local).
+fn normalize_ollama_profile_url(value: Option<&Value>) -> String {
+    let raw = match value {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => String::new(),
+    };
+    let trimmed = js_trim(&raw).trim_end_matches('/').to_owned();
+    if trimmed.is_empty() || trimmed == "http://192.168.1.24:11434" {
+        return DEFAULT_OLLAMA_URL.to_owned();
+    }
+    trimmed
+}
+
+/// `Date.now().toString(36)` do id default do perfil.
+fn js_base36_timestamp() -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0);
+    if millis == 0 {
+        return "0".to_owned();
+    }
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut value = millis;
+    let mut out = Vec::new();
+    while value > 0 {
+        out.push(DIGITS[(value % 36) as usize]);
+        value /= 36;
+    }
+    out.reverse();
+    String::from_utf8(out).expect("dígitos base36 são ASCII")
+}
+
+/// `String(raw[field] || fallback)` do PUT.
+fn profile_text(raw: &Value, field: &str, fallback: &str) -> String {
+    match raw.get(field) {
+        Some(value) if js_truthy(value) => js_string(value),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// Bloco `normalized` do `PUT /models/hardware` do Express.
+fn normalize_hardware_profile(raw: &Value) -> Value {
+    let id = profile_text(raw, "id", &format!("nb-{}", js_base36_timestamp()));
+    let label = js_trim(&profile_text(raw, "label", "Meu Notebook")).to_owned();
+    let owner = js_trim(&profile_text(raw, "owner", "Pessoal")).to_owned();
+    let cpu = js_trim(&profile_text(raw, "cpu", "CPU Multi-Core")).to_owned();
+    let ram_gb = js_number_or(raw.get("ram_gb"), 16.0).max(4.0).min(256.0);
+    let gpu_name = js_trim(&profile_text(raw, "gpu_name", "GPU Integrada")).to_owned();
+    let vram_gb = js_number_or(raw.get("vram_gb"), 0.0).max(0.0).min(96.0);
+    let ollama_url = normalize_ollama_profile_url(raw.get("ollama_url"));
+    serde_json::json!({
+        "id": id,
+        "label": label,
+        "owner": owner,
+        "cpu": cpu,
+        "ram_gb": JsNumber(ram_gb),
+        "gpu_name": gpu_name,
+        "vram_gb": JsNumber(vram_gb),
+        "ollama_url": ollama_url,
+        "is_active": true,
+    })
 }
 
 /// `GET /api/v1/models/vault` (metadados do cofre, sem decifrar nada).
@@ -2247,6 +2794,403 @@ pub fn curated_huggingface_for_hardware(hardware: &HardwareProfile) -> Vec<Curat
         .collect()
 }
 
+/// `buildHardwareAdvisorPayload()` do `serverState.ts`.
+fn build_hardware_advisor_payload(hardware: &HardwareState, agents: &[Value]) -> Value {
+    let active = effective_hardware_profile(hardware);
+    let active_id = active.get("id").map(js_string).unwrap_or_default();
+    let active_hardware = HardwareProfile::from_json(active);
+
+    // `providerConnectivity.ollama_connected ? await fetchOllamaLocalModels(...)
+    //  : { reachable:false, latencyMs:0, models:[] }`.
+    let ollama_connected = hardware
+        .connectivity
+        .get("ollama_connected")
+        .map(js_truthy)
+        .unwrap_or(false);
+    let probe = if ollama_connected {
+        hardware.ollama_probe.clone()
+    } else {
+        OllamaProbe::default()
+    };
+
+    let recommendations = compute_agent_recommendations(
+        &active_hardware,
+        &hardware.connectivity,
+        &probe.installed,
+        agents,
+    );
+
+    // `serverState.hardwareProfiles.map((p) => ({ ...p, is_active: p.id === activeHw.id }))`.
+    let profiles: Vec<Value> = hardware
+        .profiles
+        .iter()
+        .map(|profile| {
+            let mut object = match profile {
+                Value::Object(map) => map.clone(),
+                _ => Map::new(),
+            };
+            let is_active = object.get("id").map(js_string).as_deref() == Some(active_id.as_str());
+            object.insert("is_active".to_owned(), Value::Bool(is_active));
+            Value::Object(object)
+        })
+        .collect();
+
+    let mut providers = hardware.connectivity.clone();
+    providers.insert(
+        "gemini_api_configured".to_owned(),
+        Value::Bool(is_gemini_api_configured()),
+    );
+    providers.insert("ollama_reachable".to_owned(), Value::Bool(probe.reachable));
+    providers.insert(
+        "ollama_latency_ms".to_owned(),
+        serde_json::to_value(JsNumber(probe.latency_ms)).unwrap_or(Value::Null),
+    );
+
+    serde_json::json!({
+        "profiles": profiles,
+        "active_profile_id": active_id,
+        "providers": Value::Object(providers),
+        "recommendations": recommendations,
+    })
+}
+
+/// `getActiveHardwareProfile()`: id ativo ou o primeiro perfil.
+fn effective_hardware_profile(hardware: &HardwareState) -> &Value {
+    hardware
+        .profiles
+        .iter()
+        .find(|profile| {
+            profile.get("id").map(js_string).as_deref() == Some(hardware.active_profile_id.as_str())
+        })
+        .or_else(|| hardware.profiles.first())
+        .expect("o estado de hardware sempre tem ao menos um perfil")
+}
+
+/// Domínio do papel (`classifyRoleDomain`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgentDomain {
+    Security,
+    Design,
+    Research,
+    Study,
+    Orchestration,
+    Coding,
+}
+
+/// Entrada do advisor (`AgentRecommendationInput`).
+struct AgentRecommendationInput {
+    role: String,
+    name: String,
+    proper_name: String,
+    category: Option<String>,
+}
+
+/// `classifyRoleDomain(role, category)`.
+fn classify_role_domain(role: &str, category: Option<&str>) -> AgentDomain {
+    let text = format!("{} {}", role, category.unwrap_or("")).to_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|needle| text.contains(needle));
+    if has(&["security", "sentinel", "cyber", "audit", "privacy"]) {
+        AgentDomain::Security
+    } else if has(&[
+        "design",
+        "ux",
+        "image",
+        "slide",
+        "pptx",
+        "presentation",
+        "creative",
+    ]) {
+        AgentDomain::Design
+    } else if has(&["research", "web", "business", "finance"]) {
+        AgentDomain::Research
+    } else if has(&["english", "math", "study", "pdf", "doc"]) {
+        AgentDomain::Study
+    } else if has(&["master", "flow", "manager"]) {
+        AgentDomain::Orchestration
+    } else {
+        AgentDomain::Coding
+    }
+}
+
+/// `agents.map((a) => ({role, name, proper_name, category}))`.
+fn agent_recommendation_inputs(agents: &[Value]) -> Vec<AgentRecommendationInput> {
+    agents
+        .iter()
+        .filter_map(|agent| {
+            let role = agent.get("role").map(js_string)?;
+            let name = agent.get("name").map(js_string).unwrap_or_default();
+            let proper_name = match agent.get("proper_name") {
+                Some(value) if js_truthy(value) => js_string(value),
+                _ => name.clone(),
+            };
+            Some(AgentRecommendationInput {
+                role,
+                name,
+                proper_name,
+                category: agent.get("category").map(js_string),
+            })
+        })
+        .collect()
+}
+
+/// `pickBestLocalModel(domain)`.
+fn pick_best_local_model(
+    domain: &str,
+    hardware: &HardwareProfile,
+    hf_connected: bool,
+    has_installed: &dyn Fn(&str) -> bool,
+) -> (&'static str, f64) {
+    let vram = hardware.vram_gb;
+    let ram = hardware.ram_gb;
+    match domain {
+        "coding" => {
+            if vram >= 11.0 && (hf_connected || has_installed("qwen2.5-coder:14b")) {
+                ("qwen2.5-coder:14b", 9.2)
+            } else if vram >= 6.0 || ram >= 16.0 {
+                ("qwen2.5-coder:7b", 4.9)
+            } else {
+                ("qwen2.5-coder:3b", 2.3)
+            }
+        }
+        "security" => {
+            if vram >= 6.0 || ram >= 16.0 {
+                ("llama3.1:8b", 4.8)
+            } else {
+                ("llama3.2:3b", 2.2)
+            }
+        }
+        _ => {
+            if vram >= 10.0 && hf_connected {
+                ("deepseek-r1:14b", 9.0)
+            } else if vram >= 6.0 {
+                ("qwen2.5:7b", 4.9)
+            } else {
+                ("llama3.2:3b", 2.2)
+            }
+        }
+    }
+}
+
+/// Objeto `AgentHardwareRecommendation` na ordem do Node.
+#[allow(clippy::too_many_arguments)]
+fn recommendation_entry(
+    agent: &AgentRecommendationInput,
+    recommended_model: &str,
+    execution_mode: &str,
+    provider: &str,
+    fit_tier: &str,
+    fit_label: &str,
+    reason: String,
+    required_vram_gb: f64,
+) -> Value {
+    serde_json::json!({
+        "agent_role": agent.role.clone(),
+        "agent_name": agent.name.clone(),
+        "proper_name": agent.proper_name.clone(),
+        "recommended_model": recommended_model,
+        "execution_mode": execution_mode,
+        "provider": provider,
+        "fit_tier": fit_tier,
+        "fit_label": fit_label,
+        "reason": reason,
+        "required_vram_gb": JsNumber(required_vram_gb),
+    })
+}
+
+/// Corpo do `agents.map(...)` de `computeAgentRecommendations`.
+fn recommendation_for_agent(
+    agent: &AgentRecommendationInput,
+    hardware: &HardwareProfile,
+    can_use_local: bool,
+    can_use_online: bool,
+    hf_connected: bool,
+    installed: &[String],
+) -> Value {
+    let vram = hardware.vram_gb;
+    let has_installed = |prefix: &str| {
+        installed
+            .iter()
+            .any(|model| model.to_lowercase().contains(&prefix.to_lowercase()))
+    };
+    let pick =
+        |domain: &str| pick_best_local_model(domain, hardware, hf_connected, &has_installed);
+    let domain = classify_role_domain(&agent.role, agent.category.as_deref());
+
+    // Segurança prefere execução local por privacidade.
+    if domain == AgentDomain::Security {
+        if can_use_local {
+            let (model, vram_req) = pick("security");
+            let fit = evaluate_vram_fit(vram_req, hardware);
+            let hf_note = if hf_connected {
+                "Catálogo Hugging Face ativo para modelos locais de auditoria."
+            } else {
+                "Hugging Face desconectado — usando modelo local já compatível com sua GPU/RAM para manter dados sigilosos 100% no computador."
+            };
+            return recommendation_entry(
+                agent,
+                model,
+                "LOCAL",
+                "ollama",
+                fit.tier,
+                fit.label,
+                format!("{hf_note} {}", fit.reason),
+                vram_req,
+            );
+        }
+        return recommendation_entry(
+            agent,
+            "auto",
+            "ONLINE",
+            "gemini",
+            "recommend_online",
+            "Online (Ollama desconectado)",
+            "Ollama local desconectado. Gemini Online assume com revisão de segurança até o nó local voltar."
+                .to_owned(),
+            0.0,
+        );
+    }
+
+    // Design e pesquisa web brilham no Gemini Online.
+    if (domain == AgentDomain::Design || domain == AgentDomain::Research) && can_use_online {
+        let reason = if domain == AgentDomain::Design {
+            if hf_connected {
+                "Gemini Online oferece maior criatividade visual, layout e geração multimodal sem sobrecarregar sua GPU."
+                    .to_owned()
+            } else {
+                "Hugging Face desconectado: Gemini Online é o melhor motor para design visual, slides e criação multimodal sem consumir VRAM local."
+                    .to_owned()
+            }
+        } else {
+            "Gemini Online integra Pesquisa Web em tempo real com fontes verificáveis e baixa latência."
+                .to_owned()
+        };
+        return recommendation_entry(
+            agent,
+            "auto",
+            "ONLINE",
+            "gemini",
+            "recommend_online",
+            "Ideal Online (Nuvem)",
+            reason,
+            0.0,
+        );
+    }
+
+    // Código e engenharia: GPU local quando lisa, senão híbrido.
+    if domain == AgentDomain::Coding {
+        if can_use_local {
+            let (model, vram_req) = pick("coding");
+            let fit = evaluate_vram_fit(vram_req, hardware);
+            if fit.tier == "gpu_smooth" || !can_use_online {
+                return recommendation_entry(
+                    agent,
+                    model,
+                    "LOCAL",
+                    "ollama",
+                    fit.tier,
+                    fit.label,
+                    format!(
+                        "Código privado processado localmente em {} ({} GB VRAM). {}",
+                        hardware.gpu_name,
+                        js_number_to_string(vram),
+                        fit.reason
+                    ),
+                    vram_req,
+                );
+            }
+        }
+        if can_use_online {
+            return recommendation_entry(
+                agent,
+                "auto",
+                "ONLINE",
+                "gemini",
+                "recommend_online",
+                "Recomendar Online",
+                format!(
+                    "Sua GPU atual ({} GB VRAM) limitaria modelos 14B de código; Gemini Online entrega respostas rápidas e contexto amplo.",
+                    js_number_to_string(vram)
+                ),
+                0.0,
+            );
+        }
+    }
+
+    // Estudo, idiomas, matemática e orquestração: Gemini Online quando há.
+    if can_use_online
+        && (!can_use_local
+            || vram < 8.0
+            || domain == AgentDomain::Study
+            || domain == AgentDomain::Orchestration)
+    {
+        let reason = if domain == AgentDomain::Study {
+            "Excelente didática em português, explicações passo a passo e pesquisa de referências atualizadas."
+                .to_owned()
+        } else {
+            "Orquestração rápida com raciocínio estruturado e zero consumo de bateria/VRAM do notebook."
+                .to_owned()
+        };
+        return recommendation_entry(
+            agent,
+            "auto",
+            "ONLINE",
+            "gemini",
+            "recommend_online",
+            "Ideal Online (Nuvem)",
+            reason,
+            0.0,
+        );
+    }
+
+    let (model, vram_req) = pick("general");
+    let fit = evaluate_vram_fit(vram_req, hardware);
+    recommendation_entry(
+        agent,
+        model,
+        "LOCAL",
+        "ollama",
+        fit.tier,
+        fit.label,
+        fit.reason,
+        vram_req,
+    )
+}
+
+/// `computeAgentRecommendations(hardware, providers, installedLocalModels, agents)`.
+fn compute_agent_recommendations(
+    hardware: &HardwareProfile,
+    connectivity: &Map<String, Value>,
+    installed_local_models: &[String],
+    agents: &[Value],
+) -> Vec<Value> {
+    let can_use_local = connectivity
+        .get("ollama_connected")
+        .map(js_truthy)
+        .unwrap_or(false);
+    let can_use_online = connectivity
+        .get("gemini_connected")
+        .map(js_truthy)
+        .unwrap_or(false);
+    let hf_connected = connectivity
+        .get("huggingface_connected")
+        .map(js_truthy)
+        .unwrap_or(false);
+
+    agent_recommendation_inputs(agents)
+        .iter()
+        .map(|agent| {
+            recommendation_for_agent(
+                agent,
+                hardware,
+                can_use_local,
+                can_use_online,
+                hf_connected,
+                installed_local_models,
+            )
+        })
+        .collect()
+}
+
 /// `Number(value)` para os tipos que chegam em JSON; `None` equivale a `NaN`.
 fn js_number(value: Option<&Value>) -> Option<f64> {
     match value? {
@@ -2337,6 +3281,7 @@ mod tests {
 
     const SESSION: &str = "sess-ana";
     const CURATED: &str = "/api/v1/models/huggingface/curated";
+    const HARDWARE: &str = "/api/v1/models/hardware";
     const RECOMMENDATIONS: &str = "/api/v1/models/agent-recommendations";
     const DETECT: &str = "/api/v1/models/detect-provider";
     const VAULT: &str = "/api/v1/models/vault";
@@ -2437,6 +3382,11 @@ mod tests {
                 resource TEXT NOT NULL,
                 detail TEXT,
                 created_at TEXT NOT NULL
+            );
+            CREATE TABLE app_state_snapshots (
+                namespace TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             )",
         )
         .execute(pool)
@@ -2556,6 +3506,70 @@ mod tests {
             .to_owned()
     }
 
+    /// Grava um namespace de `app_state_snapshots` (fora do lease, como o Node).
+    fn seed_namespace(path: &std::path::Path, namespace: &str, value: serde_json::Value) {
+        let repo = VaultRepository::writable(path).unwrap();
+        repo.connection()
+            .execute(
+                "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) \
+                 VALUES (?1, ?2, '2026-01-01T00:00:00.000Z') \
+                 ON CONFLICT(namespace) DO UPDATE SET payload_json = excluded.payload_json",
+                (namespace, value.to_string()),
+            )
+            .unwrap();
+    }
+
+    /// Lê um namespace de `app_state_snapshots` (o registro gravado pelo PUT).
+    fn read_namespace(path: &std::path::Path, namespace: &str) -> serde_json::Value {
+        let repo = VaultRepository::writable(path).unwrap();
+        let raw: String = repo
+            .connection()
+            .query_row(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = ?1",
+                (namespace,),
+                |row| row.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&raw).unwrap()
+    }
+
+    /// Worker Python falso atendendo `/hardware/scan` em porta efêmera.
+    async fn fake_hardware_worker() -> (String, tokio::task::JoinHandle<()>) {
+        async fn scan(
+            axum::Json(_body): axum::Json<serde_json::Value>,
+        ) -> axum::Json<serde_json::Value> {
+            axum::Json(serde_json::json!({
+                "os": "windows",
+                "cpu": { "model": "Ryzen 7 5800X", "cores": 8 },
+                "ram": { "total_gb": 32 },
+                "gpus": [{ "name": "RTX 4060", "vram_gb": 8 }],
+                "has_nvidia_cuda": true,
+            }))
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new().route("/hardware/scan", axum::routing::post(scan));
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}"), task)
+    }
+
+    /// Perfil de hardware como o Node serializa.
+    fn hardware_profile(id: &str, ram_gb: i64, vram_gb: i64) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "label": format!("Perfil {id}"),
+            "owner": "Ana",
+            "cpu": "Ryzen 7",
+            "ram_gb": ram_gb,
+            "gpu_name": "RTX 4060",
+            "vram_gb": vram_gb,
+            "ollama_url": "http://127.0.0.1:11434",
+            "is_active": true,
+        })
+    }
+
     fn cookie_value_of(set_cookie: &str) -> &str {
         set_cookie
             .split(';')
@@ -2625,8 +3639,10 @@ mod tests {
         for (method, uri) in [
             (Method::GET, VAULT),
             (Method::GET, CURATED),
+            (Method::GET, HARDWARE),
             (Method::GET, RECOMMENDATIONS),
             (Method::POST, DETECT),
+            (Method::PUT, HARDWARE),
             (Method::GET, "/api/v1/settings/provider-keys"),
             (Method::GET, "/api/v1/models/hybrid-config"),
             (Method::POST, "/api/v1/settings/provider-keys/health"),
@@ -3037,11 +4053,9 @@ mod tests {
             assert_eq!(response.json["code"], "not_found", "{uri}");
         }
 
-        // Rotas que continuam no Express (rede, IA, SSE, worker Python).
+        // Rotas que continuam no Express (rede, IA, SSE).
         for (method, uri) in [
             (Method::GET, "/api/v1/models"),
-            (Method::GET, "/api/v1/models/hardware"),
-            (Method::PUT, "/api/v1/models/hardware"),
             (Method::PUT, "/api/v1/models/providers"),
             (Method::POST, "/api/v1/models/recommendations/apply"),
             (Method::POST, "/api/v1/models/arena"),
@@ -3819,6 +4833,231 @@ mod tests {
         assert_eq!(
             gemini_test.json["error"],
             "GEMINI_API_KEY não encontrada no ambiente do servidor."
+        );
+    }
+
+    #[tokio::test]
+    async fn hardware_get_com_worker_anexa_scan_e_recomenda() {
+        let _env = clean_provider_env();
+        let fixture = fixture().await;
+        seed_namespace(
+            fixture.db.path(),
+            "agents_list",
+            serde_json::json!([
+                {"role": "sentinel_security", "name": "Sentinela", "proper_name": "Kira", "category": "security"},
+                {"role": "calmon_master", "name": "Maestro", "proper_name": "Maestro", "category": "orchestration"},
+            ]),
+        );
+        seed_namespace(
+            fixture.db.path(),
+            "hardware_profile",
+            serde_json::json!({
+                "profiles": [hardware_profile("nb-teste", 32, 8)],
+                "active_profile_id": "nb-teste",
+                "provider_connectivity": {
+                    "ollama_connected": true,
+                    "huggingface_connected": true,
+                    "gemini_connected": true,
+                },
+            }),
+        );
+        let (worker_url, server) = fake_hardware_worker().await;
+        let state = AppState::new("4.2.1")
+            .with_storage(fixture.db.clone())
+            .with_python_worker(calmon_services::python_worker::PythonWorkerConfig::new(
+                worker_url,
+            ));
+
+        let response = send(
+            state,
+            Method::GET,
+            HARDWARE,
+            &[("x-calmon-session", SESSION)],
+            "",
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.json["active_profile_id"], "nb-teste");
+        assert_eq!(response.json["profiles"][0]["is_active"], true);
+        assert_eq!(response.json["providers"]["ollama_connected"], true);
+        assert_eq!(response.json["providers"]["gemini_connected"], true);
+        assert_eq!(response.json["providers"]["gemini_api_configured"], false);
+        // Sem probe do Ollama no estado, vale o fallback do Node.
+        assert_eq!(response.json["providers"]["ollama_reachable"], false);
+        assert_eq!(
+            response.json["providers"]["ollama_latency_ms"],
+            serde_json::json!(0)
+        );
+        assert_eq!(response.json["worker_hardware"]["os"], "windows");
+        assert_eq!(response.json["worker_hardware"]["has_nvidia_cuda"], true);
+
+        let recommendations = response.json["recommendations"].as_array().unwrap();
+        assert_eq!(recommendations.len(), 2);
+        assert_eq!(recommendations[0]["agent_role"], "sentinel_security");
+        assert_eq!(recommendations[0]["recommended_model"], "llama3.1:8b");
+        assert_eq!(recommendations[0]["execution_mode"], "LOCAL");
+        assert_eq!(recommendations[0]["provider"], "ollama");
+        assert_eq!(recommendations[0]["fit_tier"], "gpu_smooth");
+        // 4.8 precisa sair `4.8` e 0 como `0` (JSON.stringify do JS).
+        assert!(response.body.contains(r#""required_vram_gb":4.8"#));
+        assert_eq!(recommendations[1]["agent_role"], "calmon_master");
+        assert_eq!(recommendations[1]["execution_mode"], "ONLINE");
+        assert_eq!(recommendations[1]["provider"], "gemini");
+    }
+
+    #[tokio::test]
+    async fn hardware_get_sem_worker_devolve_o_advisor() {
+        let _env = clean_provider_env();
+        let (state, _fixture) = app().await;
+        // Porta fechada: o cliente do worker devolve None (offline).
+        let state = state.with_python_worker(
+            calmon_services::python_worker::PythonWorkerConfig::new("http://127.0.0.1:9"),
+        );
+
+        let response = send(
+            state,
+            Method::GET,
+            HARDWARE,
+            &[("x-calmon-session", SESSION)],
+            "",
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert!(response.json.get("worker_hardware").is_none());
+        // Defaults do boot do Express (sem a detecção da máquina real).
+        assert_eq!(response.json["profiles"].as_array().unwrap().len(), 2);
+        assert_eq!(response.json["active_profile_id"], "nb-engenharia");
+        assert_eq!(response.json["providers"]["ollama_connected"], true);
+        assert_eq!(response.json["providers"]["gemini_connected"], false);
+        assert_eq!(response.json["recommendations"], serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn hardware_put_normaliza_persiste_e_troca_o_ativo() {
+        let (state, fixture) = app_with_writer().await;
+        let saved = send(
+            state.clone(),
+            Method::PUT,
+            HARDWARE,
+            &json_headers(vec![]),
+            r#"{"profile":{"id":"nb-novo","label":"  Meu PC  ","owner":"  Pessoal  ","cpu":" Ryzen ","ram_gb":300,"gpu_name":" RTX ","vram_gb":-3,"ollama_url":"http://192.168.1.24:11434/"}}"#,
+        )
+        .await;
+
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+        assert_eq!(saved.json["active_profile_id"], "nb-novo");
+        let profile = saved.json["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|profile| profile["id"] == "nb-novo")
+            .unwrap();
+        assert_eq!(profile["label"], "Meu PC");
+        assert_eq!(profile["owner"], "Pessoal");
+        assert_eq!(profile["cpu"], "Ryzen");
+        assert_eq!(profile["ram_gb"], serde_json::json!(256));
+        assert_eq!(profile["gpu_name"], "RTX");
+        assert_eq!(profile["vram_gb"], serde_json::json!(0));
+        assert_eq!(profile["ollama_url"], "http://127.0.0.1:11434");
+        assert_eq!(profile["is_active"], true);
+
+        let persisted = read_namespace(fixture.db.path(), "hardware_profile");
+        assert_eq!(persisted["active_profile_id"], "nb-novo");
+        assert_eq!(persisted["profiles"].as_array().unwrap().len(), 3);
+        assert!(persisted["provider_connectivity"].is_object());
+
+        // Só `active_profile_id`: troca o ativo entre perfis existentes.
+        let switched = send(
+            state,
+            Method::PUT,
+            HARDWARE,
+            &json_headers(vec![]),
+            r#"{"active_profile_id":"nb-engenharia"}"#,
+        )
+        .await;
+        assert_eq!(switched.status, StatusCode::OK, "{}", switched.body);
+        assert_eq!(switched.json["active_profile_id"], "nb-engenharia");
+        let persisted = read_namespace(fixture.db.path(), "hardware_profile");
+        assert_eq!(persisted["active_profile_id"], "nb-engenharia");
+    }
+
+    #[tokio::test]
+    async fn hardware_put_sem_writer_responde_503() {
+        let (state, _fixture) = app().await;
+        let response = send(state, Method::PUT, HARDWARE, &json_headers(vec![]), "{}").await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "service_unavailable");
+    }
+
+    #[tokio::test]
+    async fn hardware_valida_corpo_e_header_de_estado() {
+        let (state, _fixture) = app().await;
+        let invalid_json = send(
+            state.clone(),
+            Method::PUT,
+            HARDWARE,
+            &json_headers(vec![]),
+            "{nao-e-json",
+        )
+        .await;
+        assert_eq!(invalid_json.status, StatusCode::BAD_REQUEST);
+        assert_eq!(invalid_json.json["code"], "invalid_json");
+
+        let invalid_state = send(
+            state.clone(),
+            Method::GET,
+            HARDWARE,
+            &[
+                ("x-calmon-session", SESSION),
+                ("x-calmon-hardware-state", "[1]"),
+            ],
+            "",
+        )
+        .await;
+        assert_eq!(invalid_state.status, StatusCode::BAD_REQUEST);
+        assert_eq!(invalid_state.json["code"], "invalid_hardware_state_header");
+
+        // Header do proxy vence os defaults e traz o probe pronto do Ollama.
+        let header_state = send(
+            state,
+            Method::GET,
+            HARDWARE,
+            &[
+                ("x-calmon-session", SESSION),
+                (
+                    "x-calmon-hardware-state",
+                    r#"{"profiles":[{"id":"nb-header","label":"H","owner":"O","cpu":"C","ram_gb":16,"gpu_name":"G","vram_gb":4,"ollama_url":"http://127.0.0.1:11434"}],"active_profile_id":"nb-header","provider_connectivity":{"ollama_connected":true,"huggingface_connected":false,"gemini_connected":false},"ollama_probe":{"reachable":true,"latencyMs":12,"models":[{"name":"qwen2.5-coder:14b"}]}}"#,
+                ),
+            ],
+            "",
+        )
+        .await;
+        assert_eq!(header_state.status, StatusCode::OK, "{}", header_state.body);
+        assert_eq!(header_state.json["active_profile_id"], "nb-header");
+        assert_eq!(header_state.json["providers"]["ollama_reachable"], true);
+        assert_eq!(
+            header_state.json["providers"]["ollama_latency_ms"],
+            serde_json::json!(12)
+        );
+        let keys: Vec<&str> = header_state.json["providers"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "ollama_connected",
+                "huggingface_connected",
+                "gemini_connected",
+                "gemini_api_configured",
+                "ollama_reachable",
+                "ollama_latency_ms",
+            ]
         );
     }
 }

@@ -1108,14 +1108,13 @@ async fn save_memory_markdown(
     Path(filename): Path<String>,
     body: Option<Json<Value>>,
 ) -> Result<Json<Value>, BrainRouteError> {
-    let filename = calmon_storage::MemoryFilename::parse(&filename).map_err(|_| {
-        BrainRouteError::Body {
+    let filename =
+        calmon_storage::MemoryFilename::parse(&filename).map_err(|_| BrainRouteError::Body {
             status: StatusCode::BAD_REQUEST,
             body: json!({
                 "error": "Arquivo inválido. Permitidos: SOUL.md, MEMORY.md ou USER.md."
             }),
-        }
-    })?;
+        })?;
     let body = body_value(body);
     let content = match body.get("content") {
         None | Some(Value::Null) => String::new(),
@@ -1367,9 +1366,7 @@ async fn delete_memory_entry(
                         .delete_memory_entry(&task_id)
                         .map_err(|error| error.to_string())?;
                     if !deleted {
-                        return Err(
-                            "Fato não encontrado na memória do perfil ativo.".to_owned()
-                        );
+                        return Err("Fato não encontrado na memória do perfil ativo.".to_owned());
                     }
                     let entries = store
                         .list_memory_entries(None)
@@ -4115,7 +4112,8 @@ mod tests {
         assert_eq!(saved.json["lane_job"]["workspace_slug"], "default");
         assert_eq!(saved.json["lane_job"]["status"], "completed");
         assert_eq!(
-            std::fs::read_to_string(fixture._dir.path().join("workspaces/default/SOUL.md")).unwrap(),
+            std::fs::read_to_string(fixture._dir.path().join("workspaces/default/SOUL.md"))
+                .unwrap(),
             "# Identidade\n\nNova diretriz."
         );
 
