@@ -15,6 +15,7 @@
 //!
 //! Nenhum handler de capacidade é executado fora do gateway.
 
+pub mod agent_tool_policy;
 pub mod approvals;
 pub mod architecture;
 pub mod artifact_engine;

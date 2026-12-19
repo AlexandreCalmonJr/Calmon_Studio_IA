@@ -25,7 +25,7 @@
 //! | 19 | `GET /python/status` | sessao | worker Python + filas | **migrada** (ponte stdio + workspace ativo + lane queue) |
 //! | 20 | `POST /python/reindex` | sessao | worker Python + fila + grava | **migrada** (ponte stdio + lane serial + workspace ativo) |
 //! | 21 | `POST /python/extract-facts` | sessão | worker Python + fila + grava | adiada (worker Python) |
-//! | 22 | `GET /lanes` | sessão | snapshot da fila em memória + `session_lane_jobs` | adiada (estado da fila) |
+//! | 22 | `GET /lanes` | sessão | snapshot da fila em memória + `session_lane_jobs` | **migrada** |
 //! | 23 | `GET /mcp/servers` | sessão | lê `mcp_servers` + `mcp_tool_logs` | **migrada** |
 //! | 24 | `POST /mcp/servers` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
 //! | 25 | `PATCH /mcp/servers/:id/approval` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
@@ -72,7 +72,7 @@
 //! gravável → `BEGIN IMMEDIATE` → operação → fecha → libera. Sem a flag as
 //! rotas de escrita não existem aqui e o Express atende como hoje.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::middleware;
 use axum::response::IntoResponse;
@@ -106,6 +106,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/python/status", get(python_status))
         .route("/api/v1/python/extract-facts", post(python_extract_facts))
         .route("/api/v1/python/reindex", post(python_reindex))
+        .route("/api/v1/brain/lanes", get(list_lanes))
         .route("/api/v1/brain/mcp/servers", get(list_mcp_servers))
         .route("/api/v1/brain/sandbox/sessions", get(list_sandbox_sessions))
         .route("/api/v1/brain/sandbox/exec", post(execute_sandbox));
@@ -316,6 +317,43 @@ async fn list_profiles(State(state): State<AppState>) -> Result<Json<Value>, Bra
 async fn list_mcp_servers(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
     let value = run_read(&state, |repo| repo.list_mcp_servers()).await?;
     Ok(Json(value))
+}
+
+/// `req.query?.limit` da rota Node (o Express entrega string).
+#[derive(Debug, serde::Deserialize)]
+struct LanesQuery {
+    limit: Option<String>,
+}
+
+/// `Math.min(100, Math.max(1, Number(limit) || 25))` de `listLaneJobs`.
+fn lane_jobs_limit(raw: Option<&str>) -> i64 {
+    // `Number(req.query?.limit || 25)` na rota.
+    let value = match raw {
+        Some(text) if !text.is_empty() => js_number_text(text),
+        _ => 25.0,
+    };
+    // `Number(limit) || 25` no repositório, depois a faixa 1..100; o LIMIT do
+    // SQLite trunca a parte fracionária.
+    let value = if value == 0.0 || value.is_nan() {
+        25.0
+    } else {
+        value
+    };
+    value.max(1.0).min(100.0).trunc() as i64
+}
+
+/// 22. `GET /lanes`.
+///
+/// `{snapshot: laneQueue.getSnapshot(), jobs: store.listLaneJobs(limit)}`.
+async fn list_lanes(
+    State(state): State<AppState>,
+    Query(query): Query<LanesQuery>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let snapshot =
+        serde_json::to_value(state.lane_queue.get_snapshot()).unwrap_or(Value::Null);
+    let limit = lane_jobs_limit(query.limit.as_deref());
+    let jobs = run_read(&state, move |repo| repo.list_lane_jobs(limit)).await?;
+    Ok(Json(json!({ "snapshot": snapshot, "jobs": jobs })))
 }
 
 // ==================== ESCRITAS ====================
@@ -2265,7 +2303,11 @@ mod tests {
     #[tokio::test]
     async fn leituras_sem_sessao_respondem_401() {
         let (state, _fixture) = brain_app().await;
-        for uri in ["/api/v1/brain/profiles", "/api/v1/brain/mcp/servers"] {
+        for uri in [
+            "/api/v1/brain/profiles",
+            "/api/v1/brain/mcp/servers",
+            "/api/v1/brain/lanes",
+        ] {
             let response = send(state.clone(), Method::GET, uri, &[], None).await;
             assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
             assert_eq!(response.json["code"], "unauthorized");
@@ -2287,6 +2329,148 @@ mod tests {
         assert_eq!(mcp.json["servers"][0]["id"], "mcp_builtin");
         assert_eq!(mcp.json["servers"][0]["is_builtin"], true);
         assert_eq!(mcp.json["logs"], json!([]));
+    }
+
+    /// Cria `session_lane_jobs` no banco do fixture (schema de `models.ts`).
+    fn create_lane_jobs_table(fixture: &Fixture) {
+        let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        chat.connection()
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS session_lane_jobs (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    workspace_slug TEXT NOT NULL DEFAULT 'default',
+                    job_type TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'completed',
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
+                    summary TEXT NOT NULL DEFAULT '',
+                    error_message TEXT,
+                    created_at TEXT NOT NULL,
+                    finished_at TEXT
+                )",
+            )
+            .unwrap();
+    }
+
+    /// Semeia 3 jobs com `created_at` fora de ordem para exercitar o `ORDER BY`.
+    fn seed_lane_jobs(fixture: &Fixture) {
+        create_lane_jobs_table(fixture);
+        let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        for (id, job_type, created_at) in [
+            ("lane_1", "workspace.create", "2026-01-01T00:00:01.000Z"),
+            ("lane_2", "python.hybrid_reindex", "2026-01-01T00:00:03.000Z"),
+            ("lane_3", "mcp.invoke", "2026-01-01T00:00:02.000Z"),
+        ] {
+            chat.connection()
+                .execute(
+                    "INSERT INTO session_lane_jobs (id, session_id, job_type, created_at)
+                     VALUES (?1, 'sess-ana', ?2, ?3)",
+                    [id, job_type, created_at],
+                )
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn lanes_devolvem_snapshot_e_jobs_com_limite() {
+        let (state, fixture) = brain_app().await;
+        seed_lane_jobs(&fixture);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let response = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/lanes?limit=2",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            response.json["snapshot"],
+            json!({
+                "active_lanes": 0,
+                "pending_jobs": 0,
+                "total_executed": 0,
+                "lanes": [],
+            })
+        );
+        let jobs = response.json["jobs"].as_array().unwrap();
+        assert_eq!(jobs.len(), 2);
+        // `ORDER BY created_at DESC LIMIT 2`: os dois mais recentes.
+        assert_eq!(jobs[0]["id"], "lane_2");
+        assert_eq!(jobs[1]["id"], "lane_3");
+        assert_eq!(jobs[0]["session_id"], "sess-ana");
+        assert_eq!(jobs[0]["status"], "completed");
+        assert!(jobs[0]["error_message"].is_null());
+        assert!(jobs[0]["finished_at"].is_null());
+
+        // `Number(limit) || 25` e a faixa 1..100 do repositório.
+        for (uri, expected) in [
+            ("/api/v1/brain/lanes", 3),
+            ("/api/v1/brain/lanes?limit=0", 3),
+            ("/api/v1/brain/lanes?limit=abc", 3),
+            ("/api/v1/brain/lanes?limit=-5", 1),
+            ("/api/v1/brain/lanes?limit=500", 3),
+        ] {
+            let response = send(state.clone(), Method::GET, uri, &auth, None).await;
+            assert_eq!(response.status, StatusCode::OK, "{uri}");
+            assert_eq!(
+                response.json["jobs"].as_array().unwrap().len(),
+                expected,
+                "{uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn lanes_snapshot_mostra_lane_ativa() {
+        let (state, fixture) = brain_app().await;
+        // Tabela vazia: o snapshot não depende de jobs, mas a leitura do SQLite
+        // precisa da tabela criada pelo schema do Node.
+        create_lane_jobs_table(&fixture);
+
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        let started = std::sync::Arc::new(tokio::sync::Notify::new());
+        let handle = state.lane_queue.enqueue(crate::lane_queue::LaneJobOptions::new(
+            "sess-lanes",
+            "job_longo",
+            {
+                let gate = gate.clone();
+                let started = started.clone();
+                move || {
+                    let gate = gate.clone();
+                    let started = started.clone();
+                    async move {
+                        started.notify_one();
+                        gate.notified().await;
+                        Ok::<_, String>(())
+                    }
+                }
+            },
+        ));
+        // O job só termina quando o gate liberar: o snapshot é determinístico.
+        started.notified().await;
+
+        let response = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/lanes",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let snapshot = &response.json["snapshot"];
+        assert_eq!(snapshot["active_lanes"], 1);
+        assert_eq!(snapshot["pending_jobs"], 1);
+        assert_eq!(snapshot["total_executed"], 0);
+        assert_eq!(snapshot["lanes"][0]["session_id"], "sess-lanes");
+        assert_eq!(snapshot["lanes"][0]["depth"], 1);
+        assert_eq!(snapshot["lanes"][0]["running"], true);
+
+        gate.notify_one();
+        handle.await.unwrap();
     }
 
     #[tokio::test]

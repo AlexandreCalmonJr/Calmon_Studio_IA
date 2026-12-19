@@ -458,7 +458,12 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 734 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 751 testes verdes, 0 falhas.
+
+`GET /lanes` migrou (snapshot da fila serial + `session_lane_jobs` com o SQL e a faixa
+1..100 do Node) e `control_plane/agent_tool_policy.rs` porta `agentToolPolicy.ts`
+(allowlist fechada por agente + skills, read-only, autonomia, escopos por papel do
+usuário e classificação de risco de ferramentas nativas/Sandbox/MCP).
 
 Também migraram as rotas de perfis isolados (`GET/POST /workspaces`,
 `POST /workspaces/:slug/activate`) sobre o `WorkspaceRegistry`, a ponte do

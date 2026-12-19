@@ -15,6 +15,7 @@
 //! | [`BrainRepository::update_mcp_server_discovery`] | `POST /brain/mcp/servers/:id/discover` |
 //! | [`BrainRepository::record_mcp_tool_log`] | `POST /brain/mcp/servers/:id/invoke` |
 //! | [`BrainRepository::list_mcp_tool_logs`] | `POST /brain/mcp/servers/:id/invoke` |
+//! | [`BrainRepository::list_lane_jobs`] | `GET /brain/lanes` |
 //! | [`BrainRepository::database_health`] | `POST /brain/mcp/servers/:id/invoke` (`workspace.health_report`) |
 //! | [`BrainRepository::create_sqlite_backup`] | `POST /brain/mcp/servers/:id/invoke` (`workspace.snapshot_backup`) |
 //!
@@ -48,6 +49,8 @@ const LIST_MCP_SERVERS_SQL: &str =
     "SELECT * FROM mcp_servers ORDER BY is_builtin DESC, created_at ASC";
 const LIST_MCP_LOGS_SQL: &str =
     "SELECT * FROM mcp_tool_logs ORDER BY created_at DESC LIMIT ?1";
+const LIST_LANE_JOBS_SQL: &str =
+    "SELECT * FROM session_lane_jobs ORDER BY created_at DESC LIMIT ?1";
 
 /// Erro de regra de negócio (mensagem do Express) ou falha de SQLite.
 #[derive(Debug)]
@@ -543,6 +546,16 @@ impl BrainRepository {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// `listLaneJobs(limit)` do store do Node: `Math.min(100, Math.max(1,
+    /// Number(limit) || 25))` sobre `session_lane_jobs`, mais recentes primeiro.
+    pub fn list_lane_jobs(&self, limit: i64) -> Result<Vec<Value>, StorageError> {
+        let raw = if limit == 0 { 25 } else { limit };
+        let safe_limit = raw.clamp(1, 100);
+        let mut stmt = self.conn.prepare(LIST_LANE_JOBS_SQL)?;
+        let rows = stmt.query_map([safe_limit], row_to_lane_job)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// `getDatabaseHealth()` do store do Node: journal mode, `quick_check(1)`,
     /// tamanho do arquivo principal e integridade.
     pub fn database_health(&self) -> Result<Value, StorageError> {
@@ -796,6 +809,43 @@ fn row_to_mcp_log(row: &Row<'_>) -> rusqlite::Result<Value> {
     out.insert(
         "created_at".to_owned(),
         Value::String(row.get("created_at")?),
+    );
+    Ok(Value::Object(out))
+}
+
+/// Linha crua de `session_lane_jobs` (`SELECT *`), na ordem das colunas da tabela.
+fn row_to_lane_job(row: &Row<'_>) -> rusqlite::Result<Value> {
+    let mut out = Map::new();
+    out.insert("id".to_owned(), Value::String(row.get("id")?));
+    out.insert("session_id".to_owned(), Value::String(row.get("session_id")?));
+    out.insert(
+        "workspace_slug".to_owned(),
+        Value::String(row.get("workspace_slug")?),
+    );
+    out.insert("job_type".to_owned(), Value::String(row.get("job_type")?));
+    out.insert("status".to_owned(), Value::String(row.get("status")?));
+    out.insert(
+        "duration_ms".to_owned(),
+        Value::from(row.get::<_, i64>("duration_ms")?),
+    );
+    out.insert("summary".to_owned(), Value::String(row.get("summary")?));
+    out.insert(
+        "error_message".to_owned(),
+        match row.get::<_, Option<String>>("error_message")? {
+            Some(value) => Value::String(value),
+            None => Value::Null,
+        },
+    );
+    out.insert(
+        "created_at".to_owned(),
+        Value::String(row.get("created_at")?),
+    );
+    out.insert(
+        "finished_at".to_owned(),
+        match row.get::<_, Option<String>>("finished_at")? {
+            Some(value) => Value::String(value),
+            None => Value::Null,
+        },
     );
     Ok(Value::Object(out))
 }
@@ -1056,6 +1106,13 @@ mod tests {
           id TEXT PRIMARY KEY, action TEXT NOT NULL, actor TEXT NOT NULL DEFAULT 'system',
           resource TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
         );
+        CREATE TABLE session_lane_jobs (
+          id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
+          workspace_slug TEXT NOT NULL DEFAULT 'default', job_type TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'completed', duration_ms INTEGER NOT NULL DEFAULT 0,
+          summary TEXT NOT NULL DEFAULT '', error_message TEXT,
+          created_at TEXT NOT NULL, finished_at TEXT
+        );
     ";
 
     fn seeded() -> (tempfile::TempDir, BrainRepository) {
@@ -1184,6 +1241,35 @@ mod tests {
         assert!(backup["filename"].as_str().unwrap().starts_with("brain-backup-"));
         assert!(std::path::Path::new(backup["path"].as_str().unwrap()).exists());
         assert!(backup["size_bytes"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn lane_jobs_listam_em_ordem_decrescente_com_faixa() {
+        let (_dir, repo) = seeded();
+        repo.connection()
+            .execute_batch(
+                "INSERT INTO session_lane_jobs (id, session_id, job_type, created_at) VALUES
+                   ('lane_a', 'sess-1', 'job.a', '2026-01-01T00:00:01.000Z'),
+                   ('lane_b', 'sess-1', 'job.b', '2026-01-01T00:00:03.000Z'),
+                   ('lane_c', 'sess-2', 'job.c', '2026-01-01T00:00:02.000Z');",
+            )
+            .unwrap();
+
+        let limited = repo.list_lane_jobs(2).unwrap();
+        assert_eq!(limited.len(), 2);
+        // `ORDER BY created_at DESC LIMIT 2`.
+        assert_eq!(limited[0]["id"], "lane_b");
+        assert_eq!(limited[1]["id"], "lane_c");
+        assert_eq!(limited[0]["workspace_slug"], "default");
+        assert_eq!(limited[0]["status"], "completed");
+        assert_eq!(limited[0]["duration_ms"], 0);
+        assert_eq!(limited[0]["error_message"], Value::Null);
+        assert_eq!(limited[0]["finished_at"], Value::Null);
+
+        // `Number(limit) || 25` e a faixa 1..100.
+        assert_eq!(repo.list_lane_jobs(0).unwrap().len(), 3);
+        assert_eq!(repo.list_lane_jobs(-5).unwrap().len(), 1);
+        assert_eq!(repo.list_lane_jobs(500).unwrap().len(), 3);
     }
 
     #[test]
