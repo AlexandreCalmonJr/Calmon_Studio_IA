@@ -458,13 +458,16 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 732 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 734 testes verdes, 0 falhas.
 
 Também migraram as rotas de perfis isolados (`GET/POST /workspaces`,
-`POST /workspaces/:slug/activate`) sobre o `WorkspaceRegistry`, e a ponte do
-assistente (`control_plane/assistant_bridge.rs`): orquestração resumida,
-instrução do plano e execução de comandos do control plane pelo gateway com
-desambiguação em duas falas, intenção pendente e idempotência de escrita.
+`POST /workspaces/:slug/activate`) sobre o `WorkspaceRegistry`, a ponte do
+assistente (`control_plane/assistant_bridge.rs`) e as rotas de sandbox do
+cérebro (`GET /sandbox/sessions` com diagnóstico do runner e `POST
+/sandbox/exec` admin, validado pela allowlist e persistido sob lease). A ponte
+porta orquestração resumida, instrução do plano e execução de comandos do
+control plane pelo gateway com desambiguação em duas falas, intenção pendente e
+idempotência de escrita.
 
 ### Motores portados em paralelo
 

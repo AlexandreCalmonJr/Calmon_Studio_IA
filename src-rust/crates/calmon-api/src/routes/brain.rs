@@ -40,8 +40,8 @@
 //! | 34 | `POST /bundle.zip` | sessão | download ZIP binário | adiada (ZIP binário) |
 //! | 35 | `GET /infra/diagnostics` | sessão | adaptadores Postgres/Redis/storage/sandbox/MCP | adiada (infra do Node) |
 //! | 36 | `POST /infra/postgres/migrate` | sessão | DDL no PostgreSQL | adiada (Postgres) |
-//! | 37 | `GET /sandbox/sessions` | sessão | diagnóstico do sandbox + `sandbox_sessions` | adiada (estado do sandbox) |
-//! | 38 | `POST /sandbox/exec` | sessão + admin | executa comando no SO | adiada (SO/sandbox) |
+//! | 37 | `GET /sandbox/sessions` | sessão | diagnóstico do sandbox + `sandbox_sessions` | **migrada** |
+//! | 38 | `POST /sandbox/exec` | sessão + admin | executa comando no SO e grava a sessão sob lease | **migrada** |
 //! | 39 | `GET /mcp/runtime` | sessão | supervisor MCP | adiada (runtime MCP) |
 //! | 40 | `GET /scheduler/status` | sessão | daemon em memória | adiada (estado do Node) |
 //! | 41 | `POST /scheduler/tick` | sessão | executa jobs (IA/MCP) + grava runs | adiada (executor) |
@@ -60,9 +60,9 @@
 //!
 //! As rotas adiadas dependem do worker Python (memória/fila/reindexação), do
 //! daemon do agendador e do gateway de canais (estado em memória + envio
-//! externo), do sandbox do SO, de ZIP/binário (bundle/backup), do pacote
-//! `calmon-pack` ou do estado insubstituível do Node (perfis ativos,
-//! infraestrutura). O runtime MCP de discover/invoke está migrado
+//! externo), de ZIP/binário (bundle/backup), do pacote `calmon-pack` ou do
+//! estado insubstituível do Node (perfis ativos, infraestrutura). O runtime MCP
+//! de discover/invoke está migrado
 //! ([`crate::control_plane::mcp_supervisor`]); `GET /mcp/runtime` segue no Node.
 //! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
 //!
@@ -80,7 +80,8 @@ use axum::routing::{delete, get, patch, post};
 use axum::{Extension, Json, Router};
 use calmon_contracts::DetailCodeError;
 use calmon_storage::{
-    js_string, js_trim, js_truthy, BrainError, BrainRepository, StorageError,
+    js_string, js_trim, js_truthy, BrainError, BrainRepository, RecordSandboxSessionInput,
+    StorageError,
 };
 use serde_json::{json, Map, Value};
 
@@ -90,6 +91,7 @@ use crate::auth::{
 use crate::control_plane::mcp_supervisor::{
     DiscoveryStatus, McpRuntimeSupervisor, McpServerModel, McpSupervisorStore, McpToolDescriptor,
 };
+use crate::control_plane::sandbox::{self, SandboxConfig, SandboxDriver, StdProcessRunner};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -104,7 +106,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/python/status", get(python_status))
         .route("/api/v1/python/extract-facts", post(python_extract_facts))
         .route("/api/v1/python/reindex", post(python_reindex))
-        .route("/api/v1/brain/mcp/servers", get(list_mcp_servers));
+        .route("/api/v1/brain/mcp/servers", get(list_mcp_servers))
+        .route("/api/v1/brain/sandbox/sessions", get(list_sandbox_sessions))
+        .route("/api/v1/brain/sandbox/exec", post(execute_sandbox));
     if writes_enabled {
         routes = routes
             .route("/api/v1/brain/identity", patch(update_identity))
@@ -1797,6 +1801,237 @@ fn brain_error_message(error: BrainRouteError) -> String {
     }
 }
 
+// ==================== SANDBOX ====================
+
+/// Lê `sandbox_sessions` (tabela de runs duráveis) em modo read-only.
+async fn run_sandbox_read<T, F>(state: &AppState, op: F) -> Result<T, BrainRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&calmon_storage::DurableRunsRepository) -> Result<T, StorageError> + Send + 'static,
+{
+    let path = storage_path(state)?;
+    tokio::task::spawn_blocking(move || {
+        let repo = calmon_storage::DurableRunsRepository::read_only(path)?;
+        op(&repo)
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de leitura do sandbox falhou: {err}")))?
+    .map_err(storage_error)
+}
+
+/// Grava a sessão do sandbox sob o lease `brain`.
+///
+/// O `Err` externo cobre lease/join (503/409); o `Err` interno é a falha de
+/// SQLite da gravação, respondida como o catch do Node (400 `{error}`).
+async fn run_sandbox_write<T, F>(
+    state: &AppState,
+    op: F,
+) -> Result<Result<T, StorageError>, BrainRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&calmon_storage::DurableRunsRepository) -> Result<T, StorageError> + Send + 'static,
+{
+    let writer = state.brain_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de brain não configurado (CALMON_RUST_WRITES=brain).",
+        )
+    })?;
+    let domain = writer.domain();
+    tokio::task::spawn_blocking(move || {
+        writer.with_lease(|db_path| {
+            let repo = calmon_storage::DurableRunsRepository::writable(db_path)?;
+            Ok(op(&repo))
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de escrita do sandbox falhou: {err}")))?
+    .map_err(|err| BrainRouteError::Api(err.into_api_error(domain)))
+}
+
+/// `getDiagnostics()` do `sandboxRunner.ts`.
+///
+/// O probe assíncrono do daemon Docker (`lastDockerProbe`) é estado do processo
+/// Node: aqui `docker_available`/`docker_version` ficam nulos, como um runner
+/// recém-construído.
+fn sandbox_diagnostics(config: &SandboxConfig) -> Value {
+    let container_mode = config.driver == SandboxDriver::DockerEphemeral;
+    json!({
+        "driver": config.driver.as_str(),
+        "driver_label": if container_mode {
+            format!("Container Linux Efêmero ({})", config.docker_image)
+        } else {
+            "Sandbox Local Confinado (Allowlist + Timeout)".to_owned()
+        },
+        "allowlisted_binaries": sandbox::ALLOWED_BINARIES,
+        "max_timeout_ms": sandbox::MAX_TIMEOUT_MS,
+        "container_mode_enabled": container_mode,
+        "docker_image": config.docker_image,
+        "docker_available": Value::Null,
+        "docker_version": Value::Null,
+        "isolation_flags": sandbox::HARDENED_DOCKER_ISOLATION_FLAGS,
+        "workspace_root": config.workspace_root.display().to_string(),
+    })
+}
+
+/// `Number(value)` do JS para o `timeout_ms`.
+fn js_number(value: &Value) -> f64 {
+    match value {
+        Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
+        Value::String(_) | Value::Array(_) => js_number_text(&js_string(value)),
+        Value::Bool(true) => 1.0,
+        Value::Bool(false) | Value::Null => 0.0,
+        Value::Object(_) => f64::NAN,
+    }
+}
+
+/// `Number(text)` do JS.
+fn js_number_text(text: &str) -> f64 {
+    let trimmed = js_trim(text);
+    if trimmed.is_empty() {
+        return 0.0;
+    }
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        return u64::from_str_radix(hex, 16)
+            .map(|value| value as f64)
+            .unwrap_or(f64::NAN);
+    }
+    match trimmed {
+        "Infinity" | "+Infinity" => f64::INFINITY,
+        "-Infinity" => f64::NEG_INFINITY,
+        _ => trimmed.parse::<f64>().unwrap_or(f64::NAN),
+    }
+}
+
+/// 37. `GET /sandbox/sessions`.
+async fn list_sandbox_sessions(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let config = SandboxConfig::new(&data_dir(&state)?);
+    let owner = session.username;
+    let sessions = run_sandbox_read(&state, move |repo| {
+        repo.list_sandbox_sessions(Some(&owner), Some(30))
+    })
+    .await?;
+    let sessions = serde_json::to_value(sessions)
+        .map_err(|err| ApiError::internal(format!("Sessões do sandbox inválidas: {err}")))?;
+    Ok(Json(json!({
+        "diagnostics": sandbox_diagnostics(&config),
+        "sessions": sessions,
+    })))
+}
+
+/// 38. `POST /sandbox/exec` (admin).
+async fn execute_sandbox(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), BrainRouteError> {
+    require_admin(&session)?;
+    let body = body_value(body);
+    let command = js_trim(&body_text(body.get("command"))).to_owned();
+    let args: Vec<String> = match body.get("args") {
+        Some(Value::Array(items)) => items.iter().map(js_string).collect(),
+        _ => Vec::new(),
+    };
+    let timeout_ms = match body.get("timeout_ms") {
+        Some(value) if js_truthy(value) => Some(js_number(value)),
+        _ => None,
+    };
+    // `Number(timeoutMs || 6000)` clampado no Node: o módulo do sandbox manda
+    // não-finitos para o default, então ±Infinity é resolvido aqui (12000/500).
+    let timeout_ms = timeout_ms.map(|value| {
+        if value == f64::INFINITY {
+            sandbox::MAX_TIMEOUT_MS as f64
+        } else if value == f64::NEG_INFINITY {
+            sandbox::MIN_TIMEOUT_MS as f64
+        } else {
+            value
+        }
+    });
+    let run_id = optional_body_text(body.get("run_id"));
+    // O Node grava a sessão dentro do runner; sem o escritor Rust não há onde
+    // persistir, então a execução nem começa (503 como as demais escritas).
+    if state.brain_writer.is_none() {
+        return Err(ApiError::service_unavailable(
+            "Escritor Rust de brain não configurado (CALMON_RUST_WRITES=brain).",
+        )
+        .into());
+    }
+    let config = SandboxConfig::new(&data_dir(&state)?);
+    let owner = session.username;
+    let exec_owner = owner.clone();
+
+    let execution = tokio::task::spawn_blocking(move || {
+        sandbox::execute_command(
+            &StdProcessRunner,
+            &config,
+            &exec_owner,
+            &command,
+            &args,
+            timeout_ms,
+        )
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa do sandbox falhou: {err}")))?
+    .map_err(|err| BrainRouteError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({
+            "error": if err.is_empty() {
+                "Falha ao executar comando no Sandbox.".to_owned()
+            } else {
+                err
+            },
+        }),
+    })?;
+
+    let allowed = execution.allowed;
+    let reason = execution.reason;
+    let draft = execution.session;
+    let write_owner = owner.clone();
+    let write_run_id = run_id.clone();
+    let record = run_sandbox_write(&state, move |repo| {
+        repo.record_sandbox_session(RecordSandboxSessionInput {
+            id: None,
+            user_id: write_owner,
+            run_id: write_run_id,
+            driver: draft.driver,
+            command: draft.command,
+            cwd: draft.cwd,
+            status: draft.status,
+            exit_code: draft.exit_code,
+            stdout_excerpt: draft.stdout_excerpt,
+            stderr_excerpt: draft.stderr_excerpt,
+            duration_ms: draft.duration_ms,
+        })
+    })
+    .await?
+    .map_err(|err| BrainRouteError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({ "error": err.to_string() }),
+    })?;
+
+    let mut out = Map::new();
+    out.insert(
+        "session".to_owned(),
+        serde_json::to_value(record)
+            .map_err(|err| ApiError::internal(format!("Sessão do sandbox inválida: {err}")))?,
+    );
+    out.insert("allowed".to_owned(), Value::Bool(allowed));
+    if let Some(reason) = reason {
+        out.insert("reason".to_owned(), Value::String(reason));
+    }
+    let status = if allowed {
+        StatusCode::OK
+    } else {
+        StatusCode::FORBIDDEN
+    };
+    Ok((status, Json(Value::Object(out))))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -2560,5 +2795,175 @@ mod tests {
             missing.json,
             json!({ "error": "Perfil isolado não encontrado." })
         );
+    }
+
+    /// Cria `sandbox_sessions` no banco do fixture e devolve o repositório.
+    fn sandbox_repo(fixture: &Fixture) -> calmon_storage::DurableRunsRepository {
+        let repo = calmon_storage::DurableRunsRepository::writable(fixture.db.path()).unwrap();
+        repo.connection()
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS sandbox_sessions (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL DEFAULT 'admin',
+                    run_id TEXT,
+                    driver TEXT NOT NULL DEFAULT 'local_confined',
+                    command TEXT NOT NULL,
+                    cwd TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'completed',
+                    exit_code INTEGER,
+                    stdout_excerpt TEXT NOT NULL DEFAULT '',
+                    stderr_excerpt TEXT NOT NULL DEFAULT '',
+                    duration_ms INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                )",
+            )
+            .unwrap();
+        repo
+    }
+
+    fn sandbox_input(owner: &str, command: &str) -> calmon_storage::RecordSandboxSessionInput {
+        calmon_storage::RecordSandboxSessionInput {
+            id: None,
+            user_id: owner.to_owned(),
+            run_id: None,
+            driver: "local_confined".to_owned(),
+            command: command.to_owned(),
+            cwd: "C:\\sandbox".to_owned(),
+            status: "completed".to_owned(),
+            exit_code: Some(0),
+            stdout_excerpt: "ok".to_owned(),
+            stderr_excerpt: String::new(),
+            duration_ms: 3,
+        }
+    }
+
+    #[tokio::test]
+    async fn sandbox_sessions_lista_do_dono_com_diagnostico() {
+        let (state, fixture) = brain_app().await;
+        {
+            let repo = sandbox_repo(&fixture);
+            repo.record_sandbox_session(sandbox_input("ana", "pwd"))
+                .unwrap();
+            repo.record_sandbox_session(sandbox_input("carla", "ls"))
+                .unwrap();
+        }
+
+        let sem_sessao = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/sandbox/sessions",
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(sem_sessao.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(sem_sessao.json["code"], "unauthorized");
+
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/brain/sandbox/sessions",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        let sessions = response.json["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0]["user_id"], "ana");
+        assert_eq!(sessions[0]["command"], "pwd");
+        assert!(sessions[0]["run_id"].is_null());
+        assert!(sessions[0]["id"].as_str().unwrap().starts_with("sbx_"));
+
+        let diagnostics = &response.json["diagnostics"];
+        assert_eq!(
+            diagnostics["allowlisted_binaries"],
+            json!(["node", "python3", "git", "ls", "cat", "wc", "pwd"])
+        );
+        assert_eq!(diagnostics["max_timeout_ms"], 12_000);
+        let driver = diagnostics["driver"].as_str().unwrap();
+        assert!(matches!(driver, "local_confined" | "docker_ephemeral"));
+        assert_eq!(
+            diagnostics["container_mode_enabled"],
+            json!(driver == "docker_ephemeral")
+        );
+        assert!(diagnostics["workspace_root"]
+            .as_str()
+            .unwrap()
+            .ends_with("sandbox_workspaces"));
+        assert!(diagnostics["docker_available"].is_null());
+        assert!(diagnostics["docker_version"].is_null());
+        assert!(diagnostics["isolation_flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|flag| flag == "--network=none"));
+    }
+
+    #[tokio::test]
+    async fn sandbox_exec_bloqueado_pela_allowlist_grava_a_sessao() {
+        let (state, fixture) = brain_app().await;
+        drop(sandbox_repo(&fixture));
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        // Corpo malformado: 400 do extractor JSON.
+        let invalid = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/sandbox/exec",
+            &auth,
+            Some("{invalido"),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+
+        // Papel não-admin: 403 antes de executar.
+        let forbidden = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/sandbox/exec",
+            &[("x-calmon-session", "sess-carla")],
+            Some(r#"{"command":"pwd"}"#),
+        )
+        .await;
+        assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+        assert_eq!(forbidden.json["code"], "forbidden");
+
+        let blocked = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/sandbox/exec",
+            &auth,
+            Some(r#"{"command":"cat","args":["../segredo"],"timeout_ms":100}"#),
+        )
+        .await;
+        assert_eq!(blocked.status, StatusCode::FORBIDDEN);
+        assert_eq!(blocked.json["allowed"], false);
+        let reason = blocked.json["reason"].as_str().unwrap();
+        assert!(reason.contains("Path traversal bloqueado"));
+        assert_eq!(blocked.json["session"]["status"], "blocked");
+        assert_eq!(blocked.json["session"]["stderr_excerpt"], reason);
+        assert_eq!(blocked.json["session"]["command"], "cat ../segredo");
+        assert_eq!(blocked.json["session"]["user_id"], "ana");
+        assert_eq!(blocked.json["session"]["duration_ms"], 0);
+        assert!(blocked.json["session"]["stdout_excerpt"]
+            .as_str()
+            .unwrap()
+            .is_empty());
+        assert!(blocked.json["session"]["run_id"].is_null());
+
+        // A sessão bloqueada foi persistida (nenhum processo foi executado).
+        let repo = calmon_storage::DurableRunsRepository::writable(fixture.db.path()).unwrap();
+        let sessions = repo.list_sandbox_sessions(Some("ana"), None).unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].status, "blocked");
+        assert_eq!(sessions[0].exit_code, None);
+        assert_eq!(
+            sessions[0].id,
+            blocked.json["session"]["id"].as_str().unwrap()
+        );
+        assert_eq!(sessions[0].stderr_excerpt, reason);
     }
 }
