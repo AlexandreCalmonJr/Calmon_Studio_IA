@@ -188,6 +188,8 @@ export function ChatWorkspace({
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [enableWebSearch, setEnableWebSearch] = useState(false);
   const [enableTools, setEnableTools] = useState(true);
+  const [thinkingLevel, setThinkingLevel] = useState('AUTO');
+  const [systemPromptOverride, setSystemPromptOverride] = useState('');
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -341,6 +343,12 @@ export function ChatWorkspace({
       enableWebSearch,
       enableTools,
       projectId: selectedProjectId || undefined,
+      sessionSettings: {
+        thinking_level: thinkingLevel,
+        ...(systemPromptOverride.trim()
+          ? { system_prompt_override: systemPromptOverride.trim() }
+          : {}),
+      },
     });
     setPendingAttachments([]);
     setInput('');
@@ -494,6 +502,27 @@ export function ChatWorkspace({
                     ))}
                   </select>
                 </label>
+                <label className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12px] text-[#1E1D1B] hover:bg-[#F7F5F0]">
+                  <span>Raciocínio</span>
+                  <select
+                    aria-label="Nível de raciocínio"
+                    value={thinkingLevel}
+                    onChange={(event) => setThinkingLevel(event.target.value)}
+                    className="h-6 rounded-md border border-[#E5E0D6] bg-white px-1 text-[10.5px] text-[#1E1D1B] focus:border-[#C9C2B6] focus:outline-none"
+                  >
+                    <option value="AUTO">Automático</option>
+                    <option value="LOW">Baixo</option>
+                    <option value="MEDIUM">Médio</option>
+                    <option value="HIGH">Alto</option>
+                  </select>
+                </label>
+                <input
+                  value={systemPromptOverride}
+                  onChange={(event) => setSystemPromptOverride(event.target.value)}
+                  aria-label="Instruções do sistema"
+                  placeholder="Instruções do sistema (opcional)"
+                  className="mt-1 h-7 w-full rounded-lg border border-[#E5E0D6] bg-white px-2 text-[11px] text-[#1E1D1B] placeholder:text-[#B8B2A6] focus:border-[#C9C2B6] focus:outline-none"
+                />
               </div>
             )}
           </div>

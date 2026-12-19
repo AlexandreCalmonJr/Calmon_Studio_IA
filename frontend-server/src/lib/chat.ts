@@ -79,6 +79,8 @@ export interface ChatSendOptions {
   enableTools?: boolean;
   /** Projeto do Studio vinculado à conversa. */
   projectId?: string;
+  /** Ajustes da sessão (`thinking_level`, `system_prompt_override`, …). */
+  sessionSettings?: Record<string, unknown>;
 }
 
 export interface ChatCitation {
@@ -145,6 +147,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
     enableWebSearch,
     enableTools,
     projectId,
+    sessionSettings,
     signal,
     onDelta,
     onDone,
@@ -164,6 +167,9 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
       ...(enableWebSearch !== undefined ? { enable_web_search: enableWebSearch } : {}),
       ...(enableTools !== undefined ? { enable_tools: enableTools } : {}),
       ...(projectId ? { project_id: projectId } : {}),
+      ...(sessionSettings && Object.keys(sessionSettings).length > 0
+        ? { session_settings: sessionSettings }
+        : {}),
     }),
   });
 
