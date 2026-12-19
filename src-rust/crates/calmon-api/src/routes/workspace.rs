@@ -114,6 +114,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/workspace/projects/{id}/preview", get(preview))
         .route("/api/v1/workspace/projects/{id}/file", get(project_file))
         .route("/api/v1/workspace/open-root", post(open_root))
+        .route(
+            "/api/v1/workspace/projects/{id}/export-zip",
+            get(export_zip),
+        )
         .route("/api/v1/ide/propose", post(ide_propose))
         .route("/api/v1/workspace/symbols", post(workspace_symbols))
         .route("/api/v1/architecture/analyze", get(architecture_analyze))
@@ -1749,6 +1753,106 @@ async fn architecture_analyze(State(state): State<AppState>) -> Response {
     }
 }
 
+/// `GET /workspace/projects/:id/export-zip`.
+///
+/// Empacota os arquivos da IDE (snapshot `ide_files`) em um ZIP armazenado, com
+/// a mesma allowlist de caminho e o mesmo bloqueio de segredo do Node, mais o
+/// `README.calmon.md`. O ZIP é gerado por `control_plane/zip.rs` (sem crate).
+async fn export_zip(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    use crate::control_plane::zip::ZipWriter;
+
+    let project_id: String = id
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let now_ms = state.gateway.clock().now_ms();
+    let now_iso = state.gateway.clock().now_iso();
+    let path = match state
+        .storage
+        .as_deref()
+        .map(|storage| storage.path().to_path_buf())
+    {
+        Some(path) => path,
+        None => {
+            return ApiError::service_unavailable("Storage SQLite não configurado para workspace.")
+                .into_response()
+        }
+    };
+    let loaded = tokio::task::spawn_blocking(move || {
+        let repo = calmon_storage::AgentsRepository::read_only(path)?;
+        let ide_files: Vec<Value> = repo
+            .load_namespace(calmon_storage::IDE_FILES_NAMESPACE)?
+            .unwrap_or_default();
+        let projects: Vec<Value> = repo
+            .load_namespace(calmon_storage::WORKSPACE_PROJECTS_NAMESPACE)?
+            .unwrap_or_default();
+        Ok::<_, calmon_storage::StorageError>((ide_files, projects))
+    })
+    .await;
+    let (ide_files, projects) = match loaded {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            return ApiError::internal(format!("Falha ao ler os arquivos da IDE: {error}"))
+                .into_response()
+        }
+        Err(error) => {
+            return ApiError::internal(format!("Tarefa do export ZIP falhou: {error}"))
+                .into_response()
+        }
+    };
+    let project_name = projects
+        .iter()
+        .find(|project| project.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        .and_then(|project| project.get("name").and_then(Value::as_str))
+        .unwrap_or(&project_id)
+        .to_owned();
+
+    let mut zip = ZipWriter::new();
+    for file in &ide_files {
+        let Some(raw_path) = file.get("path").and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(safe_rel) = normalize_safe_ide_path(raw_path) else {
+            continue;
+        };
+        if calmon_storage::is_protected_secret_path(&safe_rel) {
+            continue;
+        }
+        let content = file.get("content").and_then(Value::as_str).unwrap_or("");
+        let _ = zip.add_entry(&safe_rel, content.as_bytes(), now_ms);
+    }
+    let readme = format!(
+        "# {project_name}\n\nExportado em {now_iso} pelo Workspace do Calmon Studio.\n"
+    );
+    let _ = zip.add_entry("README.calmon.md", readme.as_bytes(), now_ms);
+    let bytes = match zip.finish() {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return ApiError::internal(format!("Falha ao gerar o ZIP: {error}")).into_response()
+        }
+    };
+
+    let mut response = Response::new(axum::body::Body::from(bytes));
+    response.headers_mut().insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("application/zip"),
+    );
+    if let Ok(value) = axum::http::HeaderValue::from_str(&format!(
+        "attachment; filename=\"{project_id}.zip\""
+    )) {
+        response
+            .headers_mut()
+            .insert(axum::http::header::CONTENT_DISPOSITION, value);
+    }
+    response
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -1901,6 +2005,53 @@ mod tests {
         assert!(!response.json["rootName"].as_str().unwrap().is_empty());
         assert!(response.json["layers"].is_array());
         assert!(response.json["analyzedAt"].as_str().unwrap().ends_with('Z'));
+    }
+
+    #[tokio::test]
+    async fn export_zip_empacota_os_arquivos_da_ide() {
+        let (state, fixture) = workspace_app().await;
+        {
+            let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+            repo.save_namespace(
+                calmon_storage::IDE_FILES_NAMESPACE,
+                &serde_json::json!([
+                    {"path":"src/a.ts","language":"typescript","content":"const a = 1;","protected":false},
+                    {"path":".env","language":"text","content":"SEGREDO=1","protected":true}
+                ]),
+            )
+            .unwrap();
+        }
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("/api/v1/workspace/projects/p1/export-zip")
+            .header("x-calmon-session", SESSION)
+            .body(Body::empty())
+            .unwrap();
+        let response = build_app(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/zip"
+        );
+        assert!(response
+            .headers()
+            .get(header::CONTENT_DISPOSITION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("p1.zip"));
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let entries = crate::control_plane::zip::read_zip(&bytes).unwrap();
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert!(names.contains(&"src/a.ts"), "{names:?}");
+        assert!(names.contains(&"README.calmon.md"));
+        // Segredo bloqueado pelo `isProtectedSecretPath`.
+        assert!(!names.contains(&".env"));
+        let readme = entries
+            .iter()
+            .find(|entry| entry.name == "README.calmon.md")
+            .unwrap();
+        assert!(String::from_utf8_lossy(&readme.data).contains("Exportado em"));
     }
 
     const PROJECTS: &str = r#"[{"id":"p1","name":"Projeto <A> & \"B\"","path":"server"},{"id":"p2","name":"Outro"}]"#;
@@ -2755,7 +2906,6 @@ mod tests {
         let (state, _fixture) = authenticated_app().await;
         let deferred: &[(Method, &str, StatusCode)] = &[
             (Method::POST, "/api/v1/workspace/import", StatusCode::NOT_FOUND),
-            (Method::GET, "/api/v1/workspace/projects/p1/export-zip", StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/ide/apply", StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/ide/checkpoints/chk_1/restore", StatusCode::NOT_FOUND),
             (Method::DELETE, "/api/v1/workspace/projects/p1", StatusCode::NOT_FOUND),

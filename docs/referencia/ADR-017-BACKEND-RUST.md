@@ -458,7 +458,13 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 806 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 822 testes verdes, 0 falhas.
+
+`control_plane/zip.rs` implementa um ZIP mínimo em Rust puro (entradas
+armazenadas, CRC32, datas DOS injetadas; ZIP64/criptografia/compreensão
+recusados) e `GET /workspace/projects/:id/export-zip` migrou com ele,
+empacotando os arquivos da IDE (allowlist + bloqueio de segredos) e o
+`README.calmon.md`.
 
 Também avançaram os grupos restantes: rotas em disco do workspace (`import`,
 leitura de arquivo do projeto com guardas de caminho/segredo/Vault, `ide/apply`
