@@ -53,6 +53,7 @@ pub const KNOWN_WRITE_DOMAINS: &[&str] = &[
     "agents",
     "chat",
     "security",
+    "auth",
     "voice",
     "assistant",
     "brain",
