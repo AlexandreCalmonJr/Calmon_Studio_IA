@@ -1,4 +1,4 @@
-//! Domínio `notebooks` (server/routes/notebooksRouter.ts) — Lote B da Fase 4.
+//! Domínio `notebooks` (server/routes/notebooksRouter.ts) — Fase 5.
 //!
 //! ## Enumeração das 11 rotas
 //!
@@ -8,13 +8,13 @@
 //! | `GET /notebooks/folders/:id/sources` | **migrada** | `SELECT` read-only em `assistant_folder_sources` |
 //! | `POST /notebooks/folders/:id/query` | **migrada** | só lê as fontes; ranking híbrido é puro (sem escrita) |
 //! | `GET /notebooks/folders/:id/deliverables` | **migrada** | `SELECT` read-only em `assistant_folder_deliverables` |
-//! | `POST /notebooks/folders` | adiada | `INSERT` em `assistant_folders` |
-//! | `DELETE /notebooks/folders/:id` | adiada | `DELETE` em `assistant_folders` |
-//! | `POST /notebooks/folders/:id/sources` | adiada | `INSERT` da fonte + `UPDATE` da pasta (e fetch HTTP externo) |
-//! | `POST /notebooks/folders/:id/sources/upload` | adiada | extração de arquivo + `INSERT` da fonte |
-//! | `PATCH /notebooks/folders/:id/sources/:sourceId` | adiada | `UPDATE` de `selected` |
-//! | `DELETE /notebooks/folders/:id/sources/:sourceId` | adiada | `DELETE` da fonte |
-//! | `POST /notebooks/folders/:id/deliverables` | adiada | `INSERT` da entrega |
+//! | `POST /notebooks/folders` | **migrada sob flag** | `INSERT` em `assistant_folders` (lease `notebooks`) |
+//! | `DELETE /notebooks/folders/:id` | **migrada sob flag** | `DELETE` em `assistant_folders` (cascata de FK) |
+//! | `POST /notebooks/folders/:id/sources` | **migrada sob flag** | valida a URL e faz `INSERT` da fonte + `UPDATE` da pasta; o fetch HTTP do link fica no proxy Express |
+//! | `POST /notebooks/folders/:id/sources/upload` | **migrada sob flag** | `INSERT` da fonte; extração completa (.xlsx, transcrição de áudio) fica no proxy Express, com subset local para chamadas diretas |
+//! | `PATCH /notebooks/folders/:id/sources/:sourceId` | **migrada sob flag** | `UPDATE` de `selected` |
+//! | `DELETE /notebooks/folders/:id/sources/:sourceId` | **migrada sob flag** | `DELETE` da fonte |
+//! | `POST /notebooks/folders/:id/deliverables` | **migrada sob flag** | `INSERT` da entrega |
 //!
 //! Por padrão o Node é o **único escritor**: as 7 rotas de escrita ficam no
 //! Express e o Axum nem as expõe (o teste de fronteira garante 404/405). Com
@@ -25,6 +25,13 @@
 //! leituras usam a conexão READ-ONLY de `calmon-storage` com o `username` da
 //! sessão validada, exatamente como `resolveUserId` no Express
 //! (`calmonUser.username`).
+//!
+//! O que continua no Node mesmo com a flag: a busca HTTP da fonte `link`
+//! (fetch de 7 s + limpeza do HTML) e a extração completa do upload
+//! (`.xlsx` via exceljs e transcrição de áudio via OpenAI). O proxy envia o
+//! `content` já pronto; o Axum valida a URL (`isSafePublicWebUrl`) antes de
+//! persistir e, em chamadas diretas, extrai o subset local de
+//! texto/PDF/DOCX.
 
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
@@ -356,6 +363,62 @@ fn body_selected(body: &Value, key: &str) -> Option<bool> {
     }
 }
 
+/// `^https?://` case-insensitive, como o regex do Express.
+fn starts_with_http_url(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+/// `isSafePublicWebUrl` do `notebookEngine`: só http(s) e host público.
+///
+/// A checagem é textual sobre a autoridade (mesmas listas do Node). O parser
+/// de URL do Node normaliza IPv4 não canônico e IPv6; aqui os colchetes do
+/// IPv6 são removidos antes da comparação (mais restritivo que o Node). O
+/// fetch do link roda no proxy Express, que valida com a função original.
+fn is_safe_public_web_url(raw_url: &str) -> bool {
+    let trimmed = raw_url.trim();
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return false;
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return false;
+    }
+    // Autoridade até '/', '?' ou '#'; o último '@' separa o userinfo e o
+    // primeiro ':' (fora de colchetes IPv6) separa a porta.
+    let authority = rest
+        .split(|character| matches!(character, '/' | '?' | '#'))
+        .next()
+        .unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if let Some(inner) = host_port.strip_prefix('[') {
+        inner.split(']').next().unwrap_or_default()
+    } else {
+        host_port.split(':').next().unwrap_or_default()
+    };
+    let host = host.to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    if matches!(host.as_str(), "localhost" | "127.0.0.1" | "0.0.0.0" | "::1")
+        || host.starts_with("10.")
+        || host.starts_with("192.168.")
+        || host.ends_with(".local")
+    {
+        return false;
+    }
+    // `/^172\.(1[6-9]|2\d|3[01])\./`: exige o ponto depois do 2º octeto.
+    let mut octets = host.split('.');
+    if octets.next() == Some("172") {
+        if let Some(second) = octets.next().and_then(|part| part.parse::<u32>().ok()) {
+            if (16..=31).contains(&second) && octets.next().is_some() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// `POST /notebooks/folders` sob lease (201).
 async fn create_folder(
     State(state): State<AppState>,
@@ -402,6 +465,11 @@ async fn delete_folder(
 }
 
 /// `POST /notebooks/folders/:id/sources` sob lease (201/404).
+///
+/// O fetch HTTP da fonte `link` fica no proxy Express (sem cliente HTTP no
+/// workspace Rust). Aqui rodam a validação pura da URL
+/// ([`is_safe_public_web_url`], a mesma de `isSafePublicWebUrl`) e a
+/// persistência.
 async fn add_source(
     State(state): State<AppState>,
     Extension(session): Extension<SessionUser>,
@@ -409,6 +477,22 @@ async fn add_source(
     body: Option<Json<Value>>,
 ) -> Result<(StatusCode, Json<Value>), NotebookError> {
     let body = body_value(body);
+    // `let finalContent = String(body.content || '').trim()` do Express.
+    let content = body_string(&body, "content")
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let source_type = body_string(&body, "source_type");
+    // `body.source_type === 'link' && /^https?:\/\//i.test(finalContent)`.
+    // Comparação estrita com a string: outros tipos não casam, como no Node.
+    let is_link = body.get("source_type").and_then(Value::as_str) == Some("link");
+    if is_link && starts_with_http_url(&content) && !is_safe_public_web_url(&content) {
+        return Err(NotebookError::custom(
+            StatusCode::BAD_REQUEST,
+            "URL bloqueada pela política de segurança.",
+            "UNSAFE_URL",
+        ));
+    }
     let source = run_notebook_write(&state, move |repo| {
         let now = repo.now_iso()?;
         repo.add_source(
@@ -417,8 +501,8 @@ async fn add_source(
             &AddSourceInput {
                 id: None,
                 title: body_string(&body, "title").unwrap_or_default(),
-                source_type: body_string(&body, "source_type"),
-                content: body_string(&body, "content").unwrap_or_default(),
+                source_type,
+                content,
                 selected: body_selected(&body, "selected"),
                 now,
             },
@@ -1623,6 +1707,23 @@ mod tests {
         assert_eq!(added.json["source"]["selected"], true);
         let source_id = added.json["source"]["id"].as_str().unwrap().to_owned();
 
+        // Upload: o proxy manda `content` já extraído; aqui a extração local
+        // de texto cobre chamadas diretas.
+        let uploaded = request(
+            state.clone(),
+            Method::POST,
+            &format!("/api/v1/notebooks/folders/{folder_id}/sources/upload"),
+            &auth,
+            Some(r#"{"filename":"nota.txt","base64":"dGV4dG8="}"#),
+        )
+        .await;
+        assert_eq!(uploaded.status, StatusCode::CREATED);
+        assert_eq!(uploaded.json["source"]["title"], "nota.txt");
+        assert_eq!(uploaded.json["source"]["source_type"], "texto");
+        assert_eq!(uploaded.json["source"]["content"], "texto");
+        assert_eq!(uploaded.json["source"]["selected"], true);
+        let uploaded_id = uploaded.json["source"]["id"].as_str().unwrap().to_owned();
+
         let patched = request(
             state.clone(),
             Method::PATCH,
@@ -1656,6 +1757,17 @@ mod tests {
         assert_eq!(removed_source.status, StatusCode::OK);
         assert_eq!(removed_source.json, serde_json::json!({"deleted": true}));
 
+        let removed_upload = request(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/notebooks/folders/{folder_id}/sources/{uploaded_id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(removed_upload.status, StatusCode::OK);
+        assert_eq!(removed_upload.json, serde_json::json!({"deleted": true}));
+
         let removed_folder = request(
             state.clone(),
             Method::DELETE,
@@ -1687,16 +1799,321 @@ mod tests {
         let (state, fixture) = notebook_app().await;
         let (writer, _lease_dir) = notebooks_writer(fixture.db.path());
         let state = state.with_notebooks_writer(writer);
+        let routes: &[(Method, &str, Option<&str>)] = &[
+            (Method::POST, "/api/v1/notebooks/folders", Some("{}")),
+            (Method::DELETE, "/api/v1/notebooks/folders/fld_ana_1", None),
+            (
+                Method::POST,
+                "/api/v1/notebooks/folders/fld_ana_1/sources",
+                Some("{}"),
+            ),
+            (
+                Method::POST,
+                "/api/v1/notebooks/folders/fld_ana_1/sources/upload",
+                Some("{}"),
+            ),
+            (
+                Method::PATCH,
+                "/api/v1/notebooks/folders/fld_ana_1/sources/src_ana_1",
+                Some("{}"),
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/notebooks/folders/fld_ana_1/sources/src_ana_1",
+                None,
+            ),
+            (
+                Method::POST,
+                "/api/v1/notebooks/folders/fld_ana_1/deliverables",
+                Some("{}"),
+            ),
+        ];
+        for (method, uri, body) in routes {
+            let response = request(state.clone(), method.clone(), uri, &[], *body).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+            assert_eq!(response.json["code"], "unauthorized", "{method} {uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn escritas_de_notebooks_validam_url_e_upload() {
+        let (state, fixture) = notebook_app().await;
+        let (writer, _lease_dir) = notebooks_writer(fixture.db.path());
+        let state = state.with_notebooks_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        // `isSafePublicWebUrl` reprova hosts locais/privados → 400 UNSAFE_URL.
+        // Só URLs http(s) passam pela política (o regex do Node); um
+        // `ftp://...` com `source_type: link` é persistido como veio.
+        for url in [
+            "http://localhost:3000/pagina",
+            "http://10.0.0.1/",
+            "http://172.20.1.2/",
+            "http://192.168.0.5/",
+            "http://impressora.local/",
+        ] {
+            let body = serde_json::json!({"source_type": "link", "content": url}).to_string();
+            let response = request(
+                state.clone(),
+                Method::POST,
+                "/api/v1/notebooks/folders/fld_ana_1/sources",
+                &auth,
+                Some(&body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{url}");
+            assert_eq!(response.json["code"], "UNSAFE_URL", "{url}");
+            assert_eq!(
+                response.json["detail"], "URL bloqueada pela política de segurança.",
+                "{url}"
+            );
+        }
+
+        // URL pública passa: sem cliente HTTP no Axum, a URL é persistida como
+        // veio e o fetch fica no proxy Express.
+        let safe = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/notebooks/folders/fld_ana_1/sources",
+            &auth,
+            Some(r#"{"source_type":"link","content":"  https://example.com/guia  "}"#),
+        )
+        .await;
+        assert_eq!(safe.status, StatusCode::CREATED);
+        assert_eq!(safe.json["source"]["content"], "https://example.com/guia");
+
+        // Só `source_type === 'link'` dispara a validação (como no Node).
+        let text = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/notebooks/folders/fld_ana_1/sources",
+            &auth,
+            Some(r#"{"source_type":"texto","content":"http://localhost/x"}"#),
+        )
+        .await;
+        assert_eq!(text.status, StatusCode::CREATED);
+
+        // Upload vazio → 400 NOTEBOOK_EMPTY_UPLOAD.
+        let empty = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/notebooks/folders/fld_ana_1/sources/upload",
+            &auth,
+            Some(r#"{"filename":"nota.txt","base64":"   "}"#),
+        )
+        .await;
+        assert_eq!(empty.status, StatusCode::BAD_REQUEST);
+        assert_eq!(empty.json["code"], "NOTEBOOK_EMPTY_UPLOAD");
+        assert_eq!(empty.json["detail"], "Arquivo vazio.");
+
+        // Extração que só existe no caminho Node → 400 NOTEBOOK_UPLOAD_FAILED.
+        let xlsx = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/notebooks/folders/fld_ana_1/sources/upload",
+            &auth,
+            Some(r#"{"filename":"planilha.xlsx","base64":"dGV4dG8="}"#),
+        )
+        .await;
+        assert_eq!(xlsx.status, StatusCode::BAD_REQUEST);
+        assert_eq!(xlsx.json["code"], "NOTEBOOK_UPLOAD_FAILED");
+        assert_eq!(
+            xlsx.json["detail"],
+            "Extração de .xlsx exige o caminho Node (proxy)."
+        );
+
+        // Pasta ausente no upload → 400 (o try/catch do Express) e não 404.
+        let missing = request(
+            state,
+            Method::POST,
+            "/api/v1/notebooks/folders/fld_inexistente/sources/upload",
+            &auth,
+            Some(r#"{"filename":"nota.txt","base64":"dGV4dG8="}"#),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+        assert_eq!(missing.json["code"], "NOTEBOOK_UPLOAD_FAILED");
+        assert_eq!(
+            missing.json["detail"],
+            "Pasta não encontrada ou sem permissão."
+        );
+    }
+
+    #[tokio::test]
+    async fn escritas_de_notebooks_de_pasta_ou_fonte_ausente_responde_404() {
+        let (state, fixture) = notebook_app().await;
+        let (writer, _lease_dir) = notebooks_writer(fixture.db.path());
+        let state = state.with_notebooks_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        // Pasta da Carla: o filtro por user_id do Node também esconde.
+        let add = request(
+            state.clone(),
+            Method::POST,
+            "/api/v1/notebooks/folders/fld_carla_1/sources",
+            &auth,
+            Some(r#"{"title":"x","content":"y"}"#),
+        )
+        .await;
+        assert_eq!(add.status, StatusCode::NOT_FOUND);
+        assert_eq!(add.json["code"], "NOTEBOOK_FOLDER_NOT_FOUND");
+        assert_eq!(add.json["detail"], "Pasta não encontrada ou sem permissão.");
+
+        let delete_folder = request(
+            state.clone(),
+            Method::DELETE,
+            "/api/v1/notebooks/folders/fld_carla_1",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(delete_folder.status, StatusCode::NOT_FOUND);
+        assert_eq!(delete_folder.json["code"], "NOTEBOOK_FOLDER_NOT_FOUND");
+        assert_eq!(delete_folder.json["detail"], "Pasta não encontrada.");
+
+        // Fonte da Carla dentro de uma pasta da Ana: some pelo user_id.
+        let toggle = request(
+            state.clone(),
+            Method::PATCH,
+            "/api/v1/notebooks/folders/fld_ana_1/sources/src_carla_1",
+            &auth,
+            Some(r#"{"selected":false}"#),
+        )
+        .await;
+        assert_eq!(toggle.status, StatusCode::NOT_FOUND);
+        assert_eq!(toggle.json["code"], "NOTEBOOK_SOURCE_NOT_FOUND");
+        assert_eq!(toggle.json["detail"], "Fonte não encontrada.");
+
+        let delete_source = request(
+            state,
+            Method::DELETE,
+            "/api/v1/notebooks/folders/fld_ana_1/sources/src_carla_1",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(delete_source.status, StatusCode::NOT_FOUND);
+        assert_eq!(delete_source.json["code"], "NOTEBOOK_SOURCE_NOT_FOUND");
+        assert_eq!(delete_source.json["detail"], "Fonte não encontrada.");
+    }
+
+    /// Sem escritor as rotas nem são montadas (fronteira testada acima); o 503
+    /// defensivo de [`super::run_notebook_write`] é verificado nos handlers.
+    #[tokio::test]
+    async fn escritas_de_notebooks_sem_escritor_responde_503() {
+        use axum::extract::{Extension, Path, State};
+        use axum::response::IntoResponse;
+        use axum::Json;
+
+        use crate::auth::{Role, SessionUser};
+
+        fn status_of<T>(result: Result<T, super::NotebookError>) -> StatusCode {
+            match result {
+                Ok(_) => StatusCode::OK,
+                Err(error) => error.into_response().status(),
+            }
+        }
+
+        let (state, _fixture) = notebook_app().await;
+        let session = SessionUser {
+            session_id: SESSION.to_owned(),
+            username: "ana".to_owned(),
+            role: Role::Developer,
+            display_name: "Ana".to_owned(),
+            must_change_password: false,
+        };
+        let folder = || Path("fld_ana_1".to_owned());
+        let source = || Path(("fld_ana_1".to_owned(), "src_ana_1".to_owned()));
+
+        assert_eq!(
+            status_of(
+                super::create_folder(State(state.clone()), Extension(session.clone()), None).await
+            ),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            status_of(
+                super::delete_folder(State(state.clone()), Extension(session.clone()), folder())
+                    .await
+            ),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            status_of(
+                super::add_source(
+                    State(state.clone()),
+                    Extension(session.clone()),
+                    folder(),
+                    None
+                )
+                .await
+            ),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            status_of(
+                super::upload_source(
+                    State(state.clone()),
+                    Extension(session.clone()),
+                    folder(),
+                    Some(Json(serde_json::json!({"content": "texto"})))
+                )
+                .await
+            ),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            status_of(
+                super::toggle_source(
+                    State(state.clone()),
+                    Extension(session.clone()),
+                    source(),
+                    None
+                )
+                .await
+            ),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            status_of(
+                super::delete_source(State(state.clone()), Extension(session.clone()), source())
+                    .await
+            ),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            status_of(
+                super::create_deliverable(State(state), Extension(session), folder(), None).await
+            ),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+
+    #[tokio::test]
+    async fn escrita_de_notebooks_com_lease_ocupado_responde_503_writer_busy() {
+        let (state, fixture) = notebook_app().await;
+        let lease_dir = tempfile::tempdir().unwrap();
+        let coordinator =
+            std::sync::Arc::new(calmon_storage::WriterCoordinator::new(lease_dir.path()));
+        let held = coordinator.acquire(calmon_storage::WriterMode::Rust).unwrap();
+        let writer = std::sync::Arc::new(crate::writer::DomainWriter::new(
+            "notebooks",
+            fixture.db.path(),
+            coordinator,
+            std::time::Duration::from_millis(100),
+        ));
+        let state = state.with_notebooks_writer(writer);
         let response = request(
             state,
             Method::POST,
             "/api/v1/notebooks/folders",
-            &[],
-            Some(r#"{"name":"Sem sessão"}"#),
+            &[("x-calmon-session", SESSION)],
+            Some("{}"),
         )
         .await;
-        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
-        assert_eq!(response.json["code"], "unauthorized");
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "writer_busy");
+        held.release().unwrap();
     }
 
     #[test]

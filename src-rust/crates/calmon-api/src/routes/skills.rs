@@ -6,12 +6,12 @@
 //! |---|---|---|
 //! | `GET /api/v1/skills` | **migrada** | só lê `serverState.skillsList`; o proxy injeta o estado no header interno |
 //! | `GET /api/v1/skills/ponytail` | **migrada** | só lê `serverState.ponytailState` (estado pequeno no header) |
-//! | `POST /api/v1/skills/:id/toggle` | adiada | muta `skillsList` e persiste (`persistStateNamespace`/`syncWorkspaceSnapshot`) |
-//! | `POST /api/v1/skills/:id/assign-agents` | adiada | muta `skillsList`/`agentsList` e persiste no SQLite |
-//! | `POST /api/v1/skills/ponytail` | adiada | muta `serverState.ponytailState`; o Axum não escreveria de volta no Node |
-//! | `POST /api/v1/skills/create` | adiada | cria em `skillsList` e persiste no SQLite |
-//! | `POST /api/v1/skills/import-ecc` | adiada | cria em `skillsList` e persiste no SQLite |
-//! | `DELETE /api/v1/skills/:id` | adiada | remove de `skillsList` e persiste no SQLite |
+//! | `POST /api/v1/skills/:id/toggle` | **migrada sob flag** | muta `skillsList` e persiste sob lease `skills` |
+//! | `POST /api/v1/skills/:id/assign-agents` | **migrada sob flag** | muta `skillsList`/`agentsList` e persiste (skills + agents + agent_skills) |
+//! | `POST /api/v1/skills/ponytail` | **migrada sob flag** | estado em memória de `AppState.ponytail`; o proxy atualiza a memória do Express com a resposta |
+//! | `POST /api/v1/skills/create` | **migrada sob flag** | cria em `skillsList` e persiste no SQLite |
+//! | `POST /api/v1/skills/import-ecc` | **migrada sob flag** | cria em `skillsList` e persiste no SQLite |
+//! | `DELETE /api/v1/skills/:id` | **migrada sob flag** | remove de `skillsList` e persiste no SQLite (o sync upsert-only não apaga a linha) |
 //!
 //! O Node é o **único escritor** do SQLite por padrão: as 6 rotas de escrita
 //! ficam no Express e o Axum nem as expõe (o teste de fronteira abaixo garante
@@ -28,11 +28,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use calmon_contracts::{PonytailState, SkillRecord};
-use calmon_storage::{CreateSkillInput, SkillState, SkillsRepository, StorageError};
-use serde::Deserialize;
+use calmon_storage::{
+    js_len, js_slice, js_to_string, js_trim, js_truthy, CreateSkillInput, SkillState,
+    SkillsRepository, StorageError,
+};
 use serde_json::{json, Value};
 
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
@@ -162,83 +165,116 @@ where
     .map_err(|err| err.into_api_error(domain))
 }
 
-fn skill_not_found() -> ApiError {
-    ApiError::not_found("Habilidade não encontrada.")
+/// Erro local: os 400/404 de handler do Express respondem só `{detail}` (o
+/// 404 do DELETE ainda inclui `deleted`/`status`); [`ApiError`] cobre
+/// 401/403/503/500.
+#[derive(Debug)]
+enum SkillsError {
+    Api(ApiError),
+    Detail { status: StatusCode, body: Value },
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct CreateSkillBody {
-    #[serde(default)]
-    id: Option<String>,
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    domain: Option<String>,
-    #[serde(default)]
-    instructions: Option<String>,
-    #[serde(default)]
-    assigned_agents: Vec<String>,
+impl SkillsError {
+    fn detail(status: StatusCode, detail: impl Into<String>) -> Self {
+        Self::Detail {
+            status,
+            body: json!({ "detail": detail.into() }),
+        }
+    }
+
+    fn skill_not_found() -> Self {
+        Self::detail(StatusCode::NOT_FOUND, "Habilidade não encontrada.")
+    }
+
+    /// `res.status(404).json({ detail, deleted: false, status: 'not_found' })`.
+    fn skill_not_found_on_delete() -> Self {
+        Self::Detail {
+            status: StatusCode::NOT_FOUND,
+            body: json!({
+                "detail": "Habilidade não encontrada.",
+                "deleted": false,
+                "status": "not_found",
+            }),
+        }
+    }
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct AssignAgentsBody {
-    #[serde(default)]
-    agent_roles: Value,
+impl From<ApiError> for SkillsError {
+    fn from(value: ApiError) -> Self {
+        Self::Api(value)
+    }
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct PonytailBody {
-    #[serde(default)]
-    level: Value,
+impl IntoResponse for SkillsError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Api(error) => error.into_response(),
+            Self::Detail { status, body } => (status, Json(body)).into_response(),
+        }
+    }
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct ImportEccBody {
-    #[serde(default)]
-    content: Option<String>,
+/// Corpo JSON cru: o Express aceita qualquer JSON (não há schema zod nestas
+/// rotas) e coage campo a campo, então os tipos são reproduzidos no handler.
+fn body_value(body: Option<Json<Value>>) -> Value {
+    body.map(|Json(value)| value).unwrap_or(Value::Null)
+}
+
+/// `String(value || fallback)` do Express.
+fn body_string_or(body: &Value, key: &str, fallback: &str) -> String {
+    match body.get(key) {
+        Some(value) if js_truthy(value) => js_to_string(value),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// `Array.isArray(value) ? value.map(String) : []`.
+fn body_string_array(body: &Value, key: &str) -> Vec<String> {
+    match body.get(key) {
+        Some(Value::Array(items)) => items.iter().map(js_to_string).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// `POST /api/v1/skills/{id}/toggle` sob lease.
 async fn toggle_skill(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<SkillState>, ApiError> {
+) -> Result<Json<SkillState>, SkillsError> {
     let toggled = run_write(&state, move |repo| {
         let mut input = repo.load_skills_state()?;
         let now = repo.now_iso()?;
         repo.toggle_approval_sync(&mut input, &id, &now)
     })
     .await?;
-    toggled.map(Json).ok_or_else(skill_not_found)
+    toggled.map(Json).ok_or_else(SkillsError::skill_not_found)
 }
 
 /// `POST /api/v1/skills/{id}/assign-agents` sob lease.
 async fn assign_agents(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(body): Json<AssignAgentsBody>,
-) -> Result<Json<SkillState>, ApiError> {
-    // Mesmo `Array.from(new Set(agent_roles.map(String)))` do Node.
-    let roles: Vec<String> = match body.agent_roles {
-        Value::Array(items) => items.into_iter().map(stringify_json).collect(),
-        _ => Vec::new(),
-    };
+    body: Option<Json<Value>>,
+) -> Result<Json<SkillState>, SkillsError> {
+    let body = body_value(body);
+    // Mesmo `Array.from(new Set(agent_roles.map(String)))` do Node: o
+    // repositório deduplica preservando a primeira ocorrência.
+    let roles = body_string_array(&body, "agent_roles");
     let assigned = run_write(&state, move |repo| {
         let mut input = repo.load_skills_state()?;
         let now = repo.now_iso()?;
         repo.assign_agents_sync(&mut input, &id, &roles, &now)
     })
     .await?;
-    assigned.map(Json).ok_or_else(skill_not_found)
+    assigned.map(Json).ok_or_else(SkillsError::skill_not_found)
 }
 
 /// `POST /api/v1/skills/create` sob lease (201 como o Express).
 async fn create_skill(
     State(state): State<AppState>,
-    Json(body): Json<CreateSkillBody>,
-) -> Result<(StatusCode, Json<SkillState>), ApiError> {
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<SkillState>), SkillsError> {
+    let body = body_value(body);
     let created = run_write(&state, move |repo| {
         let now = repo.now_iso()?;
         let content_hash = format!("sha256:{}", repo.random_hex(6)?);
@@ -246,12 +282,15 @@ async fn create_skill(
         repo.create_skill_sync(
             &mut input,
             &CreateSkillInput {
-                id: body.id,
-                name: body.name,
-                description: body.description,
-                domain: body.domain,
-                instructions: body.instructions,
-                assigned_agents: body.assigned_agents,
+                id: body
+                    .get("id")
+                    .filter(|value| js_truthy(value))
+                    .map(js_to_string),
+                name: Some(body_string_or(&body, "name", "Nova Habilidade")),
+                description: Some(body_string_or(&body, "description", "")),
+                domain: Some(body_string_or(&body, "domain", "general")),
+                instructions: Some(body_string_or(&body, "instructions", "")),
+                assigned_agents: body_string_array(&body, "assigned_agents"),
                 content_hash,
                 now,
             },
@@ -266,14 +305,14 @@ async fn create_skill(
 async fn delete_skill(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, SkillsError> {
     let removed = run_write(&state, move |repo| {
         let now = repo.now_iso()?;
         repo.remove_skill_sync(&id, &now)
     })
     .await?;
     if removed.is_none() {
-        return Err(skill_not_found());
+        return Err(SkillsError::skill_not_found_on_delete());
     }
     Ok(Json(json!({ "deleted": true, "status": "deleted" })))
 }
@@ -283,16 +322,17 @@ async fn delete_skill(
 /// com a resposta para as leituras seguintes continuarem coerentes.
 async fn set_ponytail(
     State(state): State<AppState>,
-    Json(body): Json<PonytailBody>,
+    body: Option<Json<Value>>,
 ) -> Json<PonytailState> {
+    let body = body_value(body);
     let mut current = state
         .ponytail
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    current.level = match body.level {
-        Value::String(level) if !level.is_empty() => level,
-        Value::Null => "senior".to_owned(),
-        other => other.to_string(),
+    // `String(req.body?.level || 'senior')`.
+    current.level = match body.get("level") {
+        Some(level) if js_truthy(level) => js_to_string(level),
+        _ => "senior".to_owned(),
     };
     Json(current.clone())
 }
@@ -300,15 +340,17 @@ async fn set_ponytail(
 /// `POST /api/v1/skills/import-ecc` sob lease.
 async fn import_ecc(
     State(state): State<AppState>,
-    Json(body): Json<ImportEccBody>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let raw = body
-        .content
-        .map(|content| content.trim().to_owned())
-        .unwrap_or_default();
-    if raw.is_empty() || raw.chars().count() > 100_000 {
-        return Err(ApiError::bad_request(
-            "invalid_ecc",
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), SkillsError> {
+    let body = body_value(body);
+    // `typeof content === 'string' ? content.trim() : ''`.
+    let raw = match body.get("content") {
+        Some(Value::String(content)) => js_trim(content).to_owned(),
+        _ => String::new(),
+    };
+    if raw.is_empty() || js_len(&raw) > 100_000 {
+        return Err(SkillsError::detail(
+            StatusCode::BAD_REQUEST,
             "Conteúdo Markdown ECC inválido ou muito extenso.",
         ));
     }
@@ -318,20 +360,49 @@ async fn import_ecc(
         let now = repo.now_iso()?;
         let content_hash = format!("sha256:{}", repo.random_hex(6)?);
         let skill = SkillState {
+            // O slug do Node usa o nome cru, antes do corte de 120.
             id: format!("ecc_{}_{}", ecc_slug(&meta.name), base36(now_ms())),
-            name: meta.name.clone(),
-            version: Some(meta.version),
+            name: js_slice(&meta.name, 120),
+            version: Some(js_slice(
+                if meta.version.is_empty() {
+                    "1.0.0"
+                } else {
+                    meta.version.as_str()
+                },
+                24,
+            )),
             origin: Some("imported_ecc".to_owned()),
-            license: Some(meta.license),
-            description: Some(meta.description.clone()),
-            domain: Some(meta.domain),
+            license: Some(js_slice(&meta.license, 48)),
+            description: Some(js_slice(
+                if meta.description.is_empty() {
+                    "Habilidade importada via especificação ECC Markdown."
+                } else {
+                    meta.description.as_str()
+                },
+                400,
+            )),
+            domain: Some(js_slice(
+                if meta.domain.is_empty() {
+                    "general"
+                } else {
+                    meta.domain.as_str()
+                },
+                48,
+            )),
             allowed_tools: Some(vec!["read_file".to_owned()]),
             required_permissions: Some(vec!["skills:read".to_owned()]),
             assigned_agents: vec!["calmon_master".to_owned()],
             content_hash: Some(content_hash),
             is_approved: true,
             is_revoked: Some(false),
-            instructions: Some(meta.instructions),
+            // `body || meta.description || meta.name`, com os valores crus.
+            instructions: Some(if !meta.body.is_empty() {
+                meta.body.clone()
+            } else if !meta.description.is_empty() {
+                meta.description.clone()
+            } else {
+                meta.name.clone()
+            }),
             created_at: Some(now.clone()),
             updated_at: Some(now.clone()),
             extra: serde_json::Map::new(),
@@ -341,13 +412,6 @@ async fn import_ecc(
     })
     .await?;
     Ok((StatusCode::CREATED, Json(json!({ "skill": skill }))))
-}
-
-fn stringify_json(value: Value) -> String {
-    match value {
-        Value::String(text) => text,
-        other => other.to_string(),
-    }
 }
 
 fn now_ms() -> u128 {
@@ -393,31 +457,57 @@ fn ecc_slug(name: &str) -> String {
     }
 }
 
+/// Campos do frontmatter ECC crus (o corte do Node é aplicado na montagem).
 struct EccMeta {
     name: String,
     license: String,
     version: String,
     description: String,
     domain: String,
-    instructions: String,
+    body: String,
 }
 
-fn ecc_slice(value: &str, limit: usize) -> String {
-    value.chars().take(limit).collect()
+/// Delimitador do frontmatter: `---` seguido só de espaços, como o
+/// `\r?\n---\s*` do regex do Node (a linha precisa começar em `---`).
+fn is_frontmatter_delimiter(line: &str) -> bool {
+    line.strip_prefix("---")
+        .map(|rest| rest.trim().is_empty())
+        .unwrap_or(false)
 }
 
-/// Parser equivalente ao regex de frontmatter do `skillsRouter.ts`.
-fn parse_ecc_markdown(raw: &str) -> Result<EccMeta, ApiError> {
-    let normalized = raw.replace("\r\n", "\n");
-    let mut lines = normalized.split('\n');
-    if lines.next().map(str::trim) != Some("---") {
+/// `val.slice(1, -1)` quando o valor começa e termina com a MESMA aspa.
+fn strip_yaml_quotes(value: &str) -> String {
+    let Some(first) = value.chars().next() else {
+        return String::new();
+    };
+    if (first == '"' || first == '\'') && value.ends_with(first) {
+        let mut out = value.to_owned();
+        out.remove(0);
+        out.pop();
+        return out;
+    }
+    value.to_owned()
+}
+
+/// Parser equivalente ao regex de frontmatter do `skillsRouter.ts`:
+/// `/^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n([\s\S]*))?$/`.
+fn parse_ecc_markdown(raw: &str) -> Result<EccMeta, SkillsError> {
+    // Sem normalizar CRLF: o corpo do Node preserva os `\r\n` internos.
+    let mut lines = raw.split('\n');
+    let opening = lines.next().unwrap_or_default();
+    if !is_frontmatter_delimiter(opening) {
         return Err(frontmatter_error());
     }
     let mut yaml_lines = Vec::new();
     let mut body_lines = Vec::new();
     let mut in_body = false;
-    for line in lines {
-        if !in_body && line.trim() == "---" {
+    for (index, line) in lines.enumerate() {
+        if !in_body && is_frontmatter_delimiter(line) {
+            // O `\r?\n` antes do fechamento não pode ser o mesmo consumido pela
+            // abertura: `---\n---` não casa no regex do Node.
+            if index == 0 {
+                return Err(frontmatter_error());
+            }
             in_body = true;
             continue;
         }
@@ -440,55 +530,35 @@ fn parse_ecc_markdown(raw: &str) -> Result<EccMeta, ApiError> {
             continue;
         }
         let key = line[..colon].trim();
-        let mut value = line[colon + 1..].trim().to_owned();
-        if value.len() >= 2
-            && ((value.starts_with('"') && value.ends_with('"'))
-                || (value.starts_with('\'') && value.ends_with('\'')))
-        {
-            value = value[1..value.len() - 1].to_owned();
+        if key.is_empty() {
+            continue;
         }
-        if !key.is_empty() {
-            meta.insert(key.to_owned(), value);
-        }
+        let value = strip_yaml_quotes(line[colon + 1..].trim());
+        meta.insert(key.to_owned(), value);
     }
 
     let name = meta.get("name").cloned().unwrap_or_default();
     let license = meta.get("license").cloned().unwrap_or_default();
     if name.is_empty() || license.is_empty() {
-        return Err(ApiError::bad_request(
-            "invalid_ecc",
+        return Err(SkillsError::detail(
+            StatusCode::BAD_REQUEST,
             "Frontmatter ECC deve declarar os campos obrigatórios \"name\" e \"license\".",
         ));
     }
 
-    let description = meta.get("description").cloned().unwrap_or_default();
-    let body = body_lines.join("\n").trim().to_owned();
     Ok(EccMeta {
-        name: ecc_slice(&name, 120),
-        license: ecc_slice(&license, 48),
-        version: ecc_slice(meta.get("version").map(String::as_str).unwrap_or("1.0.0"), 24),
-        description: ecc_slice(
-            if description.is_empty() {
-                "Habilidade importada via especificação ECC Markdown."
-            } else {
-                &description
-            },
-            400,
-        ),
-        domain: ecc_slice(meta.get("domain").map(String::as_str).unwrap_or("general"), 48),
-        instructions: if !body.is_empty() {
-            body
-        } else if !description.is_empty() {
-            description
-        } else {
-            name
-        },
+        name,
+        license,
+        version: meta.get("version").cloned().unwrap_or_default(),
+        description: meta.get("description").cloned().unwrap_or_default(),
+        domain: meta.get("domain").cloned().unwrap_or_default(),
+        body: js_trim(&body_lines.join("\n")).to_owned(),
     })
 }
 
-fn frontmatter_error() -> ApiError {
-    ApiError::bad_request(
-        "invalid_ecc",
+fn frontmatter_error() -> SkillsError {
+    SkillsError::detail(
+        StatusCode::BAD_REQUEST,
         "Frontmatter YAML obrigatório (delimitado por ---).",
     )
 }
@@ -520,13 +590,19 @@ fn maybe_crash_in_transaction(repo: &SkillsRepository) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use http_body_util::BodyExt;
+    use sqlx::Row;
     use tower::ServiceExt;
 
-    use crate::auth::test_support::{fixture, Fixture};
+    use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
+    use crate::writer::DomainWriter;
     use crate::{build_app, state::AppState};
+    use calmon_storage::WriterCoordinator;
 
     const SESSION: &str = "sess-ana";
     // Headers HTTP só aceitam ASCII: os testes usam conteúdo sem acentos para
@@ -548,12 +624,27 @@ mod tests {
         uri: &str,
         headers: &[(&str, &str)],
     ) -> Response {
+        send(state, method, uri, headers, None).await
+    }
+
+    /// Variante com corpo JSON (o `content-type` precisa vir nos headers).
+    async fn send(
+        state: AppState,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> Response {
         let mut builder = Request::builder().method(method).uri(uri);
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
+        let body = match body {
+            Some(text) => Body::from(text.to_owned()),
+            None => Body::empty(),
+        };
         let response = build_app(state)
-            .oneshot(builder.body(Body::empty()).unwrap())
+            .oneshot(builder.body(body).unwrap())
             .await
             .unwrap();
         let status = response.status();
@@ -582,6 +673,138 @@ mod tests {
         let fixture = fixture().await;
         let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
         (state, fixture)
+    }
+
+    /// Skills e agentes semeados no snapshot `skills_list` e na tabela `agents`.
+    const SEED_SKILLS: &str = r#"[
+      {"id":"skill_x","name":"Habilidade X","version":"1.0.0","origin":"builtin","license":"MIT","description":"Descricao.","domain":"security","allowed_tools":["read_file"],"required_permissions":["skills:read"],"assigned_agents":["sentinel_security"],"content_hash":"sha256:00","is_approved":true,"is_revoked":false,"instructions":"Instrucoes.","created_at":"2026-01-01T00:00:00.000Z","updated_at":"2026-01-01T00:00:00.000Z"},
+      {"id":"skill_y","name":"Habilidade Y","origin":"user","domain":"geral","assigned_agents":[],"is_approved":false,"updated_at":"2026-01-01T00:00:00.000Z"}
+    ]"#;
+
+    /// Schema mínimo do domínio `skills` (mesmas colunas do `models.ts`).
+    const SKILLS_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS agents (
+  role TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  system_prompt TEXT NOT NULL DEFAULT '',
+  preferred_model TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+  autonomy_level TEXT NOT NULL DEFAULT 'confirm',
+  is_custom INTEGER NOT NULL DEFAULT 0,
+  installed_skills_json TEXT NOT NULL DEFAULT '[]',
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS skills (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'system',
+  domain TEXT NOT NULL DEFAULT 'geral',
+  description TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  is_approved INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  slug TEXT,
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  when_to_use TEXT NOT NULL DEFAULT '',
+  keywords_json TEXT NOT NULL DEFAULT '[]',
+  body_markdown TEXT NOT NULL DEFAULT '',
+  content_hash TEXT,
+  blueprint_version INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS agent_skills (
+  agent_role TEXT NOT NULL REFERENCES agents(role) ON DELETE CASCADE,
+  skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+  linked_at TEXT NOT NULL,
+  PRIMARY KEY (agent_role, skill_id)
+);
+CREATE TABLE IF NOT EXISTS app_state_snapshots (
+  namespace TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)
+"#;
+
+    /// Banco do fixture com o domínio skills semeado e um escritor de lease
+    /// apontando para o mesmo arquivo (o `TempDir` do lease fica vivo no teste).
+    async fn writable_app() -> (AppState, Fixture, tempfile::TempDir) {
+        let builder = FixtureBuilder::new().await;
+        for statement in SKILLS_DDL.split(';') {
+            if statement.trim().is_empty() {
+                continue;
+            }
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
+             VALUES ('skills_list', ?1, '2026-01-01T00:00:00.000Z')",
+        )
+        .bind(SEED_SKILLS)
+        .execute(builder.pool())
+        .await
+        .unwrap();
+        for role in ["sentinel_security", "calmon_master"] {
+            sqlx::query(
+                "INSERT INTO agents (role, name, handle, updated_at)
+                 VALUES (?1, ?1, ?2, '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(role)
+            .bind(format!("@{role}"))
+            .execute(builder.pool())
+            .await
+            .unwrap();
+        }
+        let fixture = builder.finish().await;
+        let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
+        let lease_dir = tempfile::tempdir().unwrap();
+        let writer = DomainWriter::new(
+            "skills",
+            fixture.db.path(),
+            Arc::new(WriterCoordinator::new(lease_dir.path())),
+            Duration::from_millis(500),
+        );
+        (state.with_skills_writer(Arc::new(writer)), fixture, lease_dir)
+    }
+
+    fn json_headers() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("x-calmon-session", SESSION),
+            ("content-type", "application/json"),
+        ]
+    }
+
+    fn auth_headers() -> Vec<(&'static str, &'static str)> {
+        vec![("x-calmon-session", SESSION)]
+    }
+
+    /// Snapshot `skills_list` gravado no SQLite.
+    async fn skills_snapshot(fixture: &Fixture) -> serde_json::Value {
+        let rows = fixture
+            .db
+            .fetch_all(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'skills_list'",
+                &[],
+            )
+            .await
+            .unwrap();
+        serde_json::from_str(rows[0].get::<String, _>("payload_json").as_str()).unwrap()
+    }
+
+    /// `installed_skills_json` persistido para um papel.
+    async fn installed_skills(fixture: &Fixture, role: &str) -> serde_json::Value {
+        let rows = fixture
+            .db
+            .fetch_all(
+                "SELECT installed_skills_json FROM agents WHERE role = ?1",
+                &[calmon_storage::Param::Text(role.to_owned())],
+            )
+            .await
+            .unwrap();
+        serde_json::from_str(rows[0].get::<String, _>("installed_skills_json").as_str()).unwrap()
     }
 
     #[tokio::test]
@@ -801,12 +1024,12 @@ mod tests {
         assert_eq!(response.json["must_change_password"], true);
     }
 
-    /// As 6 rotas de escrita continuam no Express: o Axum não pode expô-las.
-    /// `POST /skills/ponytail` responde 405 porque o caminho existe só para GET
-    /// (as camadas de sessão rodam antes do método); as demais caem no fallback
-    /// 404 do envelope.
+    /// Sem escritor as 6 rotas de escrita continuam no Express: o Axum não
+    /// pode expô-las. `POST /skills/ponytail` responde 405 porque o caminho
+    /// existe só para GET (as camadas de sessão rodam antes do método); as
+    /// demais caem no fallback 404 do envelope.
     #[tokio::test]
-    async fn dominio_skills_adiado_nao_e_exposto_no_axum() {
+    async fn sem_escritor_as_rotas_de_escrita_nao_sao_expostas() {
         let (state, _fixture) = authenticated_app().await;
         let deferred: &[(Method, &str, StatusCode)] = &[
             (
@@ -850,6 +1073,479 @@ mod tests {
                 assert_eq!(response.json["code"], "not_found", "{method} {uri}");
                 assert_eq!(response.json["detail"], response.json["error"], "{method} {uri}");
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn toggle_sob_lease_alterna_aprovacao_e_persiste() {
+        let (state, fixture, _lease) = writable_app().await;
+        let auth = auth_headers();
+
+        let first = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/skill_x/toggle",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(first.status, StatusCode::OK);
+        assert_eq!(first.json["id"], "skill_x");
+        assert_eq!(first.json["is_approved"], false);
+        assert_ne!(first.json["updated_at"], "2026-01-01T00:00:00.000Z");
+        assert_eq!(skills_snapshot(&fixture).await[0]["is_approved"], false);
+
+        let second = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/skill_x/toggle",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(second.json["is_approved"], true);
+        assert_eq!(skills_snapshot(&fixture).await[0]["is_approved"], true);
+
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/skills/nao_existe/toggle",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            serde_json::json!({"detail": "Habilidade não encontrada."})
+        );
+    }
+
+    #[tokio::test]
+    async fn assign_agents_sob_lease_deduplica_e_recalcula_installed_skills() {
+        let (state, fixture, _lease) = writable_app().await;
+        let headers = json_headers();
+
+        let assigned = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/skill_x/assign-agents",
+            &headers,
+            Some(r#"{"agent_roles":["sentinel_security","calmon_master","sentinel_security",7]}"#),
+        )
+        .await;
+        assert_eq!(assigned.status, StatusCode::OK);
+        assert_eq!(
+            assigned.json["assigned_agents"],
+            serde_json::json!(["sentinel_security", "calmon_master", "7"])
+        );
+        assert_eq!(
+            installed_skills(&fixture, "sentinel_security").await,
+            serde_json::json!(["Habilidade X"])
+        );
+        assert_eq!(
+            installed_skills(&fixture, "calmon_master").await,
+            serde_json::json!(["Habilidade X"])
+        );
+
+        // Corpo sem array zera os papéis, como `Array.isArray ? ... : []`.
+        let cleared = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/skill_x/assign-agents",
+            &headers,
+            Some(r#"{"agent_roles":"nao-e-array"}"#),
+        )
+        .await;
+        assert_eq!(cleared.status, StatusCode::OK);
+        assert_eq!(cleared.json["assigned_agents"], serde_json::json!([]));
+        assert_eq!(
+            installed_skills(&fixture, "sentinel_security").await,
+            serde_json::json!([])
+        );
+
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/skills/nao_existe/assign-agents",
+            &headers,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            serde_json::json!({"detail": "Habilidade não encontrada."})
+        );
+    }
+
+    #[tokio::test]
+    async fn ponytail_post_atualiza_estado_em_memoria() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let headers = json_headers();
+
+        let set = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/ponytail",
+            &headers,
+            Some(r#"{"level":"master"}"#),
+        )
+        .await;
+        assert_eq!(set.status, StatusCode::OK);
+        assert_eq!(set.json["level"], "master");
+        assert_eq!(set.json["active"], true);
+        assert!(set.json["description"]
+            .as_str()
+            .unwrap()
+            .contains("Validação de contexto"));
+
+        // `String(level || 'senior')`: falsy cai no default.
+        for body in [
+            r#"{"level":""}"#,
+            r#"{"level":null}"#,
+            r#"{"level":0}"#,
+            r#"{"level":false}"#,
+            "{}",
+        ] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/skills/ponytail",
+                &headers,
+                Some(body),
+            )
+            .await;
+            assert_eq!(response.json["level"], "senior", "{body}");
+        }
+
+        let truthy = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/ponytail",
+            &headers,
+            Some(r#"{"level":42}"#),
+        )
+        .await;
+        assert_eq!(truthy.json["level"], "42");
+
+        // GET continua lendo o estado injetado pelo proxy no header.
+        let header = r#"{"level":"master","active":true,"description":"Validacao."}"#;
+        let got = request(
+            state,
+            Method::GET,
+            "/api/v1/skills/ponytail",
+            &[
+                ("x-calmon-session", SESSION),
+                ("X-Calmon-Ponytail-State", header),
+            ],
+        )
+        .await;
+        assert_eq!(got.status, StatusCode::OK);
+        assert_eq!(got.body, header);
+    }
+
+    #[tokio::test]
+    async fn create_sob_lease_usa_defaults_e_coercao_do_express() {
+        let (state, fixture, _lease) = writable_app().await;
+        let headers = json_headers();
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/create",
+            &headers,
+            Some(r#"{"id":"skill_nova","name":"Nova","assigned_agents":["calmon_master",7]}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        assert_eq!(created.json["id"], "skill_nova");
+        assert_eq!(created.json["name"], "Nova");
+        assert_eq!(created.json["version"], "1.0.0");
+        assert_eq!(created.json["origin"], "user");
+        assert_eq!(created.json["license"], "Custom");
+        assert_eq!(created.json["domain"], "general");
+        assert_eq!(created.json["description"], "");
+        assert_eq!(created.json["instructions"], "");
+        assert_eq!(
+            created.json["assigned_agents"],
+            serde_json::json!(["calmon_master", "7"])
+        );
+        assert_eq!(created.json["is_approved"], true);
+        assert_eq!(created.json["is_revoked"], false);
+        assert!(created.json["content_hash"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha256:"));
+        assert_eq!(skills_snapshot(&fixture).await[0]["id"], "skill_nova");
+
+        let generated = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/create",
+            &headers,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(generated.status, StatusCode::CREATED);
+        assert!(generated.json["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("skill_"));
+
+        let coerced = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/create",
+            &headers,
+            Some(r#"{"name":42,"domain":"","description":false}"#),
+        )
+        .await;
+        assert_eq!(coerced.json["name"], "42");
+        assert_eq!(coerced.json["domain"], "general");
+        assert_eq!(coerced.json["description"], "");
+
+        // JSON malformado: o `express.json()` do Node também responde 400.
+        let malformed = send(
+            state,
+            Method::POST,
+            "/api/v1/skills/create",
+            &headers,
+            Some("{nao-e-json"),
+        )
+        .await;
+        assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn import_ecc_sob_lease_cria_skill_com_metadados() {
+        let (state, fixture, _lease) = writable_app().await;
+        let headers = json_headers();
+        let content = "---\nname: \"ECC Teste\"\nversion: \"2.0.0\"\ndomain: \"qa\"\nlicense: \"MIT\"\ndescription: \"Valida fluxo ECC\"\n---\n# Diretrizes\nPassos de teste.";
+        let body = serde_json::json!({ "content": content }).to_string();
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/skills/import-ecc",
+            &headers,
+            Some(&body),
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::CREATED);
+        let skill = &response.json["skill"];
+        assert_eq!(skill["name"], "ECC Teste");
+        assert_eq!(skill["version"], "2.0.0");
+        assert_eq!(skill["origin"], "imported_ecc");
+        assert_eq!(skill["license"], "MIT");
+        assert_eq!(skill["domain"], "qa");
+        assert_eq!(skill["description"], "Valida fluxo ECC");
+        assert_eq!(skill["instructions"], "# Diretrizes\nPassos de teste.");
+        assert_eq!(
+            skill["assigned_agents"],
+            serde_json::json!(["calmon_master"])
+        );
+        assert!(skill["id"].as_str().unwrap().starts_with("ecc_ecc_teste_"));
+        assert_eq!(skills_snapshot(&fixture).await[0]["id"], skill["id"]);
+    }
+
+    #[tokio::test]
+    async fn import_ecc_validacoes_400_com_mensagem_do_express() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let headers = json_headers();
+
+        let no_frontmatter = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/import-ecc",
+            &headers,
+            Some(r#"{"content":"sem frontmatter"}"#),
+        )
+        .await;
+        assert_eq!(no_frontmatter.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            no_frontmatter.json,
+            serde_json::json!({"detail": "Frontmatter YAML obrigatório (delimitado por ---)."})
+        );
+
+        let missing_license = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/skills/import-ecc",
+            &headers,
+            Some(r#"{"content":"---\nname: X\n---\ncorpo"}"#),
+        )
+        .await;
+        assert_eq!(missing_license.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            missing_license.json,
+            serde_json::json!({"detail": "Frontmatter ECC deve declarar os campos obrigatórios \"name\" e \"license\"."})
+        );
+
+        for body in [
+            "{}".to_owned(),
+            r#"{"content":""}"#.to_owned(),
+            r#"{"content":42}"#.to_owned(),
+            serde_json::json!({"content": format!("---\nname: X\nlicense: MIT\n---\n{}", "x".repeat(100_001))})
+                .to_string(),
+        ] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/skills/import-ecc",
+                &headers,
+                Some(&body),
+            )
+            .await;
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(
+                response.json,
+                serde_json::json!({"detail": "Conteúdo Markdown ECC inválido ou muito extenso."}),
+                "{body}"
+            );
+        }
+
+        let malformed = send(
+            state,
+            Method::POST,
+            "/api/v1/skills/import-ecc",
+            &headers,
+            Some("{nao-e-json"),
+        )
+        .await;
+        assert_eq!(malformed.status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn delete_sob_lease_remove_e_reproduz_o_404_do_express() {
+        let (state, fixture, _lease) = writable_app().await;
+        let auth = auth_headers();
+
+        let removed = send(
+            state.clone(),
+            Method::DELETE,
+            "/api/v1/skills/skill_x",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(removed.status, StatusCode::OK);
+        assert_eq!(
+            removed.json,
+            serde_json::json!({"deleted": true, "status": "deleted"})
+        );
+        let snapshot = skills_snapshot(&fixture).await;
+        assert!(snapshot
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|skill| skill["id"] != "skill_x"));
+
+        let missing = send(
+            state,
+            Method::DELETE,
+            "/api/v1/skills/skill_x",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            serde_json::json!({
+                "detail": "Habilidade não encontrada.",
+                "deleted": false,
+                "status": "not_found",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn escritas_de_skills_sem_sessao_respondem_401() {
+        let (state, _fixture, _lease) = writable_app().await;
+        let cases: &[(Method, &str, Option<&str>)] = &[
+            (Method::POST, "/api/v1/skills/skill_x/toggle", None),
+            (
+                Method::POST,
+                "/api/v1/skills/skill_x/assign-agents",
+                Some(r#"{"agent_roles":[]}"#),
+            ),
+            (
+                Method::POST,
+                "/api/v1/skills/ponytail",
+                Some(r#"{"level":"master"}"#),
+            ),
+            (Method::POST, "/api/v1/skills/create", Some("{}")),
+            (
+                Method::POST,
+                "/api/v1/skills/import-ecc",
+                Some(r#"{"content":"x"}"#),
+            ),
+            (Method::DELETE, "/api/v1/skills/skill_x", None),
+        ];
+
+        for (method, uri, body) in cases {
+            let headers: Vec<(&str, &str)> = if body.is_some() {
+                vec![("content-type", "application/json")]
+            } else {
+                Vec::new()
+            };
+            let response = send(state.clone(), method.clone(), uri, &headers, *body).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+            assert_eq!(response.json["code"], "unauthorized", "{method} {uri}");
+            assert!(response.json.get("error").is_none(), "{method} {uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn run_write_sem_escritor_responde_503() {
+        let (state, _fixture) = authenticated_app().await;
+        let error = super::run_write(&state, |_repo| Ok(())).await.unwrap_err();
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.code, "service_unavailable");
+        assert!(error.detail.contains("CALMON_RUST_WRITES=skills"));
+    }
+
+    #[test]
+    fn parser_ecc_replica_o_regex_do_node() {
+        // `---\n---` não casa no regex: o newline da abertura não pode servir
+        // também ao fechamento.
+        match super::parse_ecc_markdown("---\n---") {
+            Err(super::SkillsError::Detail { body, .. }) => assert_eq!(
+                body["detail"],
+                "Frontmatter YAML obrigatório (delimitado por ---)."
+            ),
+            _ => panic!("esperado erro de frontmatter para ---\\n---"),
+        }
+        // Com uma linha vazia entre os delimitadores o fechamento é aceito.
+        match super::parse_ecc_markdown("---\n\n---") {
+            Err(super::SkillsError::Detail { body, .. }) => assert_eq!(
+                body["detail"],
+                "Frontmatter ECC deve declarar os campos obrigatórios \"name\" e \"license\"."
+            ),
+            _ => panic!("delimitador deveria ter sido aceito"),
+        }
+
+        // O corpo preserva os `\r\n` internos, como o grupo 2 do Node.
+        let meta = super::parse_ecc_markdown(
+            "---\r\nname: X\r\nlicense: MIT\r\n---\r\nlinha1\r\nlinha2",
+        )
+        .unwrap();
+        assert_eq!(meta.body, "linha1\r\nlinha2");
+
+        // Só remove aspas quando a abertura e o fechamento são a MESMA aspa.
+        let meta =
+            super::parse_ecc_markdown("---\nname: \"X'\nlicense: 'MIT'\n---\n").unwrap();
+        assert_eq!(meta.name, "\"X'");
+        assert_eq!(meta.license, "MIT");
+
+        // `  ---` não fecha: o regex exige `---` no início da linha.
+        match super::parse_ecc_markdown("---\nname: X\nlicense: MIT\n  ---\ncorpo") {
+            Err(super::SkillsError::Detail { body, .. }) => assert_eq!(
+                body["detail"],
+                "Frontmatter YAML obrigatório (delimitado por ---)."
+            ),
+            _ => panic!("delimitador com espaços não deveria fechar"),
         }
     }
 }
