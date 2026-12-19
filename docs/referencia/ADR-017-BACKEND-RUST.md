@@ -458,7 +458,12 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 822 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 891 testes verdes, 0 falhas.
+
+`frontdoor/ws_protocol.rs` porta o handshake e o codec de frames RFC 6455 (sem
+`tokio-tungstenite`) e `control_plane/password_hash.rs` porta o scrypt do Node em
+Rust puro (RFC 7914, formato `salt:hash`, verificação em tempo constante),
+destravando o WebSocket nativo e o auth mutável.
 
 `control_plane/zip.rs` implementa um ZIP mínimo em Rust puro (entradas
 armazenadas, CRC32, datas DOS injetadas; ZIP64/criptografia/compreensão

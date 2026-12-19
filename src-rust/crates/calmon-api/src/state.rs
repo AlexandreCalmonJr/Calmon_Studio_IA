@@ -94,6 +94,9 @@ pub struct AppState {
     /// Escritor do domínio `models`: mesma regra, com `models` na flag
     /// (cofre de credenciais: `POST /models/vault` e `DELETE /models/vault/:id`).
     pub models_writer: Option<Arc<DomainWriter>>,
+    /// Escritor do domínio `auth` (usuários/sessões do cofre de autenticação),
+    /// com `auth` em `CALMON_RUST_WRITES`.
+    pub auth_writer: Option<Arc<DomainWriter>>,
     /// Estado em memória de `POST/GET /skills/ponytail` (o Node também não
     /// persiste isso no SQLite).
     pub ponytail: Arc<Mutex<PonytailState>>,
@@ -160,6 +163,7 @@ impl AppState {
             brain_writer: None,
             integrations_writer: None,
             models_writer: None,
+            auth_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
             frontdoor: None,
             event_bridge: None,
@@ -305,6 +309,12 @@ impl AppState {
         self
     }
 
+    /// Anexa o escritor do domínio `auth` (habilita as escritas de auth).
+    pub fn with_auth_writer(mut self, writer: Arc<DomainWriter>) -> Self {
+        self.auth_writer = Some(writer);
+        self
+    }
+
     /// Anexa a ponte de eventos Axum → Express (habilita rotas cujo efeito é
     /// emitir eventos WS, como `POST /remote/notification`).
     pub fn with_event_bridge(mut self, bridge: Arc<EventBridge>) -> Self {
@@ -400,8 +410,11 @@ impl AppState {
         if let Some(writer) = DomainWriter::from_env("integrations", coordinator.clone()) {
             state = state.with_integrations_writer(Arc::new(writer));
         }
-        if let Some(writer) = DomainWriter::from_env("models", coordinator) {
+        if let Some(writer) = DomainWriter::from_env("models", coordinator.clone()) {
             state = state.with_models_writer(Arc::new(writer));
+        }
+        if let Some(writer) = DomainWriter::from_env("auth", coordinator) {
+            state = state.with_auth_writer(Arc::new(writer));
         }
         // Ponte stdio do worker Python (processo sobe na primeira chamada).
         let python_bin =

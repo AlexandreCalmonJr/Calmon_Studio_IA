@@ -431,3 +431,4 @@ mod tests {
         assert_eq!(acao[0], "http://tauri.localhost");
     }
 }
+pub mod ws_protocol;
