@@ -31,7 +31,9 @@ export function stopSpeaking(): void {
   activePlayer = null;
 }
 
-function pickNaturalBrowserVoice(lang: 'pt-BR' | 'en-US'): SpeechSynthesisVoice | null {
+function pickNaturalBrowserVoice(
+  lang: 'pt-BR' | 'en-US' | 'es-ES'
+): SpeechSynthesisVoice | null {
   try {
     const voices = window.speechSynthesis.getVoices();
     if (!voices.length) return null;
@@ -54,7 +56,7 @@ function pickNaturalBrowserVoice(lang: 'pt-BR' | 'en-US'): SpeechSynthesisVoice 
  */
 export async function speakText(
   text: string,
-  lang: 'pt-BR' | 'en-US' = 'pt-BR'
+  lang: 'pt-BR' | 'en-US' | 'es-ES' = 'pt-BR'
 ): Promise<void> {
   const clean = String(text || '').trim();
   if (!clean || typeof window === 'undefined') return;
@@ -65,7 +67,22 @@ export async function speakText(
 
   if (prefs.voiceTransport !== 'Navegador') {
     try {
+      // Fatiamento oficial do servidor (mesma regra do /voice/tts); o local é reserva.
+      let serverSentences: string[] | null = null;
+      try {
+        const split = await apiJson<{ sentences?: string[] }>('/voice/tts/sentences', {
+          method: 'POST',
+          body: JSON.stringify({ text: clean }),
+        });
+        if (Array.isArray(split.sentences) && split.sentences.length > 0) {
+          serverSentences = split.sentences;
+        }
+      } catch {
+        // split local abaixo
+      }
+
       const player = new SpeechStreamPlayer({
+        splitText: serverSentences ? () => serverSentences! : undefined,
         synthesize: async (chunk) => {
           const result = await apiJson<TtsResponse>('/voice/tts', {
             method: 'POST',

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AgentItem } from './data/agents';
-import { streamChat } from './lib/chat';
-import { fetchChatSessionDetails } from './lib/conversations';
+import { fetchChatPreflight, streamChat, type ChatSendOptions } from './lib/chat';
+import { fetchChatSessionDetails, forkChatSession } from './lib/conversations';
 import { ChatTab, ChatWorkspace } from './components/ChatWorkspace';
 import { OverviewPage } from './components/OverviewPage';
 import { ProjectsPage } from './components/ProjectsPage';
@@ -32,6 +32,8 @@ import { TasksStudioPage } from './components/TasksStudioPage';
 import { KnowledgeStudioPage } from './components/KnowledgeStudioPage';
 import { NavSectionId, SidebarNav } from './components/SidebarNav';
 import { StudioDrawer } from './components/StudioDrawer';
+import { useWakeWordListener } from './hooks/useWakeWordListener';
+import { resolveAssistantTab } from './lib/assistantTabs';
 
 function createTab(index: number): ChatTab {
   return {
@@ -41,9 +43,46 @@ function createTab(index: number): ChatTab {
   };
 }
 
+const CHAT_WORKSPACE_STORAGE_KEY = 'calmon_new_ui_chat_workspace_v1';
+
+interface PersistedChatWorkspace {
+  tabs: ChatTab[];
+  activeTabId: string;
+  sessions: Record<string, string>;
+}
+
+/** Restaura abas e sessões do AI Studio; null quando não há nada válido. */
+function loadChatWorkspace(): PersistedChatWorkspace | null {
+  try {
+    const raw = localStorage.getItem(CHAT_WORKSPACE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedChatWorkspace>;
+    if (!Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
+    const tabs = parsed.tabs.filter(
+      (tab): tab is ChatTab =>
+        Boolean(tab) &&
+        typeof tab.id === 'string' &&
+        typeof tab.title === 'string' &&
+        Array.isArray(tab.messages)
+    );
+    if (tabs.length === 0) return null;
+    const activeTabId =
+      typeof parsed.activeTabId === 'string' && tabs.some((tab) => tab.id === parsed.activeTabId)
+        ? parsed.activeTabId
+        : tabs[0].id;
+    const sessions =
+      parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {};
+    return { tabs, activeTabId, sessions };
+  } catch {
+    return null;
+  }
+}
+
 export function App() {
   const [activeNav, setActiveNav] = useState<NavSectionId>('ai-studio');
   const [showSetup, setShowSetup] = useState(false);
+  /** Comando capturado pelo wake word, entregue ao Modo Live ao abrir. */
+  const [pendingWakeCommand, setPendingWakeCommand] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
   );
@@ -67,6 +106,17 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Wake word "Ei Calmon": abre o Modo Live. Pausa enquanto ele está aberto
+  // para os dois consumidores não brigarem pelo microfone.
+  useWakeWordListener({
+    assistantName: 'Calmon',
+    paused: activeNav === 'modo-live',
+    onWakeDetected: ({ command }) => {
+      setPendingWakeCommand(command.trim() || null);
+      setActiveNav('modo-live');
+    },
+  });
+
   /** Alterna a coluna de contexto e guarda a escolha no navegador. */
   const toggleDrawer = (next?: boolean) => {
     setDrawerVisible((prev) => {
@@ -79,14 +129,48 @@ export function App() {
       return value;
     });
   };
-  const [tabs, setTabs] = useState<ChatTab[]>(() => [createTab(1)]);
-  const [activeTabId, setActiveTabId] = useState<string>(() => tabs[0].id);
+  const [initialWorkspace] = useState(loadChatWorkspace);
+  const [tabs, setTabs] = useState<ChatTab[]>(() => initialWorkspace?.tabs ?? [createTab(1)]);
+  const [activeTabId, setActiveTabId] = useState<string>(
+    () => initialWorkspace?.activeTabId ?? tabs[0].id
+  );
+  /** Abas com stream em andamento (controla parar/gerar de novo na UI). */
+  const [streamingTabs, setStreamingTabs] = useState<string[]>([]);
   const [selectedAgentPrompt, setSelectedAgentPrompt] = useState<string | null>(null);
   // Sessão do backend por aba (histórico fica no servidor) e cancelamento do stream.
   const sessionsRef = useRef(new Map<string, string>());
   const controllersRef = useRef(new Map<string, AbortController>());
 
-  const updateMessage = (tabId: string, messageId: string, content: string) => {
+  // Retoma as abas/sessões salvas: o histórico em si continua no servidor.
+  useEffect(() => {
+    if (!initialWorkspace) return;
+    for (const [tabId, sessionId] of Object.entries(initialWorkspace.sessions)) {
+      sessionsRef.current.set(tabId, sessionId);
+    }
+  }, [initialWorkspace]);
+
+  // Persiste abas, aba ativa e vínculo aba → sessão do backend.
+  useEffect(() => {
+    const sessions: Record<string, string> = {};
+    sessionsRef.current.forEach((value, key) => {
+      sessions[key] = value;
+    });
+    try {
+      localStorage.setItem(
+        CHAT_WORKSPACE_STORAGE_KEY,
+        JSON.stringify({ tabs, activeTabId, sessions } satisfies PersistedChatWorkspace)
+      );
+    } catch {
+      // storage cheio/indisponível: segue só em memória
+    }
+  }, [tabs, activeTabId]);
+
+  /** Atualiza campos de uma mensagem (conteúdo, agente, artefatos) sem tocar no resto. */
+  const patchMessage = (
+    tabId: string,
+    messageId: string,
+    patch: (message: ChatTab['messages'][number]) => Partial<ChatTab['messages'][number]>
+  ) => {
     setTabs((prev) =>
       prev.map((tab) =>
         tab.id !== tabId
@@ -94,12 +178,18 @@ export function App() {
           : {
               ...tab,
               messages: tab.messages.map((message) =>
-                message.id === messageId ? { ...message, content } : message
+                message.id === messageId ? { ...message, ...patch(message) } : message
               ),
             }
       )
     );
   };
+
+  const updateMessage = (tabId: string, messageId: string, content: string) =>
+    patchMessage(tabId, messageId, () => ({ content }));
+
+  const markStreamFinished = (tabId: string) =>
+    setStreamingTabs((prev) => prev.filter((id) => id !== tabId));
 
   const handleNewTab = () => {
     const next = createTab(tabs.length + 1);
@@ -153,9 +243,10 @@ export function App() {
     }
   };
 
-  const handleSendMessage = (tabId: string, content: string) => {
+  const handleSendMessage = (tabId: string, content: string, options: ChatSendOptions = {}) => {
     const prompt = content.trim();
     if (!prompt) return;
+    const { attachments = [] } = options;
 
     let sessionId = sessionsRef.current.get(tabId);
     if (!sessionId) {
@@ -165,6 +256,7 @@ export function App() {
     controllersRef.current.get(tabId)?.abort();
     const controller = new AbortController();
     controllersRef.current.set(tabId, controller);
+    setStreamingTabs((prev) => (prev.includes(tabId) ? prev : [...prev, tabId]));
 
     const userId = `u-${Date.now()}`;
     const assistantId = `a-${Date.now() + 1}`;
@@ -177,35 +269,122 @@ export function App() {
               title: tab.messages.length === 0 ? prompt.slice(0, 28) : tab.title,
               messages: [
                 ...tab.messages,
-                { id: userId, role: 'user', content: prompt },
+                {
+                  id: userId,
+                  role: 'user',
+                  content: prompt,
+                  attachments: attachments.map((attachment) => attachment.name),
+                },
                 { id: assistantId, role: 'assistant', content: '' },
               ],
             }
       )
     );
 
-    void streamChat({
-      prompt,
-      sessionId,
-      signal: controller.signal,
-      onDelta: (text) => updateMessage(tabId, assistantId, text),
-      onDone: (text) => {
+    const runStream = () =>
+      streamChat({
+        prompt,
+        sessionId,
+        ...options,
+        signal: controller.signal,
+        onDelta: (text) => updateMessage(tabId, assistantId, text),
+        onAgent: (agentName) => patchMessage(tabId, assistantId, () => ({ agent: agentName })),
+        onArtifact: (artifact) =>
+          patchMessage(tabId, assistantId, (message) => ({
+            artifacts: [...(message.artifacts ?? []), artifact],
+          })),
+        onDone: (text) => {
+          controllersRef.current.delete(tabId);
+          markStreamFinished(tabId);
+          updateMessage(tabId, assistantId, text || 'Sem resposta do assistente.');
+        },
+        onError: (message) => {
+          controllersRef.current.delete(tabId);
+          markStreamFinished(tabId);
+          updateMessage(tabId, assistantId, `⚠️ ${message}`);
+        },
+      }).catch((error: unknown) => {
+        markStreamFinished(tabId);
+        if (error instanceof DOMException && error.name === 'AbortError') return;
         controllersRef.current.delete(tabId);
-        updateMessage(tabId, assistantId, text || 'Sem resposta do assistente.');
-      },
-      onError: (message) => {
-        controllersRef.current.delete(tabId);
-        updateMessage(tabId, assistantId, `⚠️ ${message}`);
-      },
-    }).catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === 'AbortError') return;
-      controllersRef.current.delete(tabId);
-      updateMessage(
-        tabId,
-        assistantId,
-        `⚠️ ${error instanceof Error ? error.message : 'Falha de rede ao falar com o backend.'}`
-      );
-    });
+        updateMessage(
+          tabId,
+          assistantId,
+          `⚠️ ${error instanceof Error ? error.message : 'Falha de rede ao falar com o backend.'}`
+        );
+      });
+
+    // Preflight barato: não abre stream que já falharia por falta de provedor.
+    void fetchChatPreflight()
+      .catch(() => null)
+      .then((preflight) => {
+        if (controller.signal.aborted) return;
+        if (preflight && !preflight.ready) {
+          controllersRef.current.delete(tabId);
+          markStreamFinished(tabId);
+          updateMessage(
+            tabId,
+            assistantId,
+            `⚠️ ${preflight.guidance || 'Nenhum provedor de IA ativo agora.'}`
+          );
+          return;
+        }
+        return runStream();
+      });
+  };
+
+  /** Aborta o stream da aba mantendo o texto já recebido. */
+  const handleStopStreaming = (tabId: string) => {
+    controllersRef.current.get(tabId)?.abort();
+    controllersRef.current.delete(tabId);
+    markStreamFinished(tabId);
+  };
+
+  /**
+   * Remove o último turno do assistente e reenvia o último comando.
+   *
+   * Quando a sessão já existe no backend, ramifica (fork) até a mensagem
+   * anterior ao comando: o novo turno parte de uma sessão sem o prompt
+   * duplicado. Sem histórico no servidor, começa uma sessão nova.
+   */
+  const handleRegenerate = async (tabId: string) => {
+    const tab = tabs.find((item) => item.id === tabId);
+    if (!tab || streamingTabs.includes(tabId)) return;
+    const lastUserIndex = tab.messages.map((message) => message.role).lastIndexOf('user');
+    if (lastUserIndex < 0) return;
+    const prompt = tab.messages[lastUserIndex].content;
+
+    let nextSessionId: string | null = null;
+    const currentSessionId = sessionsRef.current.get(tabId);
+    if (currentSessionId) {
+      try {
+        const detail = await fetchChatSessionDetails(currentSessionId);
+        const serverMessages = detail.messages ?? [];
+        let serverUserIndex = -1;
+        for (let index = serverMessages.length - 1; index >= 0; index -= 1) {
+          if (serverMessages[index].role === 'user') {
+            serverUserIndex = index;
+            break;
+          }
+        }
+        const upTo = serverUserIndex > 0 ? serverMessages[serverUserIndex - 1].id : null;
+        if (upTo) {
+          const forked = await forkChatSession(currentSessionId, upTo, tab.title);
+          nextSessionId = forked.session.session_id;
+        }
+      } catch {
+        // sem fork: mantém a sessão atual e repete como antes
+      }
+    }
+    if (!nextSessionId) nextSessionId = `sess_ui_${crypto.randomUUID()}`;
+    sessionsRef.current.set(tabId, nextSessionId);
+
+    setTabs((prev) =>
+      prev.map((item) =>
+        item.id !== tabId ? item : { ...item, messages: item.messages.slice(0, lastUserIndex) }
+      )
+    );
+    handleSendMessage(tabId, prompt);
   };
 
   if (showSetup) {
@@ -224,7 +403,18 @@ export function App() {
   }
 
   if (activeNav === 'modo-live') {
-    return <LiveModePage onExit={() => setActiveNav('ai-studio')} />;
+    return (
+      <LiveModePage
+        onExit={() => setActiveNav('ai-studio')}
+        onOpenSettings={() => setActiveNav('configuracoes')}
+        onNavigate={(tab) => {
+          const target = resolveAssistantTab(tab);
+          if (target) setActiveNav(target);
+        }}
+        initialCommand={pendingWakeCommand}
+        onInitialCommandConsumed={() => setPendingWakeCommand(null)}
+      />
+    );
   }
 
   return (
@@ -247,6 +437,9 @@ export function App() {
             onNewTab={handleNewTab}
             onCloseTab={handleCloseTab}
             onSendMessage={handleSendMessage}
+            streamingTabIds={streamingTabs}
+            onStopStreaming={handleStopStreaming}
+            onRegenerate={handleRegenerate}
             selectedAgentPrompt={selectedAgentPrompt}
             onClearSelectedAgentPrompt={() => setSelectedAgentPrompt(null)}
             onNavigate={setActiveNav}

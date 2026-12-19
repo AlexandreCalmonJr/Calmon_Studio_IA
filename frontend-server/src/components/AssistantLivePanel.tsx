@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Button, Card, SelectInput, Switch } from './ui';
+import { getWakeWordEnabledPref, setWakeWordEnabledPref } from '../hooks/useWakeWordListener';
 import {
   loadAssistantLivePrefs,
   saveAssistantLivePrefs,
   type AssistantLivePrefs,
+  type AudioLanguage,
   type HudDensity,
   type ResponseStyle,
   type VoiceTransport,
 } from '../lib/livePrefs';
+import { fetchVoiceEngines, type VoiceEnginesResponse } from '../lib/voice';
 
 function SwitchRow({
   label,
@@ -37,6 +40,25 @@ function SwitchRow({
  */
 export function AssistantLivePanel() {
   const [prefs, setPrefs] = useState<AssistantLivePrefs>(loadAssistantLivePrefs);
+  const [wakeWord, setWakeWord] = useState(getWakeWordEnabledPref);
+  const [voiceInfo, setVoiceInfo] = useState<VoiceEnginesResponse | null>(null);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchVoiceEngines()
+      .then((data) => {
+        if (!cancelled) setVoiceInfo(data);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setVoiceError(err instanceof Error ? err.message : 'Falha ao carregar motores de voz.');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     saveAssistantLivePrefs(prefs);
@@ -54,6 +76,15 @@ export function AssistantLivePanel() {
             hint="Mantém o microfone ativo para comandos por voz."
             checked={prefs.continuousListening}
             onChange={(next) => update('continuousListening', next)}
+          />
+          <SwitchRow
+            label="Palavra de ativação"
+            hint='Escuta "Ei Calmon" para abrir o Modo Live (Web Speech, Chromium).'
+            checked={wakeWord}
+            onChange={(next) => {
+              setWakeWordEnabledPref(next);
+              setWakeWord(next);
+            }}
           />
           <SwitchRow
             label="Ler respostas em voz alta"
@@ -138,6 +169,21 @@ export function AssistantLivePanel() {
               </Button>
             ))}
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12.5px] text-[#2C2A27]">Idioma do áudio</span>
+            <SelectInput
+              aria-label="Idioma do áudio"
+              value={prefs.audioLanguage}
+              onChange={(event) =>
+                update('audioLanguage', event.target.value as AudioLanguage)
+              }
+              className="max-w-[140px]"
+            >
+              <option value="pt">Português</option>
+              <option value="en">Inglês</option>
+              <option value="es">Espanhol</option>
+            </SelectInput>
+          </div>
           <label htmlFor="assistant-greeting" className="text-[12.5px] text-[#2C2A27]">
             Saudação do assistente
           </label>
@@ -151,6 +197,46 @@ export function AssistantLivePanel() {
             className="h-9 w-full rounded-xl border border-[#E5E0D6] bg-white px-3.5 text-[12.5px] text-[#1E1D1B] focus:border-[#C9C2B6] focus:outline-none"
           />
         </div>
+      </Card>
+
+      <Card
+        title="Motores de voz e modelos locais"
+        description="O que o servidor consegue sintetizar agora, incluindo modelos ONNX locais."
+      >
+        {voiceError ? (
+          <p className="m-0 text-[12px] text-[#B4473A]">{voiceError}</p>
+        ) : !voiceInfo ? (
+          <p className="m-0 text-[12px] text-[#8C877E]" role="status">
+            Carregando motores…
+          </p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(voiceInfo.localStatus).map(([key, value]) => (
+                <span
+                  key={key}
+                  className="rounded-full border border-[#E5E0D6] bg-[#FDFBF7] px-2 py-0.5 text-[10.5px] text-[#57534E]"
+                >
+                  {key}: {String(value)}
+                </span>
+              ))}
+            </div>
+            <div>
+              <p className="m-0 text-[12px] font-medium text-[#1E1D1B]">Modelos locais</p>
+              <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
+                {voiceInfo.manifest.map((item) => (
+                  <li key={item.id} className="text-[11.5px] text-[#57534E]">
+                    <span className="font-medium text-[#1E1D1B]">{item.labelPt}</span> ·{' '}
+                    {item.filename} · ~{item.sizeHintMb} MB
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="m-0 text-[11px] text-[#8C877E]">
+              Motores: {Object.values(voiceInfo.engines).join(' · ')}
+            </p>
+          </div>
+        )}
       </Card>
 
       <p className="m-0 text-[11px] text-[#8C877E]" role="status">

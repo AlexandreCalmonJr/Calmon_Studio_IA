@@ -447,6 +447,9 @@ export async function handleLiveMessage(
           control: result.control,
           disambiguation: result.disambiguation,
           pendingApproval: result.pendingApproval,
+          // Card estruturado (ex.: clima) para o HUD renderizar o widget em vez
+          // de texto puro; clientes antigos ignoram o campo.
+          card: result.card,
           // Mantém paridade com /voice/converse: intenções de navegação faladas
           // continuam acionando a troca de aba no cliente.
           action: navAction ? { type: 'navigate', tab: navAction.tab } : null,

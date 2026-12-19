@@ -31,6 +31,7 @@ import {
   splitSpeechSentences,
 } from '../voice/ttsEngine.ts';
 import { validateSafeExternalUrl } from '../security/serverHardening.ts';
+import { validateMultimodalAttachments } from '../studios/chatStudioLogic.ts';
 import { resolvePythonWorkerUrl } from '../python_sidecar/workerEndpoint.ts';
 import {
   buildContextualGreeting,
@@ -101,7 +102,37 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
     const transcript = String(req.body?.transcript || '').trim();
     const practiceMode = req.body?.practice_mode === 'english' ? 'english' : 'general';
     const attachmentName = typeof req.body?.attachment_name === 'string' ? req.body.attachment_name.trim() : '';
-    const attachmentKind = req.body?.attachment_kind === 'pdf' ? 'pdf' : req.body?.attachment_kind === 'camera_photo' ? 'camera_photo' : undefined;
+    const attachmentKind =
+      req.body?.attachment_kind === 'pdf'
+        ? 'pdf'
+        : req.body?.attachment_kind === 'camera_photo'
+          ? 'camera_photo'
+          : req.body?.attachment_kind === 'screen_capture'
+            ? 'screen_capture'
+            : undefined;
+    const attachmentBase64 =
+      typeof req.body?.attachment_base64 === 'string' ? req.body.attachment_base64 : '';
+    const attachmentMimeType =
+      typeof req.body?.attachment_mime_type === 'string'
+        ? req.body.attachment_mime_type
+        : 'image/jpeg';
+    // Imagem da câmera/tela entra no mesmo pipeline multimodal do chat.
+    const { valid: validatedAttachments, errors: attachmentErrors } =
+      validateMultimodalAttachments(
+        attachmentBase64
+          ? [
+              {
+                name: attachmentName || 'captura.jpg',
+                mimeType: attachmentMimeType,
+                dataBase64: attachmentBase64,
+              },
+            ]
+          : []
+      );
+    if (attachmentErrors.length > 0) {
+      res.status(400).json({ detail: attachmentErrors[0] });
+      return;
+    }
 
     if (!transcript) {
       res.status(400).json({ detail: 'Fale ou digite um comando para conversar com o assistente.' });
@@ -118,7 +149,9 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
     const attachmentNote = attachmentName
       ? attachmentKind === 'pdf'
         ? `Anexo PDF recebido (${attachmentName}).`
-        : `Foto da câmera recebida (${attachmentName}).`
+        : attachmentKind === 'screen_capture'
+          ? `Captura de tela recebida (${attachmentName}).`
+          : `Foto da câmera recebida (${attachmentName}).`
       : '';
 
     const openInc = serverState.sentinelIncidents.filter((i) => i.status === 'open').length;
@@ -153,6 +186,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
       ? resolveExternalCredentialForRequest(req, store, ownerUserId, requestedVoiceModel)
       : null;
 
+    let analyzedAttachment = false;
     if (
       !navAction &&
       (externalCredential || serverState.providerConnectivity.gemini_connected || serverState.providerConnectivity.ollama_connected)
@@ -184,6 +218,7 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
             assistantName,
             agentName: 'Assistente de Voz',
             agentProperName: assistantName,
+            attachments: validatedAttachments.length > 0 ? validatedAttachments : undefined,
           }),
           new Promise<null>((resolve) => setTimeout(() => resolve(null), voiceTimeoutMs)),
         ]);
@@ -191,10 +226,16 @@ export function createVoiceCompanionRouter(deps?: { store?: LocalSqliteBrainStor
           reply = aiRes.text.replace(/[*#`]/g, '').trim();
           modelUsed = aiRes.modelUsed || targetVoiceModel;
           executionMode = aiRes.executionMode;
+          analyzedAttachment = validatedAttachments.length > 0;
         }
       } catch {
         // mantém resposta imediata determinística
       }
+    }
+
+    // Anexo sem análise: deixa explícito em vez de fingir que a imagem foi lida.
+    if (validatedAttachments.length > 0 && !analyzedAttachment) {
+      reply = `${reply} Não consegui analisar a imagem agora (modelo de visão indisponível).`.trim();
     }
 
     res.json({

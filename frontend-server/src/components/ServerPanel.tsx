@@ -11,6 +11,7 @@ import {
 } from '../lib/system';
 import { McpServersCard } from './McpServersCard';
 import { RuntimeMetricsCard } from './RuntimeMetricsCard';
+import { LiveSessionsCard } from './LiveSessionsCard';
 import { InfraDiagnosticsCard } from './InfraDiagnosticsCard';
 import { PythonRuntimeCard } from './PythonRuntimeCard';
 import { Alert, Badge, Button, Card, Spinner } from './ui';
@@ -241,6 +242,7 @@ export function ServerPanel() {
       <McpServersCard />
 
       <RuntimeMetricsCard />
+      <LiveSessionsCard />
       <InfraDiagnosticsCard />
       <PythonRuntimeCard />
 

@@ -654,19 +654,54 @@ export async function handleAssistantCommand(
   }
 
   // 4.2 Clima ao vivo (Open-Meteo)
+  // Mesma fonte e localização do widget do HUD (Serpins, Portugal), para o card
+  // do assistente nunca contradizer o que aparece no Modo Live.
   if (route.actionKind === 'clima') {
     try {
       const wResp = await fetch(
-        'https://api.open-meteo.com/v1/forecast?latitude=-23.55&longitude=-46.63&current_weather=true',
+        'https://api.open-meteo.com/v1/forecast?latitude=40.15&longitude=-8.2' +
+          '&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code' +
+          '&timezone=Europe%2FLisbon',
         { signal: AbortSignal.timeout(4500) }
       );
       if (wResp.ok) {
-        const wData = (await wResp.json()) as { current_weather?: { temperature?: number; windspeed?: number } };
-        const temp = wData.current_weather?.temperature;
-        const wind = wData.current_weather?.windspeed;
+        const wData = (await wResp.json()) as {
+          current?: {
+            temperature_2m?: number;
+            relative_humidity_2m?: number;
+            wind_speed_10m?: number;
+            weather_code?: number;
+          };
+        };
+        const now = wData.current || {};
+        const labels: Record<number, string> = {
+          0: 'Céu limpo',
+          1: 'Quase limpo',
+          2: 'Parcialmente nublado',
+          3: 'Nublado',
+          45: 'Nevoeiro',
+          48: 'Nevoeiro com geada',
+          51: 'Chuvisco',
+          53: 'Chuvisco',
+          55: 'Chuvisco forte',
+          61: 'Chuva leve',
+          63: 'Chuva',
+          65: 'Chuva forte',
+          71: 'Neve',
+          73: 'Neve',
+          75: 'Neve forte',
+          80: 'Aguaceiros',
+          81: 'Aguaceiros',
+          82: 'Aguaceiros fortes',
+          95: 'Trovoada',
+          96: 'Trovoada com granizo',
+          99: 'Trovoada forte',
+        };
+        const condition = labels[Number(now.weather_code)] || '';
+        const temp = now.temperature_2m;
         const summary =
           temp !== undefined
-            ? `Temperatura atual: ${temp}°C com ventos de ${wind ?? '--'} km/h.`
+            ? `Temperatura atual: ${Math.round(temp)}°C${condition ? ` (${condition})` : ''}, umidade ${Math.round(now.relative_humidity_2m ?? 0)}% e vento ${Math.round(now.wind_speed_10m ?? 0)} km/h em Serpins, Portugal.`
             : 'Previsão do tempo sincronizada.';
         res.json({
           route,
@@ -678,8 +713,20 @@ export async function handleAssistantCommand(
             title: 'Clima Agora',
             badge: 'Clima',
             summary,
-            sourceLabel: 'Open-Meteo',
+            sourceLabel: 'Open-Meteo · Serpins',
             timestampLabel: 'Agora',
+            // Dados estruturados: o HUD do Modo Live desenha o widget de clima
+            // em vez de um card de texto.
+            data:
+              temp !== undefined
+                ? {
+                    location: 'Serpins, Portugal',
+                    temperature: Math.round(temp),
+                    condition,
+                    humidity: Math.round(now.relative_humidity_2m ?? 0),
+                    wind: Math.round(now.wind_speed_10m ?? 0),
+                  }
+                : undefined,
           },
         });
         return;

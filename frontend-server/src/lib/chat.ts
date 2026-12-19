@@ -4,9 +4,39 @@
  * O backend mantém o histórico pela sessão; a UI só envia o último turno e
  * recebe os tokens cumulativos.
  */
-import { apiFetch } from './api';
+import { apiFetch, apiJson } from './api';
 
-export interface StreamChatOptions {
+/** Checagem rápida de provedores antes de enviar ao chat. */
+export interface ChatPreflightResponse {
+  ready: boolean;
+  gemini_configured?: boolean;
+  ollama_connected?: boolean;
+  external_providers_count?: number;
+  default_model?: string;
+  guidance?: string;
+}
+
+export const fetchChatPreflight = (): Promise<ChatPreflightResponse> =>
+  apiJson<ChatPreflightResponse>('/chat/preflight');
+
+export interface ChatAttachmentInput {
+  name: string;
+  mimeType: string;
+  dataBase64?: string;
+  textContent?: string;
+}
+
+/** Opções de envio que a UI do AI Studio repassa ao stream. */
+export interface ChatSendOptions {
+  attachments?: ChatAttachmentInput[];
+  model?: string;
+  enableWebSearch?: boolean;
+  enableTools?: boolean;
+  /** Projeto do Studio vinculado à conversa. */
+  projectId?: string;
+}
+
+export interface StreamChatOptions extends ChatSendOptions {
   prompt: string;
   sessionId: string;
   signal?: AbortSignal;
@@ -15,6 +45,25 @@ export interface StreamChatOptions {
   /** Resumo final (autoritativo quando o backend manda `final_summary`). */
   onDone: (text: string) => void;
   onError: (message: string) => void;
+  /** Agente principal que respondeu (evento `meta`). */
+  onAgent?: (agentName: string) => void;
+  /** Artefato persistido pelo run (evento `run_artifact`). */
+  onArtifact?: (artifact: { id: string; title: string; runId: string }) => void;
+}
+
+/** Lê um arquivo do navegador no formato aceito por `/chat/stream`. */
+export async function readFileAsAttachment(file: File): Promise<ChatAttachmentInput> {
+  const mimeType = file.type || 'text/plain';
+  if (mimeType.startsWith('image/') || mimeType === 'application/pdf') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    const chunk = 0x8000;
+    for (let index = 0; index < bytes.length; index += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+    }
+    return { name: file.name, mimeType, dataBase64: btoa(binary) };
+  }
+  return { name: file.name, mimeType, textContent: await file.text() };
 }
 
 interface StreamEvent {
@@ -26,14 +75,40 @@ interface StreamEvent {
   error?: string;
   message?: string;
   detail?: string;
+  run_id?: string;
+  selected_agents?: unknown[];
+  agent_meta?: { proper_name?: string; name?: string } | null;
+  artifact?: { id?: string; title?: string; filename?: string } | null;
 }
 
 export async function streamChat(options: StreamChatOptions): Promise<void> {
-  const { prompt, sessionId, signal, onDelta, onDone, onError } = options;
+  const {
+    prompt,
+    sessionId,
+    attachments,
+    model,
+    enableWebSearch,
+    enableTools,
+    projectId,
+    signal,
+    onDelta,
+    onDone,
+    onError,
+    onAgent,
+    onArtifact,
+  } = options;
   const res = await apiFetch('/chat/stream', {
     method: 'POST',
     signal,
-    body: JSON.stringify({ prompt, session_id: sessionId }),
+    body: JSON.stringify({
+      prompt,
+      session_id: sessionId,
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
+      ...(model ? { model } : {}),
+      ...(enableWebSearch !== undefined ? { enable_web_search: enableWebSearch } : {}),
+      ...(enableTools !== undefined ? { enable_tools: enableTools } : {}),
+      ...(projectId ? { project_id: projectId } : {}),
+    }),
   });
 
   const reader = res.body?.getReader();
@@ -86,6 +161,24 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
       case 'error': {
         onError(event.error ?? event.message ?? event.detail ?? 'Erro no streaming do assistente.');
         return true;
+      }
+      case 'meta': {
+        const agentName = String(
+          event.agent_meta?.proper_name || event.agent_meta?.name || ''
+        ).trim();
+        if (agentName) onAgent?.(agentName);
+        return false;
+      }
+      case 'run_artifact': {
+        const artifact = event.artifact;
+        if (artifact?.id) {
+          onArtifact?.({
+            id: String(artifact.id),
+            title: String(artifact.title || artifact.filename || 'Artefato'),
+            runId: String(event.run_id || ''),
+          });
+        }
+        return false;
       }
       default:
         // meta/status/run_* não afetam o texto nesta primeira integração.

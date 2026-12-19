@@ -13,16 +13,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiJson } from '../lib/api';
 import { BargeInMonitor } from '../lib/bargeInMonitor';
+import { micConstraints } from '../lib/micDevices';
 import {
   LiveSessionClient,
   LiveSessionError,
+  type LiveCard,
   type LiveMode,
+  type LiveReply,
   type LiveServerMessage,
 } from '../lib/live';
 import { loadAssistantLivePrefs, type AssistantLivePrefs } from '../lib/livePrefs';
+import {
+  enqueueOfflineCommand,
+  readOfflineQueue,
+  removeOfflineCommand,
+} from '../lib/offlineQueue';
 import { PcmCapture } from '../lib/pcmCapture';
 import { bytesToBase64 } from '../lib/pcm';
 import { speakText, stopSpeaking } from '../lib/speechOutput';
+import type { CapturedFrame } from '../lib/visionCapture';
 
 export type LivePhase =
   | 'idle'
@@ -39,6 +48,8 @@ export interface LiveTurn {
   role: 'user' | 'assistant';
   text: string;
   at: number;
+  /** Card estruturado devolvido pelo backend (widget em vez de texto puro). */
+  card?: LiveCard | null;
 }
 
 export interface VoiceActivityState {
@@ -106,6 +117,47 @@ function describeMicError(err: unknown): string {
   return message || 'Falha ao abrir o microfone.';
 }
 
+/** Superfície mínima do SpeechRecognition usada no fallback de voz. */
+interface SpeechRecognitionResultLike {
+  isFinal?: boolean;
+  length: number;
+  [index: number]: { transcript?: string } | undefined;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionErrorLike {
+  error?: string;
+  message?: string;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorLike) => void) | null;
+  onend: (() => void) | null;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    SpeechRecognition?: unknown;
+    webkitSpeechRecognition?: unknown;
+  };
+  const candidate = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+  return typeof candidate === 'function' ? (candidate as SpeechRecognitionCtor) : null;
+}
+
 function stopTracks(stream: MediaStream | null): void {
   stream?.getTracks().forEach((track) => {
     try {
@@ -114,6 +166,26 @@ function stopTracks(stream: MediaStream | null): void {
       // track já encerrada
     }
   });
+}
+
+/** Sessão Live guardada para retomar após reload/crash do HUD. */
+const LIVE_SESSION_STORAGE_KEY = 'calmon_new_ui_live_session';
+
+function readStoredLiveSessionId(): string {
+  try {
+    return localStorage.getItem(LIVE_SESSION_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function storeLiveSessionId(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(LIVE_SESSION_STORAGE_KEY, id);
+    else localStorage.removeItem(LIVE_SESSION_STORAGE_KEY);
+  } catch {
+    // storage indisponível
+  }
 }
 
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -135,6 +207,11 @@ async function transcribeFallback(capture: PcmCapture | null): Promise<string> {
   }
 }
 
+export interface UseLiveModeOptions {
+  /** Executa a navegação pedida pelo assistente (`reply.action`). */
+  onNavigate?: (tab: string) => void;
+}
+
 export interface UseLiveModeResult {
   phase: LivePhase;
   connected: boolean;
@@ -146,6 +223,9 @@ export interface UseLiveModeResult {
   level: number;
   startedAt: number | null;
   error: string | null;
+  logs: string[];
+  /** Comandos aguardando reconexão na fila offline. */
+  queueSize: number;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   toggleMute: () => Promise<void>;
@@ -153,9 +233,13 @@ export interface UseLiveModeResult {
   bargeIn: () => Promise<void>;
   cycleMode: () => Promise<void>;
   sendText: (text: string) => Promise<void>;
+  /** Envia um frame da câmera/tela como anexo multimodal. */
+  sendImage: (frame: CapturedFrame, prompt: string) => Promise<void>;
 }
 
-export function useLiveMode(): UseLiveModeResult {
+export function useLiveMode(options: UseLiveModeOptions = {}): UseLiveModeResult {
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   const [phase, setPhaseState] = useState<LivePhase>('idle');
   const [connected, setConnected] = useState(false);
   const [muted, setMutedState] = useState(false);
@@ -166,6 +250,8 @@ export function useLiveMode(): UseLiveModeResult {
   const [level, setLevel] = useState(0);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [queueSize, setQueueSize] = useState(() => readOfflineQueue().length);
 
   const clientRef = useRef<LiveSessionClient | null>(null);
   const captureRef = useRef<PcmCapture | null>(null);
@@ -185,55 +271,133 @@ export function useLiveMode(): UseLiveModeResult {
   const generationRef = useRef(0);
   const busyRef = useRef(false);
   const startingRef = useRef(false);
+  /** Transporte de entrada do turno: ÁudioWorklet (PCM) ou Web Speech. */
+  const transportRef = useRef<'pcm' | 'webspeech'>('pcm');
+  const webSpeechRef = useRef<{ stop: () => void } | null>(null);
+  const startWebSpeechRef = useRef<(gen: number) => boolean>(() => false);
+  const webSpeechTurnRef = useRef<(text: string, gen: number) => Promise<void>>(
+    async () => undefined
+  );
 
   const setPhase = useCallback((next: LivePhase) => {
     phaseRef.current = next;
     setPhaseState(next);
   }, []);
 
-  const appendTurn = useCallback((role: LiveTurn['role'], text: string) => {
-    const clean = text.trim();
-    if (!clean) return;
-    setTurns((prev) =>
-      [
-        ...prev,
-        {
-          id: `${role}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-          role,
-          text: clean,
-          at: Date.now(),
-        },
-      ].slice(-MAX_TURNS)
-    );
+  /** Últimas linhas de diagnóstico exibidas no painel de logs do HUD. */
+  const appendLog = useCallback((entry: string) => {
+    const time = new Date().toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    setLogs((prev) => [...prev.slice(-29), `[${time}] ${entry}`]);
   }, []);
 
-  const handleServerEvent = useCallback((message: LiveServerMessage) => {
-    const payload = message.payload || {};
-    if (message.type === 'live.audio.partial') {
-      setPartialTranscript(String(payload.transcript || '').trim());
-      return;
-    }
-    if (message.type === 'live.interrupted') {
-      setPartialTranscript('');
-      return;
-    }
-    const session = payload.session as
-      | { mode?: LiveMode; status?: string }
-      | undefined;
-    if (session?.mode) {
-      modeRef.current = session.mode;
-      setModeState(session.mode);
-    }
-    if (session?.status === 'muted' || session?.status === 'active') {
-      const nextMuted = session.status === 'muted';
-      mutedRef.current = nextMuted;
-      setMutedState(nextMuted);
-    }
-    if (message.type === 'live.error') {
-      const detail = String(payload.detail || payload.error || '').trim();
-      if (detail && detail !== 'session_not_found') setError(detail);
-    }
-  }, []);
+  const appendTurn = useCallback(
+    (role: LiveTurn['role'], text: string, card?: LiveCard | null) => {
+      const clean = text.trim();
+      if (!clean && !card) return;
+      setTurns((prev) =>
+        [
+          ...prev,
+          {
+            id: `${role}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            role,
+            text: clean,
+            at: Date.now(),
+            card: card ?? null,
+          },
+        ].slice(-MAX_TURNS)
+      );
+    },
+    []
+  );
+
+  /** Navegação e aprovações pedidas na resposta do assistente. */
+  const applyReplyExtras = useCallback(
+    (reply: LiveReply) => {
+      const action = reply.action;
+      if (action?.type === 'navigate' && action.tab) {
+        appendLog(`Ação do assistente: abrir ${action.tab}.`);
+        optionsRef.current.onNavigate?.(action.tab);
+      }
+      const approval = reply.pendingApproval as
+        | {
+            id?: string;
+            titlePt?: string;
+            dryRunPreviewPt?: string;
+            source?: string;
+            status?: string;
+          }
+        | undefined;
+      if (approval) {
+        const title = approval.titlePt || approval.dryRunPreviewPt || 'ação sensível';
+        appendLog(`Aguardando aprovação: ${title}.`);
+        appendTurn('assistant', `⏳ Aguardando aprovação: ${title}`, {
+          kind: 'approval',
+          title: 'Aprovação pendente',
+          summary: title,
+          data: {
+            id: approval.id ?? '',
+            source: approval.source ?? '',
+            status: approval.status ?? 'pending',
+            title,
+          },
+        });
+      }
+    },
+    [appendLog, appendTurn]
+  );
+
+  const handleServerEvent = useCallback(
+    (message: LiveServerMessage) => {
+      const payload = message.payload || {};
+      if (message.type === 'live.audio.partial') {
+        const transcript = String(payload.transcript || '').trim();
+        setPartialTranscript(transcript);
+        if (transcript) appendLog(`Parcial local: "${transcript}"`);
+        return;
+      }
+      if (message.type === 'live.audio.processing') {
+        appendLog('Servidor processando o áudio do turno…');
+        return;
+      }
+      if (message.type === 'live.audio.cancelled') {
+        appendLog('Turno de áudio cancelado.');
+        return;
+      }
+      if (message.type === 'live.fallback') {
+        appendLog(
+          `Áudio HTTP: transcrição ${String(payload.transcribe_endpoint || '/voice/transcribe')} · fala ${String(payload.tts_endpoint || '/voice/tts')}.`
+        );
+        return;
+      }
+      if (message.type === 'live.interrupted') {
+        setPartialTranscript('');
+        appendLog('Barge-in confirmado pelo servidor.');
+        return;
+      }
+      const session = payload.session as
+        | { mode?: LiveMode; status?: string }
+        | undefined;
+      if (session?.mode) {
+        modeRef.current = session.mode;
+        setModeState(session.mode);
+      }
+      if (session?.status === 'muted' || session?.status === 'active') {
+        const nextMuted = session.status === 'muted';
+        mutedRef.current = nextMuted;
+        setMutedState(nextMuted);
+      }
+      if (message.type === 'live.error') {
+        const detail = String(payload.detail || payload.error || '').trim();
+        if (detail) appendLog(`Erro do servidor: ${detail}`);
+        if (detail && detail !== 'session_not_found') setError(detail);
+      }
+    },
+    [appendLog]
+  );
 
   const ensureClient = useCallback((): LiveSessionClient => {
     if (!clientRef.current) {
@@ -244,6 +408,13 @@ export function useLiveMode(): UseLiveModeResult {
     }
     return clientRef.current;
   }, [handleServerEvent]);
+
+  /** Encerra o reconhecedor Web Speech (fallback) sem aguardar o onend. */
+  const stopWebSpeech = useCallback(() => {
+    const current = webSpeechRef.current;
+    webSpeechRef.current = null;
+    current?.stop();
+  }, []);
 
   const releaseMic = useCallback(() => {
     const capture = captureRef.current;
@@ -259,9 +430,10 @@ export function useLiveMode(): UseLiveModeResult {
     }
     bargeMonitorRef.current?.stop();
     bargeMonitorRef.current = null;
+    stopWebSpeech();
     stopTracks(streamRef.current);
     streamRef.current = null;
-  }, []);
+  }, [stopWebSpeech]);
 
   /**
    * Abre um microfone novo por turno. Reaproveitar o `MediaStream` de um turno
@@ -286,7 +458,7 @@ export function useLiveMode(): UseLiveModeResult {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          audio: micConstraints(),
         });
         if (gen !== generationRef.current) {
           stopTracks(stream);
@@ -306,6 +478,90 @@ export function useLiveMode(): UseLiveModeResult {
     throw lastError ?? new Error('microfone indisponível');
   }, []);
 
+  /**
+   * Fallback de entrada por Web Speech (Chromium) quando o AudioWorklet/PCM
+   * não está disponível. O texto final é processado no `onend`.
+   */
+  const startWebSpeechListening = useCallback(
+    (gen: number): boolean => {
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) return false;
+      stopWebSpeech();
+
+      const recognition = new Ctor();
+      recognition.lang =
+        prefsRef.current.audioLanguage === 'en'
+          ? 'en-US'
+          : prefsRef.current.audioLanguage === 'es'
+            ? 'es-ES'
+            : 'pt-BR';
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      let finalText = '';
+      const handle = {
+        stop: () => {
+          try {
+            recognition.stop();
+          } catch {
+            // já parado
+          }
+        },
+      };
+
+      recognition.onresult = (event) => {
+        for (let index = event.resultIndex; index < event.results.length; index += 1) {
+          const result = event.results[index];
+          const text = result?.[0]?.transcript || '';
+          if (!text.trim()) continue;
+          if (result?.isFinal) finalText += ` ${text}`;
+          else setPartialTranscript(text.trim());
+        }
+      };
+
+      recognition.onerror = (event) => {
+        const code = event?.error || 'unknown';
+        appendLog(`Web Speech: ${code}`);
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setError('Permissão do microfone negada. Autorize o microfone no navegador.');
+          setPhase('error');
+        }
+      };
+
+      recognition.onend = () => {
+        if (webSpeechRef.current !== handle) return;
+        webSpeechRef.current = null;
+        setPartialTranscript('');
+        const text = finalText.trim();
+        if (text) {
+          void webSpeechTurnRef.current(text, gen);
+          return;
+        }
+        // Sem fala: continua escutando se o turno ainda está aberto.
+        if (gen === generationRef.current && phaseRef.current === 'listening') {
+          startWebSpeechRef.current(gen);
+        }
+      };
+
+      webSpeechRef.current = handle;
+      try {
+        recognition.start();
+        prefsRef.current = loadAssistantLivePrefs();
+        setPartialTranscript('');
+        setError(null);
+        setPhase('listening');
+        appendLog('Escuta via Web Speech (fallback do navegador).');
+        return true;
+      } catch {
+        webSpeechRef.current = null;
+        return false;
+      }
+    },
+    [appendLog, setPhase, stopWebSpeech]
+  );
+  startWebSpeechRef.current = startWebSpeechListening;
+
   const startListening = useCallback(
     async (gen: number): Promise<void> => {
       if (gen !== generationRef.current || mutedRef.current || startingRef.current) return;
@@ -314,9 +570,18 @@ export function useLiveMode(): UseLiveModeResult {
       startingRef.current = true;
       prefsRef.current = loadAssistantLivePrefs();
       try {
+        // Sem AudioWorklet (ou após falha de dispositivo) a entrada vai pelo
+        // Web Speech do navegador, como no HUD antigo.
+        if (transportRef.current === 'webspeech' || !PcmCapture.isSupported()) {
+          transportRef.current = 'webspeech';
+          if (!startWebSpeechListening(gen)) {
+            throw new Error('Reconhecimento de voz indisponível neste navegador.');
+          }
+          return;
+        }
         const capture = await acquireMic(gen);
         if (!capture || gen !== generationRef.current) return;
-        await client.beginAudioTurn(capture.mimeType);
+        await client.beginAudioTurn(capture.mimeType, prefsRef.current.audioLanguage);
         if (gen !== generationRef.current) {
           client.cancelAudioTurn();
           return;
@@ -338,16 +603,28 @@ export function useLiveMode(): UseLiveModeResult {
         setPartialTranscript('');
         setError(null);
         setPhase('listening');
+        appendLog(`Escuta ativa (${capture.mimeType}).`);
       } catch (err) {
         client.cancelAudioTurn();
         if (gen !== generationRef.current) return;
-        setError(describeMicError(err));
+        if (
+          isDeviceError(err) &&
+          transportRef.current !== 'webspeech' &&
+          startWebSpeechListening(gen)
+        ) {
+          transportRef.current = 'webspeech';
+          appendLog('Captura PCM indisponível; usando Web Speech.');
+          return;
+        }
+        const message = describeMicError(err);
+        appendLog(`Microfone: ${message}`);
+        setError(message);
         setPhase('error');
       } finally {
         startingRef.current = false;
       }
     },
-    [acquireMic, setPhase]
+    [acquireMic, appendLog, setPhase, startWebSpeechListening]
   );
 
   const playReply = useCallback(
@@ -355,6 +632,7 @@ export function useLiveMode(): UseLiveModeResult {
       const prefs = prefsRef.current;
       if (!text.trim() || !prefs.speakReplies || modeRef.current === 'discreet') return;
       setPhase('speaking');
+      appendLog('Reproduzindo a resposta em voz.');
       const monitor = new BargeInMonitor({
         onBargeIn: () => {
           stopSpeaking();
@@ -364,18 +642,88 @@ export function useLiveMode(): UseLiveModeResult {
       bargeMonitorRef.current = monitor;
       try {
         await monitor.start();
-        await speakText(text);
+        const language = prefsRef.current.audioLanguage;
+        await speakText(
+          text,
+          language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR'
+        );
       } finally {
         monitor.stop();
         if (bargeMonitorRef.current === monitor) bargeMonitorRef.current = null;
       }
       if (gen !== generationRef.current) return;
     },
-    [setPhase]
+    [appendLog, setPhase]
   );
+
+  /** Envia o texto do turno ao assistente, mostra a resposta e fala. */
+  const runReplyFlow = useCallback(
+    async (transcript: string, gen: number): Promise<void> => {
+      const turnStartedAt = Date.now();
+      appendLog(`Transcrição: "${transcript.slice(0, 160)}"`);
+      appendTurn('user', transcript);
+      let reply: LiveReply;
+      try {
+        const client = clientRef.current;
+        if (!client) throw new LiveSessionError('unavailable', 'sessão Live indisponível', true);
+        reply = await client.sendText(transcript);
+      } catch (err) {
+        // WS indisponível: repete pelo HTTP de voz (mesmo caminho do HUD antigo).
+        if (!(err instanceof LiveSessionError) || !err.canFallbackToHttp) throw err;
+        appendLog(`WS indisponível (${err.code}); repetindo por HTTP /voice/converse.`);
+        reply = await apiJson<LiveReply>('/voice/converse', {
+          method: 'POST',
+          body: JSON.stringify({ transcript, practice_mode: 'general' }),
+        });
+      }
+      if (gen !== generationRef.current) return;
+      const replyText = String(reply.reply || '').trim();
+      appendLog(`Resposta recebida (${replyText.length} caracteres).`);
+      appendTurn('assistant', replyText || '(sem resposta)', reply.card);
+      await playReply(replyText, gen);
+      applyReplyExtras(reply);
+      if (prefsRef.current.showTelemetry) {
+        appendLog(`Turno completo em ${((Date.now() - turnStartedAt) / 1000).toFixed(1)} s.`);
+      }
+    },
+    [appendLog, appendTurn, applyReplyExtras, playReply]
+  );
+
+  /** Turno vindo do Web Speech: processa o texto final e reabre a escuta. */
+  const handleWebSpeechTurn = useCallback(
+    async (transcript: string, gen: number): Promise<void> => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setPhase('processing');
+      try {
+        await runReplyFlow(transcript, gen);
+      } catch (err) {
+        if (gen !== generationRef.current) return;
+        const message = errorMessage(err);
+        appendLog(`Turno falhou: ${message}`);
+        setError(message);
+        setPhase('error');
+        return;
+      } finally {
+        busyRef.current = false;
+      }
+      if (gen === generationRef.current && !mutedRef.current) {
+        if (!loadAssistantLivePrefs().continuousListening) setPhase('idle');
+        else if (transportRef.current === 'webspeech') startWebSpeechRef.current(gen);
+        else await startListening(gen);
+      }
+    },
+    [appendLog, runReplyFlow, setPhase, startListening]
+  );
+  webSpeechTurnRef.current = handleWebSpeechTurn;
 
   const finishTurn = useCallback(async (): Promise<void> => {
     if (phaseRef.current !== 'listening' || busyRef.current) return;
+    // No Web Speech o texto final é processado pelo onend do reconhecedor.
+    if (transportRef.current === 'webspeech' || webSpeechRef.current) {
+      webSpeechRef.current?.stop();
+      return;
+    }
     busyRef.current = true;
     const gen = generationRef.current;
     const client = clientRef.current;
@@ -413,25 +761,24 @@ export function useLiveMode(): UseLiveModeResult {
         await startListening(gen);
         return;
       }
-      appendTurn('user', transcript);
-      const reply = await client!.sendText(transcript);
+      await runReplyFlow(transcript, gen);
       if (gen !== generationRef.current) return;
-      const replyText = String(reply.reply || '').trim();
-      appendTurn('assistant', replyText || '(sem resposta)');
-      await playReply(replyText, gen);
-      if (gen === generationRef.current) await startListening(gen);
+      if (loadAssistantLivePrefs().continuousListening) await startListening(gen);
+      else setPhase('idle');
     } catch (err) {
       if (err instanceof LiveSessionError && err.code === 'barge_in') {
         if (gen === generationRef.current) await startListening(gen);
         return;
       }
       if (gen !== generationRef.current) return;
-      setError(errorMessage(err));
+      const message = errorMessage(err);
+      appendLog(`Turno falhou: ${message}`);
+      setError(message);
       setPhase('error');
     } finally {
       busyRef.current = false;
     }
-  }, [appendTurn, playReply, setPhase, startListening]);
+  }, [appendLog, runReplyFlow, setPhase, startListening]);
 
   /** Turno sem fala: descarta e reabre sem chamar o assistente. */
   const restartIdleTurn = useCallback((): void => {
@@ -486,22 +833,50 @@ export function useLiveMode(): UseLiveModeResult {
     prefsRef.current = loadAssistantLivePrefs();
     try {
       const client = ensureClient();
-      await client.start(modeRef.current);
+      const resumeId = readStoredLiveSessionId();
+      if (resumeId) {
+        appendLog(`Retomando sessão ${resumeId}.`);
+        await client.resume(resumeId, modeRef.current);
+      } else {
+        await client.start(modeRef.current);
+      }
       if (gen !== generationRef.current) return;
       setSessionId(client.sessionId);
+      storeLiveSessionId(client.sessionId);
       setStartedAt((prev) => prev ?? Date.now());
       mutedRef.current = false;
       setMutedState(false);
+      appendLog(`Sessão Live aberta${client.sessionId ? ` (${client.sessionId})` : ''}.`);
+      // Declara o caminho do áudio: turno no WS, STT/TTS pelos endpoints HTTP.
+      void client
+        .requestAudioFallback()
+        .then((info) => {
+          appendLog(
+            `Áudio: transcrição ${info.transcribe_endpoint ?? '/voice/transcribe'} · fala ${info.tts_endpoint ?? '/voice/tts'}.`
+          );
+        })
+        .catch(() => undefined);
       if (prefsRef.current.greeting.trim() && turns.length === 0) {
         appendTurn('assistant', prefsRef.current.greeting);
+        await playReply(prefsRef.current.greeting, gen);
+        if (gen !== generationRef.current) return;
       }
       await startListening(gen);
     } catch (err) {
       if (gen !== generationRef.current) return;
+      // Mesmo sem o WS ainda dá para conversar: Web Speech no microfone e o
+      // turno repetido por HTTP (/voice/converse) no runReplyFlow.
+      if (getSpeechRecognitionCtor()) {
+        appendLog(`Sessão Live indisponível (${errorMessage(err)}); seguindo com Web Speech + HTTP.`);
+        transportRef.current = 'webspeech';
+        setError(null);
+        await startListening(gen);
+        return;
+      }
       setError(errorMessage(err));
       setPhase('error');
     }
-  }, [appendTurn, ensureClient, setPhase, startListening, turns.length]);
+  }, [appendLog, appendTurn, ensureClient, playReply, setPhase, startListening, turns.length]);
 
   const stop = useCallback(async (): Promise<void> => {
     generationRef.current += 1;
@@ -522,15 +897,19 @@ export function useLiveMode(): UseLiveModeResult {
     setPartialTranscript('');
     setConnected(false);
     setLevel(0);
-  }, [releaseMic, setPhase]);
+    storeLiveSessionId(null);
+    appendLog('Sessão Live encerrada.');
+  }, [appendLog, releaseMic, setPhase]);
 
   const toggleMute = useCallback(async (): Promise<void> => {
     const client = clientRef.current;
     const next = !mutedRef.current;
     mutedRef.current = next;
     setMutedState(next);
+    appendLog(next ? 'Microfone silenciado.' : 'Microfone reativado.');
     if (next) {
       stopSpeaking();
+      stopWebSpeech();
       const capture = captureRef.current;
       captureRef.current = null;
       if (capture) {
@@ -559,34 +938,44 @@ export function useLiveMode(): UseLiveModeResult {
       // Com um turno em andamento o próprio fluxo reabre a escuta no fim.
       if (!busyRef.current) await startListening(generationRef.current);
     }
-  }, [setPhase, startListening]);
+  }, [appendLog, setPhase, startListening, stopWebSpeech]);
 
   const bargeIn = useCallback(async (): Promise<void> => {
     stopSpeaking();
+    appendLog('Interrupção pedida pelo usuário.');
     try {
       await clientRef.current?.bargeIn();
     } catch {
       // barge-in é best-effort
     }
-  }, []);
+  }, [appendLog]);
 
   const cycleMode = useCallback(async (): Promise<void> => {
     const order: LiveMode[] = ['live', 'discreet', 'focus'];
     const next = order[(order.indexOf(modeRef.current) + 1) % order.length];
     modeRef.current = next;
     setModeState(next);
+    appendLog(`Modo alterado para ${next}.`);
     if (next === 'discreet') stopSpeaking();
     try {
       await clientRef.current?.setMode(next);
     } catch {
       // sessão ainda não aberta: o modo vai junto no próximo start
     }
-  }, []);
+  }, [appendLog]);
 
   const sendText = useCallback(
     async (text: string): Promise<void> => {
       const clean = text.trim();
       if (!clean || busyRef.current) return;
+      // Sem rede o comando não chega ao backend: entra na fila e sai do fluxo.
+      if (!navigator.onLine) {
+        appendTurn('user', clean);
+        setQueueSize(enqueueOfflineCommand(clean).length);
+        appendLog('Sem conexão: comando salvo na fila offline.');
+        setPhase('idle');
+        return;
+      }
       const gen = generationRef.current;
       const client = ensureClient();
       busyRef.current = true;
@@ -605,25 +994,124 @@ export function useLiveMode(): UseLiveModeResult {
         }
         stopTracks(streamRef.current);
         streamRef.current = null;
+        stopWebSpeech();
         setPhase('processing');
-        appendTurn('user', clean);
-        const reply = await client.sendText(clean);
-        if (gen !== generationRef.current) return;
-        const replyText = String(reply.reply || '').trim();
-        appendTurn('assistant', replyText || '(sem resposta)');
-        await playReply(replyText, gen);
+        await runReplyFlow(clean, gen);
       } catch (err) {
         if (gen !== generationRef.current) return;
+        if (err instanceof LiveSessionError && err.code === 'unavailable') {
+          setQueueSize(enqueueOfflineCommand(clean).length);
+          appendLog('WS indisponível: comando salvo na fila offline.');
+          setPhase('idle');
+          return;
+        }
         setError(errorMessage(err));
         setPhase('error');
         return;
       } finally {
         busyRef.current = false;
       }
-      if (gen === generationRef.current && !mutedRef.current) await startListening(gen);
+      if (gen !== generationRef.current || mutedRef.current) return;
+      if (loadAssistantLivePrefs().continuousListening) await startListening(gen);
+      else setPhase('idle');
     },
-    [appendTurn, ensureClient, playReply, setPhase, startListening]
+    [appendLog, appendTurn, ensureClient, runReplyFlow, setPhase, startListening, stopWebSpeech]
   );
+
+  /** Envia uma imagem (câmera/tela) ao assistente pelo pipeline multimodal HTTP. */
+  const sendImage = useCallback(
+    async (frame: CapturedFrame, prompt: string): Promise<void> => {
+      if (busyRef.current) return;
+      const gen = generationRef.current;
+      busyRef.current = true;
+      setError(null);
+      try {
+        const capture = captureRef.current;
+        if (capture) {
+          capture.ondataavailable = null;
+          try {
+            capture.stop();
+          } catch {
+            // já parada
+          }
+          captureRef.current = null;
+          clientRef.current?.cancelAudioTurn();
+        }
+        stopTracks(streamRef.current);
+        streamRef.current = null;
+        stopWebSpeech();
+        setPhase('processing');
+        appendTurn('user', `📷 ${prompt}`);
+        const reply = await apiJson<LiveReply>('/voice/converse', {
+          method: 'POST',
+          body: JSON.stringify({
+            transcript: prompt,
+            attachment_name: frame.name,
+            attachment_kind: frame.kind,
+            attachment_mime_type: frame.mimeType,
+            attachment_base64: frame.base64,
+          }),
+        });
+        if (gen !== generationRef.current) return;
+        const replyText = String(reply.reply || '').trim();
+        appendTurn('assistant', replyText || '(sem resposta)', reply.card);
+        await playReply(replyText, gen);
+        applyReplyExtras(reply);
+      } catch (err) {
+        if (gen !== generationRef.current) return;
+        const message = errorMessage(err);
+        appendLog(`Imagem falhou: ${message}`);
+        setError(message);
+        setPhase('error');
+        return;
+      } finally {
+        busyRef.current = false;
+      }
+      if (gen !== generationRef.current || mutedRef.current) return;
+      if (loadAssistantLivePrefs().continuousListening) await startListening(gen);
+      else setPhase('idle');
+    },
+    [appendLog, appendTurn, applyReplyExtras, playReply, setPhase, startListening, stopWebSpeech]
+  );
+
+  /** Reenvia os comandos da fila offline quando a conexão volta. */
+  const flushOfflineQueue = useCallback(async (): Promise<void> => {
+    const pending = readOfflineQueue();
+    if (!pending.length || busyRef.current || !navigator.onLine) return;
+    const client = clientRef.current;
+    if (!client) return;
+    busyRef.current = true;
+    setPhase('processing');
+    appendLog(`Sincronizando ${pending.length} comando(s) offline…`);
+    try {
+      for (const item of pending) {
+        appendTurn('user', item.text);
+        try {
+          const reply = await client.sendText(item.text);
+          appendTurn('assistant', String(reply.reply || '').trim() || '(sem resposta)', reply.card);
+          applyReplyExtras(reply);
+          removeOfflineCommand(item.id);
+        } catch {
+          // Mantém o item e o restante da fila para a próxima reconexão.
+          break;
+        }
+      }
+    } finally {
+      busyRef.current = false;
+      setQueueSize(readOfflineQueue().length);
+    }
+    if (!mutedRef.current) await startListening(generationRef.current);
+  }, [appendLog, appendTurn, applyReplyExtras, setPhase, startListening]);
+
+  const flushRef = useRef(flushOfflineQueue);
+  flushRef.current = flushOfflineQueue;
+  useEffect(() => {
+    const onOnline = () => {
+      void flushRef.current();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
 
   // Abre sozinho ao entrar na página; o setTimeout evita o duplo efeito do
   // StrictMode (cleanup do primeiro mount cancela o timer antes de disparar).
@@ -654,6 +1142,8 @@ export function useLiveMode(): UseLiveModeResult {
       }
       bargeMonitorRef.current?.stop();
       bargeMonitorRef.current = null;
+      webSpeechRef.current?.stop();
+      webSpeechRef.current = null;
       stopTracks(streamRef.current);
       streamRef.current = null;
       void clientRef.current?.stop();
@@ -672,6 +1162,8 @@ export function useLiveMode(): UseLiveModeResult {
     level,
     startedAt,
     error,
+    logs,
+    queueSize,
     start,
     stop,
     toggleMute,
@@ -679,5 +1171,6 @@ export function useLiveMode(): UseLiveModeResult {
     bargeIn,
     cycleMode,
     sendText,
+    sendImage,
   };
 }

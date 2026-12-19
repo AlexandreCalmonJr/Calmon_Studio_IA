@@ -1,35 +1,412 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  Calendar,
+  CalendarClock,
   CloudSun,
+  ExternalLink,
+  Mail,
   MapPin,
   Mic,
   MicOff,
   Monitor,
+  Newspaper,
   PhoneOff,
+  Radio,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  StickyNote,
+  Timer,
   Video,
-  VideoOff,
 } from 'lucide-react';
 import { useLiveMode } from '../hooks/useLiveMode';
+import { decideApproval } from '../lib/approvals';
+import type { LiveCard } from '../lib/live';
+import {
+  getPreferredMicId,
+  listMicDevices,
+  setPreferredMicId,
+  type MicDevice,
+} from '../lib/micDevices';
+import { captureFrame, type CaptureSource } from '../lib/visionCapture';
+import {
+  loadAssistantLivePrefs,
+  saveAssistantLivePrefs,
+  type AssistantLivePrefs,
+} from '../lib/livePrefs';
+import { fetchSystemResources, type SystemResourcesResponse } from '../lib/monitoring';
+import { fetchLiveWeather, type LiveWeather } from '../lib/weather';
 
 interface LiveModePageProps {
   onExit: () => void;
+  /** Atalho para as preferências de voz (Configurações › Assistente & Live). */
+  onOpenSettings?: () => void;
+  /** Navegação pedida pelo assistente durante a conversa. */
+  onNavigate?: (tab: string) => void;
+  /** Comando capturado pelo wake word ("Ei Calmon, ..."), enviado ao abrir. */
+  initialCommand?: string | null;
+  onInitialCommandConsumed?: () => void;
 }
 
-export function LiveModePage({ onExit }: LiveModePageProps) {
+/** Campo de texto do Modo Live: linha compacta antes da conversa, dentro do painel depois. */
+function ComposerForm({
+  draft,
+  onDraftChange,
+  onSend,
+  className = '',
+}: {
+  draft: string;
+  onDraftChange: (value: string) => void;
+  onSend: (text: string) => void;
+  className?: string;
+}) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const text = draft.trim();
+        if (!text) return;
+        onSend(text);
+      }}
+      className={`flex items-center gap-2 ${className}`}
+    >
+      <input
+        value={draft}
+        onChange={(event) => onDraftChange(event.target.value)}
+        aria-label="Escreva um comando para o assistente"
+        placeholder="Escreva um comando para o assistente"
+        className="h-8 min-w-0 flex-1 rounded-lg border border-[#E5E0D6] bg-white px-2.5 text-[12px] text-[#1E1D1B] placeholder:text-[#B8B2A6] focus:border-[#C9C2B6] focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={!draft.trim()}
+        aria-label="Enviar comando"
+        className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E0D6] bg-white text-[#4A4640] transition-colors hover:border-[#CFC9BD] hover:text-[#1E1D1B] disabled:cursor-default disabled:opacity-45 cursor-pointer"
+      >
+        <Send className="h-3.5 w-3.5" />
+      </button>
+    </form>
+  );
+}
+
+interface WeatherCardData {
+  location: string;
+  temperature: number;
+  condition: string;
+  humidity: number;
+  wind: number;
+}
+
+/** Ícone e rótulo por tipo de card do backend (widget de resposta). */
+const CARD_META: Record<string, { icon: typeof Sparkles; label: string }> = {
+  clima: { icon: CloudSun, label: 'Clima' },
+  noticias: { icon: Newspaper, label: 'Notícias' },
+  agenda: { icon: CalendarClock, label: 'Agenda' },
+  emails: { icon: Mail, label: 'Comunicação' },
+  sistema: { icon: Monitor, label: 'Sistema' },
+  observacoes: { icon: StickyNote, label: 'Anotação' },
+  pomodoro: { icon: Timer, label: 'Bem-estar' },
+};
+
+/** Lê o widget de clima do card estruturado; null quando não há dados. */
+function readWeatherCard(card?: LiveCard | null): WeatherCardData | null {
+  if (!card || card.kind !== 'clima' || !card.data) return null;
+  const temperature = Number(card.data.temperature);
+  if (!Number.isFinite(temperature)) return null;
+  return {
+    location: typeof card.data.location === 'string' ? card.data.location : 'Serpins, Portugal',
+    temperature: Math.round(temperature),
+    condition: typeof card.data.condition === 'string' ? card.data.condition : '',
+    humidity: Math.round(Number(card.data.humidity ?? 0)),
+    wind: Math.round(Number(card.data.wind ?? 0)),
+  };
+}
+
+/**
+ * Aprovação pendente: decide direto do HUD quando vem do control plane;
+ * nos demais casos encaminha para a central de aprovações.
+ */
+function ApprovalCard({
+  card,
+  time,
+  onNavigate,
+}: {
+  card: LiveCard;
+  time: string;
+  onNavigate?: (tab: string) => void;
+}) {
+  const data = card.data || {};
+  const id = typeof data.id === 'string' ? data.id : '';
+  const title = typeof data.title === 'string' ? data.title : 'ação sensível';
+  const isControlPlane = data.source === 'control_plane' && Boolean(id);
+  const [decision, setDecision] = useState<'pending' | 'working' | 'approved' | 'rejected' | 'error'>(
+    'pending'
+  );
+
+  const decide = async (action: 'approve' | 'reject') => {
+    if (!id) return;
+    setDecision('working');
+    try {
+      await decideApproval(id, action);
+      setDecision(action === 'approve' ? 'approved' : 'rejected');
+    } catch {
+      setDecision('error');
+    }
+  };
+
+  const actionClass =
+    'rounded-lg border border-[#E5E0D6] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1E1D1B] transition-colors hover:border-[#CFC9BD] disabled:cursor-default disabled:opacity-45 cursor-pointer';
+
+  return (
+    <article className="rounded-2xl bg-[#FDFBF7]/95 border border-[#E8E3D9] p-4 shadow-[0_6px_22px_rgba(30,29,27,0.05)]">
+      <div className="flex items-center gap-1.5 text-[11.5px] text-[#6E6A63]">
+        <ShieldCheck className="w-3.5 h-3.5 text-[#D98A6C]" />
+        <span>Calmon</span>
+        <span className="ml-auto tabular-nums">{time}</span>
+      </div>
+      <p className="mt-2 text-[12.5px] leading-snug text-[#1E1D1B]">
+        ⏳ Aguardando aprovação: {title}
+      </p>
+      <div className="mt-2.5 flex items-center gap-1.5">
+        {isControlPlane ? (
+          decision === 'approved' ? (
+            <span className="text-[11px] font-medium text-[#3A7D52]">Aprovado ✓</span>
+          ) : decision === 'rejected' ? (
+            <span className="text-[11px] font-medium text-[#B4473A]">Rejeitado</span>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={actionClass}
+                disabled={decision === 'working'}
+                onClick={() => void decide('approve')}
+              >
+                Aprovar
+              </button>
+              <button
+                type="button"
+                className={actionClass}
+                disabled={decision === 'working'}
+                onClick={() => void decide('reject')}
+              >
+                Rejeitar
+              </button>
+            </>
+          )
+        ) : (
+          <button
+            type="button"
+            className={actionClass}
+            onClick={() => onNavigate?.('approvals')}
+          >
+            Abrir Aprovações
+          </button>
+        )}
+        {decision === 'error' && (
+          <span className="text-[11px] text-[#B4473A]">Falha ao decidir</span>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * Resposta do assistente: o widget da intenção quando o backend manda dados
+ * estruturados (ex.: clima) e texto simples quando não.
+ */
+function ResponseCard({
+  text,
+  at,
+  card,
+  onNavigate,
+}: {
+  text: string;
+  at: number;
+  card?: LiveCard | null;
+  onNavigate?: (tab: string) => void;
+}) {
+  const time = new Date(at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const weather = readWeatherCard(card);
+
+  if (card?.kind === 'approval') {
+    return <ApprovalCard card={card} time={time} onNavigate={onNavigate} />;
+  }
+
+  if (weather) {
+    return (
+      <article className="rounded-2xl bg-[#FDFBF7]/95 border border-[#E8E3D9] p-4 shadow-[0_6px_22px_rgba(30,29,27,0.05)]">
+        <div className="flex items-center gap-1.5 text-[11.5px] text-[#6E6A63]">
+          <MapPin className="w-3.5 h-3.5 text-[#7A756C]" />
+          <span>{weather.location}</span>
+          <span className="ml-auto tabular-nums text-[#8C877E]">{time}</span>
+        </div>
+        <div className="mt-2 flex items-center gap-2.5">
+          <span className="text-[28px] font-semibold tracking-[-0.02em] text-[#1E1D1B] leading-none">
+            {weather.temperature}°C
+          </span>
+          <CloudSun className="w-6 h-6 text-[#4A4640] stroke-[1.6]" />
+        </div>
+        <div className="mt-2 text-[12px] text-[#4A4640]">{weather.condition || 'Clima atual'}</div>
+        <div className="mt-1 text-[11px] text-[#8C877E]">
+          Umidade: {weather.humidity}% • Vento: {weather.wind} km/h
+        </div>
+      </article>
+    );
+  }
+
+  const meta = CARD_META[card?.kind ?? ''] ?? { icon: Sparkles, label: 'Calmon' };
+  const Icon = meta.icon;
+  const lines = (card?.summary || text)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return (
+    <article className="rounded-2xl bg-[#FDFBF7]/95 border border-[#E8E3D9] p-4 shadow-[0_6px_22px_rgba(30,29,27,0.05)]">
+      <div className="flex items-center gap-1.5 text-[11.5px] text-[#6E6A63]">
+        <Icon className="w-3.5 h-3.5 text-[#D98A6C]" />
+        <span className="truncate">{card?.title || meta.label}</span>
+        <span className="ml-auto shrink-0 tabular-nums">{time}</span>
+      </div>
+      <div className="mt-2 flex max-h-[150px] flex-col gap-0.5 overflow-y-auto thin-scroll">
+        {lines.slice(0, 8).map((line, index) => (
+          <p key={`${index}-${line}`} className="m-0 text-[12.5px] leading-snug text-[#1E1D1B]">
+            {line}
+          </p>
+        ))}
+      </div>
+      {(card?.linkUrl || card?.sourceLabel) && (
+        <div className="mt-2 flex items-center gap-2 border-t border-[#EAE6DF] pt-2">
+          {card?.sourceLabel && (
+            <span className="truncate text-[10.5px] text-[#8C877E]">{card.sourceLabel}</span>
+          )}
+          {card?.linkUrl && (
+            <a
+              href={card.linkUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-auto inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-[#B4765A] hover:underline"
+            >
+              Abrir <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+export function LiveModePage({
+  onExit,
+  onOpenSettings,
+  onNavigate,
+  initialCommand = null,
+  onInitialCommandConsumed,
+}: LiveModePageProps) {
   const {
     phase,
     muted,
+    mode,
+    sessionId,
+    turns,
+    partialTranscript,
+    logs,
+    queueSize,
     level,
     startedAt,
     error,
     start,
     stop,
     toggleMute,
-  } = useLiveMode();
+    finishTurn,
+    bargeIn,
+    cycleMode,
+    sendText,
+    sendImage,
+  } = useLiveMode({ onNavigate });
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const [videoOn, setVideoOn] = useState(false);
-  const [showWidgets, setShowWidgets] = useState(true);
+  const [capturing, setCapturing] = useState<CaptureSource | null>(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [showLogs, setShowLogs] = useState(false);
+  const [showVoiceSettings, setShowVoiceSettings] = useState(false);
+  const [voicePrefs, setVoicePrefs] = useState<AssistantLivePrefs>(loadAssistantLivePrefs);
+  const [micId, setMicId] = useState(getPreferredMicId);
+  const [micDevices, setMicDevices] = useState<MicDevice[]>([]);
+
+  // Lista de microfones quando a linha de ajustes rápidos abre (rótulos exigem permissão).
+  useEffect(() => {
+    if (!showVoiceSettings) return;
+    let cancelled = false;
+    listMicDevices()
+      .then((devices) => {
+        if (!cancelled) setMicDevices(devices);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [showVoiceSettings]);
+
+  /** Ajustes rápidos: gravam na mesma preferência lida pelo painel e pelo hook. */
+  const updateVoicePref = (patch: Partial<AssistantLivePrefs>) => {
+    setVoicePrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveAssistantLivePrefs(next);
+      return next;
+    });
+  };
+  const [resources, setResources] = useState<SystemResourcesResponse | null>(null);
+  const [weather, setWeather] = useState<LiveWeather | null>(null);
+
+  // Widgets reais: recursos do backend (5 s) e clima (10 min, alinhado ao card
+  // do assistente que consulta a mesma fonte ao vivo).
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      fetchSystemResources()
+        .then((data) => {
+          if (!cancelled) setResources(data);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      fetchLiveWeather()
+        .then((data) => {
+          if (!cancelled) setWeather(data);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = setInterval(load, 10 * 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const cpuPercent = Math.round(resources?.cpu_percent ?? 0);
+  const ramPercent = Math.round(resources?.ram_percent ?? 0);
+  const diskPercent = Math.round(resources?.disk_percent ?? 0);
+
+  // Comando vindo do wake word: envia uma única vez, quando a escuta está ativa.
+  const initialCommandSentRef = useRef(false);
+  useEffect(() => {
+    if (!initialCommand || initialCommandSentRef.current || phase !== 'listening') return;
+    initialCommandSentRef.current = true;
+    onInitialCommandConsumed?.();
+    void sendText(initialCommand);
+  }, [initialCommand, onInitialCommandConsumed, phase, sendText]);
 
   useEffect(() => {
     const timer = setInterval(() => setNowTick(Date.now()), 1000);
@@ -57,6 +434,29 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
   const secs = String(seconds % 60).padStart(2, '0');
   /** Em erro/encerrado o orbe vira o botão de tentar de novo. */
   const canStart = phase === 'error' || phase === 'closed' || phase === 'idle';
+  /** Durante processamento/fala o botão do dock interrompe em vez de encerrar. */
+  const turnBusy = phase === 'processing' || phase === 'speaking';
+  const modeLabel =
+    mode === 'live' ? 'Mãos Livres' : mode === 'discreet' ? 'Discrição' : 'Foco';
+  const phaseLabel =
+    phase === 'listening'
+      ? 'Ouvindo'
+      : phase === 'processing'
+        ? 'Processando'
+        : phase === 'speaking'
+          ? 'Falando'
+          : phase === 'muted'
+            ? 'Em silêncio'
+            : phase === 'connecting'
+              ? 'Conectando'
+              : phase === 'error'
+                ? 'Erro'
+                : phase === 'closed'
+                  ? 'Encerrada'
+                  : 'Pronta';
+  const hasConversation = turns.some((turn) => turn.role === 'user') || Boolean(partialTranscript);
+  /** Respostas do assistente viram cards de contexto, não linhas de chat. */
+  const assistantCards = turns.filter((turn) => turn.role === 'assistant').slice(-3);
   const statusDot =
     phase === 'error'
       ? 'bg-[#D95B48]'
@@ -71,12 +471,16 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
         ? 'Processando sua fala…'
         : phase === 'speaking'
           ? 'Respondendo…'
-          : phase === 'error'
-            ? 'Modo Live indisponível'
-            : 'Ouvindo em tempo real';
+          : phase === 'idle'
+            ? 'Pronto para ouvir'
+            : phase === 'error'
+              ? 'Modo Live indisponível'
+              : 'Ouvindo em tempo real';
   const subtitle = error
     ? error
-    : muted
+    : captureError
+      ? captureError
+      : muted
       ? 'Clique em Mutar novamente para voltar a falar'
       : phase === 'processing'
         ? 'Transcrevendo e consultando o assistente'
@@ -84,7 +488,38 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
           ? 'Fale para interromper a resposta'
           : phase === 'connecting'
             ? 'Abrindo a sessão de voz com o backend'
-            : 'Pode falar naturalmente a qualquer momento';
+            : phase === 'idle'
+              ? 'Toque no orbe para falar de novo'
+              : 'Pode falar naturalmente a qualquer momento';
+
+  /** O orbe alterna falar/parar quando há sessão (push-to-talk sem botão extra). */
+  const orbInteractive = canStart || phase === 'listening';
+  const orbTitle =
+    phase === 'listening' ? 'Encerrar turno' : canStart ? 'Iniciar o Modo Live' : undefined;
+  const handleOrb = () => {
+    if (phase === 'listening') finishTurn();
+    else if (canStart) void start();
+  };
+
+  /** Captura um frame da câmera/tela e envia ao assistente multimodal. */
+  const handleCapture = async (source: CaptureSource) => {
+    if (capturing) return;
+    setCaptureError(null);
+    setCapturing(source);
+    try {
+      const frame = await captureFrame(source);
+      await sendImage(
+        frame,
+        source === 'camera'
+          ? 'Descreva o que você vê nesta foto da câmera.'
+          : 'Descreva o que você vê nesta captura de tela.'
+      );
+    } catch (err) {
+      setCaptureError(err instanceof Error ? err.message : 'Falha na captura de imagem.');
+    } finally {
+      setCapturing(null);
+    }
+  };
 
   return (
     <div className="h-screen w-screen bg-[#F7F5F0] text-[#1E1D1B] flex flex-col overflow-hidden select-none">
@@ -122,9 +557,7 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
       {/* Center Stage */}
       <main className="flex-1 relative flex flex-col items-center justify-center px-6 overflow-hidden">
         {/* Floating Context Cards (Top-Left, Bottom-Left, Top-Right) */}
-        {showWidgets && (
-          <>
-            {/* Weather Card */}
+        {/* Weather Card */}
             <div className="hidden md:block absolute left-[8%] top-[16%] w-[235px] rounded-2xl bg-[#FDFBF7]/95 border border-[#E8E3D9] p-4 shadow-[0_6px_22px_rgba(30,29,27,0.05)]">
               <div className="flex items-center gap-1.5 text-[11.5px] text-[#6E6A63]">
                 <MapPin className="w-3.5 h-3.5 text-[#7A756C]" />
@@ -132,32 +565,32 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
               </div>
               <div className="mt-2 flex items-center gap-2.5">
                 <span className="text-[28px] font-semibold tracking-[-0.02em] text-[#1E1D1B] leading-none">
-                  16°C
+                  {weather ? `${weather.temperature}°C` : '--°C'}
                 </span>
                 <CloudSun className="w-6 h-6 text-[#4A4640] stroke-[1.6]" />
               </div>
               <div className="mt-2 text-[12px] text-[#4A4640]">
-                Parcialmente nublado
+                {weather?.description ?? 'Clima indisponível'}
               </div>
               <div className="mt-1 text-[11px] text-[#8C877E]">
-                Umidade: 64% • Vento: 12 km/h
+                Umidade: {weather?.humidity ?? '--'}% • Vento: {weather?.wind ?? '--'} km/h
               </div>
             </div>
 
-            {/* Next Event Card */}
+            {/* Session Card */}
             <div className="hidden md:block absolute left-[6%] bottom-[21%] w-[235px] rounded-2xl bg-[#FDFBF7]/95 border border-[#E8E3D9] p-4 shadow-[0_6px_22px_rgba(30,29,27,0.05)]">
               <div className="flex items-center gap-1.5 text-[11.5px] text-[#6E6A63]">
-                <Calendar className="w-3.5 h-3.5 text-[#7A756C]" />
-                <span>Próximo evento</span>
+                <Radio className="w-3.5 h-3.5 text-[#7A756C]" />
+                <span>Sessão Live</span>
               </div>
               <div className="mt-2 text-[13.5px] font-semibold text-[#1E1D1B]">
-                Reunião de projeto
+                Modo {modeLabel}
               </div>
               <div className="mt-0.5 text-[12px] text-[#4A4640]">
-                Hoje, às 15:00
+                {phaseLabel} • {turns.length} turno(s)
               </div>
-              <div className="mt-2 text-[11px] text-[#8C877E]">
-                Com equipe Calmon Studio • Sala Virtual
+              <div className="mt-2 truncate text-[11px] text-[#8C877E]" title={sessionId ?? undefined}>
+                {sessionId ?? 'Sessão ainda não aberta'}
               </div>
             </div>
 
@@ -172,48 +605,59 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
                 <div>
                   <div className="flex items-center justify-between text-[11.5px] mb-1">
                     <span className="text-[#4A4640]">CPU</span>
-                    <span className="font-medium text-[#1E1D1B] tabular-nums">24%</span>
+                    <span className="font-medium text-[#1E1D1B] tabular-nums">{cpuPercent}%</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-[#ECE8E0] overflow-hidden">
-                    <div className="h-full rounded-full bg-[#B4AEA2] w-[24%]" />
+                    <div className="h-full rounded-full bg-[#B4AEA2]" style={{ width: `${cpuPercent}%` }} />
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between text-[11.5px] mb-1">
                     <span className="text-[#4A4640]">Memória RAM</span>
-                    <span className="font-medium text-[#1E1D1B] tabular-nums">48%</span>
+                    <span className="font-medium text-[#1E1D1B] tabular-nums">{ramPercent}%</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-[#ECE8E0] overflow-hidden">
-                    <div className="h-full rounded-full bg-[#B4AEA2] w-[48%]" />
+                    <div className="h-full rounded-full bg-[#B4AEA2]" style={{ width: `${ramPercent}%` }} />
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between text-[11.5px] mb-1">
-                    <span className="text-[#4A4640]">Bateria</span>
-                    <span className="font-medium text-[#1E1D1B] tabular-nums">82%</span>
+                    <span className="text-[#4A4640]">Disco</span>
+                    <span className="font-medium text-[#1E1D1B] tabular-nums">{diskPercent}%</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-[#ECE8E0] overflow-hidden">
-                    <div className="h-full rounded-full bg-[#B4AEA2] w-[82%]" />
+                    <div className="h-full rounded-full bg-[#B4AEA2]" style={{ width: `${diskPercent}%` }} />
                   </div>
                 </div>
               </div>
             </div>
-          </>
+
+        {/* Respostas do assistente como cards de contexto (desktop) */}
+        {assistantCards.length > 0 && (
+          <div className="pointer-events-none absolute right-[8%] top-[42%] hidden w-[235px] flex-col gap-2.5 md:flex">
+            {assistantCards.map((turn) => (
+              <ResponseCard
+                key={turn.id}
+                text={turn.text}
+                at={turn.at}
+                card={turn.card}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </div>
         )}
 
         {/* Glowing Live Orb */}
         <div
-          className={`relative flex items-center justify-center mb-6 ${canStart ? 'cursor-pointer' : ''}`}
-          role={canStart ? 'button' : undefined}
-          tabIndex={canStart ? 0 : undefined}
-          title={canStart ? 'Iniciar o Modo Live' : undefined}
-          onClick={() => {
-            if (canStart) void start();
-          }}
+          className={`relative flex items-center justify-center mb-6 ${orbInteractive ? 'cursor-pointer' : ''}`}
+          role={orbInteractive ? 'button' : undefined}
+          tabIndex={orbInteractive ? 0 : undefined}
+          title={orbTitle}
+          onClick={handleOrb}
           onKeyDown={(e) => {
-            if (canStart && (e.key === 'Enter' || e.key === ' ')) void start();
+            if (orbInteractive && (e.key === 'Enter' || e.key === ' ')) handleOrb();
           }}
         >
           <div
@@ -266,17 +710,188 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
           />
         </svg>
 
-        {/* Status Pill */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#FDFBF7] border border-[#E5E0D6] text-[12px] text-[#4A4640] shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+        {/* Status Pill: alterna Live → Discrição → Foco */}
+        <button
+          type="button"
+          onClick={() => void cycleMode()}
+          title="Alternar modo (Live → Discrição → Foco)"
+          className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#FDFBF7] border border-[#E5E0D6] text-[12px] text-[#4A4640] shadow-[0_1px_2px_rgba(0,0,0,0.02)] hover:border-[#CFC9BD] transition-colors cursor-pointer"
+        >
           <span className="w-2 h-2 rounded-full bg-[#D98A6C]" />
-          <span>Modo Live • Mãos Livres</span>
-        </div>
+          <span>Modo Live • {modeLabel}</span>
+        </button>
 
         {/* Heading & Subtitle */}
         <h1 className="mt-4 text-[26px] font-semibold tracking-[-0.02em] text-[#1E1D1B] text-center">
           {heading}
         </h1>
         <p className="mt-1.5 text-[13px] text-[#7A756C] text-center">{subtitle}</p>
+
+        {/* No mobile não há cards flutuantes: as respostas seguem no fluxo */}
+        {assistantCards.length > 0 && (
+          <div className="mt-3 flex w-full max-w-[520px] flex-col gap-2 md:hidden">
+            {assistantCards.slice(-2).map((turn) => (
+              <ResponseCard
+                key={turn.id}
+                text={turn.text}
+                at={turn.at}
+                card={turn.card}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Painel discreto de conversa; sem conversa, só a linha de comando */}
+        {hasConversation ? (
+          <section className="mt-5 w-full max-w-[520px] overflow-hidden rounded-2xl border border-[#E8E3D9] bg-[#FDFBF7]/95 shadow-[0_6px_22px_rgba(30,29,27,0.05)]">
+            <header className="flex items-center justify-between border-b border-[#EAE6DF] px-4 py-1.5">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#8C877E]">
+                Conversa
+              </span>
+              <div className="flex items-center gap-2">
+                {queueSize > 0 && (
+                  <span className="text-[10.5px] font-medium text-[#B4765A]">
+                    {queueSize} na fila offline
+                  </span>
+                )}
+                <div className="flex items-center gap-1">
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      onClick={() => setShowVoiceSettings((value) => !value)}
+                      aria-expanded={showVoiceSettings}
+                      className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-[#8C877E] hover:bg-[#EFECE5] hover:text-[#1E1D1B] transition-colors cursor-pointer"
+                    >
+                      Voz
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowLogs((value) => !value)}
+                    aria-expanded={showLogs}
+                    className="rounded-md px-1.5 py-0.5 text-[10.5px] font-medium text-[#8C877E] hover:bg-[#EFECE5] hover:text-[#1E1D1B] transition-colors cursor-pointer"
+                  >
+                    {showLogs ? 'Ocultar logs' : 'Logs'}
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            {showVoiceSettings && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-[#EAE6DF] px-4 py-2 text-[11px] text-[#4A4640]">
+                <select
+                  aria-label="Microfone"
+                  value={micId}
+                  onChange={(event) => {
+                    setMicId(event.target.value);
+                    setPreferredMicId(event.target.value);
+                  }}
+                  className="h-6 max-w-[150px] rounded-md border border-[#E5E0D6] bg-white px-1 text-[10.5px] text-[#1E1D1B] focus:border-[#C9C2B6] focus:outline-none"
+                >
+                  <option value="">Microfone padrão</option>
+                  {micDevices.map((device) => (
+                    <option key={device.deviceId} value={device.deviceId}>
+                      {device.label}
+                    </option>
+                  ))}
+                </select>
+                {/* Medidor de nível do microfone para calibração rápida */}
+                <span className="flex h-3 items-end gap-[2px]" aria-hidden="true" title="Nível do microfone">
+                  {[0, 1, 2, 3, 4].map((index) => (
+                    <span
+                      key={index}
+                      className="w-[2px] rounded-sm bg-[#C9B8A4]"
+                      style={{
+                        height: `${Math.max(15, Math.min(100, level * 100 * (1 + index * 0.3)))}%`,
+                      }}
+                    />
+                  ))}
+                </span>
+                {(
+                  [
+                    ['speakReplies', 'Ler respostas'],
+                    ['bargeIn', 'Barge-in'],
+                    ['continuousListening', 'Escuta contínua'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="switch"
+                    aria-checked={voicePrefs[key]}
+                    onClick={() => updateVoicePref({ [key]: !voicePrefs[key] } as Partial<AssistantLivePrefs>)}
+                    className={`rounded-full border px-2.5 py-1 transition-colors cursor-pointer ${
+                      voicePrefs[key]
+                        ? 'border-[#CFC9BD] bg-[#EFECE5] text-[#1E1D1B]'
+                        : 'border-[#E5E0D6] bg-white text-[#8C877E]'
+                    }`}
+                  >
+                    {label} {voicePrefs[key] ? 'on' : 'off'}
+                  </button>
+                ))}
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="ml-auto text-[#8C877E] underline-offset-2 hover:text-[#1E1D1B] hover:underline cursor-pointer"
+                  >
+                    Mais ajustes
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div aria-live="polite" className="max-h-[110px] overflow-y-auto thin-scroll px-4 py-2">
+              {showLogs ? (
+                <div className="flex flex-col gap-0.5 font-mono text-[10.5px] leading-relaxed text-[#8C877E]">
+                  {logs.length === 0 ? (
+                    <span>Sem eventos ainda.</span>
+                  ) : (
+                    logs.slice(-12).map((line, index) => <span key={`${index}-${line}`}>{line}</span>)
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {turns
+                    .filter((turn) => turn.role === 'user')
+                    .slice(-4)
+                    .map((turn) => (
+                      <p key={turn.id} className="m-0 text-[12px] leading-snug text-[#4A4640]">
+                        <span className="mr-1.5 font-semibold text-[#1E1D1B]">Você:</span>
+                        {turn.text}
+                      </p>
+                    ))}
+                  {partialTranscript && (
+                    <p className="m-0 text-[12px] italic leading-snug text-[#8C877E]">
+                      você: {partialTranscript}…
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <ComposerForm
+              draft={draft}
+              onDraftChange={setDraft}
+              onSend={(text) => {
+                setDraft('');
+                void sendText(text);
+              }}
+              className="border-t border-[#EAE6DF] px-3 py-2"
+            />
+          </section>
+        ) : (
+          <ComposerForm
+            draft={draft}
+            onDraftChange={setDraft}
+            onSend={(text) => {
+              setDraft('');
+              void sendText(text);
+            }}
+            className="mt-4 w-full max-w-[420px]"
+          />
+        )}
 
         {/* Bottom Floating Control Dock */}
         <div className="mt-10 rounded-2xl bg-[#FDFBF7] border border-[#E5E0D6] shadow-[0_8px_28px_rgba(30,29,27,0.08)] p-1.5 flex items-center gap-1.5 flex-wrap justify-center">
@@ -295,29 +910,39 @@ export function LiveModePage({ onExit }: LiveModePageProps) {
 
           <button
             type="button"
-            onClick={() => setVideoOn((v) => !v)}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[12.5px] font-medium transition-colors cursor-pointer ${
-              videoOn
-                ? 'bg-[#EFECE5] border-[#CFC9BD] text-[#1E1D1B]'
+            onClick={() => (turnBusy ? void bargeIn() : void finishTurn())}
+            disabled={!turnBusy && phase !== 'listening'}
+            title={turnBusy ? 'Interromper a resposta' : 'Encerrar o turno de escuta'}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[12.5px] font-medium transition-colors cursor-pointer disabled:cursor-default disabled:opacity-45 ${
+              turnBusy
+                ? 'bg-[#FDFBF7] border-[#E8D5C9] text-[#1E1D1B] hover:bg-[#F7F3EE]'
                 : 'bg-white border-[#E5E0D6] text-[#1E1D1B] hover:bg-[#F7F5F0]'
             }`}
           >
-            {videoOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
-            <span>Vídeo</span>
+            <Square className="w-4 h-4" />
+            <span>{turnBusy ? 'Interromper' : 'Encerrar turno'}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setShowWidgets((w) => !w)}
-            title="Alternar widgets de contexto"
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[12.5px] font-medium transition-colors cursor-pointer ${
-              showWidgets
-                ? 'bg-white border-[#E5E0D6] text-[#1E1D1B] hover:bg-[#F7F5F0]'
-                : 'bg-[#EFECE5] border-[#CFC9BD] text-[#1E1D1B]'
-            }`}
+            onClick={() => void handleCapture('camera')}
+            disabled={capturing !== null}
+            title="Enviar uma foto da câmera para o assistente"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#E5E0D6] bg-white text-[12.5px] font-medium text-[#1E1D1B] transition-colors hover:bg-[#F7F5F0] cursor-pointer disabled:cursor-default disabled:opacity-45"
+          >
+            <Video className="w-4 h-4" />
+            <span>{capturing === 'camera' ? 'Capturando…' : 'Vídeo'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCapture('screen')}
+            disabled={capturing !== null}
+            title="Enviar uma captura de tela para o assistente"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#E5E0D6] bg-white text-[12.5px] font-medium text-[#1E1D1B] transition-colors hover:bg-[#F7F5F0] cursor-pointer disabled:cursor-default disabled:opacity-45"
           >
             <Monitor className="w-4 h-4" />
-            <span>Compartilhar</span>
+            <span>{capturing === 'screen' ? 'Capturando…' : 'Compartilhar'}</span>
           </button>
 
           <button

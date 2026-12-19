@@ -404,6 +404,9 @@ export async function runChatStream(params: {
     message: `Maestro delegando para ${primaryAgent.proper_name || primaryAgent.name} · ${orchestrationPlan.summary} · ${primaryCtxPreview.resolvedModel.requestedModel}...`,
   });
 
+  // Marca quando o turno já foi salvo, para o catch não duplicar histórico.
+  let turnPersisted = false;
+
   try {
     const agentOutputs: Array<{
       agent_role: string;
@@ -1063,6 +1066,7 @@ export async function runChatStream(params: {
         citations: projectRag.citations,
       },
     );
+    turnPersisted = true;
     store.studioExtRepo.recordUsageLedger({
       owner_user_id: ownerUserId,
       provider: result.provider,
@@ -1166,6 +1170,59 @@ export async function runChatStream(params: {
     const friendlyError = /GEMINI_API_KEY|API[_ -]?KEY|não configurad|chave/i.test(errMessage)
       ? 'Não foi possível falar com o provedor de IA. Verifique a chave em Configurações > Chaves de API.'
       : 'Não foi possível concluir a resposta agora. Tente novamente em instantes.';
+
+    // Mesmo sem resposta, o turno entra no histórico: sem isso a conversa some
+    // do drawer e o usuário perde o contexto ao reabrir.
+    if (!turnPersisted) {
+      try {
+        let errorSession = getChatSessionForOwner(ownerUserId, sessionId);
+        if (!errorSession) {
+          errorSession = {
+            session_id: sessionId,
+            title: prompt.slice(0, 48) || 'Nova conversa',
+            first_prompt: prompt,
+            first_intent: primaryAgent.category || 'general_assistance',
+            last_activity: nowIso(),
+            messages: [],
+            tasks: [],
+          };
+          setChatSessionForOwner(ownerUserId, sessionId, errorSession);
+        }
+        errorSession.last_activity = nowIso();
+        errorSession.messages.push(
+          {
+            id: errorSession.messages.length + 1,
+            session_id: sessionId,
+            project_id: projectId,
+            role: 'user',
+            content: prompt,
+            created_at: nowIso(),
+          },
+          {
+            id: errorSession.messages.length + 2,
+            session_id: sessionId,
+            project_id: projectId,
+            role: 'assistant',
+            content: `⚠️ ${friendlyError}`,
+            created_at: nowIso(),
+          }
+        );
+        persistChatTurnRelational(
+          store,
+          ownerUserId,
+          {
+            ...errorSession,
+            studio_project_id: effectiveStudioProjectId,
+            settings: mergedSessionSettings,
+          },
+          prompt,
+          `⚠️ ${friendlyError}`,
+          { agentRole: primaryAgent.role, parentMessageId }
+        );
+      } catch {
+        // persistência não pode mascarar o erro original do provedor
+      }
+    }
     const errStep = durableRuns.recordStep({
       runId: durableRun.id,
       stepIndex: 3,

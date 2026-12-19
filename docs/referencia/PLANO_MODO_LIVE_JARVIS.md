@@ -139,10 +139,75 @@ Legenda: ✅ feito · ◐ parcial · ✗ falta
 
 ## 9. Definition of Done da paridade
 
-- [ ] Conversa (turnos + parciais) visível no HUD.
-- [ ] Texto, mute, modo, interromper e encerrar operando.
-- [ ] TTS fala e barge-in corta.
-- [ ] Wake word abre o Modo Live.
-- [ ] Ações/prova de aprovação e fila offline funcionando.
-- [ ] Widgets com dados reais e painel de sessões no novo frontend.
-- [ ] e2e permanente verde e nenhum erro JS no console.
+- [x] Conversa (turnos + parciais) visível no HUD.
+- [x] Texto, mute, modo, interromper e encerrar operando.
+- [x] TTS fala e barge-in corta (implementado; validar com dispositivo real).
+- [x] Wake word abre o Modo Live (implementado; validar com microfone real).
+- [x] Ações/aprovação e fila offline (implementados; fila validar manualmente).
+- [x] Widgets com dados reais e painel de sessões no novo frontend.
+- [x] e2e permanente verde e nenhum erro JS no console.
+
+## 10. Registro de execução (19/12/2026)
+
+Entregue na ordem paridade primeiro:
+
+- **F0**: spec permanente `tests/e2e/frontend-live-mode.spec.ts`; baseline
+  `tsc --noEmit`, `vite build` e `liveTransport.test.ts` (10/10).
+- **F1**: painel discreto de conversa (só com conversa), campo de texto sempre
+  acessível, botão Encerrar turno/Interromper, chip de modo clicável
+  (Live → Discrição → Foco) e logs colapsáveis com diagnóstico.
+- **F2**: wake word portado (`useWakeWordListener`) com toggle em
+  Assistente & Live, `Ctrl+Shift+L`, comando inicial capturado pelo wake word,
+  saudação falada e atalho "Voz" no painel.
+- **F3**: execução de `reply.action` (mapa `lib/assistantTabs.ts`), aviso de
+  aprovação pendente, fila offline (`lib/offlineQueue.ts`) com sincronização no
+  evento `online`.
+- **F4**: sessões ao vivo em Servidor & Cérebro (`LiveSessionsCard`), widgets
+  reais de sistema (`/system/resources`) e clima (Open-Meteo), telemetria de
+  duração do turno nos logs (pref `showTelemetry`).
+
+Pendências conhecidas:
+
+- Card "Próximo evento" segue estático (não há fonte de agenda no backend).
+- Vídeo/compartilhamento de tela continuam visuais (dependem de
+  WebRTC/visão no backend).
+- Wake word, barge-in por voz e fila offline pedem validação manual com
+  dispositivo real; o e2e usa microfone falso do Chromium.
+
+### Continuação (19/12) — pendências atacadas por ordem
+
+1. ✅ Fallback de entrada por **Web Speech** quando PCM/AudioWorklet não
+   inicia, e turno por HTTP `/voice/converse` quando o WS está indisponível.
+2. ✅ **Push-to-talk / escuta automática**: a pref "Escuta contínua" (padrão
+   ligado, como o HUD antigo) decide a reabertura; o orbe alterna falar/parar.
+3. ✅ **Aprovações no HUD**: card com Aprovar/Rejeitar (control plane) ou
+   "Abrir Aprovações".
+4. ✅ **Ajustes rápidos de voz** no painel (ler respostas, barge-in, escuta
+   contínua) + atalho para Configurações.
+5. ✅ **Seleção de microfone** persistida e medidor de nível para calibração;
+   barge-in usa o mesmo dispositivo.
+6. ✅ Card "Próximo evento" → **"Sessão Live"** com dados reais (modo, estado,
+   turnos, id).
+8. ✅ **Retomada de sessão**: id guardado em localStorage e reaproveitado
+   após reload (`live.start` com `session_id`).
+
+Ainda em aberto:
+
+- 7. ✅ **v1** Vídeo/compartilhar tela: o HUD captura um frame da câmera ou da
+  tela e envia como anexo multimodal real para `/voice/converse` (o limite de
+  8 MB das rotas `/voice` já existia). Vídeo ao vivo (WebRTC) continua fora do
+  escopo e depende de transporte dedicado no backend.
+- 9. ✅ Widgets ricos por tipo de card: clima (widget dedicado), notícias,
+  agenda, e-mails, sistema, observações e pomodoro ganharam ícone por tipo,
+  lista de linhas e link externo quando o backend manda `linkUrl`.
+
+### Paridade Live restante (19/12)
+
+- ✅ `live.audio.processing` e `live.fallback` tratados (aparecem em Logs do HUD).
+- ✅ `/voice/tts/sentences`: o TTS usa o fatiamento oficial do servidor
+  (split local como reserva).
+- ✅ Idioma do áudio configurável em Configurações › Assistente & Live e
+  enviado no `live.audio.begin` (STT, Web Speech e fala).
+- ✅ `/voice/engines` e modelos locais exibidos em Configurações ›
+  Assistente & Live (motores, status local e manifesto ONNX).
+- HUD sem mudanças de layout/design; só comportamento e logs.

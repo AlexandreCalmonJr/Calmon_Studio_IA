@@ -9,6 +9,8 @@
 export type ResponseStyle = 'Conciso' | 'Equilibrado' | 'Detalhado';
 export type HudDensity = 'Foco' | 'Completo';
 export type VoiceTransport = 'Auto' | 'Live' | 'Navegador';
+/** Idioma esperado do áudio do usuário (STT e Web Speech). */
+export type AudioLanguage = 'pt' | 'en' | 'es';
 
 export interface AssistantLivePrefs {
   continuousListening: boolean;
@@ -19,13 +21,14 @@ export interface AssistantLivePrefs {
   hudDensity: HudDensity;
   showTelemetry: boolean;
   voiceTransport: VoiceTransport;
+  audioLanguage: AudioLanguage;
   greeting: string;
 }
 
 export const ASSISTANT_LIVE_STORAGE_KEY = 'calmon_new_ui_assistant_live';
 
 export const ASSISTANT_LIVE_DEFAULTS: AssistantLivePrefs = {
-  continuousListening: false,
+  continuousListening: true,
   speakReplies: true,
   responseStyle: 'Equilibrado',
   vadPauseMs: '1200',
@@ -33,6 +36,7 @@ export const ASSISTANT_LIVE_DEFAULTS: AssistantLivePrefs = {
   hudDensity: 'Foco',
   showTelemetry: false,
   voiceTransport: 'Auto',
+  audioLanguage: 'pt',
   greeting: '',
 };
 

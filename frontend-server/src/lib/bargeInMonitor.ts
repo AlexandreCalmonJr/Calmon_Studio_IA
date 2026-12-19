@@ -13,6 +13,7 @@
  */
 import { rmsFromInt16 } from './pcm';
 import { PcmCapture } from './pcmCapture';
+import { micConstraints } from './micDevices';
 
 /** RMS mínimo para considerar fala do usuário sobre o TTS. */
 export const BARGE_IN_RMS_THRESHOLD = 0.12;
@@ -48,6 +49,8 @@ export interface BargeInMonitorOptions {
   onLog?: (line: string) => void;
   threshold?: number;
   frames?: number;
+  /** Dispositivo de entrada; vazio usa o microfone preferido do Modo Live. */
+  deviceId?: string;
 }
 
 export class BargeInMonitor {
@@ -70,7 +73,7 @@ export class BargeInMonitor {
     let stream: MediaStream | null = null;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: micConstraints(this.options.deviceId),
       });
       const track = stream.getAudioTracks()[0];
       const echoCancellation = track?.getSettings?.().echoCancellation;

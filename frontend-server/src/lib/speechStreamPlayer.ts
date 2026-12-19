@@ -28,6 +28,8 @@ export interface SpeechStreamPlayerOptions {
   /** Quantas sentenças podem ser sintetizadas adiantadas. */
   concurrency?: number;
   onLog?: (line: string) => void;
+  /** Estratégia de fatiamento; default: `splitSpeechChunks` local. */
+  splitText?: (text: string) => string[];
 }
 
 interface NormalizedAudio {
@@ -118,7 +120,7 @@ export class SpeechStreamPlayer {
     this.stopped = false;
     this.playedAny = false;
 
-    const chunks = splitSpeechChunks(text);
+    const chunks = (this.options.splitText ?? splitSpeechChunks)(text);
     if (chunks.length === 0) return false;
 
     const concurrency = Math.max(1, this.options.concurrency ?? 2);

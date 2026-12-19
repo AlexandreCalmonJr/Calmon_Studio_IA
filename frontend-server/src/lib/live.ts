@@ -35,12 +35,27 @@ export interface LiveStartResult {
   fallbackToText?: boolean;
 }
 
+export interface LiveCard {
+  id?: string;
+  kind?: string;
+  title?: string;
+  badge?: string;
+  summary?: string;
+  sourceLabel?: string;
+  timestampLabel?: string;
+  /** Link externo opcional (notícias, telefone, mapa…). */
+  linkUrl?: string;
+  /** Dados estruturados da intenção (ex.: clima) para renderizar widget. */
+  data?: Record<string, unknown>;
+}
+
 export interface LiveReply {
   session_id?: string;
   reply: string;
   control?: unknown;
   disambiguation?: unknown;
   pendingApproval?: unknown;
+  card?: LiveCard | null;
   action?: { type?: string; tab?: string } | null;
 }
 
@@ -217,6 +232,15 @@ export class LiveSessionClient {
     return result;
   }
 
+  /**
+   * Retoma uma sessão já aberta (reload do HUD sem encerrar no backend).
+   * Se a sessão não existir mais, o servidor abre uma nova com o mesmo pedido.
+   */
+  async resume(sessionId: string, mode: LiveMode = 'live'): Promise<LiveStartResult> {
+    this._sessionId = sessionId;
+    return this.start(mode);
+  }
+
   /** Envia um turno de texto e aguarda `live.reply`. */
   async sendText(prompt: string): Promise<LiveReply> {
     const text = String(prompt || '').trim();
@@ -309,7 +333,10 @@ export class LiveSessionClient {
   }
 
   /** Abre um turno de áudio streaming; os chunks seguem em ordem pelo WS. */
-  async beginAudioTurn(mimeType = 'audio/webm'): Promise<{ turnId: string }> {
+  async beginAudioTurn(
+    mimeType = 'audio/webm',
+    language?: string
+  ): Promise<{ turnId: string }> {
     await this.ensureStarted();
     const proposedId = `turn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
     const message = await this.request(
@@ -319,6 +346,7 @@ export class LiveSessionClient {
         session_id: this._sessionId,
         turn_id: proposedId,
         mime_type: mimeType,
+        ...(language ? { language } : {}),
       },
       'live.audio.started'
     );
