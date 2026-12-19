@@ -458,7 +458,7 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 676 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 678 testes verdes, 0 falhas.
 
 ### Pré-requisitos do cérebro: workspace store e fila de sessões
 

@@ -23,7 +23,7 @@
 //! | 17 | `DELETE /memory/entries/:id` | sessão | fila serial + grava | adiada (fila do Node) |
 //! | 18 | `POST /memory/search` | sessao | worker Python (busca hibrida) | **migrada** (workspace ativo + `/rag/query`) |
 //! | 19 | `GET /python/status` | sessao | worker Python + filas | **migrada** (ponte stdio + workspace ativo + lane queue) |
-//! | 20 | `POST /python/reindex` | sessão | worker Python + fila + grava | adiada (worker Python) |
+//! | 20 | `POST /python/reindex` | sessao | worker Python + fila + grava | **migrada** (ponte stdio + lane serial + workspace ativo) |
 //! | 21 | `POST /python/extract-facts` | sessão | worker Python + fila + grava | adiada (worker Python) |
 //! | 22 | `GET /lanes` | sessão | snapshot da fila em memória + `session_lane_jobs` | adiada (estado da fila) |
 //! | 23 | `GET /mcp/servers` | sessão | lê `mcp_servers` + `mcp_tool_logs` | **migrada** |
@@ -95,6 +95,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/brain/profiles", get(list_profiles))
         .route("/api/v1/memory/search", post(memory_search))
         .route("/api/v1/python/status", get(python_status))
+        .route("/api/v1/python/extract-facts", post(python_extract_facts))
+        .route("/api/v1/python/reindex", post(python_reindex))
         .route("/api/v1/brain/mcp/servers", get(list_mcp_servers));
     if writes_enabled {
         routes = routes
@@ -609,6 +611,436 @@ fn with_elapsed((mut result, elapsed): (Value, i64)) -> Value {
     result
 }
 
+/// Executa `op` com o `WorkspaceMemoryStore` ativo aberto sob o lease `brain`.
+async fn run_active_workspace_store<T, F>(
+    state: &AppState,
+    owner: &str,
+    op: F,
+) -> Result<T, BrainRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&calmon_storage::WorkspaceMemoryStore) -> Result<T, String> + Send + 'static,
+{
+    let Some(writer) = state.brain_writer.clone() else {
+        return Err(ApiError::service_unavailable(
+            "Escritor Rust do cérebro não configurado (CALMON_RUST_WRITES=brain).",
+        )
+        .into());
+    };
+    let data_dir = storage_path(state)?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let workspaces_dir = data_dir.join("workspaces");
+    let owner = owner.to_owned();
+    let outcome = tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(|db_path| {
+            let registry = calmon_storage::WorkspaceRegistry::open(db_path, &workspaces_dir)
+                .map_err(|error| error.to_string())?;
+            let store = registry
+                .get_active_workspace_store(&owner)
+                .map_err(|error| error.to_string())?;
+            op(&store)
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa do workspace ativo falhou: {err}")))?;
+    match outcome {
+        Ok(value) => Ok(value),
+        Err(crate::writer::DomainWriteError::Domain(message)) => {
+            Err(worker_error(message))
+        }
+        Err(crate::writer::DomainWriteError::Write(err)) => {
+            Err(BrainRouteError::Api(err.into_api_error("brain")))
+        }
+    }
+}
+
+/// 21. `POST /python/extract-facts`.
+///
+/// Extrai fatos Hermes no worker, vetoriza cada um e enfileira na lane serial a
+/// gravação em `memory_entries` do workspace ativo (`addMemoryEntry`).
+async fn python_extract_facts(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let text = match body.get("text") {
+        Some(value) if calmon_storage::js_truthy(value) => {
+            calmon_storage::js_string(value).trim().to_owned()
+        }
+        _ => String::new(),
+    };
+    // `req.body?.persist !== false`.
+    let persist = !matches!(body.get("persist"), Some(Value::Bool(false)));
+    if calmon_storage::js_len(&text) < 15 {
+        return Err(BrainRouteError::Body {
+            status: StatusCode::BAD_REQUEST,
+            body: json!({
+                "error": "Forneça um trecho de conversa ou nota (mínimo 15 caracteres) para extração."
+            }),
+        });
+    }
+    let Some(bridge) = state.python_bridge.clone() else {
+        return Err(worker_error(
+            "Worker Python 3.11 indisponível no momento.".to_owned(),
+        ));
+    };
+    let owner = session.username.clone();
+    let (_, workspace_slug) = open_active_workspace(&state, &owner).await?;
+
+    let (extracted, python_elapsed_ms) = bridge
+        .call("extract_facts", json!({ "text": text }))
+        .await
+        .map_err(worker_error)?;
+    let facts: Vec<Value> = extracted
+        .get("facts")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if !persist || facts.is_empty() {
+        return Ok(Json(json!({
+            "facts": facts,
+            "persisted_count": 0,
+            "python_elapsed_ms": python_elapsed_ms,
+        })));
+    }
+
+    // Vetoriza cada fato (`chunkAndVectorize`) e guarda o primeiro vetor.
+    let mut vectorized: Vec<(Value, Vec<f64>, i64)> = Vec::new();
+    for fact in &facts {
+        let title = fact.get("title").and_then(Value::as_str).unwrap_or("");
+        let content = fact.get("content").and_then(Value::as_str).unwrap_or("");
+        let scope = fact
+            .get("scope")
+            .and_then(Value::as_str)
+            .unwrap_or("memory");
+        let (vectorized_result, _) = bridge
+            .call(
+                "chunk_and_vectorize",
+                json!({
+                    "text": format!("{title}\n{content}"),
+                    "source_ref": format!("hermes:{scope}"),
+                }),
+            )
+            .await
+            .map_err(worker_error)?;
+        let first_vector: Vec<f64> = vectorized_result
+            .get("chunks")
+            .and_then(Value::as_array)
+            .and_then(|chunks| chunks.first())
+            .and_then(|chunk| chunk.get("vector"))
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_f64).collect())
+            .unwrap_or_default();
+        let dimensions = vectorized_result
+            .get("dimensions")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        vectorized.push((fact.clone(), first_vector, dimensions));
+    }
+
+    let task_state = state.clone();
+    let task_owner = owner.clone();
+    let handle = state.lane_queue.enqueue(
+        crate::lane_queue::LaneJobOptions::new(
+            format!("hermes:{workspace_slug}"),
+            "python.extract_facts",
+            move || async move {
+                run_active_workspace_store(&task_state, &task_owner, move |store| {
+                    let mut saved = Vec::new();
+                    for (fact, vector, dimensions) in vectorized {
+                        let scope = match fact.get("scope").and_then(Value::as_str) {
+                            Some("user") => calmon_storage::MemoryScope::User,
+                            _ => calmon_storage::MemoryScope::Memory,
+                        };
+                        let tags: Vec<String> = fact
+                            .get("tags")
+                            .and_then(Value::as_array)
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::to_owned)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let entry = store
+                            .add_memory_entry(calmon_storage::AddMemoryEntryInput {
+                                scope,
+                                title: fact
+                                    .get("title")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_owned(),
+                                content: fact
+                                    .get("content")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_owned(),
+                                source: Some("python-hermes-extractor".to_owned()),
+                                tags,
+                                confidence: fact.get("confidence").and_then(Value::as_f64),
+                                vector,
+                                model: Some(format!("python-hash-{dimensions}d")),
+                                id: None,
+                                now: None,
+                            })
+                            .map_err(|error| error.to_string())?;
+                        saved.push(serde_json::to_value(entry).unwrap_or(Value::Null));
+                    }
+                    let index_stats = store
+                        .get_index_stats()
+                        .map_err(|error| error.to_string())?;
+                    Ok(json!({
+                        "saved": saved,
+                        "index_stats": serde_json::to_value(index_stats).unwrap_or(Value::Null),
+                    }))
+                })
+                .await
+                .map_err(|error| match error {
+                    BrainRouteError::Body { body, .. } => body
+                        .get("error")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Falha ao gravar os fatos.")
+                        .to_owned(),
+                    _ => "Falha ao gravar os fatos.".to_owned(),
+                })
+            },
+        )
+        .with_workspace_slug(workspace_slug)
+        .with_summarize(|result: &Value| {
+            format!(
+                "Worker Python extraiu e salvou {} fato(s) Hermes (memory/user)",
+                result["saved"].as_array().map(Vec::len).unwrap_or(0)
+            )
+        }),
+    );
+    let outcome = handle
+        .await
+        .map_err(|error| worker_error(error.message))?;
+
+    Ok(Json(json!({
+        "facts": facts,
+        "persisted_count": outcome.result["saved"].as_array().map(Vec::len).unwrap_or(0),
+        "saved_entries": &outcome.result["saved"],
+        "index_stats": &outcome.result["index_stats"],
+        "python_elapsed_ms": python_elapsed_ms,
+        "lane_job": serde_json::to_value(&outcome.job).unwrap_or(Value::Null),
+    })))
+}
+
+/// 20. `POST /python/reindex`.
+///
+/// Vetoriza os Markdown e as entradas de memória do workspace ativo no worker e
+/// enfileira na lane serial a substituição dos chunks por fonte
+/// (`replaceChunksForSource`) + stats do índice.
+async fn python_reindex(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    use calmon_storage::{ChunkInsertInput, SourceType};
+
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let Some(bridge) = state.python_bridge.clone() else {
+        return Err(worker_error(
+            "Worker Python 3.11 indisponível no momento.".to_owned(),
+        ));
+    };
+    let owner = session.username.clone();
+    let requested_session = body
+        .get("session_id")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(calmon_storage::js_string);
+
+    let (workspace_slug, markdown_files, entries) =
+        run_active_workspace_store(&state, &owner, |store| {
+            let files = store
+                .get_markdown_files()
+                .map_err(|error| error.to_string())?
+                .into_iter()
+                .map(|file| (file.filename.as_str().to_owned(), file.content))
+                .collect::<Vec<_>>();
+            let entries = store
+                .list_memory_entries(None)
+                .map_err(|error| error.to_string())?;
+            Ok((store.slug().to_owned(), files, entries))
+        })
+        .await?;
+    let session_id = requested_session.unwrap_or_else(|| format!("python:{workspace_slug}"));
+
+    // Vetoriza sequencialmente (o Node usa Promise.all).
+    let mut prepared_markdown: Vec<(String, Vec<ChunkInsertInput>)> = Vec::new();
+    for (filename, content) in &markdown_files {
+        let (vectorized, _) = bridge
+            .call(
+                "chunk_and_vectorize",
+                json!({ "text": content, "source_ref": filename }),
+            )
+            .await
+            .map_err(worker_error)?;
+        let model = format!(
+            "python-hash-{}d",
+            vectorized
+                .get("dimensions")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+        );
+        let chunks = vectorized
+            .get("chunks")
+            .and_then(Value::as_array)
+            .map(|chunks| {
+                chunks
+                    .iter()
+                    .map(|chunk| ChunkInsertInput {
+                        heading: chunk
+                            .get("heading")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                        content: chunk
+                            .get("content")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                        content_hash: chunk
+                            .get("content_hash")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                        token_estimate: chunk
+                            .get("token_estimate")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                        vector: chunk
+                            .get("vector")
+                            .and_then(Value::as_array)
+                            .map(|items| items.iter().filter_map(Value::as_f64).collect())
+                            .unwrap_or_default(),
+                        model: Some(model.clone()),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        prepared_markdown.push((filename.clone(), chunks));
+    }
+    let mut prepared_entries: Vec<(String, String, Vec<ChunkInsertInput>)> = Vec::new();
+    for entry in &entries {
+        let (vectorized, _) = bridge
+            .call(
+                "chunk_and_vectorize",
+                json!({
+                    "text": format!("{}\n{}", entry.title, entry.content),
+                    "source_ref": format!("entry:{}", entry.id),
+                }),
+            )
+            .await
+            .map_err(worker_error)?;
+        let model = format!(
+            "python-hash-{}d",
+            vectorized
+                .get("dimensions")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+        );
+        let chunks = vectorized
+            .get("chunks")
+            .and_then(Value::as_array)
+            .map(|chunks| {
+                chunks
+                    .iter()
+                    .map(|chunk| ChunkInsertInput {
+                        heading: format!("[{}] {}", entry.scope.as_str(), entry.title),
+                        content: entry.content.clone(),
+                        content_hash: chunk
+                            .get("content_hash")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                        token_estimate: chunk
+                            .get("token_estimate")
+                            .and_then(Value::as_i64)
+                            .unwrap_or(0),
+                        vector: chunk
+                            .get("vector")
+                            .and_then(Value::as_array)
+                            .map(|items| items.iter().filter_map(Value::as_f64).collect())
+                            .unwrap_or_default(),
+                        model: Some(model.clone()),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        prepared_entries.push((entry.id.clone(), entry.title.clone(), chunks));
+    }
+
+    let markdown_count = markdown_files.len();
+    let entries_count = entries.len();
+    let task_state = state.clone();
+    let task_owner = owner.clone();
+    let handle = state.lane_queue.enqueue(
+        crate::lane_queue::LaneJobOptions::new(session_id, "python.hybrid_reindex", move || async move {
+            run_active_workspace_store(&task_state, &task_owner, move |store| {
+                let mut total_chunks = 0_usize;
+                for (filename, chunks) in prepared_markdown {
+                    total_chunks += store
+                        .replace_chunks_for_source(SourceType::Markdown, &filename, &chunks)
+                        .map_err(|error| error.to_string())?;
+                }
+                for (entry_id, _, chunks) in prepared_entries {
+                    total_chunks += store
+                        .replace_chunks_for_source(
+                            SourceType::MemoryEntry,
+                            &format!("entry:{entry_id}"),
+                            &chunks,
+                        )
+                        .map_err(|error| error.to_string())?;
+                }
+                let stats = store.get_index_stats().map_err(|error| error.to_string())?;
+                Ok(json!({
+                    "chunks_reindexed": total_chunks,
+                    "markdown_files": markdown_count,
+                    "entries_reindexed": entries_count,
+                    "index_stats": serde_json::to_value(stats).unwrap_or(Value::Null),
+                }))
+            })
+            .await
+            .map_err(brain_error_message)
+        })
+        .with_workspace_slug(workspace_slug)
+        .with_summarize(|result: &Value| {
+            format!(
+                "Reindexação Python concluída: {} chunks ({} Markdown + {} fatos)",
+                result["chunks_reindexed"], result["markdown_files"], result["entries_reindexed"]
+            )
+        }),
+    );
+    let outcome = handle.await.map_err(|error| worker_error(error.message))?;
+    let mut out = match outcome.result {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    out.insert(
+        "lane_job".to_owned(),
+        serde_json::to_value(&outcome.job).unwrap_or(Value::Null),
+    );
+    Ok(Json(Value::Object(out)))
+}
+
+/// Mensagem de erro de uma falha de escrita no workspace.
+fn brain_error_message(error: BrainRouteError) -> String {
+    match error {
+        BrainRouteError::Body { body, .. } => body
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("Falha ao gravar no workspace.")
+            .to_owned(),
+        _ => "Falha ao gravar no workspace.".to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -761,6 +1193,53 @@ mod tests {
             state,
             Method::GET,
             "/api/v1/python/status",
+            &[("x-calmon-session", "sess-ana")],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            response.json,
+            json!({ "error": "Worker Python 3.11 indisponível no momento." })
+        );
+    }
+
+    #[tokio::test]
+    async fn python_extract_facts_valida_texto_e_ponte() {
+        let (state, _fixture) = brain_app().await;
+        let auth = [("x-calmon-session", "sess-ana")];
+        let short = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/python/extract-facts",
+            &auth,
+            Some(r#"{"text":"curto"}"#),
+        )
+        .await;
+        assert_eq!(short.status, StatusCode::BAD_REQUEST);
+        assert!(short.json["error"]
+            .as_str()
+            .unwrap()
+            .contains("mínimo 15"));
+
+        let no_bridge = send(
+            state,
+            Method::POST,
+            "/api/v1/python/extract-facts",
+            &auth,
+            Some(r#"{"text":"um trecho de conversa bem maior"}"#),
+        )
+        .await;
+        assert_eq!(no_bridge.status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn python_reindex_sem_ponte_responde_500() {
+        let (state, _fixture) = brain_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/python/reindex",
             &[("x-calmon-session", "sess-ana")],
             None,
         )
