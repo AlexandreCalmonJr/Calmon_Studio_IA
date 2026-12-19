@@ -13,9 +13,9 @@
 //! | 7 | `POST /profiles/:id/activate` | sessão | grava perfil ativo + callback no estado do Node | adiada (estado do Node) |
 //! | 8 | `POST /profiles/:id/ping` | sessão | probe HTTP externo + grava saúde | adiada (rede externa) |
 //! | 9 | `DELETE /profiles/:id` | sessão | grava `brain_profiles` + auditoria | **migrada sob flag** |
-//! | 10 | `GET /workspaces` | sessão | lê `agent_workspaces` + índices do workspace ativo | adiada (estado do workspace ativo) |
-//! | 11 | `POST /workspaces` | sessão | cria diretório + `state.db` próprio | adiada (SO/disco) |
-//! | 12 | `POST /workspaces/:slug/activate` | sessão | muta o workspace ativo | adiada (estado do Node) |
+//! | 10 | `GET /workspaces` | sessão | lê `agent_workspaces` + índices do workspace ativo | **migrada** (workspace ativo sob lease) |
+//! | 11 | `POST /workspaces` | sessão | cria diretório + `state.db` próprio | **migrada sob flag** (fila serial + registro) |
+//! | 12 | `POST /workspaces/:slug/activate` | sessão | muta o workspace ativo | **migrada sob flag** (fila serial + registro) |
 //! | 13 | `GET /memory/markdown` | sessão | lê o `WorkspaceMemoryStore` ativo | adiada (estado do workspace ativo) |
 //! | 14 | `PUT /memory/markdown/:filename` | sessão | worker Python + fila serial + grava | adiada (worker Python) |
 //! | 15 | `GET /memory/entries` | sessão | lê o workspace ativo | adiada (estado do workspace ativo) |
@@ -61,8 +61,8 @@
 //! As rotas adiadas dependem do worker Python (memória/fila/reindexação), do
 //! daemon do agendador e do gateway de canais (estado em memória + envio
 //! externo), do sandbox do SO, de ZIP/binário (bundle/backup), do pacote
-//! `calmon-pack` ou do estado insubstituível do Node (workspace ativo, perfis
-//! ativos, infraestrutura). O runtime MCP de discover/invoke está migrado
+//! `calmon-pack` ou do estado insubstituível do Node (perfis ativos,
+//! infraestrutura). O runtime MCP de discover/invoke está migrado
 //! ([`crate::control_plane::mcp_supervisor`]); `GET /mcp/runtime` segue no Node.
 //! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
 //!
@@ -94,11 +94,12 @@ use crate::error::ApiError;
 use crate::state::AppState;
 
 pub fn router(state: AppState) -> Router<AppState> {
-    // As 6 rotas de escrita só existem com o escritor habilitado
+    // As rotas de escrita só existem com o escritor habilitado
     // (`CALMON_RUST_WRITES` contendo `brain`).
     let writes_enabled = state.brain_writer.is_some();
     let mut routes = Router::new()
         .route("/api/v1/brain/profiles", get(list_profiles))
+        .route("/api/v1/brain/workspaces", get(list_workspaces))
         .route("/api/v1/memory/search", post(memory_search))
         .route("/api/v1/python/status", get(python_status))
         .route("/api/v1/python/extract-facts", post(python_extract_facts))
@@ -109,6 +110,11 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route("/api/v1/brain/identity", patch(update_identity))
             .route("/api/v1/brain/profiles", post(create_profile))
             .route("/api/v1/brain/profiles/{id}", delete(delete_profile))
+            .route("/api/v1/brain/workspaces", post(create_workspace))
+            .route(
+                "/api/v1/brain/workspaces/{slug}/activate",
+                post(activate_workspace),
+            )
             .route("/api/v1/brain/mcp/servers", post(create_mcp_server))
             .route(
                 "/api/v1/brain/mcp/servers/{id}/approval",
@@ -413,6 +419,258 @@ async fn delete_mcp_server(
         .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
     let value = run_read(&state, |repo| repo.list_mcp_servers()).await?;
     Ok(Json(value))
+}
+
+// ==================== PERFIS ISOLADOS (WORKSPACES) ====================
+
+/// Executa `op` no `WorkspaceRegistry` sob o lease `brain`.
+///
+/// O `Err` externo cobre lease/join (503/409); o `Err` interno é o erro de
+/// regra de negócio do registro, que cada rota mapeia no formato do Node.
+async fn run_workspace_registry<T, F>(
+    state: &AppState,
+    op: F,
+) -> Result<Result<T, calmon_storage::WorkspaceRegistryError>, BrainRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&calmon_storage::WorkspaceRegistry) -> Result<T, calmon_storage::WorkspaceRegistryError>
+        + Send
+        + 'static,
+{
+    let Some(writer) = state.brain_writer.clone() else {
+        return Err(ApiError::service_unavailable(
+            "Escritor Rust do cérebro não configurado (CALMON_RUST_WRITES=brain).",
+        )
+        .into());
+    };
+    let workspaces_dir = workspaces_dir(state)?;
+    let outcome = tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(|db_path| {
+            let registry = calmon_storage::WorkspaceRegistry::open(db_path, &workspaces_dir)
+                .map_err(calmon_storage::WorkspaceRegistryError::Storage)?;
+            op(&registry)
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa do registro de workspaces falhou: {err}")))?;
+    match outcome {
+        Ok(value) => Ok(Ok(value)),
+        Err(crate::writer::DomainWriteError::Domain(err)) => Ok(Err(err)),
+        Err(crate::writer::DomainWriteError::Write(err)) => {
+            Err(BrainRouteError::Api(err.into_api_error("brain")))
+        }
+    }
+}
+
+/// `getActiveWorkspaceStore().getIndexStats()` como JSON.
+fn active_index_stats(
+    registry: &calmon_storage::WorkspaceRegistry,
+    owner: &str,
+) -> Result<Value, calmon_storage::WorkspaceRegistryError> {
+    let store = registry.get_active_workspace_store(owner)?;
+    store
+        .get_index_stats()
+        .map(|stats| serde_json::to_value(stats).unwrap_or(Value::Null))
+        .map_err(calmon_storage::WorkspaceRegistryError::Memory)
+}
+
+/// Texto de um erro de rota vindo de dentro da lane (o `LaneTaskError` só
+/// carrega a mensagem).
+fn workspace_lane_text(error: BrainRouteError) -> String {
+    match error {
+        BrainRouteError::Api(error) => error.detail,
+        BrainRouteError::Detail { detail, .. } => detail,
+        BrainRouteError::ErrorBody { error, .. } => error,
+        BrainRouteError::Body { body, .. } => body
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("Falha ao operar o perfil isolado.")
+            .to_owned(),
+    }
+}
+
+/// `err?.message || fallback` do Node.
+fn lane_error_text(message: &str, fallback: &str) -> String {
+    if message.is_empty() {
+        fallback.to_owned()
+    } else {
+        message.to_owned()
+    }
+}
+
+/// `req.body?.<key> ? String(...) : undefined`.
+fn optional_body_text(value: Option<&Value>) -> Option<String> {
+    match value {
+        Some(value) if js_truthy(value) => Some(js_string(value)),
+        _ => None,
+    }
+}
+
+/// 10. `GET /workspaces`.
+///
+/// `{...listWorkspaces(), active_stats: getIndexStats()}`. O store ativo é
+/// aberto sob o lease `brain` porque a abertura semeia `state.db` e os
+/// Markdown do perfil.
+async fn list_workspaces(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let owner = session.username.clone();
+    let outcome = run_workspace_registry(&state, move |registry| {
+        let listed = registry.list_workspaces(&owner)?;
+        let stats = active_index_stats(registry, &owner)?;
+        Ok((listed, stats))
+    })
+    .await?;
+    match outcome {
+        Ok((listed, stats)) => {
+            let mut out = match serde_json::to_value(listed).unwrap_or(Value::Null) {
+                Value::Object(map) => map,
+                _ => Map::new(),
+            };
+            out.insert("active_stats".to_owned(), stats);
+            Ok(Json(Value::Object(out)))
+        }
+        // Sem try/catch no Node, a falha cai no 500 do Express.
+        Err(error) => Err(BrainRouteError::Body {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({ "error": error.to_string() }),
+        }),
+    }
+}
+
+/// 11. `POST /workspaces` (201).
+async fn create_workspace(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), BrainRouteError> {
+    let body = body_value(body);
+    let name = body_text(body.get("name"));
+    let description = optional_body_text(body.get("description"));
+    let slug = optional_body_text(body.get("slug"));
+    let owner = session.username.clone();
+
+    // `store.getActiveWorkspace()` antes de enfileirar (só o slug do job).
+    let active_slug = {
+        let owner = owner.clone();
+        let outcome =
+            run_workspace_registry(&state, move |registry| registry.get_active_workspace(&owner))
+                .await?;
+        match outcome {
+            Ok(active) => active.slug,
+            Err(error) => {
+                return Err(BrainRouteError::Body {
+                    status: StatusCode::BAD_REQUEST,
+                    body: json!({ "error": error.to_string() }),
+                })
+            }
+        }
+    };
+
+    let task_state = state.clone();
+    let task_owner = owner.clone();
+    let handle = state.lane_queue.enqueue(
+        crate::lane_queue::LaneJobOptions::new(
+            "workspace-admin",
+            "workspace.create",
+            move || async move {
+                let stats_owner = task_owner.clone();
+                let created = run_workspace_registry(&task_state, move |registry| {
+                    registry.create_workspace(calmon_storage::CreateWorkspaceInput {
+                        name,
+                        description,
+                        slug,
+                        owner_user_id: Some(task_owner),
+                    })
+                })
+                .await
+                .map_err(workspace_lane_text)?
+                .map_err(|error| error.to_string())?;
+                let stats = run_workspace_registry(&task_state, move |registry| {
+                    active_index_stats(registry, &stats_owner)
+                })
+                .await
+                .map_err(workspace_lane_text)?
+                .map_err(|error| error.to_string())?;
+                let mut out = match serde_json::to_value(created).unwrap_or(Value::Null) {
+                    Value::Object(map) => map,
+                    _ => Map::new(),
+                };
+                out.insert("active_stats".to_owned(), stats);
+                Ok::<Value, String>(Value::Object(out))
+            },
+        )
+        .with_workspace_slug(active_slug)
+        .with_summarize(|result: &Value| {
+            format!(
+                "Perfil isolado \"{}\" ({}) criado com SQLite WAL próprio",
+                result["created"]["name"].as_str().unwrap_or(""),
+                result["created"]["slug"].as_str().unwrap_or("")
+            )
+        }),
+    );
+    let outcome = handle.await.map_err(|error| BrainRouteError::Body {
+        status: StatusCode::BAD_REQUEST,
+        body: json!({
+            "error": lane_error_text(&error.message, "Não foi possível criar o perfil isolado."),
+        }),
+    })?;
+    Ok((StatusCode::CREATED, Json(outcome.result)))
+}
+
+/// 12. `POST /workspaces/:slug/activate`.
+async fn activate_workspace(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(slug): Path<String>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let owner = session.username.clone();
+    let task_state = state.clone();
+    let task_slug = slug.clone();
+    let handle = state.lane_queue.enqueue(
+        crate::lane_queue::LaneJobOptions::new(
+            "workspace-admin",
+            "workspace.activate",
+            move || async move {
+                let stats_owner = owner.clone();
+                let activated = run_workspace_registry(&task_state, move |registry| {
+                    registry.activate_workspace(&task_slug, &owner)
+                })
+                .await
+                .map_err(workspace_lane_text)?
+                .map_err(|error| error.to_string())?;
+                let stats = run_workspace_registry(&task_state, move |registry| {
+                    active_index_stats(registry, &stats_owner)
+                })
+                .await
+                .map_err(workspace_lane_text)?
+                .map_err(|error| error.to_string())?;
+                let mut out = match serde_json::to_value(activated).unwrap_or(Value::Null) {
+                    Value::Object(map) => map,
+                    _ => Map::new(),
+                };
+                out.insert("active_stats".to_owned(), stats);
+                Ok::<Value, String>(Value::Object(out))
+            },
+        )
+        .with_workspace_slug(slug)
+        .with_summarize(|result: &Value| {
+            format!(
+                "Perfil isolado alternado para \"{}\" ({})",
+                result["active"]["name"].as_str().unwrap_or(""),
+                result["active"]["slug"].as_str().unwrap_or("")
+            )
+        }),
+    );
+    // `brainRouter.ts` responde 404 para falhas de ativação.
+    let outcome = handle.await.map_err(|error| BrainRouteError::Body {
+        status: StatusCode::NOT_FOUND,
+        body: json!({
+            "error": lane_error_text(&error.message, "Perfil isolado não encontrado."),
+        }),
+    })?;
+    Ok(Json(outcome.result))
 }
 
 // ==================== MCP: DESCOBERTA E INVOCAÇÃO ====================
@@ -1591,6 +1849,12 @@ mod tests {
             id TEXT PRIMARY KEY, action TEXT NOT NULL, actor TEXT NOT NULL DEFAULT 'system',
             resource TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
         )",
+        "CREATE TABLE agent_workspaces (
+            slug TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            storage_subdir TEXT NOT NULL, db_filename TEXT NOT NULL DEFAULT 'state.db',
+            is_active INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            owner_user_id TEXT NOT NULL DEFAULT 'admin'
+        )",
     ];
 
     struct Response {
@@ -2116,5 +2380,185 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
+    }
+
+    /// Semeia uma linha de `agent_workspaces` pela conexão gravável do
+    /// `ChatRepository` (o mesmo banco do fixture) e garante a raiz de
+    /// workspaces em `<tempdir>/workspaces`, como o `workspacesDir` do Node.
+    fn seed_workspace(fixture: &Fixture, slug: &str, owner: &str, name: &str, is_active: bool) {
+        std::fs::create_dir_all(fixture._dir.path().join("workspaces")).unwrap();
+        let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        let subdir = format!("workspaces/{slug}");
+        let active = if is_active { "1" } else { "0" };
+        chat.connection()
+            .execute(
+                "INSERT INTO agent_workspaces
+                    (slug, owner_user_id, name, description, storage_subdir, db_filename, is_active, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, '', ?4, 'state.db', ?5, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+                [slug, owner, name, subdir.as_str(), active],
+            )
+            .unwrap();
+    }
+
+    /// App com escritor `brain` e a raiz de workspaces do fixture (o lease
+    /// devolvido precisa viver até o fim do teste).
+    async fn workspace_state() -> (AppState, Fixture, tempfile::TempDir) {
+        let (state, fixture) = brain_app().await;
+        let (writer, lease_dir) = brain_writer(fixture.db.path(), 500);
+        std::fs::create_dir_all(fixture._dir.path().join("workspaces")).unwrap();
+        (state.with_brain_writer(writer), fixture, lease_dir)
+    }
+
+    #[tokio::test]
+    async fn workspaces_sem_sessao_respondem_401() {
+        let (state, _fixture, _lease) = workspace_state().await;
+        for (method, uri) in [
+            (Method::GET, "/api/v1/brain/workspaces"),
+            (Method::POST, "/api/v1/brain/workspaces"),
+            (Method::POST, "/api/v1/brain/workspaces/default/activate"),
+        ] {
+            let response = send(state.clone(), method, uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized");
+        }
+    }
+
+    #[tokio::test]
+    async fn get_workspaces_sem_escritor_responde_503() {
+        let (state, _fixture) = brain_app().await;
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/brain/workspaces",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.json["code"], "service_unavailable");
+    }
+
+    #[tokio::test]
+    async fn get_workspaces_lista_e_abre_o_ativo_sob_lease() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/brain/workspaces",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["activeSlug"], "default");
+        assert_eq!(response.json["workspaces"][0]["slug"], "default");
+        assert_eq!(response.json["workspaces"][0]["is_active"], 1);
+        // `getIndexStats` do store ativo, já semeado (3 Markdown + entrada inicial).
+        assert!(response.json["active_stats"]["chunks"].as_i64().unwrap() >= 3);
+        assert_eq!(response.json["active_stats"]["markdown_files"], 3);
+        assert!(response.json["active_stats"]["db_path"]
+            .as_str()
+            .unwrap()
+            .contains("default"));
+        assert!(fixture
+            ._dir
+            .path()
+            .join("workspaces/default/state.db")
+            .exists());
+    }
+
+    #[tokio::test]
+    async fn post_workspaces_cria_perfil_isolado() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/workspaces",
+            &auth,
+            Some(r#"{"name":"Hermes Labs","description":"perfil de teste","slug":"hermes"}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        assert_eq!(created.json["created"]["slug"], "hermes");
+        assert_eq!(created.json["created"]["name"], "Hermes Labs");
+        assert_eq!(created.json["created"]["is_active"], 0);
+        assert_eq!(created.json["activeSlug"], "default");
+        assert!(created.json["active_stats"]["chunks"].as_i64().unwrap() >= 3);
+        let dir = fixture._dir.path().join("workspaces/hermes");
+        assert!(dir.join("state.db").exists());
+        assert!(dir.join("SOUL.md").exists());
+
+        // Validação do nome: 400 com a mensagem literal do Node.
+        let invalid = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/workspaces",
+            &auth,
+            Some(r#"{"name":"x"}"#),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            invalid.json,
+            json!({ "error": "Informe um nome para o perfil isolado (mínimo 2 caracteres)." })
+        );
+    }
+
+    #[tokio::test]
+    async fn activate_workspace_troca_o_perfil_ativo() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        seed_workspace(&fixture, "hermes", "ana", "Hermes", false);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let activated = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/workspaces/hermes/activate",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(activated.status, StatusCode::OK);
+        assert_eq!(activated.json["active"]["slug"], "hermes");
+        assert_eq!(activated.json["active"]["is_active"], 1);
+        assert_eq!(activated.json["activeSlug"], "hermes");
+        assert_eq!(activated.json["workspaces"][0]["slug"], "hermes");
+        assert!(activated.json["active_stats"]["db_path"]
+            .as_str()
+            .unwrap()
+            .contains("hermes"));
+
+        // A leitura seguinte reflete a troca.
+        let listed = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/workspaces",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(listed.status, StatusCode::OK);
+        assert_eq!(listed.json["activeSlug"], "hermes");
+
+        // Slug inexistente: 404 com a mensagem literal do Node.
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/workspaces/nao-existe/activate",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            missing.json,
+            json!({ "error": "Perfil isolado não encontrado." })
+        );
     }
 }

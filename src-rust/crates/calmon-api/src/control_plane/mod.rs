@@ -20,6 +20,7 @@ pub mod architecture;
 pub mod artifact_engine;
 pub mod artifact_storage;
 pub mod assistant_loop;
+pub mod assistant_bridge;
 pub mod audit;
 pub mod automation_executor;
 pub mod chat_guard;
