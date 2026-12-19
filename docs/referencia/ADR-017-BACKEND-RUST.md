@@ -458,7 +458,13 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 751 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 767 testes verdes, 0 falhas.
+
+Também migraram as rotas de scheduler/canais/backups (10: status/toggle/jobs CRUD,
+bindings CRUD, `GET /backups`, `POST /backup`), o `POST /artifacts/generate` (payload
+estruturado do motor de artefatos) e o roteamento de modelos
+(`control_plane/model_routing.rs`). O daemon 24/7, o executor do agendador, o envio
+real de canais e `export/import` continuam no Express.
 
 `GET /lanes` migrou (snapshot da fila serial + `session_lane_jobs` com o SQL e a faixa
 1..100 do Node) e `control_plane/agent_tool_policy.rs` porta `agentToolPolicy.ts`

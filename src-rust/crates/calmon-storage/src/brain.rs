@@ -17,7 +17,14 @@
 //! | [`BrainRepository::list_mcp_tool_logs`] | `POST /brain/mcp/servers/:id/invoke` |
 //! | [`BrainRepository::list_lane_jobs`] | `GET /brain/lanes` |
 //! | [`BrainRepository::database_health`] | `POST /brain/mcp/servers/:id/invoke` (`workspace.health_report`) |
-//! | [`BrainRepository::create_sqlite_backup`] | `POST /brain/mcp/servers/:id/invoke` (`workspace.snapshot_backup`) |
+//! | [`BrainRepository::create_sqlite_backup`] | `POST /brain/mcp/servers/:id/invoke` (`workspace.snapshot_backup`) e `POST /brain/backup` |
+//! | [`BrainRepository::list_backups`] | `GET /brain/backups` (e `POST /brain/backup`) |
+//! | [`BrainRepository::list_scheduled_jobs`] | `GET /brain/scheduler/jobs` |
+//! | [`BrainRepository::upsert_scheduled_job`] | `POST /brain/scheduler/jobs` |
+//! | [`BrainRepository::delete_scheduled_job`] | `DELETE /brain/scheduler/jobs/:id` |
+//! | [`BrainRepository::list_channel_bindings`] | `GET /brain/channels/bindings` |
+//! | [`BrainRepository::upsert_channel_binding`] | `POST /brain/channels/bindings` |
+//! | [`BrainRepository::delete_channel_binding`] | `DELETE /brain/channels/bindings/:id` |
 //!
 //! O restante do domínio depende do worker Python, do runtime MCP, do
 //! agendador/canais em memória, de ZIP/binário, do sandbox do SO ou do cofre e
@@ -51,6 +58,44 @@ const LIST_MCP_LOGS_SQL: &str =
     "SELECT * FROM mcp_tool_logs ORDER BY created_at DESC LIMIT ?1";
 const LIST_LANE_JOBS_SQL: &str =
     "SELECT * FROM session_lane_jobs ORDER BY created_at DESC LIMIT ?1";
+const LIST_SCHEDULED_JOBS_SQL: &str = "SELECT * FROM scheduled_jobs ORDER BY updated_at DESC";
+const LIST_SCHEDULED_JOBS_BY_USER_SQL: &str =
+    "SELECT * FROM scheduled_jobs WHERE user_id = ?1 ORDER BY updated_at DESC";
+const LIST_CHANNEL_BINDINGS_SQL: &str =
+    "SELECT * FROM channel_bindings ORDER BY updated_at DESC";
+const LIST_CHANNEL_BINDINGS_BY_USER_SQL: &str =
+    "SELECT * FROM channel_bindings WHERE user_id = ?1 ORDER BY updated_at DESC";
+const UPSERT_SCHEDULED_JOB_SQL: &str = "INSERT INTO scheduled_jobs (
+        id, user_id, name, cron_expr, target_type, target_ref, payload_json,
+        enabled, last_run_at, last_status, next_run_at, created_at, updated_at
+    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+    ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        cron_expr = excluded.cron_expr,
+        target_type = excluded.target_type,
+        target_ref = excluded.target_ref,
+        payload_json = excluded.payload_json,
+        enabled = excluded.enabled,
+        next_run_at = excluded.next_run_at,
+        updated_at = excluded.updated_at";
+const UPSERT_CHANNEL_BINDING_SQL: &str = "INSERT INTO channel_bindings (
+        id, user_id, provider, label, external_chat_id, agent_role,
+        workspace_slug, webhook_secret_hint, enabled, last_message_at, created_at, updated_at
+    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    ON CONFLICT(id) DO UPDATE SET
+        label = excluded.label,
+        external_chat_id = excluded.external_chat_id,
+        agent_role = excluded.agent_role,
+        workspace_slug = excluded.workspace_slug,
+        webhook_secret_hint = excluded.webhook_secret_hint,
+        enabled = excluded.enabled,
+        updated_at = excluded.updated_at";
+const SAVE_STATE_NAMESPACE_SQL: &str =
+    "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
+     VALUES (?1, ?2, ?3)
+     ON CONFLICT(namespace) DO UPDATE SET
+       payload_json = excluded.payload_json,
+       updated_at = excluded.updated_at";
 
 /// Erro de regra de negócio (mensagem do Express) ou falha de SQLite.
 #[derive(Debug)]
@@ -556,6 +601,381 @@ impl BrainRepository {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    // ==================== AGENDADOR & CANAIS ====================
+
+    /// `store.listScheduledJobs(userId?)` do Node: rotinas do dono (ou todas),
+    /// mais recentes primeiro (`updated_at DESC`).
+    pub fn list_scheduled_jobs(&self, user_id: Option<&str>) -> Result<Value, StorageError> {
+        let mut jobs = Vec::new();
+        match user_id {
+            Some(user_id) => {
+                let mut stmt = self.conn.prepare(LIST_SCHEDULED_JOBS_BY_USER_SQL)?;
+                let rows = stmt.query_map([user_id], row_to_scheduled_job)?;
+                for row in rows {
+                    jobs.push(row?);
+                }
+            }
+            None => {
+                let mut stmt = self.conn.prepare(LIST_SCHEDULED_JOBS_SQL)?;
+                let rows = stmt.query_map([], row_to_scheduled_job)?;
+                for row in rows {
+                    jobs.push(row?);
+                }
+            }
+        }
+        Ok(Value::Array(jobs))
+    }
+
+    /// `createOrUpdateJob` do `PersistentSchedulerService` + `upsertScheduledJob`
+    /// do store: valida cron/nome/destino (mensagens literais do Node), calcula
+    /// `next_run_at` e grava (preservando `last_run_at`/`last_status`/`created_at`).
+    pub fn upsert_scheduled_job(&self, input: &Value) -> Result<Value, BrainError> {
+        let cron_expr = string_or(input.get("cron_expr"), "");
+        if !is_valid_cron_expression(&cron_expr) {
+            return Err(BrainError::Message(
+                "Expressão cron inválida. Use o formato padrão de 5 campos (ex.: \"*/15 * * * *\" ou \"0 9 * * *\")."
+                    .to_owned(),
+            ));
+        }
+        let name = string_or(input.get("name"), "");
+        if name.trim().is_empty() {
+            return Err(BrainError::Message(
+                "Informe um nome para a rotina agendada.".to_owned(),
+            ));
+        }
+        let target_ref = string_or(input.get("target_ref"), "");
+        if target_ref.trim().is_empty() {
+            return Err(BrainError::Message(
+                "Informe o destino (prompt, fluxo ou ferramenta MCP) da rotina.".to_owned(),
+            ));
+        }
+
+        let now = self.now_iso()?;
+        let provided_id = match input.get("id") {
+            Some(value) if crate::workflows::js_truthy(value) => Some(js_string(value)),
+            _ => None,
+        };
+        let id = match provided_id {
+            Some(id) => js_slice(&id, 80),
+            None => js_slice(
+                &format!("job_{}_{}", base36(now_ms()), self.random_hex(3)?),
+                80,
+            ),
+        };
+        let existing = self
+            .conn
+            .query_row(
+                "SELECT last_run_at, last_status, created_at FROM scheduled_jobs WHERE id = ?1",
+                [&id],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let (last_run_at, last_status, created_at) = match existing {
+            Some((last_run_at, last_status, created_at)) => (
+                last_run_at.filter(|value| !value.is_empty()),
+                last_status.filter(|value| !value.is_empty()),
+                created_at,
+            ),
+            None => (None, None, now.clone()),
+        };
+
+        let user_id = js_slice(&string_or(input.get("user_id"), "admin"), 80);
+        let stored_name = js_slice(&name, 120);
+        let stored_cron = js_slice(&cron_expr, 60);
+        let target_type = string_or(input.get("target_type"), "agent_prompt");
+        let stored_target_ref = js_slice(&target_ref, 240);
+        let payload_json = payload_json(input.get("payload"));
+        let enabled = enabled_value(input.get("enabled"));
+        let next_run_at = self.compute_next_run_iso(&cron_expr)?;
+        let updated_at = now;
+
+        self.conn.execute(
+            UPSERT_SCHEDULED_JOB_SQL,
+            params![
+                &id,
+                &user_id,
+                &stored_name,
+                &stored_cron,
+                &target_type,
+                &stored_target_ref,
+                &payload_json,
+                if enabled { 1 } else { 0 },
+                last_run_at,
+                last_status,
+                &next_run_at,
+                &created_at,
+                &updated_at,
+            ],
+        )?;
+
+        let mut out = Map::new();
+        out.insert("id".to_owned(), Value::String(id));
+        out.insert("user_id".to_owned(), Value::String(user_id));
+        out.insert("name".to_owned(), Value::String(stored_name));
+        out.insert("cron_expr".to_owned(), Value::String(stored_cron));
+        out.insert("target_type".to_owned(), Value::String(target_type));
+        out.insert("target_ref".to_owned(), Value::String(stored_target_ref));
+        out.insert("payload_json".to_owned(), Value::String(payload_json));
+        out.insert("enabled".to_owned(), Value::Bool(enabled));
+        out.insert(
+            "last_run_at".to_owned(),
+            last_run_at.map(Value::String).unwrap_or(Value::Null),
+        );
+        out.insert(
+            "last_status".to_owned(),
+            last_status.map(Value::String).unwrap_or(Value::Null),
+        );
+        out.insert("next_run_at".to_owned(), Value::String(next_run_at));
+        out.insert("created_at".to_owned(), Value::String(created_at));
+        out.insert("updated_at".to_owned(), Value::String(updated_at));
+        Ok(Value::Object(out))
+    }
+
+    /// `deleteJob` do serviço + efeito colateral do Node: ao remover uma rotina
+    /// de fluxo, desliga `schedule_enabled` do fluxo salvo em
+    /// `app_state_snapshots['saved_workflows']` (o Node parte da memória).
+    pub fn delete_scheduled_job(
+        &self,
+        id: &str,
+        user_id: Option<&str>,
+    ) -> Result<bool, BrainError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let target = match user_id {
+            Some(user_id) => self
+                .conn
+                .query_row(
+                    "SELECT target_type, target_ref FROM scheduled_jobs WHERE id = ?1 AND user_id = ?2",
+                    params![id, user_id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?,
+            None => self
+                .conn
+                .query_row(
+                    "SELECT target_type, target_ref FROM scheduled_jobs WHERE id = ?1",
+                    [id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?,
+        };
+        let deleted = match user_id {
+            Some(user_id) => self.conn.execute(
+                "DELETE FROM scheduled_jobs WHERE id = ?1 AND user_id = ?2",
+                params![id, user_id],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM scheduled_jobs WHERE id = ?1", [id])?,
+        } > 0;
+        if deleted {
+            if let Some((target_type, target_ref)) = target {
+                if target_type == "workflow" {
+                    self.disable_workflow_schedule(&target_ref)?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(deleted)
+    }
+
+    /// Desliga o agendamento do fluxo salvo (equivalente ao `persistStateNamespace`
+    /// de `saved_workflows` depois de mutar `serverState.savedWorkflows`).
+    fn disable_workflow_schedule(&self, workflow_id: &str) -> Result<(), StorageError> {
+        let payload = self
+            .conn
+            .query_row(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'saved_workflows'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        let Some(payload) = payload else {
+            return Ok(());
+        };
+        let Ok(Value::Array(mut workflows)) = serde_json::from_str::<Value>(&payload) else {
+            return Ok(());
+        };
+        let now = self.now_iso()?;
+        let position = workflows
+            .iter()
+            .position(|workflow| workflow.get("id").and_then(Value::as_str) == Some(workflow_id));
+        let Some(position) = position else {
+            return Ok(());
+        };
+        if !crate::workflows::js_truthy(
+            workflows[position]
+                .get("schedule_enabled")
+                .unwrap_or(&Value::Null),
+        ) {
+            return Ok(());
+        }
+        if let Value::Object(map) = &mut workflows[position] {
+            map.insert("schedule_enabled".to_owned(), Value::Bool(false));
+            map.insert("updated_at".to_owned(), Value::String(now.clone()));
+        }
+        self.conn.execute(
+            SAVE_STATE_NAMESPACE_SQL,
+            params![
+                "saved_workflows",
+                Value::Array(workflows).to_string(),
+                now
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// `store.listChannelBindings(userId?)` do Node, mais recentes primeiro.
+    pub fn list_channel_bindings(&self, user_id: Option<&str>) -> Result<Value, StorageError> {
+        let mut bindings = Vec::new();
+        match user_id {
+            Some(user_id) => {
+                let mut stmt = self.conn.prepare(LIST_CHANNEL_BINDINGS_BY_USER_SQL)?;
+                let rows = stmt.query_map([user_id], row_to_channel_binding)?;
+                for row in rows {
+                    bindings.push(row?);
+                }
+            }
+            None => {
+                let mut stmt = self.conn.prepare(LIST_CHANNEL_BINDINGS_SQL)?;
+                let rows = stmt.query_map([], row_to_channel_binding)?;
+                for row in rows {
+                    bindings.push(row?);
+                }
+            }
+        }
+        Ok(Value::Array(bindings))
+    }
+
+    /// `ChannelGatewayService.upsertBinding` + `upsertChannelBinding` do store:
+    /// valida provider/chat externo (mensagens literais do Node) e grava.
+    pub fn upsert_channel_binding(&self, input: &Value) -> Result<Value, BrainError> {
+        let provider = string_or(input.get("provider"), "")
+            .trim()
+            .to_ascii_lowercase();
+        if !matches!(provider.as_str(), "telegram" | "discord" | "slack" | "whatsapp") {
+            return Err(BrainError::Message(
+                "Canal inválido. Suportados: telegram, discord, slack, whatsapp.".to_owned(),
+            ));
+        }
+        let external_chat_id = string_or(input.get("external_chat_id"), "")
+            .trim()
+            .to_owned();
+        if external_chat_id.is_empty() || !is_safe_external_chat_id(&external_chat_id) {
+            return Err(BrainError::Message(
+                "Informe um identificador válido de chat/canal externo (sem espaços ou caracteres especiais)."
+                    .to_owned(),
+            ));
+        }
+
+        let now = self.now_iso()?;
+        let provided_id = match input.get("id") {
+            Some(value) if crate::workflows::js_truthy(value) => Some(js_string(value)),
+            _ => None,
+        };
+        let id = match provided_id {
+            Some(id) => js_slice(&id, 80),
+            None => js_slice(
+                &format!("chn_{}_{}", provider, self.random_hex(4)?),
+                80,
+            ),
+        };
+        let existing = self
+            .conn
+            .query_row(
+                "SELECT last_message_at, created_at FROM channel_bindings WHERE id = ?1",
+                [&id],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, String>(1)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let (last_message_at, created_at) = match existing {
+            Some((last_message_at, created_at)) => (
+                last_message_at.filter(|value| !value.is_empty()),
+                created_at,
+            ),
+            None => (None, now.clone()),
+        };
+
+        let user_id = js_slice(&string_or(input.get("user_id"), "admin"), 80);
+        let label = js_slice(
+            &string_or(input.get("label"), &format!("{provider} binding")),
+            120,
+        );
+        let external_chat_id = js_slice(&external_chat_id, 160);
+        let agent_role = js_slice(&string_or(input.get("agent_role"), "calmon_master"), 80);
+        let workspace_slug = js_slice(&string_or(input.get("workspace_slug"), "default"), 80);
+        let webhook_secret_hint = js_slice(&string_or(input.get("webhook_secret_hint"), ""), 40);
+        let enabled = enabled_value(input.get("enabled"));
+        let updated_at = now;
+
+        self.conn.execute(
+            UPSERT_CHANNEL_BINDING_SQL,
+            params![
+                &id,
+                &user_id,
+                &provider,
+                &label,
+                &external_chat_id,
+                &agent_role,
+                &workspace_slug,
+                &webhook_secret_hint,
+                if enabled { 1 } else { 0 },
+                last_message_at,
+                &created_at,
+                &updated_at,
+            ],
+        )?;
+
+        let mut out = Map::new();
+        out.insert("id".to_owned(), Value::String(id));
+        out.insert("user_id".to_owned(), Value::String(user_id));
+        out.insert("provider".to_owned(), Value::String(provider));
+        out.insert("label".to_owned(), Value::String(label));
+        out.insert("external_chat_id".to_owned(), Value::String(external_chat_id));
+        out.insert("agent_role".to_owned(), Value::String(agent_role));
+        out.insert("workspace_slug".to_owned(), Value::String(workspace_slug));
+        out.insert(
+            "webhook_secret_hint".to_owned(),
+            Value::String(webhook_secret_hint),
+        );
+        out.insert("enabled".to_owned(), Value::Bool(enabled));
+        out.insert(
+            "last_message_at".to_owned(),
+            last_message_at.map(Value::String).unwrap_or(Value::Null),
+        );
+        out.insert("created_at".to_owned(), Value::String(created_at));
+        out.insert("updated_at".to_owned(), Value::String(updated_at));
+        Ok(Value::Object(out))
+    }
+
+    /// `deleteChannelBinding(id, userId)` do store.
+    pub fn delete_channel_binding(
+        &self,
+        id: &str,
+        user_id: Option<&str>,
+    ) -> Result<bool, StorageError> {
+        let changes = match user_id {
+            Some(user_id) => self.conn.execute(
+                "DELETE FROM channel_bindings WHERE id = ?1 AND user_id = ?2",
+                params![id, user_id],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM channel_bindings WHERE id = ?1", [id])?,
+        };
+        Ok(changes > 0)
+    }
+
     /// `getDatabaseHealth()` do store do Node: journal mode, `quick_check(1)`,
     /// tamanho do arquivo principal e integridade.
     pub fn database_health(&self) -> Result<Value, StorageError> {
@@ -618,6 +1038,55 @@ impl BrainRepository {
             "path": target.to_string_lossy(),
             "size_bytes": size_bytes,
             "created_at": created_at,
+        }))
+    }
+
+    /// `listBackups()` do store do Node: arquivos `.db` de `{dataDir}/backups`,
+    /// ordenados pelo `mtime` (o `created_at` do Node) do mais recente para o
+    /// mais antigo e cortados em 20. Devolve `{backups_dir, backups}`.
+    pub fn list_backups(&self) -> Result<Value, StorageError> {
+        let db_path: String = self.conn.query_row(
+            "SELECT file FROM pragma_database_list WHERE name = 'main'",
+            [],
+            |row| row.get(0),
+        )?;
+        let backups_dir = Path::new(&db_path)
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("backups");
+        let mut entries: Vec<Value> = Vec::new();
+        if let Ok(read_dir) = std::fs::read_dir(&backups_dir) {
+            for entry in read_dir.flatten() {
+                let filename = entry.file_name().to_string_lossy().into_owned();
+                if !filename.ends_with(".db") {
+                    continue;
+                }
+                let Ok(metadata) = entry.metadata() else {
+                    continue;
+                };
+                let created_at = metadata
+                    .modified()
+                    .map(system_time_ms)
+                    .map(iso_from_unix_ms)
+                    .unwrap_or_default();
+                entries.push(serde_json::json!({
+                    "filename": filename,
+                    "path": entry.path().to_string_lossy(),
+                    "size_bytes": metadata.len(),
+                    "created_at": created_at,
+                }));
+            }
+        }
+        entries.sort_by(|a, b| {
+            b.get("created_at")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .cmp(a.get("created_at").and_then(Value::as_str).unwrap_or(""))
+        });
+        entries.truncate(20);
+        Ok(serde_json::json!({
+            "backups_dir": backups_dir.to_string_lossy(),
+            "backups": entries,
         }))
     }
 
@@ -850,6 +1319,106 @@ fn row_to_lane_job(row: &Row<'_>) -> rusqlite::Result<Value> {
     Ok(Value::Object(out))
 }
 
+/// Linha de `scheduled_jobs` no formato do `ScheduledJobModel` do Node.
+fn row_to_scheduled_job(row: &Row<'_>) -> rusqlite::Result<Value> {
+    let mut out = Map::new();
+    out.insert("id".to_owned(), Value::String(row.get("id")?));
+    out.insert("user_id".to_owned(), Value::String(row.get("user_id")?));
+    out.insert("name".to_owned(), Value::String(row.get("name")?));
+    out.insert("cron_expr".to_owned(), Value::String(row.get("cron_expr")?));
+    out.insert(
+        "target_type".to_owned(),
+        Value::String(row.get("target_type")?),
+    );
+    out.insert(
+        "target_ref".to_owned(),
+        Value::String(row.get("target_ref")?),
+    );
+    out.insert(
+        "payload_json".to_owned(),
+        Value::String(row.get::<_, String>("payload_json").unwrap_or_else(|_| "{}".to_owned())),
+    );
+    out.insert(
+        "enabled".to_owned(),
+        Value::Bool(row.get::<_, i64>("enabled")? != 0),
+    );
+    out.insert(
+        "last_run_at".to_owned(),
+        match row.get::<_, Option<String>>("last_run_at")? {
+            Some(value) if !value.is_empty() => Value::String(value),
+            _ => Value::Null,
+        },
+    );
+    out.insert(
+        "last_status".to_owned(),
+        match row.get::<_, Option<String>>("last_status")? {
+            Some(value) if !value.is_empty() => Value::String(value),
+            _ => Value::Null,
+        },
+    );
+    out.insert(
+        "next_run_at".to_owned(),
+        match row.get::<_, Option<String>>("next_run_at")? {
+            Some(value) if !value.is_empty() => Value::String(value),
+            _ => Value::Null,
+        },
+    );
+    out.insert(
+        "created_at".to_owned(),
+        Value::String(row.get("created_at")?),
+    );
+    out.insert(
+        "updated_at".to_owned(),
+        Value::String(row.get("updated_at")?),
+    );
+    Ok(Value::Object(out))
+}
+
+/// Linha de `channel_bindings` no formato do `ChannelBindingModel` do Node.
+fn row_to_channel_binding(row: &Row<'_>) -> rusqlite::Result<Value> {
+    let mut out = Map::new();
+    out.insert("id".to_owned(), Value::String(row.get("id")?));
+    out.insert("user_id".to_owned(), Value::String(row.get("user_id")?));
+    out.insert("provider".to_owned(), Value::String(row.get("provider")?));
+    out.insert("label".to_owned(), Value::String(row.get("label")?));
+    out.insert(
+        "external_chat_id".to_owned(),
+        Value::String(row.get("external_chat_id")?),
+    );
+    out.insert(
+        "agent_role".to_owned(),
+        Value::String(row.get("agent_role")?),
+    );
+    out.insert(
+        "workspace_slug".to_owned(),
+        Value::String(row.get("workspace_slug")?),
+    );
+    out.insert(
+        "webhook_secret_hint".to_owned(),
+        Value::String(row.get::<_, String>("webhook_secret_hint").unwrap_or_default()),
+    );
+    out.insert(
+        "enabled".to_owned(),
+        Value::Bool(row.get::<_, i64>("enabled")? != 0),
+    );
+    out.insert(
+        "last_message_at".to_owned(),
+        match row.get::<_, Option<String>>("last_message_at")? {
+            Some(value) if !value.is_empty() => Value::String(value),
+            _ => Value::Null,
+        },
+    );
+    out.insert(
+        "created_at".to_owned(),
+        Value::String(row.get("created_at")?),
+    );
+    out.insert(
+        "updated_at".to_owned(),
+        Value::String(row.get("updated_at")?),
+    );
+    Ok(Value::Object(out))
+}
+
 /// `getIdentity()` cru (`SELECT *`), na ordem das colunas de `brain_identity`.
 fn row_to_identity(row: &Row<'_>) -> rusqlite::Result<Value> {
     let mut out = Map::new();
@@ -942,6 +1511,28 @@ fn js_defined_string(value: &Value) -> String {
         Value::Null => "null".to_owned(),
         other => js_string(other),
     }
+}
+
+/// `JSON.stringify(input.payload || {})` da rota (só objeto/array passam).
+fn payload_json(value: Option<&Value>) -> String {
+    match value {
+        Some(value @ (Value::Object(_) | Value::Array(_))) => value.to_string(),
+        _ => "{}".to_owned(),
+    }
+}
+
+/// `input.enabled !== false`.
+fn enabled_value(value: Option<&Value>) -> bool {
+    !matches!(value, Some(Value::Bool(false)))
+}
+
+/// `SAFE_EXTERNAL_CHAT_ID_RE` (`^[@a-zA-Z0-9._:+-]{1,128}$`).
+fn is_safe_external_chat_id(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value.chars().all(|character| {
+            character.is_ascii_alphanumeric()
+                || matches!(character, '@' | '.' | '_' | ':' | '+' | '-')
+        })
 }
 
 // ==================== URL DO CÉREBRO ====================
@@ -1039,6 +1630,302 @@ fn is_blocked_metadata_host(hostname: &str) -> bool {
         || host.starts_with("fe80:")
 }
 
+// ==================== CRON DO AGENDADOR ====================
+
+/// Campos já expandidos de um cron de 5 campos
+/// (`parseCronExpression` de `server/infra/channelsAndScheduler.ts`).
+struct ParsedCron {
+    minutes: std::collections::BTreeSet<u32>,
+    hours: std::collections::BTreeSet<u32>,
+    days_of_month: std::collections::BTreeSet<u32>,
+    months: std::collections::BTreeSet<u32>,
+    days_of_week: std::collections::BTreeSet<u32>,
+    dom_wildcard: bool,
+    dow_wildcard: bool,
+}
+
+/// `Number(text)` do JS para os campos do cron.
+fn js_number(text: &str) -> f64 {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return 0.0;
+    }
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        return u64::from_str_radix(hex, 16)
+            .map(|value| value as f64)
+            .unwrap_or(f64::NAN);
+    }
+    match trimmed {
+        "Infinity" | "+Infinity" => f64::INFINITY,
+        "-Infinity" => f64::NEG_INFINITY,
+        _ => trimmed.parse::<f64>().unwrap_or(f64::NAN),
+    }
+}
+
+/// `Number.isInteger`.
+fn is_integer(value: f64) -> bool {
+    value.is_finite() && value.fract() == 0.0
+}
+
+/// `parseCronField`: expande `*`, listas, faixas e passos com limites reais.
+fn parse_cron_field(
+    field: &str,
+    min: u32,
+    max: u32,
+    map_seven_to_zero: bool,
+) -> Option<std::collections::BTreeSet<u32>> {
+    let trimmed = field.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut result = std::collections::BTreeSet::new();
+    for segment in trimmed.split(',') {
+        if segment.is_empty() {
+            return None;
+        }
+        let step_parts: Vec<&str> = segment.split('/').collect();
+        if step_parts.len() > 2 {
+            return None;
+        }
+        let range_part = step_parts[0];
+        let step = if step_parts.len() == 2 {
+            js_number(step_parts[1])
+        } else {
+            1.0
+        };
+        if !is_integer(step) || step < 1.0 || step > (max - min + 1) as f64 {
+            return None;
+        }
+        let step = step as u32;
+
+        let (start, end) = if range_part == "*" {
+            (min as f64, max as f64)
+        } else if range_part.contains('-') {
+            let bounds: Vec<&str> = range_part.split('-').collect();
+            if bounds.len() != 2 {
+                return None;
+            }
+            let start = js_number(bounds[0]);
+            let end = js_number(bounds[1]);
+            if !is_integer(start) || !is_integer(end) || start > end {
+                return None;
+            }
+            (start, end)
+        } else {
+            let exact = js_number(range_part);
+            if !is_integer(exact) {
+                return None;
+            }
+            (
+                exact,
+                if step_parts.len() == 2 {
+                    max as f64
+                } else {
+                    exact
+                },
+            )
+        };
+
+        if start < min as f64 || end > max as f64 {
+            return None;
+        }
+        let mut value = start as u32;
+        let end = end as u32;
+        while value <= end {
+            result.insert(if map_seven_to_zero && value == 7 {
+                0
+            } else {
+                value
+            });
+            value += step;
+        }
+    }
+    if result.is_empty() {
+        None
+    } else {
+        Some(result)
+    }
+}
+
+/// `parseCronExpression` (5 campos: minuto, hora, dia, mês, dia-da-semana).
+fn parse_cron_expression(expr: &str) -> Option<ParsedCron> {
+    let parts: Vec<&str> = expr.trim().split_whitespace().collect();
+    if parts.len() != 5 {
+        return None;
+    }
+    Some(ParsedCron {
+        minutes: parse_cron_field(parts[0], 0, 59, false)?,
+        hours: parse_cron_field(parts[1], 0, 23, false)?,
+        days_of_month: parse_cron_field(parts[2], 1, 31, false)?,
+        months: parse_cron_field(parts[3], 1, 12, false)?,
+        days_of_week: parse_cron_field(parts[4], 0, 7, true)?,
+        dom_wildcard: parts[2] == "*",
+        dow_wildcard: parts[4] == "*",
+    })
+}
+
+/// `isValidCronExpression`: valida a expressão e as faixas de cada campo.
+fn is_valid_cron_expression(expr: &str) -> bool {
+    parse_cron_expression(expr).is_some()
+}
+
+/// `(y, m, d, h, min)` de `"YYYY-MM-DDTHH:MM:SS.SSS"` (hora local do SQLite).
+fn parse_local_stamp(text: &str) -> Option<(i128, u32, u32, u32, u32)> {
+    if text.len() < 16 {
+        return None;
+    }
+    let year: i128 = text.get(0..4)?.parse().ok()?;
+    let month: u32 = text.get(5..7)?.parse().ok()?;
+    let day: u32 = text.get(8..10)?.parse().ok()?;
+    let hour: u32 = text.get(11..13)?.parse().ok()?;
+    let minute: u32 = text.get(14..16)?.parse().ok()?;
+    Some((year, month, day, hour, minute))
+}
+
+/// Dias desde 1970-01-01 para uma data civil (algoritmo de Hinnant).
+fn days_from_civil(year: i128, month: u32, day: u32) -> i128 {
+    let year = year - if month <= 2 { 1 } else { 0 };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let month_index = if month > 2 { month - 3 } else { month + 9 } as i128;
+    let day_of_year = (153 * month_index + 2) / 5 + day as i128 - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// Data civil `(ano, mês, dia)` a partir dos dias desde 1970-01-01.
+fn civil_from_days(days: i128) -> (i128, u32, u32) {
+    let days = days + 719_468;
+    let era = if days >= 0 { days } else { days - 146_096 } / 146_097;
+    let day_of_era = days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    (
+        if month <= 2 { year + 1 } else { year },
+        month as u32,
+        day as u32,
+    )
+}
+
+/// Milissegundos desde a época (aceita instantes anteriores a 1970).
+fn system_time_ms(time: SystemTime) -> i128 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_millis() as i128,
+        Err(error) => -(error.duration().as_millis() as i128),
+    }
+}
+
+/// `Date#toISOString()` a partir de milissegundos desde a época.
+fn iso_from_unix_ms(ms: i128) -> String {
+    let seconds = ms.div_euclid(1000);
+    let millis = ms.rem_euclid(1000);
+    let days = seconds.div_euclid(86_400);
+    let second_of_day = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    let hour = second_of_day / 3600;
+    let minute = (second_of_day % 3600) / 60;
+    let second = second_of_day % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+}
+
+impl BrainRepository {
+    /// `computeNextRunIso(cronExpr, fromMs)` do Node.
+    ///
+    /// O Node itera o `Date` no fuso local do processo; aqui o SQLite fornece a
+    /// hora local do SO e converte o resultado de volta para UTC (respeitando
+    /// o offset/DST do instante encontrado). Cron inválido cai no fallback do
+    /// Node (`fromMs + 1h`) e a varredura sem casamento em 366 dias devolve
+    /// `fromMs + 24h`.
+    fn compute_next_run_iso(&self, cron_expr: &str) -> Result<String, StorageError> {
+        let Some(parsed) = parse_cron_expression(cron_expr) else {
+            return self.next_run_fallback("+1 hour");
+        };
+        let local_now: String = self.conn.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%f', 'now', 'localtime')",
+            [],
+            |row| row.get(0),
+        )?;
+        let Some((year, month, day, hour, minute)) = parse_local_stamp(&local_now) else {
+            return self.next_run_fallback("+1 hour");
+        };
+
+        // Próximo minuto cheio, contado em minutos de calendário local.
+        let mut cursor =
+            days_from_civil(year, month, day) * 1440 + (hour * 60 + minute) as i128 + 1;
+        let max_limit = cursor + 366 * 24 * 60;
+        while cursor <= max_limit {
+            let days = cursor.div_euclid(1440);
+            let minute_of_day = cursor.rem_euclid(1440);
+            let (cursor_year, cursor_month, cursor_day) = civil_from_days(days);
+            let cursor_hour = (minute_of_day / 60) as u32;
+            let cursor_minute = (minute_of_day % 60) as u32;
+            let day_of_week = (days + 4).rem_euclid(7) as u32;
+
+            if !parsed.months.contains(&cursor_month) {
+                let (next_year, next_month) = if cursor_month == 12 {
+                    (cursor_year + 1, 1)
+                } else {
+                    (cursor_year, cursor_month + 1)
+                };
+                cursor = days_from_civil(next_year, next_month, 1) * 1440;
+                continue;
+            }
+            let day_matches = if parsed.dom_wildcard && parsed.dow_wildcard {
+                true
+            } else if parsed.dom_wildcard {
+                parsed.days_of_week.contains(&day_of_week)
+            } else if parsed.dow_wildcard {
+                parsed.days_of_month.contains(&cursor_day)
+            } else {
+                parsed.days_of_month.contains(&cursor_day)
+                    || parsed.days_of_week.contains(&day_of_week)
+            };
+            if !day_matches {
+                cursor = (days + 1) * 1440;
+                continue;
+            }
+            if !parsed.hours.contains(&cursor_hour) {
+                cursor = (cursor.div_euclid(60) + 1) * 60;
+                continue;
+            }
+            if !parsed.minutes.contains(&cursor_minute) {
+                cursor += 1;
+                continue;
+            }
+            let local = format!(
+                "{cursor_year:04}-{cursor_month:02}-{cursor_day:02}T{cursor_hour:02}:{cursor_minute:02}:00"
+            );
+            return Ok(self.conn.query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ?1, 'utc')",
+                [local],
+                |row| row.get(0),
+            )?);
+        }
+        self.next_run_fallback("+1 day")
+    }
+
+    /// Fallback do `computeNextRunIso` relativo ao agora do SQLite.
+    fn next_run_fallback(&self, modifier: &str) -> Result<String, StorageError> {
+        Ok(self.conn.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)",
+            [modifier],
+            |row| row.get(0),
+        )?)
+    }
+}
+
 // ==================== HELPERS JS ====================
 
 fn now_ms() -> u128 {
@@ -1112,6 +1999,25 @@ mod tests {
           status TEXT NOT NULL DEFAULT 'completed', duration_ms INTEGER NOT NULL DEFAULT 0,
           summary TEXT NOT NULL DEFAULT '', error_message TEXT,
           created_at TEXT NOT NULL, finished_at TEXT
+        );
+        CREATE TABLE scheduled_jobs (
+          id TEXT PRIMARY KEY, user_id TEXT NOT NULL DEFAULT 'admin',
+          name TEXT NOT NULL, cron_expr TEXT NOT NULL,
+          target_type TEXT NOT NULL DEFAULT 'agent_prompt', target_ref TEXT NOT NULL,
+          payload_json TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1,
+          last_run_at TEXT, last_status TEXT, next_run_at TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE channel_bindings (
+          id TEXT PRIMARY KEY, user_id TEXT NOT NULL DEFAULT 'admin',
+          provider TEXT NOT NULL, label TEXT NOT NULL, external_chat_id TEXT NOT NULL,
+          agent_role TEXT NOT NULL DEFAULT 'calmon_master',
+          workspace_slug TEXT NOT NULL DEFAULT 'default',
+          webhook_secret_hint TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
+          last_message_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE app_state_snapshots (
+          namespace TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL
         );
     ";
 
@@ -1270,6 +2176,237 @@ mod tests {
         assert_eq!(repo.list_lane_jobs(0).unwrap().len(), 3);
         assert_eq!(repo.list_lane_jobs(-5).unwrap().len(), 1);
         assert_eq!(repo.list_lane_jobs(500).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn cron_valida_faixas_e_calcula_a_proxima_execucao() {
+        for valid in ["*/15 * * * *", "0 9 * * 1-5", "0 0 1 1 *", "5,10 8-18/2 * * 7"] {
+            assert!(is_valid_cron_expression(valid), "{valid}");
+        }
+        for invalid in [
+            "",
+            "* * * *",
+            "60 * * * *",
+            "* 24 * * *",
+            "* * 0 * *",
+            "* * * 13 *",
+            "x * * * *",
+            "*/0 * * * *",
+            "*/61 * * * *",
+            "1-0 * * * *",
+        ] {
+            assert!(!is_valid_cron_expression(invalid), "{invalid}");
+        }
+        // Dias ↔ data civil (Hinnant) e ISO da época.
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(iso_from_unix_ms(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(
+            iso_from_unix_ms(1_700_000_000_123),
+            "2023-11-14T22:13:20.123Z"
+        );
+
+        let (_dir, repo) = seeded();
+        let next = repo.compute_next_run_iso("*/5 * * * *").unwrap();
+        assert!(next.ends_with('Z'), "{next}");
+        assert_eq!(next.len(), 24, "{next}");
+        // Cron inválido cai no fallback do Node (agora + 1h).
+        let fallback = repo.compute_next_run_iso("invalido").unwrap();
+        assert!(fallback.ends_with('Z'));
+    }
+
+    #[test]
+    fn agendador_crud_isola_por_usuario_e_preserva_campos() {
+        let (_dir, repo) = seeded();
+        let job = repo
+            .upsert_scheduled_job(&json!({
+                "user_id": "ana",
+                "name": "Resumo diário",
+                "cron_expr": "*/15 * * * *",
+                "target_type": "agent_prompt",
+                "target_ref": "resuma o dia",
+                "payload": {"canal": "email"},
+                "enabled": true,
+            }))
+            .unwrap();
+        assert!(job["id"].as_str().unwrap().starts_with("job_"));
+        assert_eq!(job["user_id"], "ana");
+        assert_eq!(job["enabled"], true);
+        assert_eq!(
+            serde_json::from_str::<Value>(job["payload_json"].as_str().unwrap()).unwrap(),
+            json!({"canal": "email"})
+        );
+        assert!(job["next_run_at"].as_str().unwrap().ends_with('Z'));
+        assert_eq!(job["last_run_at"], Value::Null);
+        assert_eq!(job["last_status"], Value::Null);
+
+        let id = job["id"].as_str().unwrap().to_owned();
+        let updated = repo
+            .upsert_scheduled_job(&json!({
+                "id": id,
+                "user_id": "ana",
+                "name": "Resumo novo",
+                "cron_expr": "0 9 * * *",
+                "target_type": "workflow",
+                "target_ref": "wf_1",
+                "enabled": false,
+            }))
+            .unwrap();
+        assert_eq!(updated["id"], job["id"]);
+        assert_eq!(updated["name"], "Resumo novo");
+        assert_eq!(updated["enabled"], false);
+        assert_eq!(updated["created_at"], job["created_at"]);
+
+        // Isolamento por dono.
+        repo.upsert_scheduled_job(&json!({
+            "user_id": "bia", "name": "Outra", "cron_expr": "0 8 * * *", "target_ref": "x"
+        }))
+        .unwrap();
+        assert_eq!(
+            repo.list_scheduled_jobs(Some("ana")).unwrap().as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(
+            repo.list_scheduled_jobs(Some("bia")).unwrap().as_array().unwrap().len(),
+            1
+        );
+        assert_eq!(repo.list_scheduled_jobs(None).unwrap().as_array().unwrap().len(), 2);
+        assert!(!repo.delete_scheduled_job(&id, Some("bia")).unwrap());
+        assert!(repo.delete_scheduled_job(&id, Some("ana")).unwrap());
+        assert!(!repo.delete_scheduled_job(&id, Some("ana")).unwrap());
+
+        // Validações literais do serviço Node, na mesma ordem.
+        let invalid_cron = repo
+            .upsert_scheduled_job(&json!({"name": "x", "cron_expr": "99 * * * *", "target_ref": "y"}))
+            .unwrap_err();
+        assert!(matches!(invalid_cron, BrainError::Message(message) if message.starts_with("Expressão cron inválida")));
+        let missing_name = repo
+            .upsert_scheduled_job(&json!({"name": "  ", "cron_expr": "* * * * *", "target_ref": "y"}))
+            .unwrap_err();
+        assert!(matches!(missing_name, BrainError::Message(message) if message == "Informe um nome para a rotina agendada."));
+        let missing_target = repo
+            .upsert_scheduled_job(&json!({"name": "x", "cron_expr": "* * * * *", "target_ref": ""}))
+            .unwrap_err();
+        assert!(matches!(missing_target, BrainError::Message(message) if message.starts_with("Informe o destino")));
+    }
+
+    #[test]
+    fn deletar_rotina_de_fluxo_desliga_o_agendamento_do_fluxo() {
+        let (_dir, repo) = seeded();
+        repo.connection()
+            .execute(
+                "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at) VALUES (?1, ?2, ?3)",
+                [
+                    "saved_workflows",
+                    json!([
+                        {"id": "wf_1", "schedule_enabled": true, "updated_at": "2026-01-01T00:00:00.000Z"},
+                        {"id": "wf_2", "schedule_enabled": true}
+                    ])
+                    .to_string()
+                    .as_str(),
+                    "2026-01-01T00:00:00.000Z",
+                ],
+            )
+            .unwrap();
+        let job = repo
+            .upsert_scheduled_job(&json!({
+                "user_id": "ana", "name": "Fluxo", "cron_expr": "0 9 * * *",
+                "target_type": "workflow", "target_ref": "wf_1"
+            }))
+            .unwrap();
+        let id = job["id"].as_str().unwrap().to_owned();
+        assert!(repo.delete_scheduled_job(&id, Some("ana")).unwrap());
+
+        let payload: String = repo
+            .connection()
+            .query_row(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'saved_workflows'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let workflows: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(workflows[0]["schedule_enabled"], false);
+        assert_eq!(workflows[1]["schedule_enabled"], true);
+    }
+
+    #[test]
+    fn canais_crud_valida_e_isola_por_usuario() {
+        let (_dir, repo) = seeded();
+        let binding = repo
+            .upsert_channel_binding(&json!({
+                "user_id": "ana",
+                "provider": " Telegram ",
+                "label": "",
+                "external_chat_id": " @canal_1 ",
+                "webhook_secret_hint": "CHANNEL_TELEGRAM_WEBHOOK_SECRET pendente",
+            }))
+            .unwrap();
+        assert!(binding["id"].as_str().unwrap().starts_with("chn_telegram_"));
+        assert_eq!(binding["provider"], "telegram");
+        assert_eq!(binding["external_chat_id"], "@canal_1");
+        assert_eq!(binding["label"], "telegram binding");
+        assert_eq!(binding["agent_role"], "calmon_master");
+        assert_eq!(binding["workspace_slug"], "default");
+        assert_eq!(binding["enabled"], true);
+        assert_eq!(binding["last_message_at"], Value::Null);
+        let id = binding["id"].as_str().unwrap().to_owned();
+
+        let updated = repo
+            .upsert_channel_binding(&json!({
+                "id": id,
+                "user_id": "ana",
+                "provider": "telegram",
+                "label": "Principal",
+                "external_chat_id": "canal_2",
+                "enabled": false,
+            }))
+            .unwrap();
+        assert_eq!(updated["label"], "Principal");
+        assert_eq!(updated["external_chat_id"], "canal_2");
+        assert_eq!(updated["enabled"], false);
+        assert_eq!(updated["created_at"], binding["created_at"]);
+
+        repo.upsert_channel_binding(&json!({
+            "user_id": "bia", "provider": "slack", "external_chat_id": "C123"
+        }))
+        .unwrap();
+        assert_eq!(repo.list_channel_bindings(Some("ana")).unwrap().as_array().unwrap().len(), 1);
+        assert_eq!(repo.list_channel_bindings(Some("bia")).unwrap().as_array().unwrap().len(), 1);
+        assert_eq!(repo.list_channel_bindings(None).unwrap().as_array().unwrap().len(), 2);
+        assert!(!repo.delete_channel_binding(&id, Some("bia")).unwrap());
+        assert!(repo.delete_channel_binding(&id, Some("ana")).unwrap());
+        assert!(!repo.delete_channel_binding(&id, Some("ana")).unwrap());
+
+        let invalid_provider = repo
+            .upsert_channel_binding(&json!({"provider": "email", "external_chat_id": "x"}))
+            .unwrap_err();
+        assert!(matches!(invalid_provider, BrainError::Message(message) if message == "Canal inválido. Suportados: telegram, discord, slack, whatsapp."));
+        let invalid_chat = repo
+            .upsert_channel_binding(&json!({"provider": "telegram", "external_chat_id": "tem espaço"}))
+            .unwrap_err();
+        assert!(matches!(invalid_chat, BrainError::Message(message) if message.starts_with("Informe um identificador válido")));
+    }
+
+    #[test]
+    fn backups_listam_arquivos_db_do_diretorio() {
+        let (dir, repo) = seeded();
+        let listed = repo.list_backups().unwrap();
+        assert_eq!(listed["backups"].as_array().unwrap().len(), 0);
+        assert!(listed["backups_dir"]
+            .as_str()
+            .unwrap()
+            .ends_with("backups"));
+
+        let backup = repo.create_sqlite_backup().unwrap();
+        // Arquivo que não é `.db` é ignorado pelo filtro do Node.
+        std::fs::write(dir.path().join("backups").join("nota.txt"), "x").unwrap();
+        let listed = repo.list_backups().unwrap();
+        let entries = listed["backups"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["filename"], backup["filename"]);
+        assert!(entries[0]["size_bytes"].as_u64().unwrap() > 0);
+        assert!(entries[0]["created_at"].as_str().unwrap().ends_with('Z'));
     }
 
     #[test]

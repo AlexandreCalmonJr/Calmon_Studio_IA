@@ -12,7 +12,7 @@
 //! | `DELETE /api/v1/workflows/:id` | **migrada sob flag** | remove do snapshot e persiste |
 //! | `POST /api/v1/office/roundtable` | **migrada** | deliberação no runtime OpenAI-compatible; veredito no Cérebro sob lease `workflows`; eventos WS pela ponte Axum → Express |
 //! | `POST /api/v1/workflows/:id/run` | **migrada sob flag** | executa os nós (IA no runtime OpenAI-compatible), grava fluxo/execuções/cérebro no snapshot sob lease; eventos WS de progresso ficam no Express |
-//! | `POST /api/v1/artifacts/generate` | adiada | geração de artefato por IA (PPTX/PDF/PNG); portar duplicaria o motor do Node |
+//! | `POST /api/v1/artifacts/generate` | **migrada** | fábrica de artefatos (PPTX/PDF/PNG) no runtime OpenAI-compatible; o motor portado devolve o payload estruturado |
 //!
 //! ## Escrita (Lote F)
 //!
@@ -54,7 +54,8 @@ use crate::auth::{
     csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
 };
 use crate::control_plane::artifact_engine::{
-    run_roundtable_deliberation, RoundtableInput, RoundtableParticipant, RoundtableSession,
+    generate_structured_artifact, run_roundtable_deliberation, ArtifactKind, RoundtableInput,
+    RoundtableParticipant, RoundtableSession, StructuredArtifactInput, StructuredArtifactPayload,
     DEFAULT_ROUNDTABLE_ROLES,
 };
 use crate::control_plane::domains::text::{is_js_whitespace, slice_utf16};
@@ -108,7 +109,10 @@ pub fn router(state: AppState) -> Router<AppState> {
     let mut session_routes = Router::new()
         .route("/api/v1/workflows", workflows_route)
         .route("/api/v1/office/state", get(office_state))
-        .route("/api/v1/office/roundtable", post(office_roundtable));
+        .route("/api/v1/office/roundtable", post(office_roundtable))
+        // A fábrica de artefatos não grava no SQLite do cérebro: fica sempre
+        // exposta, sem depender do lease de escrita.
+        .route("/api/v1/artifacts/generate", post(generate_artifact));
     if writes_enabled {
         session_routes = session_routes
             .route("/api/v1/workflows/generate", post(generate_workflow))
@@ -1080,6 +1084,123 @@ async fn office_roundtable(
     Ok(Json(session))
 }
 
+// ------------------------------------------------- Fábrica de artefatos
+
+/// Erro da fábrica de artefatos: o Express responde só `{detail}` (400/502),
+/// sem o envelope `{detail, error, code}` do wrapper.
+struct ArtifactError {
+    status: StatusCode,
+    detail: String,
+}
+
+impl ArtifactError {
+    fn bad_request(detail: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            detail: detail.into(),
+        }
+    }
+
+    fn bad_gateway(detail: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_GATEWAY,
+            detail: detail.into(),
+        }
+    }
+}
+
+impl IntoResponse for ArtifactError {
+    fn into_response(self) -> Response {
+        (
+            self.status,
+            Json(serde_json::json!({ "detail": self.detail })),
+        )
+            .into_response()
+    }
+}
+
+/// `POST /artifacts/generate`: fábrica de artefatos reais (PPTX, PDF, PNG).
+///
+/// # Diferenças declaradas
+///
+/// - O perfil do usuário (`profile.assistantName`) não é lido: vale
+///   `assistant_name` do corpo ou `Calmon IA` (mesma diferença da Mesa).
+/// - Sem runtime OpenAI-compatible não há cliente Gemini embutido como no
+///   Node: a rota responde 502 com a mensagem do `catch`.
+/// - O motor devolve o payload estruturado; a materialização binária
+///   (PPTX/PDF/PNG) permanece no grupo de binários do ADR-017.
+async fn generate_artifact(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Result<Json<StructuredArtifactPayload>, ArtifactError> {
+    let body = body_value(body);
+
+    // `String(req.body?.kind || 'pptx').toLowerCase()`: o default só vale para
+    // valores falsy e o formato aceito é exatamente o rótulo minúsculo (o Node
+    // não faz trim do kind).
+    let raw_kind = js_string_or_empty(body.get("kind"));
+    let kind_label = if raw_kind.is_empty() {
+        "pptx".to_owned()
+    } else {
+        raw_kind.to_lowercase()
+    };
+    let kind = match kind_label.as_str() {
+        "pptx" => ArtifactKind::Pptx,
+        "pdf" => ArtifactKind::Pdf,
+        "png" => ArtifactKind::Png,
+        _ => {
+            return Err(ArtifactError::bad_request(
+                "Formato inválido. Escolha pptx, pdf ou png.",
+            ))
+        }
+    };
+
+    // `String(req.body?.topic || '').trim()`
+    let topic = js_string_or_empty(body.get("topic"))
+        .trim_matches(is_js_whitespace)
+        .to_owned();
+    if topic.is_empty() {
+        return Err(ArtifactError::bad_request(
+            "Informe o tema do artefato a ser gerado.",
+        ));
+    }
+
+    // `String(req.body?.assistant_name || profile?.assistantName || 'Calmon IA')`
+    let assistant_name = body
+        .get("assistant_name")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(calmon_storage::js_string)
+        .unwrap_or_else(|| "Calmon IA".to_owned());
+    // `typeof req.body?.context === 'string' ? req.body.context : undefined`
+    let context = body
+        .get("context")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+
+    let runtime = state
+        .assistant_loop
+        .clone()
+        .ok_or_else(|| ArtifactError::bad_gateway("Falha ao gerar artefato."))?;
+
+    let mut input = StructuredArtifactInput::new(kind, topic)
+        .assistant_name(assistant_name)
+        .now_ms(state.gateway.clock().now_ms());
+    if let Some(context) = context {
+        input = input.context(context);
+    }
+
+    generate_structured_artifact(&runtime.client, &runtime.model, input)
+        .await
+        .map(Json)
+        .map_err(|error| {
+            ArtifactError::bad_gateway(if error.is_empty() {
+                "Falha ao gerar artefato.".to_owned()
+            } else {
+                error
+            })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::{Body, Bytes};
@@ -1457,8 +1578,9 @@ mod tests {
         assert_eq!(response.json["must_change_password"], true);
     }
 
-    /// Sem a flag de escrita, as 6 rotas restantes continuam no Express e o
-    /// Axum não pode expô-las (a Mesa Redonda já migrou). `POST /workflows` responde 405 porque o caminho
+    /// Sem a flag de escrita, as 5 rotas restantes continuam no Express e o
+    /// Axum não pode expô-las (a Mesa Redonda e a fábrica de artefatos já
+    /// migraram). `POST /workflows` responde 405 porque o caminho
     /// existe só para GET; as demais caem no fallback 404 do envelope.
     #[tokio::test]
     async fn dominio_workflows_adiado_nao_e_exposto_no_axum() {
@@ -1487,11 +1609,6 @@ mod tests {
             (
                 Method::POST,
                 "/api/v1/workflows/wf_1/run",
-                StatusCode::NOT_FOUND,
-            ),
-            (
-                Method::POST,
-                "/api/v1/artifacts/generate",
                 StatusCode::NOT_FOUND,
             ),
         ];
@@ -2069,5 +2186,127 @@ mod tests {
             response.json["turns"][1]["stance"],
             "Segurança & privacidade primeiro"
         );
+    }
+
+    // ------------------------------------------------ Fábrica de artefatos
+
+    #[tokio::test]
+    async fn artefato_com_kind_invalido_responde_400_sem_envelope() {
+        let (state, _fixture) = authenticated_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/artifacts/generate",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"kind":"docx","topic":"Tema"}"#),
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.content_type.as_deref(), Some("application/json"));
+        // O Express responde só `{detail}` (sem `error` nem `code`).
+        assert_eq!(
+            response.json,
+            serde_json::json!({ "detail": "Formato inválido. Escolha pptx, pdf ou png." })
+        );
+    }
+
+    #[tokio::test]
+    async fn artefato_sem_tema_responde_400() {
+        let (state, _fixture) = authenticated_app().await;
+        for body in [r#"{}"#, r#"{"topic":"   "}"#, r#"{"kind":"pdf"}"#] {
+            let response = send(
+                state.clone(),
+                Method::POST,
+                "/api/v1/artifacts/generate",
+                &[("x-calmon-session", SESSION)],
+                Some(body),
+            )
+            .await;
+
+            assert_eq!(response.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(
+                response.json,
+                serde_json::json!({ "detail": "Informe o tema do artefato a ser gerado." }),
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn artefato_sem_runtime_responde_502() {
+        let (state, _fixture) = authenticated_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/artifacts/generate",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"kind":"png","topic":"Pôster"}"#),
+        )
+        .await;
+
+        assert_eq!(response.status, StatusCode::BAD_GATEWAY);
+        assert_eq!(
+            response.json,
+            serde_json::json!({ "detail": "Falha ao gerar artefato." })
+        );
+    }
+
+    #[tokio::test]
+    async fn artefato_gera_payload_estruturado_com_o_modelo() {
+        let (state, _fixture) = authenticated_app().await;
+        let model_json = serde_json::json!({
+            "title": "Plano de Expansão",
+            "subtitle": "Síntese executiva",
+            "slides": [
+                { "title": "Cenário", "subtitle": "Hoje", "bullets": ["a", "b"], "speakerNotes": "nota 1" },
+                { "title": "Próximos passos", "bullets": ["c"], "speakerNotes": "nota 2" }
+            ]
+        })
+        .to_string();
+        let (base_url, server, captured) = spawn_fake(vec![text_round(&model_json)]).await;
+        let state = state.with_assistant_loop(roundtable_runtime(base_url));
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/artifacts/generate",
+            &[("x-calmon-session", SESSION)],
+            // `PPTX` maiúsculo prova o toLowerCase do Node.
+            Some(
+                r#"{"kind":"PPTX","topic":"Plano de Expansão","context":"resumo anterior","assistant_name":"Aurora"}"#,
+            ),
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.content_type.as_deref(), Some("application/json"));
+        assert_eq!(response.json["kind"], "pptx");
+        assert_eq!(response.json["title"], "Plano de Expansão");
+        assert_eq!(response.json["subtitle"], "Síntese executiva");
+        assert_eq!(response.json["author"], "Aurora");
+        assert_eq!(response.json["model_used"], "test-model");
+        assert!(response.json["id"].as_str().unwrap().starts_with("art_"));
+        assert!(response.json["created_at"].as_str().unwrap().ends_with('Z'));
+        let slides = response.json["slides"].as_array().unwrap();
+        assert_eq!(slides.len(), 2);
+        assert_eq!(slides[0]["title"], "Cenário");
+        assert_eq!(slides[0]["bullets"], serde_json::json!(["a", "b"]));
+        assert_eq!(slides[0]["speakerNotes"], "nota 1");
+        // O payload do pptx não carrega seções nem SVG.
+        assert!(response.json.get("sections").is_none());
+        assert!(response.json.get("svg_markup").is_none());
+
+        // O provedor recebeu o prompt do pptx com tema, contexto e modo JSON.
+        let requests = captured.lock().expect("captura").clone();
+        let sent = requests.first().expect("pedido ao provedor");
+        assert_eq!(
+            sent["response_format"],
+            serde_json::json!({ "type": "json_object" })
+        );
+        let prompt = sent["messages"][1]["content"].as_str().expect("prompt");
+        assert!(prompt.contains("Plano de Expansão"));
+        assert!(prompt.contains("Contexto extra: resumo anterior"));
     }
 }

@@ -34,8 +34,8 @@
 //! | 28 | `DELETE /mcp/servers/:id` | sessão + admin | grava `mcp_servers` + auditoria | **migrada sob flag** |
 //! | 29 | `POST /export` | sessão | snapshot do runtime + empacota `calmon-pack` | adiada (estado do Node) |
 //! | 30 | `POST /import` | sessão | fila serial + grava pacote + callbacks | adiada (estado do Node) |
-//! | 31 | `GET /backups` | sessão | diretório de backups do Node (disco) | adiada (disco) |
-//! | 32 | `POST /backup` | sessão | `VACUUM INTO` assíncrono + fila | adiada (binário/fila) |
+//! | 31 | `GET /backups` | sessão | diretório de backups derivado do `brain.db` (disco) | **migrada** |
+//! | 32 | `POST /backup` | sessão | `VACUUM INTO` + grava | **migrada sob flag** (sem fila/lane do Node) |
 //! | 33 | `POST /bundle/preview` | sessão | gera bundle duplo em memória | adiada (ZIP) |
 //! | 34 | `POST /bundle.zip` | sessão | download ZIP binário | adiada (ZIP binário) |
 //! | 35 | `GET /infra/diagnostics` | sessão | adaptadores Postgres/Redis/storage/sandbox/MCP | adiada (infra do Node) |
@@ -43,28 +43,47 @@
 //! | 37 | `GET /sandbox/sessions` | sessão | diagnóstico do sandbox + `sandbox_sessions` | **migrada** |
 //! | 38 | `POST /sandbox/exec` | sessão + admin | executa comando no SO e grava a sessão sob lease | **migrada** |
 //! | 39 | `GET /mcp/runtime` | sessão | supervisor MCP | adiada (runtime MCP) |
-//! | 40 | `GET /scheduler/status` | sessão | daemon em memória | adiada (estado do Node) |
+//! | 40 | `GET /scheduler/status` | sessão | daemon em memória (nada persistido) | **migrada** (sem daemon; declarado) |
 //! | 41 | `POST /scheduler/tick` | sessão | executa jobs (IA/MCP) + grava runs | adiada (executor) |
-//! | 42 | `POST /scheduler/toggle` | sessão | liga/desliga o daemon | adiada (estado do Node) |
-//! | 43 | `GET /scheduler/jobs` | sessão | lê `scheduled_jobs` + daemon | adiada (estado do daemon) |
-//! | 44 | `POST /scheduler/jobs` | sessão | grava `scheduled_jobs` (validação cron) | adiada (daemon relê a memória) |
+//! | 42 | `POST /scheduler/toggle` | sessão | liga/desliga o daemon (memória) | **migrada** (sem daemon; nada persistível) |
+//! | 43 | `GET /scheduler/jobs` | sessão | lê `scheduled_jobs` + daemon | **migrada** (daemon declarado) |
+//! | 44 | `POST /scheduler/jobs` | sessão | grava `scheduled_jobs` (validação cron) | **migrada sob flag** |
 //! | 45 | `POST /scheduler/jobs/:id/run` | sessão | executa job (IA/MCP) + grava runs | adiada (executor) |
-//! | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` | adiada (daemon relê a memória) |
-//! | 47 | `GET /channels/bindings` | sessão | lê `channel_bindings` + prontidão de envio | adiada (estado do gateway) |
-//! | 48 | `POST /channels/bindings` | sessão | grava `channel_bindings` (valida provider) | adiada (estado do gateway) |
+//! | 46 | `DELETE /scheduler/jobs/:id` | sessão | grava `scheduled_jobs` + desliga fluxo | **migrada sob flag** |
+//! | 47 | `GET /channels/bindings` | sessão | lê `channel_bindings` + prontidão de envio | **migrada** |
+//! | 48 | `POST /channels/bindings` | sessão | grava `channel_bindings` (valida provider) | **migrada sob flag** |
 //! | 49 | `POST /channels/bindings/:id/test-reply` | sessão | envio externo real | adiada (rede externa) |
-//! | 50 | `DELETE /channels/bindings/:id` | sessão | grava `channel_bindings` | adiada (estado do gateway) |
+//! | 50 | `DELETE /channels/bindings/:id` | sessão | grava `channel_bindings` | **migrada sob flag** |
 //! | 51 | `POST /channels/webhook/:provider` | segredo do canal | agente executor (IA) + roteia mensagem | adiada (IA/estado do Node) |
 //!
 //! ## Fronteira declarada
 //!
 //! As rotas adiadas dependem do worker Python (memória/fila/reindexação), do
-//! daemon do agendador e do gateway de canais (estado em memória + envio
-//! externo), de ZIP/binário (bundle/backup), do pacote `calmon-pack` ou do
-//! estado insubstituível do Node (perfis ativos, infraestrutura). O runtime MCP
-//! de discover/invoke está migrado
+//! executor do daemon do agendador e do gateway de canais (IA + envio externo),
+//! de ZIP/binário (bundle), do pacote `calmon-pack` ou do estado
+//! insubstituível do Node (perfis ativos, infraestrutura). O runtime MCP de
+//! discover/invoke está migrado
 //! ([`crate::control_plane::mcp_supervisor`]); `GET /mcp/runtime` segue no Node.
 //! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
+//!
+//! ## Agendador, canais e backups
+//!
+//! O daemon 24/7 (`startDaemon`/`tickDueJobs`) e o executor do gateway de
+//! canais continuam no Express. `GET /scheduler/status` e
+//! `POST /scheduler/toggle` respondem no formato do Node
+//! (`{daemon: {...}}`) com o daemon parado e um campo `note`: nada do estado
+//! do daemon (`running`, contadores, in-flight, `started_at`) é gravado em
+//! `app_state_snapshots` ou em tabela, então não há o que aplicar do toggle
+//! além de devolver o estado padrão. `GET /scheduler/jobs`, o CRUD de rotinas
+//! e o CRUD de vínculos de canal leem/gravam `scheduled_jobs` e
+//! `channel_bindings`. O `webhook_secret_hint` e a prontidão de saída vêm do
+//! ambiente do processo, como no Node. `POST /backup` grava o snapshot
+//! `VACUUM INTO` e o `audit_logs`; o log em memória
+//! (`serverState.serverLogs`) e o broadcast em tempo real não existem no
+//! Axum, e a fila serial (`laneQueue`) do Node não é usada aqui. Ao remover
+//! uma rotina de fluxo, o Node desliga `schedule_enabled` em memória e
+//! re-grava `saved_workflows`; aqui o mesmo ajuste é feito direto no snapshot
+//! `app_state_snapshots['saved_workflows']`.
 //!
 //! ## Escrita
 //!
@@ -109,7 +128,12 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/brain/lanes", get(list_lanes))
         .route("/api/v1/brain/mcp/servers", get(list_mcp_servers))
         .route("/api/v1/brain/sandbox/sessions", get(list_sandbox_sessions))
-        .route("/api/v1/brain/sandbox/exec", post(execute_sandbox));
+        .route("/api/v1/brain/sandbox/exec", post(execute_sandbox))
+        .route("/api/v1/brain/scheduler/status", get(scheduler_status))
+        .route("/api/v1/brain/scheduler/toggle", post(toggle_scheduler))
+        .route("/api/v1/brain/scheduler/jobs", get(list_scheduler_jobs))
+        .route("/api/v1/brain/channels/bindings", get(list_channel_bindings))
+        .route("/api/v1/brain/backups", get(list_backups));
     if writes_enabled {
         routes = routes
             .route("/api/v1/brain/identity", patch(update_identity))
@@ -133,7 +157,21 @@ pub fn router(state: AppState) -> Router<AppState> {
                 "/api/v1/brain/mcp/servers/{id}/invoke",
                 post(invoke_mcp_server),
             )
-            .route("/api/v1/brain/mcp/servers/{id}", delete(delete_mcp_server));
+            .route("/api/v1/brain/mcp/servers/{id}", delete(delete_mcp_server))
+            .route("/api/v1/brain/scheduler/jobs", post(upsert_scheduler_job))
+            .route(
+                "/api/v1/brain/scheduler/jobs/{id}",
+                delete(delete_scheduler_job),
+            )
+            .route(
+                "/api/v1/brain/channels/bindings",
+                post(upsert_channel_binding),
+            )
+            .route(
+                "/api/v1/brain/channels/bindings/{id}",
+                delete(delete_channel_binding),
+            )
+            .route("/api/v1/brain/backup", post(create_backup));
     }
     let routes = routes
         // Ordem de execução (de fora para dentro): sessão → CSRF/Origin →
@@ -2070,6 +2108,304 @@ async fn execute_sandbox(
     Ok((status, Json(Value::Object(out))))
 }
 
+// ==================== AGENDADOR, CANAIS & BACKUPS ====================
+
+/// `getDaemonStatus()` do Node sem o daemon: o loop 24/7 continua no Express.
+///
+/// Nada do estado do daemon é persistido (`app_state_snapshots`/tabelas só
+/// guardam as rotinas de `scheduled_jobs`), então os campos ficam no padrão de
+/// um daemon recém-construído e o `note` declara a fronteira.
+fn scheduler_daemon_status() -> Value {
+    json!({
+        "running": false,
+        "interval_ms": 30_000,
+        "started_at": Value::Null,
+        "last_tick_at": Value::Null,
+        "tick_count": 0,
+        "due_executed_count": 0,
+        "in_flight_jobs": 0,
+        "last_error": Value::Null,
+        "note": "Daemon 24/7 permanece no servidor Express (Node); o Axum não executa ciclos do agendador.",
+    })
+}
+
+/// 40. `GET /scheduler/status`: formato do Node; sem daemon no Axum.
+async fn scheduler_status() -> Json<Value> {
+    Json(json!({ "daemon": scheduler_daemon_status() }))
+}
+
+/// 42. `POST /scheduler/toggle`: o toggle do Node só muda memória
+/// (`startDaemon`/`stopDaemon`), que não é persistida nem compartilhada com o
+/// Axum; devolve o mesmo formato sem aplicar nada. O corpo é lido para manter
+/// a validação de JSON do `express.json` (o `enabled` não tem onde ser gravado).
+async fn toggle_scheduler(_body: Option<Json<Value>>) -> Json<Value> {
+    Json(json!({ "daemon": scheduler_daemon_status() }))
+}
+
+/// 43. `GET /scheduler/jobs`: rotinas persistidas do dono + estado declarado.
+async fn list_scheduler_jobs(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let user_id = session.username;
+    let jobs = run_read(&state, move |repo| {
+        repo.list_scheduled_jobs(Some(&user_id))
+    })
+    .await?;
+    Ok(Json(json!({ "jobs": jobs, "daemon": scheduler_daemon_status() })))
+}
+
+/// `req.body?.id ? String(req.body.id) : undefined`.
+fn optional_truthy_text(value: Option<&Value>) -> Option<String> {
+    match value {
+        Some(value) if js_truthy(value) => Some(js_string(value)),
+        _ => None,
+    }
+}
+
+/// Corpo normalizado de `POST /scheduler/jobs` (como a rota Node monta).
+fn scheduler_job_input(body: &Value, user_id: String) -> Value {
+    let mut out = Map::new();
+    if let Some(id) = optional_truthy_text(body.get("id")) {
+        out.insert("id".to_owned(), Value::String(id));
+    }
+    out.insert("user_id".to_owned(), Value::String(user_id));
+    out.insert("name".to_owned(), Value::String(body_text(body.get("name"))));
+    out.insert(
+        "cron_expr".to_owned(),
+        Value::String(body_text(body.get("cron_expr"))),
+    );
+    out.insert(
+        "target_type".to_owned(),
+        match body.get("target_type") {
+            Some(value) if js_truthy(value) => value.clone(),
+            _ => Value::String("agent_prompt".to_owned()),
+        },
+    );
+    out.insert(
+        "target_ref".to_owned(),
+        Value::String(body_text(body.get("target_ref"))),
+    );
+    out.insert(
+        "payload".to_owned(),
+        match body.get("payload") {
+            Some(value @ (Value::Object(_) | Value::Array(_))) => value.clone(),
+            _ => json!({}),
+        },
+    );
+    out.insert(
+        "enabled".to_owned(),
+        Value::Bool(!matches!(body.get("enabled"), Some(Value::Bool(false)))),
+    );
+    Value::Object(out)
+}
+
+/// 44. `POST /scheduler/jobs` (201): valida cron/nome/destino e grava.
+async fn upsert_scheduler_job(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), BrainRouteError> {
+    let input = scheduler_job_input(&body_value(body), session.username);
+    let job = run_write(&state, move |repo| repo.upsert_scheduled_job(&input))
+        .await?
+        .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
+    Ok((StatusCode::CREATED, Json(json!({ "job": job }))))
+}
+
+/// 46. `DELETE /scheduler/jobs/:id`: remove a rotina do dono e, se for de
+/// fluxo, desliga o agendamento no snapshot `saved_workflows`.
+async fn delete_scheduler_job(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let user_id = session.username;
+    let deleted = run_write(&state, move |repo| {
+        repo.delete_scheduled_job(&id, Some(&user_id))
+    })
+    .await?
+    .map_err(|err| operation_error(err, StatusCode::INTERNAL_SERVER_ERROR))?;
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
+/// `Boolean((env[name] || '').trim())` do Node.
+fn env_configured(name: &str) -> bool {
+    std::env::var(name)
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false)
+}
+
+/// `getOutboundChannelsReadiness()` (`channelsAndScheduler.ts`).
+fn channel_outbound_readiness() -> Value {
+    json!({
+        "telegram": {
+            "configured": env_configured("TELEGRAM_BOT_TOKEN"),
+            "env_vars": ["TELEGRAM_BOT_TOKEN"],
+        },
+        "discord": {
+            "configured": env_configured("DISCORD_BOT_TOKEN"),
+            "env_vars": ["DISCORD_BOT_TOKEN"],
+        },
+        "slack": {
+            "configured": env_configured("SLACK_BOT_TOKEN"),
+            "env_vars": ["SLACK_BOT_TOKEN"],
+        },
+        "whatsapp": {
+            "configured": env_configured("WHATSAPP_ACCESS_TOKEN")
+                && env_configured("WHATSAPP_PHONE_NUMBER_ID"),
+            "env_vars": ["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"],
+        },
+    })
+}
+
+/// `CHANNEL_<PROVIDER>_WEBHOOK_SECRET configurada|pendente` do Node.
+fn channel_webhook_hint(provider: &str) -> String {
+    let provider = provider.trim().to_ascii_lowercase();
+    let env_key = format!("CHANNEL_{}_WEBHOOK_SECRET", provider.to_ascii_uppercase());
+    // `Boolean(env[chave])`: string vazia é falsy; sem trim, como no Node.
+    let configured = std::env::var_os(&env_key)
+        .map(|value| !value.is_empty())
+        .unwrap_or(false);
+    format!(
+        "{env_key} {}",
+        if configured { "configurada" } else { "pendente" }
+    )
+}
+
+/// 47. `GET /channels/bindings`: vínculos do dono + prontidão de saída do env.
+async fn list_channel_bindings(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let user_id = session.username;
+    let bindings = run_read(&state, move |repo| {
+        repo.list_channel_bindings(Some(&user_id))
+    })
+    .await?;
+    Ok(Json(json!({
+        "bindings": bindings,
+        "outbound": channel_outbound_readiness(),
+    })))
+}
+
+/// 48. `POST /channels/bindings` (201): valida provider/chat e grava.
+async fn upsert_channel_binding(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<(StatusCode, Json<Value>), BrainRouteError> {
+    let body = body_value(body);
+    let provider = body_text(body.get("provider"));
+    let mut input = Map::new();
+    if let Some(id) = optional_truthy_text(body.get("id")) {
+        input.insert("id".to_owned(), Value::String(id));
+    }
+    input.insert(
+        "user_id".to_owned(),
+        Value::String(session.username.clone()),
+    );
+    input.insert("provider".to_owned(), Value::String(provider.clone()));
+    input.insert("label".to_owned(), Value::String(body_text(body.get("label"))));
+    input.insert(
+        "external_chat_id".to_owned(),
+        Value::String(body_text(body.get("external_chat_id"))),
+    );
+    input.insert(
+        "agent_role".to_owned(),
+        Value::String(
+            optional_body_text(body.get("agent_role"))
+                .unwrap_or_else(|| "calmon_master".to_owned()),
+        ),
+    );
+    input.insert(
+        "workspace_slug".to_owned(),
+        Value::String(
+            optional_body_text(body.get("workspace_slug"))
+                .unwrap_or_else(|| "default".to_owned()),
+        ),
+    );
+    input.insert(
+        "webhook_secret_hint".to_owned(),
+        Value::String(channel_webhook_hint(&provider)),
+    );
+    input.insert(
+        "enabled".to_owned(),
+        Value::Bool(!matches!(body.get("enabled"), Some(Value::Bool(false)))),
+    );
+    let input = Value::Object(input);
+    let binding = run_write(&state, move |repo| {
+        repo.upsert_channel_binding(&input)
+    })
+    .await?
+    .map_err(|err| operation_error(err, StatusCode::BAD_REQUEST))?;
+    Ok((StatusCode::CREATED, Json(json!({ "binding": binding }))))
+}
+
+/// 50. `DELETE /channels/bindings/:id`.
+async fn delete_channel_binding(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let user_id = session.username;
+    let deleted = run_write(&state, move |repo| {
+        repo.delete_channel_binding(&id, Some(&user_id))
+            .map_err(BrainError::from)
+    })
+    .await?
+    .map_err(|err| operation_error(err, StatusCode::INTERNAL_SERVER_ERROR))?;
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
+/// 31. `GET /backups`: diretório derivado do `brain.db` + arquivos `.db`.
+async fn list_backups(State(state): State<AppState>) -> Result<Json<Value>, BrainRouteError> {
+    let listed = run_read(&state, |repo| repo.list_backups()).await?;
+    Ok(Json(listed))
+}
+
+/// `err?.message || 'Não foi possível gerar o backup do banco SQLite.'`.
+fn backup_error(err: BrainError) -> BrainRouteError {
+    let message = match err {
+        BrainError::Message(message) => message,
+        BrainError::Storage(err) => {
+            tracing::warn!(error = %err, "falha ao gerar o backup do SQLite");
+            "Não foi possível gerar o backup do banco SQLite.".to_owned()
+        }
+    };
+    BrainRouteError::Body {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        body: json!({ "error": message }),
+    }
+}
+
+/// 32. `POST /backup` (201): `VACUUM INTO` sob o lease e lista atualizada.
+async fn create_backup(
+    State(state): State<AppState>,
+) -> Result<(StatusCode, Json<Value>), BrainRouteError> {
+    let (created, listed) = run_write(&state, |repo| {
+        let created = repo.create_sqlite_backup()?;
+        let listed = repo.list_backups()?;
+        Ok((created, listed))
+    })
+    .await?
+    .map_err(backup_error)?;
+    let filename = created
+        .get("filename")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let backups = listed.get("backups").cloned().unwrap_or_else(|| json!([]));
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "backup": created,
+            "backups": backups,
+            "message": format!("Backup SQLite \"{filename}\" criado ({} KB).", size_kb(&created)),
+        })),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -2127,6 +2463,24 @@ mod tests {
             storage_subdir TEXT NOT NULL, db_filename TEXT NOT NULL DEFAULT 'state.db',
             is_active INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
             owner_user_id TEXT NOT NULL DEFAULT 'admin'
+        )",
+        "CREATE TABLE scheduled_jobs (
+            id TEXT PRIMARY KEY, user_id TEXT NOT NULL DEFAULT 'admin', name TEXT NOT NULL,
+            cron_expr TEXT NOT NULL, target_type TEXT NOT NULL DEFAULT 'agent_prompt',
+            target_ref TEXT NOT NULL, payload_json TEXT NOT NULL DEFAULT '{}',
+            enabled INTEGER NOT NULL DEFAULT 1, last_run_at TEXT, last_status TEXT,
+            next_run_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )",
+        "CREATE TABLE channel_bindings (
+            id TEXT PRIMARY KEY, user_id TEXT NOT NULL DEFAULT 'admin', provider TEXT NOT NULL,
+            label TEXT NOT NULL, external_chat_id TEXT NOT NULL,
+            agent_role TEXT NOT NULL DEFAULT 'calmon_master',
+            workspace_slug TEXT NOT NULL DEFAULT 'default',
+            webhook_secret_hint TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
+            last_message_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )",
+        "CREATE TABLE app_state_snapshots (
+            namespace TEXT PRIMARY KEY, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL
         )",
     ];
 
@@ -3149,5 +3503,379 @@ mod tests {
             blocked.json["session"]["id"].as_str().unwrap()
         );
         assert_eq!(sessions[0].stderr_excerpt, reason);
+    }
+
+    #[tokio::test]
+    async fn scheduler_status_toggle_e_crud_de_rotinas() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let status = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/scheduler/status",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(status.status, StatusCode::OK);
+        assert_eq!(status.json["daemon"]["running"], false);
+        assert_eq!(status.json["daemon"]["interval_ms"], 30_000);
+        assert_eq!(status.json["daemon"]["tick_count"], 0);
+        assert!(status.json["daemon"]["note"]
+            .as_str()
+            .unwrap()
+            .contains("Express"));
+
+        // Toggle não persiste nada: devolve o mesmo formato do Node.
+        let toggled = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/scheduler/toggle",
+            &auth,
+            Some(r#"{"enabled":false}"#),
+        )
+        .await;
+        assert_eq!(toggled.status, StatusCode::OK);
+        assert_eq!(toggled.json["daemon"]["running"], false);
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs",
+            &auth,
+            Some(r#"{"name":"Resumo","cron_expr":"*/15 * * * *","target_ref":"resuma o dia","payload":{"canal":"email"}}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        let job = &created.json["job"];
+        let id = job["id"].as_str().unwrap().to_owned();
+        assert!(id.starts_with("job_"));
+        assert_eq!(job["user_id"], "ana");
+        assert_eq!(job["enabled"], true);
+        assert_eq!(job["target_type"], "agent_prompt");
+        assert_eq!(job["payload_json"], "{\"canal\":\"email\"}");
+        assert!(job["next_run_at"].as_str().unwrap().ends_with('Z'));
+
+        let listed = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/scheduler/jobs",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(listed.status, StatusCode::OK);
+        assert_eq!(listed.json["jobs"].as_array().unwrap().len(), 1);
+        assert_eq!(listed.json["daemon"]["running"], false);
+
+        // Outro dono não vê nem remove a rotina.
+        let other = [("x-calmon-session", "sess-carla")];
+        let other_list = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/scheduler/jobs",
+            &other,
+            None,
+        )
+        .await;
+        assert_eq!(other_list.json["jobs"], json!([]));
+        let other_delete = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/scheduler/jobs/{id}"),
+            &other,
+            None,
+        )
+        .await;
+        assert_eq!(other_delete.status, StatusCode::OK);
+        assert_eq!(other_delete.json, json!({ "deleted": false }));
+
+        // Efeito colateral do Node: rotina de fluxo desliga o agendamento salvo.
+        let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        chat.connection()
+            .execute(
+                "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
+                 VALUES ('saved_workflows', '[{\"id\":\"wf_1\",\"schedule_enabled\":true}]', '2026-01-01T00:00:00.000Z')",
+                [],
+            )
+            .unwrap();
+        drop(chat);
+        let flow_job = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs",
+            &auth,
+            Some(r#"{"name":"Fluxo","cron_expr":"0 9 * * *","target_type":"workflow","target_ref":"wf_1"}"#),
+        )
+        .await;
+        assert_eq!(flow_job.status, StatusCode::CREATED);
+        let flow_id = flow_job.json["job"]["id"].as_str().unwrap().to_owned();
+        let flow_deleted = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/scheduler/jobs/{flow_id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(flow_deleted.json, json!({ "deleted": true }));
+        let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+        let payload: String = chat
+            .connection()
+            .query_row(
+                "SELECT payload_json FROM app_state_snapshots WHERE namespace = 'saved_workflows'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&payload).unwrap()[0]["schedule_enabled"],
+            false
+        );
+        drop(chat);
+
+        let deleted = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/scheduler/jobs/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status, StatusCode::OK);
+        assert_eq!(deleted.json, json!({ "deleted": true }));
+        let again = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/scheduler/jobs/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(again.json, json!({ "deleted": false }));
+
+        // Erros literais do serviço Node.
+        let invalid_cron = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs",
+            &auth,
+            Some(r#"{"name":"X","cron_expr":"99 * * * *","target_ref":"y"}"#),
+        )
+        .await;
+        assert_eq!(invalid_cron.status, StatusCode::BAD_REQUEST);
+        assert!(invalid_cron.json["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Expressão cron inválida"));
+        let missing_name = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs",
+            &auth,
+            Some(r#"{"name":"  ","cron_expr":"* * * * *","target_ref":"y"}"#),
+        )
+        .await;
+        assert_eq!(missing_name.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            missing_name.json["error"],
+            "Informe um nome para a rotina agendada."
+        );
+        let missing_target = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/scheduler/jobs",
+            &auth,
+            Some(r#"{"name":"X","cron_expr":"* * * * *","target_ref":""}"#),
+        )
+        .await;
+        assert_eq!(missing_target.status, StatusCode::BAD_REQUEST);
+        assert!(missing_target.json["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Informe o destino"));
+    }
+
+    #[tokio::test]
+    async fn channels_bindings_crud_e_prontidao_de_saida() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/channels/bindings",
+            &auth,
+            Some(r#"{"provider":"Telegram","external_chat_id":"@canal_1"}"#),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        let binding = &created.json["binding"];
+        let id = binding["id"].as_str().unwrap().to_owned();
+        assert!(id.starts_with("chn_telegram_"));
+        assert_eq!(binding["provider"], "telegram");
+        assert_eq!(binding["external_chat_id"], "@canal_1");
+        assert_eq!(binding["agent_role"], "calmon_master");
+        assert_eq!(binding["workspace_slug"], "default");
+        assert!(binding["webhook_secret_hint"]
+            .as_str()
+            .unwrap()
+            .contains("CHANNEL_TELEGRAM_WEBHOOK_SECRET"));
+
+        let listed = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/channels/bindings",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(listed.status, StatusCode::OK);
+        assert_eq!(listed.json["bindings"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            listed.json["outbound"]["telegram"]["env_vars"],
+            json!(["TELEGRAM_BOT_TOKEN"])
+        );
+        assert!(listed.json["outbound"]["telegram"]["configured"].is_boolean());
+        assert_eq!(
+            listed.json["outbound"]["whatsapp"]["env_vars"],
+            json!(["WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"])
+        );
+
+        let invalid_provider = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/channels/bindings",
+            &auth,
+            Some(r#"{"provider":"email","external_chat_id":"x"}"#),
+        )
+        .await;
+        assert_eq!(invalid_provider.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            invalid_provider.json["error"],
+            "Canal inválido. Suportados: telegram, discord, slack, whatsapp."
+        );
+        let invalid_chat = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/channels/bindings",
+            &auth,
+            Some(r#"{"provider":"telegram","external_chat_id":"tem espaço"}"#),
+        )
+        .await;
+        assert_eq!(invalid_chat.status, StatusCode::BAD_REQUEST);
+        assert!(invalid_chat.json["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Informe um identificador válido"));
+
+        let deleted = send(
+            state.clone(),
+            Method::DELETE,
+            &format!("/api/v1/brain/channels/bindings/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.json, json!({ "deleted": true }));
+        let again = send(
+            state,
+            Method::DELETE,
+            &format!("/api/v1/brain/channels/bindings/{id}"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(again.json, json!({ "deleted": false }));
+    }
+
+    #[tokio::test]
+    async fn backups_lista_e_cria_snapshot_sob_lease() {
+        let (state, fixture) = brain_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        let listed = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/brain/backups",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(listed.status, StatusCode::OK);
+        assert!(listed.json["backups_dir"]
+            .as_str()
+            .unwrap()
+            .ends_with("backups"));
+        assert_eq!(listed.json["backups"], json!([]));
+
+        // Sem escritor a rota de escrita não existe (como as demais).
+        let no_writer = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/backup",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(no_writer.status, StatusCode::NOT_FOUND);
+
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/brain/backup",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        let backup = &created.json["backup"];
+        assert!(backup["filename"].as_str().unwrap().starts_with("brain-backup-"));
+        assert!(backup["size_bytes"].as_u64().unwrap() > 0);
+        assert!(std::path::Path::new(backup["path"].as_str().unwrap()).exists());
+        assert_eq!(created.json["backups"].as_array().unwrap().len(), 1);
+        assert!(created.json["message"].as_str().unwrap().contains("KB"));
+
+        let listed = send(
+            state,
+            Method::GET,
+            "/api/v1/brain/backups",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(listed.json["backups"].as_array().unwrap().len(), 1);
+        assert_eq!(listed.json["backups"][0]["filename"], backup["filename"]);
+    }
+
+    #[tokio::test]
+    async fn rotas_de_agendador_canais_e_backup_sem_sessao_respondem_401() {
+        let (state, fixture) = brain_app().await;
+        let (writer, _lease_dir) = brain_writer(fixture.db.path(), 500);
+        let state = state.with_brain_writer(writer);
+        for (method, uri) in [
+            (Method::GET, "/api/v1/brain/scheduler/status"),
+            (Method::POST, "/api/v1/brain/scheduler/toggle"),
+            (Method::GET, "/api/v1/brain/scheduler/jobs"),
+            (Method::POST, "/api/v1/brain/scheduler/jobs"),
+            (Method::DELETE, "/api/v1/brain/scheduler/jobs/job_x"),
+            (Method::GET, "/api/v1/brain/channels/bindings"),
+            (Method::POST, "/api/v1/brain/channels/bindings"),
+            (Method::DELETE, "/api/v1/brain/channels/bindings/chn_x"),
+            (Method::GET, "/api/v1/brain/backups"),
+            (Method::POST, "/api/v1/brain/backup"),
+        ] {
+            let response = send(state.clone(), method, uri, &[], None).await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(response.json["code"], "unauthorized");
+            assert!(response.json.get("error").is_none());
+        }
     }
 }

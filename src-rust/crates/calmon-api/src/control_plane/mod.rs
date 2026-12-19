@@ -36,6 +36,7 @@ pub mod ide_proposal;
 pub mod maestro_engine;
 pub mod mcp;
 pub mod mcp_supervisor;
+pub mod model_routing;
 pub mod observability;
 pub mod offline_brain;
 pub mod orchestration;
