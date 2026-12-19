@@ -458,7 +458,12 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 1026 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 1029 testes verdes, 0 falhas.
+
+`POST /openclaw/sync` ganhou superfície no Axum (não existia rota Node): resolve
+o workspace ativo sob o lease `brain`, envia só o slug ao worker e devolve o
+JSON dele; a fila de jobs (`/jobs*`) segue como capacidade do worker sem rota de
+aplicação.
 
 `GET/PUT /models/hardware` migraram: o GET junta o advisor de hardware com o
 `/hardware/scan` do worker e o PUT normaliza o perfil e grava

@@ -1,6 +1,6 @@
 //! Domínio `brain` (`server/brain/brainRouter.ts`) — Lote T da Fase 4.
 //!
-//! ## Enumeração das 51 rotas (método + caminho, montadas em `/api/v1/brain`)
+//! ## Enumeração das 51 rotas do Node + a rota extra do worker (montadas em `/api/v1/brain`)
 //!
 //! | # | Rota | Auth | Estado / dependência | Situação |
 //! |---|---|---|---|---|
@@ -55,6 +55,7 @@
 //! | 49 | `POST /channels/bindings/:id/test-reply` | sessão | envio externo real | adiada (rede externa) |
 //! | 50 | `DELETE /channels/bindings/:id` | sessão | grava `channel_bindings` | **migrada sob flag** |
 //! | 51 | `POST /channels/webhook/:provider` | segredo do canal | agente executor (IA) + roteia mensagem | adiada (IA/estado do Node) |
+//! | 52 | `POST /openclaw/sync` | sessão | worker Python (`/openclaw/sync`) + workspace ativo | **migrada** (rota extra: não existe no Node) |
 //!
 //! ## Fronteira declarada
 //!
@@ -65,6 +66,32 @@
 //! discover/invoke está migrado
 //! ([`crate::control_plane::mcp_supervisor`]); `GET /mcp/runtime` segue no Node.
 //! O Axum assume as bordas SQLite e o runtime MCP; o resto continua no Express.
+//!
+//! ## OpenClaw sync e fila de jobs do worker (rotas extras)
+//!
+//! `POST /openclaw/sync` **não existe** no `brainRouter.ts` nem em outro
+//! roteador Node: é capacidade do worker Python
+//! (`sync_openclaw_markdown_dir` em `app/vector_store.py`), listada no mapa do
+//! backend como "sem chamada Node hoje". A rota Axum
+//! `/api/v1/brain/openclaw/sync` é a primeira superfície de aplicação: exige
+//! sessão, resolve o workspace ativo do dono sob o lease `brain`
+//! ([`open_active_workspace`]) e envia apenas `{workspace_slug}` ao worker
+//! (contrato `OpenClawSyncRequest`; o corpo do cliente não é encaminhado). A
+//! resposta do worker (`{workspace_slug, files_synced, details[]}`) volta sem
+//! alteração; worker offline vira 500 `{error}` como nas demais rotas do
+//! worker. Os caminhos lidos (`OPENCLAW_MEMORY_DIR`, default
+//! `<data_dir>/workspaces/default`) são configuração do processo do worker, não
+//! do Axum.
+//!
+//! **Bug conhecido preservado:** no Windows, `sync_openclaw_markdown_dir`
+//! compara `str(candidate).startswith(str(resolved_base) + "/")`; com `\` a
+//! condição é sempre falsa e nenhum arquivo é sincronizado (`files_synced: 0`).
+//! O Axum repassa o resultado sem corrigir: a correção pertence ao worker.
+//!
+//! A fila de jobs do worker (`POST /jobs`, `GET /jobs/stats`,
+//! `GET /jobs/{job_id}`) também não tem rota no `brainRouter.ts` (o cliente Node
+//! só consulta `/jobs/stats` internamente para diagnóstico), então nenhuma rota
+//! Axum foi criada: é capacidade do worker ainda sem superfície de aplicação.
 //!
 //! ## Memória Markdown e entradas
 //!
@@ -143,6 +170,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/python/status", get(python_status))
         .route("/api/v1/python/extract-facts", post(python_extract_facts))
         .route("/api/v1/python/reindex", post(python_reindex))
+        .route("/api/v1/brain/openclaw/sync", post(openclaw_sync))
         .route("/api/v1/brain/lanes", get(list_lanes))
         .route("/api/v1/brain/mcp/servers", get(list_mcp_servers))
         .route("/api/v1/brain/sandbox/sessions", get(list_sandbox_sessions))
@@ -2515,6 +2543,30 @@ async fn python_reindex(
     Ok(Json(Value::Object(out)))
 }
 
+/// Rota extra (não existe no `brainRouter.ts`): sincroniza a memória OpenClaw
+/// do worker Python para o workspace ativo do dono.
+///
+/// Envia só `{workspace_slug}` (contrato `OpenClawSyncRequest` do worker); os
+/// caminhos lidos são configuração do processo do worker
+/// (`OPENCLAW_MEMORY_DIR`). O JSON de resposta volta sem alteração, inclusive o
+/// `files_synced: 0` do bug de separador de caminho no Windows (a correção
+/// pertence ao worker).
+async fn openclaw_sync(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let (_, workspace_slug) = open_active_workspace(&state, &session.username).await?;
+    let config = match state.python_worker.as_deref() {
+        Some(config) => config.clone(),
+        None => calmon_services::python_worker::PythonWorkerConfig::from_env(),
+    };
+    let response = calmon_services::python_worker::PythonWorker::new(config)
+        .openclaw_sync(&json!({ "workspace_slug": workspace_slug }))
+        .await
+        .ok_or_else(|| worker_error("Worker Python 3.11 indisponível no momento.".to_owned()))?;
+    Ok(Json(response))
+}
+
 /// Mensagem de erro de uma falha de escrita no workspace.
 fn brain_error_message(error: BrainRouteError) -> String {
     match error {
@@ -4030,6 +4082,46 @@ mod tests {
         (format!("http://{address}"), task)
     }
 
+    /// Corpo recebido pelo worker falso de OpenClaw.
+    #[derive(Clone, Default)]
+    struct OpenClawCapture {
+        body: std::sync::Arc<std::sync::Mutex<Option<Value>>>,
+    }
+
+    /// Worker Python falso (FastAPI em Axum) que responde `POST /openclaw/sync`
+    /// com o formato do worker real e guarda o corpo enviado.
+    async fn fake_openclaw_worker() -> (
+        String,
+        OpenClawCapture,
+        tokio::task::JoinHandle<()>,
+    ) {
+        async fn handler(
+            axum::extract::State(captured): axum::extract::State<OpenClawCapture>,
+            axum::Json(body): axum::Json<Value>,
+        ) -> axum::Json<Value> {
+            let slug = body.get("workspace_slug").cloned().unwrap_or(Value::Null);
+            *captured.body.lock().unwrap() = Some(body);
+            axum::Json(json!({
+                "workspace_slug": slug,
+                "files_synced": 2,
+                "details": [
+                    { "source_ref": "SOUL.md", "heading": "Geral" },
+                    { "source_ref": "MEMORY.md", "heading": "Geral" },
+                ],
+            }))
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let captured = OpenClawCapture::default();
+        let app = axum::Router::new()
+            .route("/openclaw/sync", axum::routing::post(handler))
+            .with_state(captured.clone());
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}"), captured, task)
+    }
+
     #[tokio::test]
     async fn memoria_markdown_e_entradas_do_perfil_ativo() {
         let (state, fixture, _lease) = workspace_state().await;
@@ -4209,6 +4301,74 @@ mod tests {
             json!({ "error": "Informe título (mín. 2 caracteres) e conteúdo para salvar o fato na memória." })
         );
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn openclaw_sync_envia_o_workspace_ativo_e_devolve_o_worker() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        let (worker_url, captured, server) = fake_openclaw_worker().await;
+        let state = state.with_python_worker(
+            calmon_services::python_worker::PythonWorkerConfig::new(worker_url),
+        );
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/openclaw/sync",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["workspace_slug"], "default");
+        assert_eq!(response.json["files_synced"], 2);
+        assert_eq!(response.json["details"].as_array().unwrap().len(), 2);
+        // O corpo enviado ao worker carrega só o slug ativo do dono.
+        assert_eq!(
+            captured.body.lock().unwrap().as_ref().unwrap(),
+            &json!({ "workspace_slug": "default" })
+        );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn openclaw_sync_com_worker_offline_responde_500() {
+        let (state, fixture, _lease) = workspace_state().await;
+        seed_workspace(&fixture, "default", "ana", "Perfil Principal", true);
+        let state = state.with_python_worker(
+            calmon_services::python_worker::PythonWorkerConfig::new("http://127.0.0.1:1"),
+        );
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/openclaw/sync",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            response.json,
+            json!({ "error": "Worker Python 3.11 indisponível no momento." })
+        );
+    }
+
+    #[tokio::test]
+    async fn openclaw_sync_sem_sessao_responde_401() {
+        let (state, _fixture) = brain_app().await;
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/brain/openclaw/sync",
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(response.json["code"], "unauthorized");
+        assert!(response.json.get("error").is_none());
     }
 
     #[tokio::test]
