@@ -24,6 +24,7 @@ mod models;
 mod notebooks;
 mod packs;
 mod path;
+mod presentations;
 mod query;
 mod recovery;
 mod security;
@@ -119,6 +120,15 @@ pub use packs::{
     PacksRepository, AGENTS_LIST_NAMESPACE, PACKS_CATALOG_JSON,
 };
 pub use path::{database_path_from_env, resolve_db_path};
+pub use presentations::{
+    clean_presentation_bullets, clean_presentation_text, valid_slide_layout, AddSlideOutcome,
+    AiEditOutcome, AiSlideEdit, DeleteSlideOutcome, PresentationDeck, PresentationSlide,
+    PresentationsRepository, UpdateSlideOutcome, DEFAULT_DECK_TITLE,
+    DEFAULT_PRESENTATION_THEME, MAX_AI_INSTRUCTION, MAX_BULLET_CHARS, MAX_DECK_SUBTITLE,
+    MAX_DECK_TITLE, MAX_PRESENTATION_BULLETS, MAX_PRESENTATION_DECKS, MAX_PRESENTATION_SLIDES,
+    MAX_PRESENTATION_THEME, MAX_SLIDE_NOTES, MAX_SLIDE_TITLE, PRESENTATION_DECKS_NAMESPACE,
+    SLIDE_LAYOUTS,
+};
 pub use query::{validate_read_query, Param};
 #[cfg(any(test, feature = "test-writable"))]
 pub use recovery::{backup_verified, open_with_quarantine, open_writable, QuarantineOutcome};

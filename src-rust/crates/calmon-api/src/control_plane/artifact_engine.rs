@@ -294,12 +294,7 @@ pub async fn generate_structured_artifact(
             Ok(fallback_pdf(&topic, &assistant_name, &id, &created_at))
         }
         ArtifactKind::Png => {
-            let mut visual = PngVisual {
-                title: topic.clone(),
-                subtitle: format!("Composição visual criada por {assistant_name} + Vega"),
-                tags: default_png_tags(),
-                model_used: "estúdio-vetorial-obsidian".to_owned(),
-            };
+            let mut visual = default_png_visual(&topic, &assistant_name);
             if let Some(text) = ask_model(client, model, &png_prompt(&topic)).await {
                 if let Some(from_model) = interpret_png(&text) {
                     visual.title = from_model.title;
@@ -312,30 +307,80 @@ pub async fn generate_structured_artifact(
                     visual.model_used = model.to_owned();
                 }
             }
-            Ok(StructuredArtifactPayload {
-                id,
-                kind: ArtifactKind::Png,
-                title: visual.title.clone(),
-                subtitle: visual.subtitle.clone(),
-                author: assistant_name,
-                created_at,
-                slides: None,
-                sections: None,
-                svg_markup: Some(build_obsidian_svg_poster(
-                    &visual.title,
-                    &visual.subtitle,
-                    &visual.tags,
-                )),
-                palette: Some(vec![
-                    "#0B0D12".to_owned(),
-                    "#12161F".to_owned(),
-                    "#F97316".to_owned(),
-                    "#FB923C".to_owned(),
-                    "#F3F4F6".to_owned(),
-                ]),
-                model_used: visual.model_used,
-            })
+            Ok(png_payload(&visual, &assistant_name, &id, &created_at))
         }
+    }
+}
+
+/// Template determinístico do artefato, sem chamar o modelo.
+///
+/// É o caminho do Node quando a IA não está disponível (cliente Gemini nulo):
+/// `pptx`/`pdf` caem nos mesmos templates locais de [`generate_structured_artifact`]
+/// e `png` no pôster padrão Obsidian. A rota de exportação das apresentações usa
+/// esta função quando o processo não tem runtime de IA injetado.
+pub fn generate_structured_artifact_fallback(
+    input: StructuredArtifactInput,
+) -> StructuredArtifactPayload {
+    let topic = normalize_topic(&input.topic);
+    let assistant_name = normalize_assistant(input.assistant_name.as_deref());
+    let now_ms = input.now_ms.unwrap_or_else(system_now_ms);
+    let created_at = format_iso_ms(now_ms);
+    let id = input
+        .id
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| format!("art_{}", base36(now_ms.max(0) as u128)));
+
+    match input.kind {
+        ArtifactKind::Pptx => fallback_pptx(&topic, &assistant_name, &id, &created_at),
+        ArtifactKind::Pdf => fallback_pdf(&topic, &assistant_name, &id, &created_at),
+        ArtifactKind::Png => png_payload(
+            &default_png_visual(&topic, &assistant_name),
+            &assistant_name,
+            &id,
+            &created_at,
+        ),
+    }
+}
+
+/// Estado visual padrão do pôster (antes de qualquer sobrescrita do modelo).
+fn default_png_visual(topic: &str, assistant_name: &str) -> PngVisual {
+    PngVisual {
+        title: topic.to_owned(),
+        subtitle: format!("Composição visual criada por {assistant_name} + Vega"),
+        tags: default_png_tags(),
+        model_used: "estúdio-vetorial-obsidian".to_owned(),
+    }
+}
+
+/// Payload final do pôster com o SVG desenhado a partir do estado visual.
+fn png_payload(
+    visual: &PngVisual,
+    assistant_name: &str,
+    id: &str,
+    created_at: &str,
+) -> StructuredArtifactPayload {
+    StructuredArtifactPayload {
+        id: id.to_owned(),
+        kind: ArtifactKind::Png,
+        title: visual.title.clone(),
+        subtitle: visual.subtitle.clone(),
+        author: assistant_name.to_owned(),
+        created_at: created_at.to_owned(),
+        slides: None,
+        sections: None,
+        svg_markup: Some(build_obsidian_svg_poster(
+            &visual.title,
+            &visual.subtitle,
+            &visual.tags,
+        )),
+        palette: Some(vec![
+            "#0B0D12".to_owned(),
+            "#12161F".to_owned(),
+            "#F97316".to_owned(),
+            "#FB923C".to_owned(),
+            "#F3F4F6".to_owned(),
+        ]),
+        model_used: visual.model_used.clone(),
     }
 }
 

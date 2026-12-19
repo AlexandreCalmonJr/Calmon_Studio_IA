@@ -163,6 +163,111 @@ async fn call_worker_raw(
     response.json::<Value>().await.ok()
 }
 
+/// Timeout das operações pesadas (ingestão, TTS, transcrição, hardware).
+pub const LONG_TIMEOUT_MS: u64 = 30_000;
+
+/// Cliente tipado do worker Python: um método por endpoint do FastAPI.
+#[derive(Debug, Clone)]
+pub struct PythonWorker {
+    config: PythonWorkerConfig,
+}
+
+impl PythonWorker {
+    /// Cliente com a configuração informada.
+    pub fn new(config: PythonWorkerConfig) -> Self {
+        Self { config }
+    }
+
+    /// Cliente lendo URL/token do ambiente.
+    pub fn from_env() -> Self {
+        Self::new(PythonWorkerConfig::from_env())
+    }
+
+    /// Configuração em uso.
+    pub fn config(&self) -> &PythonWorkerConfig {
+        &self.config
+    }
+
+    /// `GET /health`.
+    pub async fn ping(&self) -> Option<Value> {
+        self.get("/health", DEFAULT_TIMEOUT_MS).await
+    }
+
+    /// `POST /rag/ingest`.
+    pub async fn rag_ingest(&self, body: &Value) -> Option<Value> {
+        self.post("/rag/ingest", body, LONG_TIMEOUT_MS).await
+    }
+
+    /// `POST /rag/query`.
+    pub async fn rag_query(&self, body: &Value) -> Option<Value> {
+        self.post("/rag/query", body, DEFAULT_TIMEOUT_MS).await
+    }
+
+    /// `POST /rag/extract-facts`.
+    pub async fn extract_facts(&self, text: &str) -> Option<Value> {
+        self.post("/rag/extract-facts", &serde_json::json!({ "text": text }), LONG_TIMEOUT_MS)
+            .await
+    }
+
+    /// `POST /openclaw/sync`.
+    pub async fn openclaw_sync(&self, body: &Value) -> Option<Value> {
+        self.post("/openclaw/sync", body, LONG_TIMEOUT_MS).await
+    }
+
+    /// `POST /embeddings`.
+    pub async fn embeddings(&self, body: &Value) -> Option<Value> {
+        self.post("/embeddings", body, DEFAULT_TIMEOUT_MS).await
+    }
+
+    /// `POST /tts`.
+    pub async fn tts(&self, body: &Value) -> Option<Value> {
+        self.post("/tts", body, LONG_TIMEOUT_MS).await
+    }
+
+    /// `POST /hardware/scan`.
+    pub async fn hardware_scan(&self, body: &Value) -> Option<Value> {
+        self.post("/hardware/scan", body, LONG_TIMEOUT_MS).await
+    }
+
+    /// `POST /voice/transcribe`.
+    pub async fn transcribe(&self, body: &Value) -> Option<Value> {
+        self.post("/voice/transcribe", body, LONG_TIMEOUT_MS).await
+    }
+
+    /// `POST /code/symbols`.
+    pub async fn code_symbols(&self, project_path: &str, max_files: i64) -> Option<Value> {
+        self.post(
+            "/code/symbols",
+            &serde_json::json!({ "project_path": project_path, "max_files": max_files }),
+            DEFAULT_TIMEOUT_MS,
+        )
+        .await
+    }
+
+    /// `GET /jobs/stats`.
+    pub async fn jobs_stats(&self) -> Option<Value> {
+        self.get("/jobs/stats", DEFAULT_TIMEOUT_MS).await
+    }
+
+    /// `POST /jobs`.
+    pub async fn submit_job(&self, body: &Value) -> Option<Value> {
+        self.post("/jobs", body, DEFAULT_TIMEOUT_MS).await
+    }
+
+    /// `GET /jobs/{job_id}`.
+    pub async fn job_status(&self, job_id: &str) -> Option<Value> {
+        self.get(&format!("/jobs/{job_id}"), DEFAULT_TIMEOUT_MS).await
+    }
+
+    async fn get(&self, path: &str, timeout_ms: u64) -> Option<Value> {
+        call_worker_route(&self.config, path, "GET", None, Some(timeout_ms)).await
+    }
+
+    async fn post(&self, path: &str, body: &Value, timeout_ms: u64) -> Option<Value> {
+        call_worker_route(&self.config, path, "POST", Some(body), Some(timeout_ms)).await
+    }
+}
+
 /// Serializa o corpo como JSON (helper para as rotas).
 pub fn worker_body<T: Serialize>(body: &T) -> Option<Value> {
     serde_json::to_value(body).ok()
@@ -211,6 +316,52 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
         (format!("http://{address}"), captured, task)
+    }
+
+    async fn echo_handler(
+        method: axum::http::Method,
+        uri: axum::http::Uri,
+        body: axum::body::Bytes,
+    ) -> axum::Json<serde_json::Value> {
+        axum::Json(json!({
+            "method": method.as_str(),
+            "path": uri.path(),
+            "body": serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null),
+        }))
+    }
+
+    async fn spawn_echo() -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().fallback(echo_handler);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}"), task)
+    }
+
+    #[tokio::test]
+    async fn cliente_tipado_chama_os_endpoints() {
+        let (base_url, task) = spawn_echo().await;
+        let worker = PythonWorker::new(PythonWorkerConfig::new(base_url));
+        assert_eq!(worker.ping().await.unwrap()["path"], "/health");
+        assert_eq!(worker.ping().await.unwrap()["method"], "GET");
+        let embeddings = worker
+            .embeddings(&json!({ "text": "oi" }))
+            .await
+            .unwrap();
+        assert_eq!(embeddings["method"], "POST");
+        assert_eq!(embeddings["path"], "/embeddings");
+        assert_eq!(embeddings["body"]["text"], "oi");
+        assert_eq!(
+            worker.job_status("abc").await.unwrap()["path"],
+            "/jobs/abc"
+        );
+        assert_eq!(
+            worker.code_symbols("workspace", 7).await.unwrap()["body"]["max_files"],
+            7
+        );
+        task.abort();
     }
 
     #[test]

@@ -1391,10 +1391,37 @@ async fn python_status(
     Extension(session): Extension<SessionUser>,
 ) -> Result<Json<Value>, BrainRouteError> {
     let Some(bridge) = state.python_bridge.clone() else {
-        return Err(BrainRouteError::Body {
-            status: StatusCode::INTERNAL_SERVER_ERROR,
-            body: json!({ "error": "Worker Python 3.11 indisponível no momento." }),
-        });
+        // Modo servidor FastAPI completo (HTTP): o contrato expõe /health; a
+        // análise do workspace não tem endpoint HTTP equivalente.
+        let (workspace_db_path, workspace_slug) =
+            open_active_workspace(&state, &session.username).await?;
+        let _ = workspace_db_path;
+        let config = match state.python_worker.as_deref() {
+            Some(config) => config.clone(),
+            None => calmon_services::python_worker::PythonWorkerConfig::from_env(),
+        };
+        let started = std::time::Instant::now();
+        let mut ping = calmon_services::python_worker::call_worker_route(
+            &config, "/health", "GET", None, None,
+        )
+        .await
+        .ok_or_else(|| {
+            worker_error("Worker Python 3.11 indisponível no momento.".to_owned())
+        })?;
+        if let Some(object) = ping.as_object_mut() {
+            object.insert(
+                "elapsed_ms".to_owned(),
+                Value::from((started.elapsed().as_millis() as i64).max(0)),
+            );
+        }
+        let lanes =
+            serde_json::to_value(state.lane_queue.get_snapshot()).unwrap_or(Value::Null);
+        return Ok(Json(json!({
+            "worker": ping,
+            "workspace_slug": workspace_slug,
+            "analysis": Value::Null,
+            "lanes": lanes,
+        })));
     };
     let (workspace_db_path, workspace_slug) =
         open_active_workspace(&state, &session.username).await?;
@@ -2574,7 +2601,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn python_status_sem_ponte_responde_500() {
+    async fn python_status_sem_ponte_sem_escritor_responde_503() {
         let (state, _fixture) = brain_app().await;
         let response = send(
             state,
@@ -2584,11 +2611,9 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(
-            response.json,
-            json!({ "error": "Worker Python 3.11 indisponível no momento." })
-        );
+        // No modo servidor (HTTP) o workspace ativo é aberto sob o lease
+        // `brain`; sem escritor a rota responde 503 antes de falar com o worker.
+        assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]

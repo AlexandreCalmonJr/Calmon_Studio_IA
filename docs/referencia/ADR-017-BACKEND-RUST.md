@@ -460,6 +460,14 @@ precisam ser atualizados na próxima rodada de contratos.
 
 `cargo test -p calmon-api`: 977 testes verdes, 0 falhas.
 
+O worker Python passou a ser componente de primeira classe: o transporte default
+é o servidor FastAPI completo via HTTP (`PYTHON_SIDECAR_URL`/`PYTHON_WORKER_URL`),
+com a ponte stdio opt-in (`CALMON_PYTHON_WORKER_TRANSPORT=stdio`);
+`calmon-services::python_worker` ganhou um método por endpoint (`/health`,
+`/rag/ingest`, `/rag/query`, `/rag/extract-facts`, `/openclaw/sync`,
+`/embeddings`, `/tts`, `/hardware/scan`, `/voice/transcribe`, `/code/symbols` e
+`/jobs` stats/submit/status).
+
 O nível 0 fechou o que é portável: auth `local-security`/perfil/progresso
 (snapshots `local_security`/`user_profiles`/`learning_progress` sob lease
 `auth`), cofre de provedores (`provider-keys`, defaults, `hybrid-config`; probes

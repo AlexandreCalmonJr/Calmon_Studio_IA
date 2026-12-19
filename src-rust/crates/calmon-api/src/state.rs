@@ -98,6 +98,9 @@ pub struct AppState {
     /// Escritor do domínio `brand-kits`: mesma regra, com `brand-kits` na flag
     /// (criação/edição/exclusão dos brand kits do Estúdio de Pacotes).
     pub brand_kits_writer: Option<Arc<DomainWriter>>,
+    /// Escritor do domínio `presentations`: mesma regra, com `presentations`
+    /// na flag (decks, slides e ajuste por IA do Estúdio de Apresentações).
+    pub presentations_writer: Option<Arc<DomainWriter>>,
     /// Escritor do domínio `auth` (usuários/sessões do cofre de autenticação),
     /// com `auth` em `CALMON_RUST_WRITES`.
     pub auth_writer: Option<Arc<DomainWriter>>,
@@ -172,6 +175,7 @@ impl AppState {
             integrations_writer: None,
             models_writer: None,
             brand_kits_writer: None,
+            presentations_writer: None,
             auth_writer: None,
             ponytail: Arc::new(Mutex::new(default_ponytail())),
             frontdoor: None,
@@ -332,6 +336,12 @@ impl AppState {
         self
     }
 
+    /// Anexa o escritor do domínio `presentations` (habilita as 8 escritas).
+    pub fn with_presentations_writer(mut self, writer: Arc<DomainWriter>) -> Self {
+        self.presentations_writer = Some(writer);
+        self
+    }
+
     /// Anexa o escritor do domínio `auth` (habilita as escritas de auth).
     pub fn with_auth_writer(mut self, writer: Arc<DomainWriter>) -> Self {
         self.auth_writer = Some(writer);
@@ -436,18 +446,30 @@ impl AppState {
         if let Some(writer) = DomainWriter::from_env("brand-kits", coordinator.clone()) {
             state = state.with_brand_kits_writer(Arc::new(writer));
         }
+        if let Some(writer) = DomainWriter::from_env("presentations", coordinator.clone()) {
+            state = state.with_presentations_writer(Arc::new(writer));
+        }
         if let Some(writer) = DomainWriter::from_env("auth", coordinator) {
             state = state.with_auth_writer(Arc::new(writer));
         }
         // Ponte stdio do worker Python (processo sobe na primeira chamada).
-        let python_bin =
-            std::env::var("CALMON_PYTHON_BIN").unwrap_or_else(|_| "python3".to_owned());
-        let worker_script = std::env::var("CALMON_PYTHON_WORKER_SCRIPT")
-            .unwrap_or_else(|_| "server/brain/python_worker.py".to_owned());
-        state.python_bridge = Some(Arc::new(crate::python_bridge::PythonWorkerBridge::new(
-            crate::python_bridge::PythonBridgeConfig::new(vec![python_bin, worker_script])
-                .with_timeout(std::time::Duration::from_millis(15_000)),
-        )));
+        // O modo default é o servidor FastAPI completo via HTTP
+        // (`PYTHON_SIDECAR_URL`/`PYTHON_WORKER_URL`); a ponte stdio só entra
+        // com `CALMON_PYTHON_WORKER_TRANSPORT=stdio`.
+        let transport = std::env::var("CALMON_PYTHON_WORKER_TRANSPORT")
+            .unwrap_or_else(|_| "http".to_owned())
+            .trim()
+            .to_lowercase();
+        if transport == "stdio" {
+            let python_bin =
+                std::env::var("CALMON_PYTHON_BIN").unwrap_or_else(|_| "python3".to_owned());
+            let worker_script = std::env::var("CALMON_PYTHON_WORKER_SCRIPT")
+                .unwrap_or_else(|_| "server/brain/python_worker.py".to_owned());
+            state.python_bridge = Some(Arc::new(crate::python_bridge::PythonWorkerBridge::new(
+                crate::python_bridge::PythonBridgeConfig::new(vec![python_bin, worker_script])
+                    .with_timeout(std::time::Duration::from_millis(15_000)),
+            )));
+        }
         state
     }
 }

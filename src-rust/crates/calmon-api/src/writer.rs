@@ -60,6 +60,7 @@ pub const KNOWN_WRITE_DOMAINS: &[&str] = &[
     "integrations",
     "models",
     "brand-kits",
+    "presentations",
 ];
 
 /// Lista validada de `CALMON_RUST_WRITES`.
