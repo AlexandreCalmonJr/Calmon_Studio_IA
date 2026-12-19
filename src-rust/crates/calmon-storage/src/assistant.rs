@@ -874,6 +874,178 @@ impl AssistantRepository {
         tx.commit()?;
         Ok(())
     }
+
+    /// `SELECT id, status, rule_text, user_id FROM assistant_automations WHERE id = ?`
+    /// (com `AND user_id = ?` quando `owner` é informado).
+    ///
+    /// O webhook do Node busca só pelo id; a execução manual filtra o dono.
+    pub fn get_automation(
+        &self,
+        id: &str,
+        owner: Option<&str>,
+    ) -> Result<Option<Value>, StorageError> {
+        let row = match owner {
+            Some(owner) => self
+                .conn
+                .query_row(
+                    "SELECT id, status, rule_text, user_id FROM assistant_automations \
+                     WHERE id = ?1 AND user_id = ?2",
+                    params![id, owner],
+                    automation_record,
+                )
+                .optional()?,
+            None => self
+                .conn
+                .query_row(
+                    "SELECT id, status, rule_text, user_id FROM assistant_automations \
+                     WHERE id = ?1",
+                    [id],
+                    automation_record,
+                )
+                .optional()?,
+        };
+        Ok(row)
+    }
+
+    /// `UPDATE assistant_automations SET last_run_at = ? WHERE id = ?`.
+    pub fn mark_automation_run(&self, id: &str, now_iso: &str) -> Result<(), StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        self.conn.execute(
+            "UPDATE assistant_automations SET last_run_at = ?1 WHERE id = ?2",
+            params![now_iso, id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// `INSERT INTO assistant_automation_runs (...)`; devolve o id gerado.
+    ///
+    /// O id segue a forma opaca do Node (`run_<epoch>_<sufixo>`), gerado aqui
+    /// pelo próprio SQLite.
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_automation_run(
+        &self,
+        automation_id: &str,
+        rule_text: &str,
+        fired_at: &str,
+        user_id: &str,
+        status: &str,
+        action_kind: &str,
+        summary_pt: &str,
+        outbox_id: Option<&str>,
+    ) -> Result<String, StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let id: String = self.conn.query_row(
+            "SELECT 'run_' || CAST(strftime('%s','now') AS INTEGER) || '_' || lower(hex(randomblob(3)))",
+            [],
+            |row| row.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT INTO assistant_automation_runs \
+               (id, automation_id, rule_text, fired_at, user_id, status, action_kind, summary_pt, outbox_id) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                id,
+                automation_id,
+                rule_text,
+                fired_at,
+                user_id,
+                status,
+                action_kind,
+                summary_pt,
+                outbox_id
+            ],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// `INSERT INTO assistant_automation_outbox (... status 'pending')`.
+    ///
+    /// Gera o id no formato do Node (`aout_<uuid>`) e devolve o id gravado.
+    pub fn insert_outbox_item(
+        &self,
+        user_id: &str,
+        automation_id: &str,
+        action_kind: &str,
+        payload_json: &str,
+        now_iso: &str,
+    ) -> Result<String, StorageError> {
+        let tx = ImmediateTx::begin(&self.conn)?;
+        let id = new_outbox_id(&self.conn)?;
+        self.conn.execute(
+            "INSERT INTO assistant_automation_outbox \
+               (id, user_id, automation_id, action_kind, payload_json, status, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7)",
+            params![id, user_id, automation_id, action_kind, payload_json, now_iso, now_iso],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// `SELECT COUNT(*) FROM assistant_automations WHERE user_id = ? AND status = 'approved'`.
+    pub fn count_approved_automations(&self, user_id: &str) -> Result<u64, StorageError> {
+        count_rows(
+            &self.conn,
+            "SELECT COUNT(*) FROM assistant_automations WHERE user_id = ?1 AND status = 'approved'",
+            user_id,
+        )
+    }
+
+    /// `SELECT COUNT(*) FROM assistant_automation_outbox WHERE user_id = ? AND status = 'pending'`.
+    pub fn count_pending_outbox(&self, user_id: &str) -> Result<u64, StorageError> {
+        count_rows(
+            &self.conn,
+            "SELECT COUNT(*) FROM assistant_automation_outbox WHERE user_id = ?1 AND status = 'pending'",
+            user_id,
+        )
+    }
+
+    /// `SELECT COUNT(*) FROM offline_sync_queue WHERE user_id = ? AND status = 'pending'`.
+    pub fn count_pending_offline_queue(&self, user_id: &str) -> Result<u64, StorageError> {
+        count_rows(
+            &self.conn,
+            "SELECT COUNT(*) FROM offline_sync_queue WHERE user_id = ?1 AND status = 'pending'",
+            user_id,
+        )
+    }
+}
+
+/// `COUNT(*)` filtrado por dono, como o `count` do resumo diário.
+fn count_rows(conn: &Connection, sql: &str, user_id: &str) -> Result<u64, StorageError> {
+    let count: i64 = conn.query_row(sql, [user_id], |row| row.get(0))?;
+    Ok(count.max(0) as u64)
+}
+
+/// `aout_` + UUID v4 no formato de `crypto.randomUUID()`.
+fn new_outbox_id(conn: &Connection) -> Result<String, StorageError> {
+    let raw: String = conn.query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?;
+    Ok(format!(
+        "aout_{}-{}-4{}-a{}-{}",
+        &raw[0..8],
+        &raw[8..12],
+        &raw[13..16],
+        &raw[17..20],
+        &raw[20..32]
+    ))
+}
+
+/// Linha de `assistant_automations` lida pelo executor (`rule_text`/`user_id` podem ser NULL).
+fn automation_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let mut object = Map::new();
+    object.insert("id".to_owned(), Value::String(row.get(0)?));
+    object.insert("status".to_owned(), Value::String(row.get(1)?));
+    object.insert(
+        "rule_text".to_owned(),
+        row.get::<_, Option<String>>(2)?
+            .map_or(Value::Null, Value::String),
+    );
+    object.insert(
+        "user_id".to_owned(),
+        row.get::<_, Option<String>>(3)?
+            .map_or(Value::Null, Value::String),
+    );
+    Ok(Value::Object(object))
 }
 
 fn valid_outbox_id(id: &str) -> bool {
@@ -1147,6 +1319,74 @@ mod tests {
         assert!(!repo.ack_outbox_item("ana", "aout_1", "acked").unwrap());
         assert!(!repo.ack_outbox_item("ana", "invalido", "acked").unwrap());
         assert!(!repo.ack_outbox_item("ana", "aout_2", "bogus").unwrap());
+    }
+
+    #[test]
+    fn executor_de_automacoes_le_grava_e_conta() {
+        let (_db, repo) = seeded();
+        repo.decide_automation("a1", "approved", "cron", "abaixar o volume", "ana")
+            .unwrap();
+        repo.decide_automation("a2", "pending", "cron", "abrir calculadora", "ana")
+            .unwrap();
+
+        let row = repo.get_automation("a1", None).unwrap().unwrap();
+        assert_eq!(row["id"], json!("a1"));
+        assert_eq!(row["status"], json!("approved"));
+        assert_eq!(row["rule_text"], json!("abaixar o volume"));
+        assert_eq!(row["user_id"], json!("ana"));
+        assert!(repo.get_automation("a1", Some("ana")).unwrap().is_some());
+        assert!(repo.get_automation("a1", Some("bia")).unwrap().is_none());
+
+        repo.mark_automation_run("a1", "2026-01-02T00:00:00.000Z")
+            .unwrap();
+        let last_run: Option<String> = repo
+            .connection()
+            .query_row(
+                "SELECT last_run_at FROM assistant_automations WHERE id = 'a1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(last_run.as_deref(), Some("2026-01-02T00:00:00.000Z"));
+
+        let run_id = repo
+            .insert_automation_run(
+                "a1",
+                "abaixar o volume",
+                "2026-01-02T00:00:00.000Z",
+                "ana",
+                "queued_for_client",
+                "volume",
+                "Controle de volume (down) enfileirado para o dispositivo.",
+                Some("aout_1"),
+            )
+            .unwrap();
+        assert!(run_id.starts_with("run_"));
+        let runs = repo.list_automation_runs("ana").unwrap();
+        assert_eq!(runs[0]["id"], json!(run_id));
+        assert_eq!(runs[0]["outbox_id"], json!("aout_1"));
+        assert_eq!(runs[0]["status"], json!("queued_for_client"));
+
+        let outbox_id = repo
+            .insert_outbox_item(
+                "ana",
+                "a1",
+                "volume",
+                "{\"type\":\"volume\",\"direction\":\"down\"}",
+                "2026-01-02T00:00:00.000Z",
+            )
+            .unwrap();
+        assert!(outbox_id.starts_with("aout_"));
+        let outbox = repo.list_outbox("ana", 20).unwrap();
+        assert_eq!(outbox[0]["id"], json!(outbox_id));
+        assert_eq!(outbox[0]["payload"], json!({"type": "volume", "direction": "down"}));
+
+        assert_eq!(repo.count_approved_automations("ana").unwrap(), 1);
+        assert_eq!(repo.count_pending_outbox("ana").unwrap(), 1);
+        assert_eq!(repo.count_pending_offline_queue("ana").unwrap(), 0);
+        repo.enqueue_offline_action("ana", "lembrete", &json!({"text": "x"}))
+            .unwrap();
+        assert_eq!(repo.count_pending_offline_queue("ana").unwrap(), 1);
     }
 
     #[test]

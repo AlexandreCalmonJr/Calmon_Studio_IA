@@ -21,8 +21,8 @@
 //! | 15 | `GET /memory/entries` | sessão | lê o workspace ativo | adiada (estado do workspace ativo) |
 //! | 16 | `POST /memory/entries` | sessão | worker Python + fila + grava | adiada (worker Python) |
 //! | 17 | `DELETE /memory/entries/:id` | sessão | fila serial + grava | adiada (fila do Node) |
-//! | 18 | `POST /memory/search` | sessão | worker Python (busca híbrida) | adiada (worker Python) |
-//! | 19 | `GET /python/status` | sessão | worker Python + filas | adiada (worker Python) |
+//! | 18 | `POST /memory/search` | sessao | worker Python (busca hibrida) | **migrada** (workspace ativo + `/rag/query`) |
+//! | 19 | `GET /python/status` | sessao | worker Python + filas | **migrada** (ponte stdio + workspace ativo + lane queue) |
 //! | 20 | `POST /python/reindex` | sessão | worker Python + fila + grava | adiada (worker Python) |
 //! | 21 | `POST /python/extract-facts` | sessão | worker Python + fila + grava | adiada (worker Python) |
 //! | 22 | `GET /lanes` | sessão | snapshot da fila em memória + `session_lane_jobs` | adiada (estado da fila) |
@@ -93,6 +93,8 @@ pub fn router(state: AppState) -> Router<AppState> {
     let writes_enabled = state.brain_writer.is_some();
     let mut routes = Router::new()
         .route("/api/v1/brain/profiles", get(list_profiles))
+        .route("/api/v1/memory/search", post(memory_search))
+        .route("/api/v1/python/status", get(python_status))
         .route("/api/v1/brain/mcp/servers", get(list_mcp_servers));
     if writes_enabled {
         routes = routes
@@ -147,6 +149,11 @@ enum BrainRouteError {
         error: String,
         code: &'static str,
     },
+    /// Corpo JSON arbitrário (paridade exata com o Express).
+    Body {
+        status: StatusCode,
+        body: Value,
+    },
 }
 
 impl From<ApiError> for BrainRouteError {
@@ -180,6 +187,7 @@ impl IntoResponse for BrainRouteError {
                 Json(json!({ "error": error, "code": code })),
             )
                 .into_response(),
+            Self::Body { status, body } => (status, Json(body)).into_response(),
         }
     }
 }
@@ -391,6 +399,216 @@ async fn delete_mcp_server(
     Ok(Json(value))
 }
 
+/// `Number(req.body?.<key> ?? default)` clampado em 0..1.
+fn clamp_weight(value: Option<&Value>, default: f64) -> f64 {
+    match value {
+        None | Some(Value::Null) => default,
+        Some(Value::Number(number)) => number
+            .as_f64()
+            .unwrap_or(default)
+            .max(0.0)
+            .min(1.0),
+        Some(_) => default,
+    }
+}
+
+/// Abre o workspace ativo do dono sob o lease `brain`: `(db_path, slug)`.
+async fn open_active_workspace(
+    state: &AppState,
+    owner: &str,
+) -> Result<(std::path::PathBuf, String), BrainRouteError> {
+    let Some(writer) = state.brain_writer.clone() else {
+        return Err(ApiError::service_unavailable(
+            "Escritor Rust do cérebro não configurado (CALMON_RUST_WRITES=brain).",
+        )
+        .into());
+    };
+    let data_dir = storage_path(state)?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let workspaces_dir = data_dir.join("workspaces");
+    let owner = owner.to_owned();
+    let outcome = tokio::task::spawn_blocking(move || {
+        writer.with_lease_domain(|db_path| {
+            let registry = calmon_storage::WorkspaceRegistry::open(db_path, &workspaces_dir)
+                .map_err(calmon_storage::WorkspaceRegistryError::Storage)?;
+            let store = registry.get_active_workspace_store(&owner)?;
+            Ok::<_, calmon_storage::WorkspaceRegistryError>((
+                store.db_path().to_path_buf(),
+                store.slug().to_owned(),
+            ))
+        })
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa do workspace ativo falhou: {err}")))?;
+    match outcome {
+        Ok(value) => Ok(value),
+        Err(crate::writer::DomainWriteError::Domain(err)) => Err(BrainRouteError::Body {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({ "error": err.to_string() }),
+        }),
+        Err(crate::writer::DomainWriteError::Write(err)) => {
+            Err(BrainRouteError::Api(err.into_api_error("brain")))
+        }
+    }
+}
+
+/// 18. `POST /memory/search`.
+///
+/// Abre o workspace ativo sob o lease `brain` (o `WorkspaceMemoryStore` semeia o
+/// próprio `state.db`) e delega a busca híbrida ao worker Python (`/rag/query`).
+///
+/// Diferença declarada: o Node usa o `PythonWorkerBridge` (stdio JSON-RPC,
+/// método `hybrid_search` sobre o SQLite do workspace). O Axum usa a mesma
+/// ponte quando ela está configurada (`AppState::from_env`); sem ponte (testes
+/// ou ambiente sem `python3`) cai no endpoint HTTP `/rag/query` do FastAPI, o
+/// que pode mudar o conjunto de resultados.
+async fn memory_search(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let query = match body.get("query") {
+        Some(value) if calmon_storage::js_truthy(value) => {
+            calmon_storage::js_string(value).trim().to_owned()
+        }
+        _ => String::new(),
+    };
+    if query.is_empty() {
+        return Err(BrainRouteError::Body {
+            status: StatusCode::BAD_REQUEST,
+            body: json!({ "error": "Digite um termo ou pergunta para a busca híbrida." }),
+        });
+    }
+    let limit = body
+        .get("limit")
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite() && *value != 0.0)
+        .unwrap_or(8.0);
+    let limit = limit.max(1.0).min(20.0) as i64;
+    let bm25_weight = clamp_weight(body.get("bm25_weight"), 0.5);
+    let vector_weight = clamp_weight(body.get("vector_weight"), 0.5);
+
+    let (workspace_db_path, workspace_slug) =
+        open_active_workspace(&state, &session.username).await?;
+
+    let payload = json!({
+        "db_path": workspace_db_path.to_string_lossy(),
+        "workspace_slug": workspace_slug,
+        "query": query,
+        "limit": limit,
+        "bm25_weight": bm25_weight,
+        "vector_weight": vector_weight,
+    });
+    let search_res = match state.python_bridge.clone() {
+        Some(bridge) => match bridge.call("hybrid_search", payload).await {
+            Ok((mut result, elapsed)) => {
+                if let Some(object) = result.as_object_mut() {
+                    object.insert("elapsed_ms".to_owned(), Value::from(elapsed));
+                }
+                result
+            }
+            Err(message) => {
+                return Err(BrainRouteError::Body {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    body: json!({ "error": message }),
+                })
+            }
+        },
+        None => {
+            let config = match state.python_worker.as_deref() {
+                Some(config) => config.clone(),
+                None => calmon_services::python_worker::PythonWorkerConfig::from_env(),
+            };
+            calmon_services::python_worker::call_worker_route(
+                &config,
+                "/rag/query",
+                "POST",
+                Some(&payload),
+                None,
+            )
+            .await
+            .ok_or_else(|| BrainRouteError::Body {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                body: json!({ "error": "Falha ao executar busca híbrida no Worker Python." }),
+            })?
+        }
+    };
+
+    let mut out = Map::new();
+    out.insert(
+        "workspace_slug".to_owned(),
+        Value::String(workspace_slug),
+    );
+    out.insert("query".to_owned(), Value::String(query));
+    out.insert(
+        "weights".to_owned(),
+        json!({ "bm25": bm25_weight, "vector": vector_weight }),
+    );
+    if let Some(object) = search_res.as_object() {
+        for (key, value) in object {
+            out.insert(key.clone(), value.clone());
+        }
+    }
+    Ok(Json(Value::Object(out)))
+}
+
+/// 19. `GET /python/status`.
+///
+/// Ping e análise do workspace no worker (em paralelo, como o `Promise.all` do
+/// Node) + snapshot da fila serial do processo. Sem a ponte configurada responde
+/// 500 com a mensagem do Node.
+async fn python_status(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+) -> Result<Json<Value>, BrainRouteError> {
+    let Some(bridge) = state.python_bridge.clone() else {
+        return Err(BrainRouteError::Body {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: json!({ "error": "Worker Python 3.11 indisponível no momento." }),
+        });
+    };
+    let (workspace_db_path, workspace_slug) =
+        open_active_workspace(&state, &session.username).await?;
+    let (ping, analysis) = tokio::join!(
+        bridge.call("ping", json!({})),
+        bridge.call(
+            "analyze_workspace",
+            json!({
+                "db_path": workspace_db_path.to_string_lossy(),
+                "workspace_slug": &workspace_slug,
+            }),
+        ),
+    );
+    let worker = ping.map_err(worker_error)?;
+    let analysis = analysis.map_err(worker_error)?;
+    let lanes = serde_json::to_value(state.lane_queue.get_snapshot()).unwrap_or(Value::Null);
+    Ok(Json(json!({
+        "worker": with_elapsed(worker),
+        "workspace_slug": workspace_slug,
+        "analysis": with_elapsed(analysis),
+        "lanes": lanes,
+    })))
+}
+
+/// Erro 500 `{error}` das rotas do worker.
+fn worker_error(message: String) -> BrainRouteError {
+    BrainRouteError::Body {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        body: json!({ "error": message }),
+    }
+}
+
+/// Junta `elapsed_ms` ao resultado, como os métodos do bridge Node.
+fn with_elapsed((mut result, elapsed): (Value, i64)) -> Value {
+    if let Some(object) = result.as_object_mut() {
+        object.insert("elapsed_ms".to_owned(), Value::from(elapsed));
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -504,6 +722,54 @@ mod tests {
         .unwrap();
         let fixture = builder.finish().await;
         (AppState::new("4.3.0").with_storage(fixture.db.clone()), fixture)
+    }
+
+    #[tokio::test]
+    async fn memory_search_valida_query_e_exige_escritor() {
+        let (state, _fixture) = brain_app().await;
+        let auth = [("x-calmon-session", "sess-ana")];
+
+        let missing = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/memory/search",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            missing.json,
+            json!({ "error": "Digite um termo ou pergunta para a busca híbrida." })
+        );
+
+        let no_writer = send(
+            state,
+            Method::POST,
+            "/api/v1/memory/search",
+            &auth,
+            Some(r#"{"query":"wal"}"#),
+        )
+        .await;
+        assert_eq!(no_writer.status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn python_status_sem_ponte_responde_500() {
+        let (state, _fixture) = brain_app().await;
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/python/status",
+            &[("x-calmon-session", "sess-ana")],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            response.json,
+            json!({ "error": "Worker Python 3.11 indisponível no momento." })
+        );
     }
 
     fn brain_writer(

@@ -30,6 +30,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     let session_routes = Router::new()
         .route("/api/v1/system/sidecar", get(sidecar))
         .route("/api/v1/system/onboarding", get(onboarding))
+        .route("/api/v1/system/server-logs/stream", get(server_logs_stream))
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
         .route_layer(middleware::from_fn_with_state(state, require_session));
@@ -38,6 +39,42 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/api/v1/system/update-check", get(update_check))
         .route("/api/v1/system/health", get(health))
         .merge(session_routes)
+}
+
+/// `GET /system/server-logs/stream`: SSE de keepalive.
+///
+/// O Node não envia logs por aqui (eles trafegam pelo WebSocket): a rota abre
+/// o stream e escreve `: ping <ms>` a cada 20 s até o cliente desconectar. O
+/// buffer `serverState.serverLogs` continua no Express, então
+/// `GET /system/server-logs` e `POST /system/server-logs/clear` seguem lá.
+async fn server_logs_stream(State(state): State<AppState>) -> axum::response::Response {
+    use std::convert::Infallible;
+
+    use axum::response::sse::{Event, Sse};
+    use axum::response::IntoResponse;
+
+    use crate::control_plane::clock::Clock;
+
+    let clock = state.gateway.clock_handle();
+    let stream = futures_util::stream::unfold((), move |_| {
+        let clock = clock.clone();
+        async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20_000)).await;
+            let ping = Event::default().comment(format!("ping {}", clock.now_ms()));
+            Some((Ok::<_, Infallible>(ping), ()))
+        }
+    });
+    let mut response = Sse::new(stream).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache"),
+    );
+    headers.insert(
+        axum::http::header::CONNECTION,
+        axum::http::HeaderValue::from_static("keep-alive"),
+    );
+    response
 }
 
 /// Espelha `GET /system/update-check` do server/routes/systemRouter.ts.
@@ -179,6 +216,42 @@ mod tests {
         let fixture = fixture().await;
         let state = AppState::new("4.2.1").with_storage(fixture.db.clone());
         (state, fixture)
+    }
+
+    #[tokio::test]
+    async fn stream_de_logs_exige_sessao_e_responde_sse() {
+        let (state, _fixture) = authenticated_app().await;
+        let unauthorized = build_app(state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/server-logs/stream")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+
+        let response = build_app(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/system/server-logs/stream")
+                    .header("x-calmon-session", SESSION)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/event-stream"
+        );
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-cache"
+        );
+        // O corpo é um keepalive infinito: não é consumido no teste.
     }
 
     #[tokio::test]

@@ -9,8 +9,8 @@
 //! | [`WorkflowsRepository::update_workflow`] | `PUT /workflows/:id` |
 //! | [`WorkflowsRepository::delete_workflow`] | `DELETE /workflows/:id` |
 //!
-//! `POST /workflows/:id/run` e `POST /office/roundtable` continuam no Express
-//! (inferência por IA, streaming e WebSocket) e não existem aqui.
+//! `POST /workflows/:id/run` e `POST /office/roundtable` são executados em
+//! `calmon-api`; este repositório cuida do snapshot e do espelho.
 //!
 //! ## O que é persistido (mesmo `persistWorkflows` do Node)
 //!

@@ -126,6 +126,14 @@ pub struct AppState {
     /// Estado de rate limit/cota do chat (o SQLite do Node vira store em
     /// memória até a persistência sob lease ser portada).
     pub chat_activity: Arc<Mutex<crate::control_plane::chat_guard::InMemoryChatActivityStore>>,
+    /// Configuração do cliente do worker Python (URL + token). `None` lê o
+    /// ambiente a cada chamada; testes injetam uma URL local.
+    pub python_worker: Option<Arc<calmon_services::python_worker::PythonWorkerConfig>>,
+    /// Ponte stdio do worker Python (`python_worker.py`). Quando presente, o
+    /// cérebro a prefere ao cliente HTTP.
+    pub python_bridge: Option<Arc<crate::python_bridge::PythonWorkerBridge>>,
+    /// Fila serial por sessão do processo (snapshot em `GET /python/status`).
+    pub lane_queue: Arc<crate::lane_queue::SessionLaneQueue>,
 }
 
 impl AppState {
@@ -164,6 +172,9 @@ impl AppState {
             chat_activity: Arc::new(Mutex::new(
                 crate::control_plane::chat_guard::InMemoryChatActivityStore::new(),
             )),
+            python_worker: None,
+            python_bridge: None,
+            lane_queue: Arc::new(crate::lane_queue::SessionLaneQueue::default()),
         }
     }
 
@@ -307,6 +318,24 @@ impl AppState {
         self
     }
 
+    /// Anexa a configuração do worker Python (URL/token).
+    pub fn with_python_worker(
+        mut self,
+        config: calmon_services::python_worker::PythonWorkerConfig,
+    ) -> Self {
+        self.python_worker = Some(Arc::new(config));
+        self
+    }
+
+    /// Anexa a ponte stdio do worker Python.
+    pub fn with_python_bridge(
+        mut self,
+        bridge: crate::python_bridge::PythonWorkerBridge,
+    ) -> Self {
+        self.python_bridge = Some(Arc::new(bridge));
+        self
+    }
+
     /// Lê `CALMON_APP_VERSION` com o mesmo fallback do Express (`3.9.0`).
     pub fn from_env() -> Self {
         let app_version = std::env::var("CALMON_APP_VERSION")
@@ -374,6 +403,15 @@ impl AppState {
         if let Some(writer) = DomainWriter::from_env("models", coordinator) {
             state = state.with_models_writer(Arc::new(writer));
         }
+        // Ponte stdio do worker Python (processo sobe na primeira chamada).
+        let python_bin =
+            std::env::var("CALMON_PYTHON_BIN").unwrap_or_else(|_| "python3".to_owned());
+        let worker_script = std::env::var("CALMON_PYTHON_WORKER_SCRIPT")
+            .unwrap_or_else(|_| "server/brain/python_worker.py".to_owned());
+        state.python_bridge = Some(Arc::new(crate::python_bridge::PythonWorkerBridge::new(
+            crate::python_bridge::PythonBridgeConfig::new(vec![python_bin, worker_script])
+                .with_timeout(std::time::Duration::from_millis(15_000)),
+        )));
         state
     }
 }

@@ -16,6 +16,10 @@
 //!    as tags viram as linhas do desenho.
 //! 4. Montagem do [`StructuredArtifactPayload`] com os mesmos campos e o mesmo
 //!    `kind` do Node; o PNG carrega `svg_markup` + `palette`.
+//! 5. Mesa Redonda ([`run_roundtable_deliberation`]): mesma sessão do Node
+//!    (`id`, `topic`, `participants`, `turns`, `verdict`, `action_items`,
+//!    `model_used`, `created_at`), com o mesmo prompt, o mesmo casamento de
+//!    turnos por `agent_role`/índice e os mesmos defaults por departamento.
 //!
 //! # Diferenças declaradas
 //!
@@ -41,10 +45,11 @@
 //   reproduzido apenas para strings não vazias.
 // - **Cortes**: `slice` do JS conta unidades UTF-16; um par substituto
 //   cortado ao meio é descartado inteiro (o Node deixaria um surrogate solto).
-// - **Mesa Redonda**: `runRoundtableDeliberation` fica fora desta fatia. O
-//   consumidor no Node vive no estado do processo (`serverState.activeRoundtable`
-//   e broadcast realtime) e será portado junto da fatia de workflows; aqui o
-//   escopo é a geração de artefatos do chat.
+// - **Mesa Redonda**: `runRoundtableDeliberation` foi portada nesta fatia. O
+//   estado em memória do Node (`serverState.activeRoundtable`
+//   e broadcast realtime) continua no Express; a rota `POST /office/roundtable`
+//   (`routes/workflows.rs`) emite os mesmos eventos pela ponte e
+//!   persiste o veredito em `brain_memories`.
 // - A integração com a rota de chat (`routes/chat.rs`) não foi alterada nesta
 //   fatia: o artefato é devolvido como payload e o salvamento continua a cargo
 //   de [`super::durable_runs::save_artifact`].
@@ -341,9 +346,14 @@ pub async fn generate_structured_artifact(
     }
 }
 
+/// `(raw || fallback).trim()` com o `trim` do JS.
+fn normalize_or_trim(raw: &str, fallback: &str) -> String {
+    js_trim(if raw.is_empty() { fallback } else { raw })
+}
+
 /// `(value || 'Projeto Estratégico').trim()` com o `trim` do JS.
 fn normalize_topic(raw: &str) -> String {
-    js_trim(if raw.is_empty() { DEFAULT_TOPIC } else { raw })
+    normalize_or_trim(raw, DEFAULT_TOPIC)
 }
 
 /// `(assistantName || 'Calmon IA').trim()` com o `trim` do JS.
@@ -836,6 +846,371 @@ fn build_obsidian_svg_poster(title: &str, subtitle: &str, tags: &[String]) -> St
     )
 }
 
+// ---------------------------------------------------------------------------
+// Mesa Redonda (`runRoundtableDeliberation`)
+// ---------------------------------------------------------------------------
+
+/// Tema padrão da Mesa Redonda (`'Estratégia do Projeto'`).
+pub const DEFAULT_ROUNDTABLE_TOPIC: &str = "Estratégia do Projeto";
+
+/// Papéis pedidos quando o corpo não traz `participant_roles`.
+pub const DEFAULT_ROUNDTABLE_ROLES: [&str; 4] = [
+    "software_architect",
+    "sentinel_security",
+    "ux_ui_designer",
+    "research_analyst",
+];
+
+/// Status da sessão (`RoundtableSession['status']`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RoundtableStatus {
+    /// Deliberação em andamento (o Node nunca devolve este valor hoje).
+    Running,
+    /// Deliberação concluída.
+    Completed,
+}
+
+/// Participante da Mesa Redonda.
+///
+/// O campo `mission` não está na interface do Node, mas o objeto real o carrega
+/// e ele vai no JSON da sessão; aqui ele só é omitido quando ausente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundtableParticipant {
+    /// Papel do agente (`software_architect`...).
+    pub role: String,
+    /// Nome do especialista.
+    pub name: String,
+    /// Nome próprio (`Atlas`, `Kira`...).
+    pub proper_name: String,
+    /// Departamento (`category` do catálogo, default `engineering`).
+    pub department: String,
+    /// Missão curta do agente, quando existe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mission: Option<String>,
+}
+
+/// Turno de um participante (`RoundtableTurn` do Node).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundtableTurn {
+    /// Id do turno (`{sessão}_t{n}`, 1-based).
+    pub id: String,
+    /// Papel do agente.
+    pub agent_role: String,
+    /// Nome do especialista.
+    pub agent_name: String,
+    /// Nome próprio.
+    pub agent_proper_name: String,
+    /// Departamento.
+    pub department: String,
+    /// Posição do agente.
+    pub stance: String,
+    /// Ponto-chave.
+    pub key_point: String,
+    /// Recomendação concreta.
+    pub recommendation: String,
+    /// Instante de criação ISO-8601 UTC.
+    pub created_at: String,
+}
+
+/// Sessão completa da Mesa Redonda (`RoundtableSession` do Node).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoundtableSession {
+    /// Id no formato `rt_{base36(ms)}`.
+    pub id: String,
+    /// Tema normalizado.
+    pub topic: String,
+    /// Nome do assistente que conduz.
+    pub assistant_name: String,
+    /// Status da sessão.
+    pub status: RoundtableStatus,
+    /// Participantes que deliberaram.
+    pub participants: Vec<RoundtableParticipant>,
+    /// Um turno por participante.
+    pub turns: Vec<RoundtableTurn>,
+    /// Veredito consolidado.
+    pub verdict: String,
+    /// Próximos passos objetivos.
+    pub action_items: Vec<String>,
+    /// Modelo usado ou `conselho-hibrido` no template local.
+    pub model_used: String,
+    /// Instante de criação ISO-8601 UTC.
+    pub created_at: String,
+}
+
+/// Entrada de [`run_roundtable_deliberation`].
+#[derive(Debug, Clone)]
+pub struct RoundtableInput {
+    /// Tema da mesa.
+    pub topic: String,
+    /// Participantes já resolvidos pelo chamador (catálogo de agentes).
+    pub participants: Vec<RoundtableParticipant>,
+    /// Nome do assistente que conduz.
+    pub assistant_name: Option<String>,
+    /// Relógio injetável em milissegundos (default: relógio do sistema).
+    pub now_ms: Option<i64>,
+    /// Id explícito (default: `rt_{base36(now_ms)}`).
+    pub id: Option<String>,
+}
+
+impl RoundtableInput {
+    /// Entrada mínima: tema + participantes.
+    pub fn new(topic: impl Into<String>, participants: Vec<RoundtableParticipant>) -> Self {
+        Self {
+            topic: topic.into(),
+            participants,
+            assistant_name: None,
+            now_ms: None,
+            id: None,
+        }
+    }
+
+    /// Define o nome do assistente.
+    pub fn assistant_name(mut self, name: impl Into<String>) -> Self {
+        self.assistant_name = Some(name.into());
+        self
+    }
+
+    /// Fixa o relógio (testes e chamadores determinísticos).
+    pub fn now_ms(mut self, now_ms: i64) -> Self {
+        self.now_ms = Some(now_ms);
+        self
+    }
+
+    /// Fixa o id (testes e chamadores determinísticos).
+    pub fn id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+}
+
+/// Executa a Mesa Redonda (contraparte de `runRoundtableDeliberation`).
+///
+/// Tenta o modelo injetado uma vez (timeout de [`ARTIFACT_MODEL_TIMEOUT`]); se a
+/// chamada falhar, estourar o tempo ou o JSON não trazer turnos e veredito, cai
+/// no conselho híbrido local, como o Node. Só devolve `Err` para configuração
+/// inválida (modelo vazio).
+pub async fn run_roundtable_deliberation(
+    client: &OpenAiClient,
+    model: &str,
+    input: RoundtableInput,
+) -> Result<RoundtableSession, String> {
+    let model = model.trim();
+    if model.is_empty() {
+        return Err("modelo vazio: informe o modelo do provedor".to_owned());
+    }
+    let topic = normalize_or_trim(&input.topic, DEFAULT_ROUNDTABLE_TOPIC);
+    let assistant_name = normalize_assistant(input.assistant_name.as_deref());
+    let now_ms = input.now_ms.unwrap_or_else(system_now_ms);
+    let created_at = format_iso_ms(now_ms);
+    let id = input
+        .id
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| format!("rt_{}", base36(now_ms.max(0) as u128)));
+
+    let context = RoundtableContext {
+        topic: &topic,
+        assistant_name: &assistant_name,
+        participants: &input.participants,
+        id: &id,
+        created_at: &created_at,
+        model_used: model,
+    };
+
+    if let Some(text) = ask_model(client, model, &context.prompt()).await {
+        if let Some(session) = context.interpret(&text) {
+            return Ok(session);
+        }
+    }
+    Ok(context.fallback())
+}
+
+/// Dados já normalizados de uma deliberação.
+struct RoundtableContext<'a> {
+    topic: &'a str,
+    assistant_name: &'a str,
+    participants: &'a [RoundtableParticipant],
+    id: &'a str,
+    created_at: &'a str,
+    model_used: &'a str,
+}
+
+impl RoundtableContext<'_> {
+    /// Prompt idêntico ao do Node (schema esperado acrescentado em texto).
+    fn prompt(&self) -> String {
+        let roster = self
+            .participants
+            .iter()
+            .map(|participant| {
+                format!(
+                    "- {} ({}, role={}, depto={})",
+                    participant.proper_name,
+                    participant.name,
+                    participant.role,
+                    participant.department
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!(
+            "Simule uma Mesa Redonda técnica e prática em português conduzida por {assistant} sobre o tema: \"{topic}\".\nParticipantes:\n{roster}\n\nPara cada participante, entregue 1 contribuição curta e incisiva com posição (stance), ponto-chave (key_point) e recomendação concreta (recommendation). No final, entregue o veredito consolidado de {assistant} (verdict) e 3 próximos passos objetivos (action_items).\n\nFormato JSON esperado: {{\"turns\": [{{\"agent_role\": string, \"stance\": string, \"key_point\": string, \"recommendation\": string}}], \"verdict\": string, \"action_items\": string[]}}",
+            assistant = self.assistant_name,
+            topic = self.topic,
+        )
+    }
+
+    /// Turno de um participante a partir do JSON do modelo (com defaults).
+    fn turn_from_model(
+        &self,
+        index: usize,
+        participant: &RoundtableParticipant,
+        model_turns: &[Value],
+    ) -> RoundtableTurn {
+        // `parsed.turns.find(t => t.agent_role === p.role) || parsed.turns[idx] || {}`
+        let matched = model_turns
+            .iter()
+            .find(|turn| {
+                turn.get("agent_role").and_then(Value::as_str) == Some(participant.role.as_str())
+            })
+            .or_else(|| model_turns.get(index));
+        RoundtableTurn {
+            id: format!("{}_t{}", self.id, index + 1),
+            agent_role: participant.role.clone(),
+            agent_name: participant.name.clone(),
+            agent_proper_name: participant.proper_name.clone(),
+            department: participant.department.clone(),
+            stance: js_fallback_str(
+                matched.and_then(|turn| turn.get("stance")),
+                "Alinhado com ressalvas técnicas",
+            ),
+            key_point: js_fallback_str(
+                matched.and_then(|turn| turn.get("key_point")),
+                &format!(
+                    "Avaliação do impacto de \"{}\" sob a ótica de {}.",
+                    self.topic, participant.name
+                ),
+            ),
+            recommendation: js_fallback_str(
+                matched.and_then(|turn| turn.get("recommendation")),
+                "Executar em fases com validação mensurável.",
+            ),
+            created_at: self.created_at.to_owned(),
+        }
+    }
+
+    /// Interpreta a resposta do modelo: exige turnos e veredito, como o Node.
+    fn interpret(&self, text: &str) -> Option<RoundtableSession> {
+        let parsed = parse_model_json(text)?;
+        let model_turns = parsed.get("turns").and_then(Value::as_array)?;
+        if model_turns.is_empty() {
+            return None;
+        }
+        let verdict = js_truthy_str(parsed.get("verdict"))?;
+        Some(RoundtableSession {
+            id: self.id.to_owned(),
+            topic: self.topic.to_owned(),
+            assistant_name: self.assistant_name.to_owned(),
+            status: RoundtableStatus::Completed,
+            participants: self.participants.to_vec(),
+            turns: self
+                .participants
+                .iter()
+                .enumerate()
+                .map(|(index, participant)| self.turn_from_model(index, participant, model_turns))
+                .collect(),
+            verdict,
+            action_items: string_array(parsed.get("action_items")),
+            model_used: self.model_used.to_owned(),
+            created_at: self.created_at.to_owned(),
+        })
+    }
+
+    /// Conselho híbrido local: heurística por departamento/papel do Node.
+    fn fallback(&self) -> RoundtableSession {
+        let turns = self
+            .participants
+            .iter()
+            .enumerate()
+            .map(|(index, participant)| {
+                let is_security = participant.department == "security"
+                    || participant.role.contains("security");
+                let is_design = participant.department == "design"
+                    || participant.role.contains("design");
+                let is_data =
+                    participant.department == "data" || participant.role.contains("research");
+                let (stance, key_point, recommendation) = if is_security {
+                    (
+                        "Segurança & privacidade primeiro".to_owned(),
+                        format!(
+                            "Garantir que \"{}\" proteja dados sensíveis com execução local quando houver segredos.",
+                            self.topic
+                        ),
+                        "Aplicar política de aprovação humana antes de ações críticas.".to_owned(),
+                    )
+                } else if is_design {
+                    (
+                        "Clareza visual e simplicidade".to_owned(),
+                        format!(
+                            "Reduzir atrito na jornada de \"{}\" com entregas visuais diretas e fáceis de revisar.",
+                            self.topic
+                        ),
+                        "Entregar protótipo/preview imediato no Painel de Artefatos.".to_owned(),
+                    )
+                } else if is_data {
+                    (
+                        "Decisão guiada por fontes e evidências".to_owned(),
+                        "Cruzar referências atualizadas e salvar o aprendizado consolidado no Segundo Cérebro."
+                            .to_owned(),
+                        "Anexar citações e métricas claras no resumo final.".to_owned(),
+                    )
+                } else {
+                    (
+                        "Arquitetura escalável e pragmática".to_owned(),
+                        format!(
+                            "Dividir \"{}\" em etapas desacopladas com validação automática em cada entrega.",
+                            self.topic
+                        ),
+                        "Iniciar pelo núcleo funcional e expandir por módulos testáveis.".to_owned(),
+                    )
+                };
+                RoundtableTurn {
+                    id: format!("{}_t{}", self.id, index + 1),
+                    agent_role: participant.role.clone(),
+                    agent_name: participant.name.clone(),
+                    agent_proper_name: participant.proper_name.clone(),
+                    department: participant.department.clone(),
+                    stance,
+                    key_point,
+                    recommendation,
+                    created_at: self.created_at.to_owned(),
+                }
+            })
+            .collect();
+        RoundtableSession {
+            id: self.id.to_owned(),
+            topic: self.topic.to_owned(),
+            assistant_name: self.assistant_name.to_owned(),
+            status: RoundtableStatus::Completed,
+            participants: self.participants.to_vec(),
+            turns,
+            verdict: format!(
+                "{} consolidou o consenso da Mesa Redonda sobre \"{}\": combinar execução híbrida segura (priorizando privacidade), experiência simples para revisão rápida e registro automático das decisões no Segundo Cérebro.",
+                self.assistant_name, self.topic
+            ),
+            action_items: vec![
+                format!(
+                    "Definir o primeiro entregável prático sobre \"{}\" (PDF, Slides ou Fluxo)",
+                    self.topic
+                ),
+                "Manter dados sensíveis protegidos sob validação da Kira (Segurança)".to_owned(),
+                "Automatizar o acompanhamento recorrente via Flow Architect".to_owned(),
+            ],
+            model_used: "conselho-hibrido".to_owned(),
+            created_at: self.created_at.to_owned(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1028,6 +1403,137 @@ mod tests {
         assert_eq!(pdf.sections.as_ref().map(Vec::len), Some(3));
         assert!(pdf.sections.expect("seções")[0].body.contains("\"Tema\""));
         assert_eq!(pdf.subtitle, "Relatório Técnico & Executivo · Calmon IA");
+    }
+
+    // ---- Mesa Redonda ----
+
+    fn participant(role: &str, department: &str) -> RoundtableParticipant {
+        RoundtableParticipant {
+            role: role.to_owned(),
+            name: format!("Nome {role}"),
+            proper_name: format!("Próprio {role}"),
+            department: department.to_owned(),
+            mission: Some("missão".to_owned()),
+        }
+    }
+
+    #[test]
+    fn mesa_normaliza_tema_e_assistente_como_o_node() {
+        let context = RoundtableContext {
+            topic: "Tema",
+            assistant_name: "Calmon IA",
+            participants: &[],
+            id: "rt_x",
+            created_at: "agora",
+            model_used: "m",
+        };
+        assert_eq!(normalize_or_trim("", DEFAULT_ROUNDTABLE_TOPIC), "Estratégia do Projeto");
+        assert_eq!(normalize_or_trim("  Tema  ", DEFAULT_ROUNDTABLE_TOPIC), "Tema");
+        assert!(context.prompt().contains("conduzida por Calmon IA"));
+    }
+
+    #[test]
+    fn mesa_fallback_usa_heuristica_de_departamento_e_papel() {
+        let participants = vec![
+            participant("sentinel_security", "security"),
+            participant("ux_ui_designer", "design"),
+            participant("research_analyst", "data"),
+            participant("software_architect", "dev"),
+            // O papel manda quando o departamento não é o especializado.
+            participant("security_auditor", "dev"),
+            participant("research_lead", "dev"),
+        ];
+        let context = RoundtableContext {
+            topic: "Tema",
+            assistant_name: "Calmon IA",
+            participants: &participants,
+            id: "rt_x",
+            created_at: "agora",
+            model_used: "m",
+        };
+        let session = context.fallback();
+
+        assert_eq!(session.status, RoundtableStatus::Completed);
+        assert_eq!(session.model_used, "conselho-hibrido");
+        assert_eq!(session.turns.len(), 6);
+        assert_eq!(session.turns[0].stance, "Segurança & privacidade primeiro");
+        assert_eq!(session.turns[1].stance, "Clareza visual e simplicidade");
+        assert_eq!(session.turns[2].stance, "Decisão guiada por fontes e evidências");
+        assert_eq!(session.turns[3].stance, "Arquitetura escalável e pragmática");
+        assert_eq!(session.turns[4].stance, "Segurança & privacidade primeiro");
+        assert_eq!(session.turns[5].stance, "Decisão guiada por fontes e evidências");
+        assert_eq!(session.turns[0].id, "rt_x_t1");
+        // Os ramos de segurança, design e engenharia interpolam o tema; o de
+        // dados é fixo, como no Node.
+        assert!(session.turns[0].key_point.contains("\"Tema\""));
+        assert!(session.turns[1].key_point.contains("\"Tema\""));
+        assert!(!session.turns[2].key_point.contains("\"Tema\""));
+        assert!(session.turns[3].key_point.contains("\"Tema\""));
+        assert_eq!(session.action_items.len(), 3);
+        assert!(session.verdict.starts_with("Calmon IA consolidou o consenso"));
+    }
+
+    #[test]
+    fn mesa_interpreta_turnos_por_papel_e_indice_com_defaults() {
+        let participants = vec![
+            participant("software_architect", "dev"),
+            participant("sentinel_security", "security"),
+            participant("ux_ui_designer", "design"),
+        ];
+        let context = RoundtableContext {
+            topic: "Tema",
+            assistant_name: "Calmon IA",
+            participants: &participants,
+            id: "rt_x",
+            created_at: "agora",
+            model_used: "modelo-x",
+        };
+        let text = json!({
+            "turns": [
+                { "agent_role": "sentinel_security", "stance": "S", "key_point": "K", "recommendation": "R" },
+                { "stance": "Só índice" }
+            ],
+            "verdict": "Veredito do modelo.",
+            "action_items": ["um", 2, "dois"]
+        })
+        .to_string();
+        let session = context.interpret(&text).expect("sessão");
+
+        assert_eq!(session.verdict, "Veredito do modelo.");
+        assert_eq!(session.model_used, "modelo-x");
+        assert_eq!(session.action_items, vec!["um".to_owned(), "dois".to_owned()]);
+        // O 1º participante não aparece no JSON: usa o turno do índice 0.
+        assert_eq!(session.turns[0].stance, "S");
+        // O 2º casa pelo papel.
+        assert_eq!(session.turns[1].stance, "S");
+        // O 3º não casa e não existe no índice: defaults do Node.
+        assert_eq!(session.turns[2].stance, "Alinhado com ressalvas técnicas");
+        assert_eq!(session.turns[2].recommendation, "Executar em fases com validação mensurável.");
+        assert_eq!(
+            session.turns[2].key_point,
+            "Avaliação do impacto de \"Tema\" sob a ótica de Nome ux_ui_designer."
+        );
+    }
+
+    #[test]
+    fn mesa_json_invalido_ou_sem_veredito_nao_interpreta() {
+        let participants = vec![participant("role", "dev")];
+        let context = RoundtableContext {
+            topic: "Tema",
+            assistant_name: "Calmon IA",
+            participants: &participants,
+            id: "rt_x",
+            created_at: "agora",
+            model_used: "m",
+        };
+        assert!(context.interpret("lixo").is_none());
+        assert!(context.interpret("{}").is_none());
+        assert!(context
+            .interpret(&json!({ "turns": [{ "stance": "S" }] }).to_string())
+            .is_none());
+        assert!(context
+            .interpret(&json!({ "turns": [], "verdict": "V" }).to_string())
+            .is_none());
     }
 
     #[test]

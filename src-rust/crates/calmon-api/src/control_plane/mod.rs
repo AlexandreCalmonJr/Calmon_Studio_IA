@@ -16,10 +16,12 @@
 //! Nenhum handler de capacidade é executado fora do gateway.
 
 pub mod approvals;
+pub mod architecture;
 pub mod artifact_engine;
 pub mod artifact_storage;
 pub mod assistant_loop;
 pub mod audit;
+pub mod automation_executor;
 pub mod chat_guard;
 pub mod clock;
 pub mod commands;
@@ -28,6 +30,7 @@ pub mod durable_runs;
 pub mod executor;
 pub mod gateway;
 pub mod hash;
+pub mod ide_proposal;
 pub mod mcp;
 pub mod observability;
 pub mod orchestration;

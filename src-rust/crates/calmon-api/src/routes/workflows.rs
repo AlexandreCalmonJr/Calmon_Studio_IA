@@ -10,8 +10,8 @@
 //! | `POST /api/v1/workflows/generate` | **migrada sob flag** | parser determinístico do Flow Architect (sem IA) + escrita |
 //! | `PUT /api/v1/workflows/:id` | **migrada sob flag** | muta o fluxo do snapshot e persiste |
 //! | `DELETE /api/v1/workflows/:id` | **migrada sob flag** | remove do snapshot e persiste |
-//! | `POST /api/v1/office/roundtable` | adiada | deliberação por IA, muta status/mesa/cérebro, persiste e emite WS |
-//! | `POST /api/v1/workflows/:id/run` | adiada | inferência por IA, muta fluxo/execuções/cérebro, persiste e emite WS |
+//! | `POST /api/v1/office/roundtable` | **migrada** | deliberação no runtime OpenAI-compatible; veredito no Cérebro sob lease `workflows`; eventos WS pela ponte Axum → Express |
+//! | `POST /api/v1/workflows/:id/run` | **migrada sob flag** | executa os nós (IA no runtime OpenAI-compatible), grava fluxo/execuções/cérebro no snapshot sob lease; eventos WS de progresso ficam no Express |
 //! | `POST /api/v1/artifacts/generate` | adiada | geração de artefato por IA (PPTX/PDF/PNG); portar duplicaria o motor do Node |
 //!
 //! ## Escrita (Lote F)
@@ -21,8 +21,12 @@
 //! `CALMON_RUST_WRITES` contendo `workflows` (porta G9), as mesmas 4 rotas
 //! existem aqui e cada escrita roda sob o lease do [`crate::writer::DomainWriter`]
 //! com uma conexão gravável de vida curta e `BEGIN IMMEDIATE`; o proxy do
-//! Express não cai no handler Express. `POST /workflows/:id/run` e
-//! `POST /office/roundtable` seguem no Express (IA/streaming/WS).
+//! Express não cai no handler Express. `POST /workflows/:id/run` também
+//! roda a IA no runtime injetado. `POST /office/roundtable` foi migrada junto:
+//! delibera no mesmo runtime, grava o veredito em `brain_memories` sob o lease
+//! `workflows` e emite os eventos WS pela ponte; o estado em memória do
+//! escritório (`officeAgentStatuses`, `activeRoundtable`, `recentRoundtables`)
+//! continua no Express.
 //!
 //! As 2 leituras recebem o estado atual do Node por headers internos injetados
 //! pelo proxy (`server.ts`), com teto de tamanho e validação; nada é truncado —
@@ -36,7 +40,7 @@
 //! divergência silenciosa. O Axum aplica os mesmos cortes de leitura do Express:
 //! `workflowRuns` em 20 e `recentRoundtables` em 6.
 
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
@@ -46,7 +50,14 @@ use calmon_contracts::{DetailCodeError, OfficeStateResponse, WorkflowsResponse};
 use calmon_storage::{WorkflowError, WorkflowsRepository};
 use serde_json::Value;
 
-use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session};
+use crate::auth::{
+    csrf_origin_guard, require_password_change_cleared, require_session, SessionUser,
+};
+use crate::control_plane::artifact_engine::{
+    run_roundtable_deliberation, RoundtableInput, RoundtableParticipant, RoundtableSession,
+    DEFAULT_ROUNDTABLE_ROLES,
+};
+use crate::control_plane::domains::text::{is_js_whitespace, slice_utf16};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -96,10 +107,12 @@ pub fn router(state: AppState) -> Router<AppState> {
     }
     let mut session_routes = Router::new()
         .route("/api/v1/workflows", workflows_route)
-        .route("/api/v1/office/state", get(office_state));
+        .route("/api/v1/office/state", get(office_state))
+        .route("/api/v1/office/roundtable", post(office_roundtable));
     if writes_enabled {
         session_routes = session_routes
             .route("/api/v1/workflows/generate", post(generate_workflow))
+            .route("/api/v1/workflows/{id}/run", post(run_workflow))
             .route(
                 "/api/v1/workflows/{id}",
                 put(update_workflow).delete(delete_workflow),
@@ -395,14 +408,694 @@ async fn delete_workflow(
     Ok(Json(serde_json::json!({ "deleted": true })))
 }
 
+/// Executa uma escrita arbitrária de snapshots sob o lease `workflows`.
+async fn run_namespace_write<T, F>(state: &AppState, op: F) -> Result<T, WorkflowRouteError>
+where
+    T: Send + 'static,
+    F: FnOnce(&std::path::Path) -> Result<T, calmon_storage::StorageError> + Send + 'static,
+{
+    let writer = state.workflows_writer.clone().ok_or_else(|| {
+        ApiError::service_unavailable(
+            "Escritor Rust de workflows não configurado (CALMON_RUST_WRITES=workflows).",
+        )
+    })?;
+    let domain = writer.domain();
+    tokio::task::spawn_blocking(move || writer.with_lease(op))
+        .await
+        .map_err(|err| {
+            ApiError::internal(format!("Tarefa de escrita de workflows falhou: {err}"))
+        })?
+        .map_err(|err| WorkflowRouteError::from(err.into_api_error(domain)))
+}
+
+/// Sufixo hexadecimal aleatório (`crypto.randomBytes(n).toString('hex')`).
+fn hex_suffix(bytes: usize) -> String {
+    let mut buffer = vec![0_u8; bytes];
+    let _ = getrandom::getrandom(&mut buffer);
+    buffer.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// `POST /workflows/:id/run`: executa os nós do fluxo e persiste o run.
+///
+/// Os nós `trigger` validam o gatilho, os `agent` chamam o runtime
+/// OpenAI-compatible (com fallback textual quando o provedor falha, como o Node)
+/// e os demais gravam uma memória no Segundo Cérebro. O snapshot
+/// (`saved_workflows`, `workflow_runs`, `brain_memories`) é gravado sob o lease
+/// `workflows`; os eventos WS de progresso continuam no Express nesta fase.
+async fn run_workflow(
+    State(state): State<AppState>,
+    axum::extract::Extension(session): axum::extract::Extension<crate::auth::SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, WorkflowRouteError> {
+    let path = state
+        .storage
+        .as_deref()
+        .map(|storage| storage.path().to_path_buf())
+        .ok_or_else(|| {
+            ApiError::service_unavailable("Storage SQLite não configurado para workflows.")
+        })?;
+
+    let load_path = path.clone();
+    let lookup_id = id.clone();
+    let workflow = tokio::task::spawn_blocking(move || {
+        let repo = WorkflowsRepository::read_only(load_path)?;
+        let workflows = repo.load_workflows()?;
+        Ok::<_, calmon_storage::StorageError>(
+            workflows
+                .into_iter()
+                .find(|wf| wf.get("id").and_then(Value::as_str) == Some(lookup_id.as_str())),
+        )
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de leitura de workflows falhou: {err}")))?
+    .map_err(|err| ApiError::internal(format!("Falha ao ler os fluxos: {err}")))?;
+    let Some(workflow) = workflow else {
+        return Err(WorkflowRouteError::Detail {
+            status: StatusCode::NOT_FOUND,
+            detail: "Fluxo não encontrado para execução.".to_owned(),
+            code: "not_found",
+        });
+    };
+
+    let catalog_path = path.clone();
+    let catalog = tokio::task::spawn_blocking(move || {
+        crate::routes::chat::load_turn_snapshots(&catalog_path, None)
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("Tarefa de snapshots falhou: {err}")))?
+    .map_err(|err| ApiError::internal(format!("Falha ao ler o catálogo de agentes: {err}")))?;
+
+    let title = workflow
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let description = workflow
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let schedule_enabled = workflow
+        .get("schedule_enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let schedule_label = workflow
+        .get("schedule_label")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let schedule_cron = workflow
+        .get("schedule_cron")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let nodes = workflow
+        .get("nodes")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let started_at = state.gateway.clock().now_iso();
+    let owner = session.username.clone();
+    let owner_name = if session.display_name.is_empty() {
+        "Usuário".to_owned()
+    } else {
+        session.display_name.clone()
+    };
+    let runtime = state.assistant_loop.clone();
+    let mut step_results: Vec<Value> = Vec::new();
+    let mut memories: Vec<Value> = Vec::new();
+
+    for node in &nodes {
+        let t0 = std::time::Instant::now();
+        let node_type = node.get("type").and_then(Value::as_str).unwrap_or("");
+        let node_title = node.get("title").and_then(Value::as_str).unwrap_or("");
+        let output = match node_type {
+            "trigger" => {
+                if schedule_enabled {
+                    format!("Gatilho validado ({schedule_label} · {schedule_cron}).")
+                } else {
+                    "Execução iniciada manualmente pelo painel Flow Architect.".to_owned()
+                }
+            }
+            "agent" => {
+                let role = node.get("agentRole").and_then(Value::as_str).unwrap_or("");
+                let agent = catalog
+                    .agents
+                    .iter()
+                    .find(|agent| agent.role == role)
+                    .or_else(|| catalog.agents.first());
+                let node_prompt = format!(
+                    "{}. Entregue um resumo prático em 3 tópicos curtos.",
+                    node.get("config")
+                        .and_then(|config| config.get("prompt"))
+                        .and_then(Value::as_str)
+                        .filter(|prompt| !prompt.is_empty())
+                        .unwrap_or(if description.is_empty() { &title } else { &description })
+                );
+                match (runtime.as_ref(), agent) {
+                    (Some(runtime), Some(agent)) => {
+                        let requested = if agent.preferred_model.is_empty()
+                            || agent.preferred_model == "auto"
+                        {
+                            runtime.model.clone()
+                        } else {
+                            agent.preferred_model.clone()
+                        };
+                        match crate::routes::chat::plain_inference(
+                            &runtime.client,
+                            &requested,
+                            &agent.system_prompt,
+                            &node_prompt,
+                        )
+                        .await
+                        {
+                            Ok(text) => calmon_storage::js_slice(&text, 420),
+                            Err(_) => format!(
+                                "{node_title} concluiu a etapa com entregas estruturadas para \"{title}\"."
+                            ),
+                        }
+                    }
+                    _ => format!(
+                        "{node_title} concluiu a etapa com entregas estruturadas para \"{title}\"."
+                    ),
+                }
+            }
+            _ => {
+                let joined = step_results
+                    .iter()
+                    .map(|step| {
+                        format!(
+                            "{}: {}",
+                            step.get("title").and_then(Value::as_str).unwrap_or(""),
+                            step.get("output").and_then(Value::as_str).unwrap_or("")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let content = if joined.is_empty() {
+                    description.clone()
+                } else {
+                    calmon_storage::js_slice(&joined, 480)
+                };
+                let now = state.gateway.clock().now_iso();
+                let first_role = nodes
+                    .iter()
+                    .find_map(|node| node.get("agentRole").and_then(Value::as_str))
+                    .unwrap_or("calmon_master");
+                let embedding_text = format!("{title} {description}");
+                memories.push(serde_json::json!({
+                    "id": format!("mem_wf_{}", hex_suffix(4)),
+                    "title": format!("Fluxo concluído: {title}"),
+                    "content": content,
+                    "layer": "private",
+                    "owner_user_id": &owner,
+                    "owner_name": &owner_name,
+                    "agent_role": first_role,
+                    "agent_name": "Flow Architect",
+                    "source_kind": "chat_research",
+                    "source_label": format!("Rotina · {title}"),
+                    "source_url": Value::Null,
+                    "tags": ["fluxo", "automacao", "flow-architect"],
+                    "pinned": false,
+                    "confidence": 0.92,
+                    "embedding": calmon_storage::embedding_value(
+                        &calmon_storage::compute_text_embedding(
+                            &embedding_text,
+                            calmon_storage::EMBEDDING_DIMS,
+                        )
+                    ),
+                    "created_at": &now,
+                    "updated_at": &now,
+                }));
+                "Resultado salvo automaticamente no Segundo Cérebro e notificação pronta."
+                    .to_owned()
+            }
+        };
+        let duration_ms = (t0.elapsed().as_millis() as i64).max(45);
+        step_results.push(serde_json::json!({
+            "node_id": node.get("id").cloned().unwrap_or(Value::Null),
+            "title": node_title,
+            "status": "success",
+            "output": output,
+            "duration_ms": duration_ms,
+        }));
+    }
+
+    let finished_at = state.gateway.clock().now_iso();
+    let run_record = serde_json::json!({
+        "id": format!("run_{}", hex_suffix(5)),
+        "workflow_id": &id,
+        "workflow_title": &title,
+        "status": "success",
+        "steps": &step_results,
+        "summary": format!(
+            "Fluxo \"{title}\" executado com sucesso ({}/{} etapas concluídas).",
+            step_results.len(),
+            nodes.len()
+        ),
+        "started_at": started_at,
+        "finished_at": &finished_at,
+    });
+    let response_record = run_record.clone();
+
+    let write_id = id.clone();
+    let write_finished = finished_at;
+    run_namespace_write(&state, move |db_path| {
+        let agents = calmon_storage::AgentsRepository::writable(db_path)?;
+        let mut workflows: Vec<Value> = agents
+            .load_namespace(calmon_storage::SAVED_WORKFLOWS_NAMESPACE)?
+            .unwrap_or_default();
+        if let Some(target) = workflows
+            .iter_mut()
+            .find(|wf| wf.get("id").and_then(Value::as_str) == Some(write_id.as_str()))
+        {
+            if let Some(object) = target.as_object_mut() {
+                object.insert(
+                    "last_run_at".to_owned(),
+                    Value::String(write_finished.clone()),
+                );
+                object.insert(
+                    "last_run_status".to_owned(),
+                    Value::String("success".to_owned()),
+                );
+                object.insert(
+                    "updated_at".to_owned(),
+                    Value::String(write_finished.clone()),
+                );
+            }
+        }
+        agents.save_namespace(
+            calmon_storage::SAVED_WORKFLOWS_NAMESPACE,
+            &Value::Array(workflows),
+        )?;
+        let mut runs: Vec<Value> = agents
+            .load_namespace(calmon_storage::WORKFLOW_RUNS_NAMESPACE)?
+            .unwrap_or_default();
+        runs.insert(0, run_record);
+        runs.truncate(calmon_storage::MAX_PERSISTED_RUNS);
+        agents.save_namespace(
+            calmon_storage::WORKFLOW_RUNS_NAMESPACE,
+            &Value::Array(runs),
+        )?;
+        if !memories.is_empty() {
+            let mut brain: Vec<Value> = agents
+                .load_namespace(calmon_storage::BRAIN_MEMORIES_NAMESPACE)?
+                .unwrap_or_default();
+            for memory in memories {
+                brain.insert(0, memory);
+            }
+            brain.truncate(300);
+            agents.save_namespace(
+                calmon_storage::BRAIN_MEMORIES_NAMESPACE,
+                &Value::Array(brain),
+            )?;
+        }
+        Ok(())
+    })
+    .await?;
+
+    Ok(Json(response_record))
+}
+
+// ------------------------------------------------------- Mesa Redonda (office)
+
+/// Erro da Mesa Redonda: o Express responde só `{detail}` (400/502), sem o
+/// envelope `{detail, error, code}` do wrapper.
+struct RoundtableError {
+    status: StatusCode,
+    detail: String,
+}
+
+impl RoundtableError {
+    fn bad_request(detail: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            detail: detail.into(),
+        }
+    }
+
+    fn bad_gateway(detail: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_GATEWAY,
+            detail: detail.into(),
+        }
+    }
+}
+
+impl From<ApiError> for RoundtableError {
+    fn from(value: ApiError) -> Self {
+        Self {
+            status: value.status,
+            detail: value.detail,
+        }
+    }
+}
+
+impl IntoResponse for RoundtableError {
+    fn into_response(self) -> Response {
+        (
+            self.status,
+            Json(serde_json::json!({ "detail": self.detail })),
+        )
+            .into_response()
+    }
+}
+
+/// `String(req.body?.topic || '')` do Node: falsy vira vazio, o resto passa
+/// pelo `String(value)`.
+fn js_string_or_empty(value: Option<&Value>) -> String {
+    match value {
+        Some(value) if calmon_storage::js_truthy(value) => calmon_storage::js_string(value),
+        _ => String::new(),
+    }
+}
+
+/// Catálogo de agentes (`agents_list`) para resolver os participantes.
+///
+/// Sem SQLite devolve um catálogo vazio: a Mesa cai nos 3 especialistas
+/// embutidos, como o `serverState.agentsList` vazio do Express.
+async fn load_agent_catalog(
+    state: &AppState,
+) -> Result<crate::routes::chat::TurnSnapshots, ApiError> {
+    let Some(path) = state
+        .storage
+        .as_deref()
+        .map(|storage| storage.path().to_path_buf())
+    else {
+        return Ok(crate::routes::chat::TurnSnapshots::default());
+    };
+    tokio::task::spawn_blocking(move || crate::routes::chat::load_turn_snapshots(&path, None))
+        .await
+        .map_err(|err| ApiError::internal(format!("Tarefa de snapshots falhou: {err}")))?
+        .map_err(|err| ApiError::internal(format!("Falha ao ler o catálogo de agentes: {err}")))
+}
+
+/// Participantes da Mesa Redonda a partir do catálogo.
+///
+/// Mesmo pipeline do Node: resolve os papéis pedidos no `agents_list`,
+/// descarta os ausentes, corta em 6 e cai nos 3 embutidos quando nada resolve.
+fn roundtable_participants(
+    catalog: &[crate::control_plane::turn_context::TurnAgent],
+    requested_roles: &[String],
+) -> Vec<RoundtableParticipant> {
+    let mut participants: Vec<RoundtableParticipant> = requested_roles
+        .iter()
+        .filter_map(|role| catalog.iter().find(|agent| &agent.role == role))
+        .take(6)
+        .map(|agent| RoundtableParticipant {
+            role: agent.role.clone(),
+            name: agent.name.clone(),
+            proper_name: if agent.proper_name.is_empty() {
+                agent.name.clone()
+            } else {
+                agent.proper_name.clone()
+            },
+            department: if agent.category.is_empty() {
+                "engineering".to_owned()
+            } else {
+                agent.category.clone()
+            },
+            mission: Some(agent.mission.clone()),
+        })
+        .collect();
+    if participants.is_empty() {
+        participants = default_roundtable_participants();
+    }
+    participants
+}
+
+/// Os 3 especialistas embutidos do Express quando o catálogo não resolve nada.
+fn default_roundtable_participants() -> Vec<RoundtableParticipant> {
+    [
+        (
+            "software_architect",
+            "Arquiteto de Software",
+            "Atlas",
+            "dev",
+            "Arquitetura escalável",
+        ),
+        (
+            "sentinel_security",
+            "Segurança & SOC",
+            "Kira",
+            "security",
+            "Auditoria de segurança",
+        ),
+        (
+            "ux_ui_designer",
+            "Designer UX/UI",
+            "Vega",
+            "design",
+            "Experiência e interface",
+        ),
+    ]
+    .into_iter()
+    .map(
+        |(role, name, proper_name, department, mission)| RoundtableParticipant {
+            role: role.to_owned(),
+            name: name.to_owned(),
+            proper_name: proper_name.to_owned(),
+            department: department.to_owned(),
+            mission: Some(mission.to_owned()),
+        },
+    )
+    .collect()
+}
+
+/// Emite um evento WS pela ponte Axum → Express, quando configurada.
+///
+/// Best-effort e sequencial: um evento perdido não falha a rota (o
+/// `broadcastRealtimeEvent` do Node também não falha) e a ordem é preservada.
+async fn emit_realtime(state: &AppState, event_type: &str, payload: Value) {
+    if let Some(bridge) = state.event_bridge.as_ref() {
+        let _ = bridge
+            .send(&crate::event_bridge::RealtimeEvent::broadcast(
+                event_type,
+                payload,
+            ))
+            .await;
+    }
+}
+
+/// `POST /office/roundtable`: delibera, persiste o veredito e emite os
+/// eventos WS do Express.
+///
+/// # Diferenças declaradas
+///
+/// - `officeAgentStatuses`/`activeRoundtable`/`recentRoundtables` vivem na
+///   memória do Express: o Axum emite os mesmos eventos pela ponte, mas não
+///   mantém esse estado.
+/// - O perfil do usuário (`assistantName`) não é lido: vale `assistant_name`
+///   do corpo ou `Calmon IA`.
+/// - Sem runtime OpenAI-compatible não há cliente Gemini embutido como no
+///   Node: a rota responde 502 com a mensagem do `catch`.
+/// - O veredito é gravado sob o lease `workflows`; sem o escritor a rota
+///   responde 502 com o detalhe da falha (o Node grava direto em memória).
+async fn office_roundtable(
+    State(state): State<AppState>,
+    Extension(user): Extension<SessionUser>,
+    body: Option<Json<Value>>,
+) -> Result<Json<RoundtableSession>, RoundtableError> {
+    let body = body_value(body);
+    let topic = js_string_or_empty(body.get("topic"))
+        .trim_matches(is_js_whitespace)
+        .to_owned();
+    if topic.is_empty() {
+        return Err(RoundtableError::bad_request(
+            "Informe um tema para a Mesa Redonda.",
+        ));
+    }
+
+    let assistant_name = body
+        .get("assistant_name")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(calmon_storage::js_string)
+        .unwrap_or_else(|| "Calmon IA".to_owned());
+
+    let requested_roles: Vec<String> = match body.get("participant_roles") {
+        Some(Value::Array(items)) if !items.is_empty() => {
+            items.iter().map(calmon_storage::js_string).collect()
+        }
+        _ => DEFAULT_ROUNDTABLE_ROLES
+            .iter()
+            .map(|role| (*role).to_owned())
+            .collect(),
+    };
+
+    let catalog = load_agent_catalog(&state).await?;
+    let participants = roundtable_participants(&catalog.agents, &requested_roles);
+
+    // Sem runtime não há como deliberar; o Node teria o Gemini ou o conselho
+    // híbrido local. O 502 é o caminho do `catch` quando não há provedor.
+    let runtime = state
+        .assistant_loop
+        .clone()
+        .ok_or_else(|| RoundtableError::bad_gateway("Falha ao conduzir Mesa Redonda."))?;
+
+    // Eventos de entrada, na mesma ordem do Node (o estado fica no Express).
+    for participant in &participants {
+        emit_realtime(
+            &state,
+            "office_agent_event",
+            serde_json::json!({
+                "agent_role": &participant.role,
+                "agent_name": &participant.proper_name,
+                "zone": "roundtable",
+                "activity": format!("Na Mesa Redonda: {}", slice_utf16(&topic, 34)),
+                "mood": "debating",
+                "updated_at": state.gateway.clock().now_iso(),
+            }),
+        )
+        .await;
+    }
+    emit_realtime(
+        &state,
+        "roundtable_started",
+        serde_json::json!({ "topic": &topic, "participants": &participants }),
+    )
+    .await;
+
+    let session = run_roundtable_deliberation(
+        &runtime.client,
+        &runtime.model,
+        RoundtableInput::new(topic.clone(), participants.clone())
+            .assistant_name(assistant_name.clone()),
+    )
+    .await
+    .map_err(|error| {
+        RoundtableError::bad_gateway(if error.is_empty() {
+            "Falha ao conduzir Mesa Redonda.".to_owned()
+        } else {
+            error
+        })
+    })?;
+
+    for turn in &session.turns {
+        if let Ok(value) = serde_json::to_value(turn) {
+            emit_realtime(&state, "roundtable_turn", value).await;
+        }
+        emit_realtime(
+            &state,
+            "office_agent_event",
+            serde_json::json!({
+                "agent_role": &turn.agent_role,
+                "agent_name": &turn.agent_proper_name,
+                "zone": "roundtable",
+                "activity": slice_utf16(&turn.stance, 44),
+                "mood": "debating",
+                "updated_at": state.gateway.clock().now_iso(),
+            }),
+        )
+        .await;
+    }
+    if let Ok(value) = serde_json::to_value(&session) {
+        emit_realtime(&state, "roundtable_verdict", value).await;
+    }
+
+    // Veredito no Segundo Cérebro: mesmo `verdictMem` do Express.
+    let now = state.gateway.clock().now_iso();
+    let owner_name = if user.display_name.is_empty() {
+        assistant_name.clone()
+    } else {
+        user.display_name.clone()
+    };
+    let mut tags = vec![
+        Value::String("mesa-redonda".to_owned()),
+        Value::String("conselho".to_owned()),
+    ];
+    for participant in participants.iter().take(3) {
+        tags.push(Value::String(participant.proper_name.to_lowercase()));
+    }
+    let memory = serde_json::json!({
+        "id": format!("mem_rt_{}", hex_suffix(4)),
+        "title": format!("Veredito da Mesa Redonda: {}", slice_utf16(&topic, 52)),
+        "content": format!(
+            "{}\n\nPróximos passos:\n{}",
+            session.verdict,
+            session
+                .action_items
+                .iter()
+                .map(|item| format!("- {item}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        "layer": "household",
+        "owner_user_id": &user.username,
+        "owner_name": owner_name,
+        "agent_role": "calmon_master",
+        "agent_name": &assistant_name,
+        "source_kind": "chat_research",
+        "source_label": format!(
+            "Mesa Redonda · {}",
+            participants
+                .iter()
+                .map(|participant| participant.proper_name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        "source_url": Value::Null,
+        "tags": tags,
+        "pinned": false,
+        "confidence": 0.95,
+        "embedding": calmon_storage::embedding_value(
+            &calmon_storage::compute_text_embedding(
+                &format!("{} {}", topic, session.verdict),
+                calmon_storage::EMBEDDING_DIMS,
+            )
+        ),
+        "created_at": &now,
+        "updated_at": &now,
+    });
+
+    let memory_for_write = memory.clone();
+    run_namespace_write(&state, move |db_path| {
+        let agents = calmon_storage::AgentsRepository::writable(db_path)?;
+        let mut brain: Vec<Value> = agents
+            .load_namespace(calmon_storage::BRAIN_MEMORIES_NAMESPACE)?
+            .unwrap_or_default();
+        brain.insert(0, memory_for_write);
+        brain.truncate(300);
+        agents.save_namespace(
+            calmon_storage::BRAIN_MEMORIES_NAMESPACE,
+            &Value::Array(brain),
+        )?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| {
+        let detail = match error {
+            WorkflowRouteError::Api(api) => api.detail,
+            WorkflowRouteError::Detail { detail, .. } => detail,
+        };
+        RoundtableError::bad_gateway(detail)
+    })?;
+
+    emit_realtime(
+        &state,
+        "brain_memory_updated",
+        serde_json::json!({ "action": "created", "memory": &memory }),
+    )
+    .await;
+
+    Ok(Json(session))
+}
+
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
+    use axum::body::{Body, Bytes};
+    use axum::extract::State as AxumState;
     use axum::http::{header, Method, Request, StatusCode};
+    use axum::routing::post;
+    use axum::Router;
     use http_body_util::BodyExt;
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+    use tokio::net::TcpListener;
     use tower::ServiceExt;
 
     use crate::auth::test_support::{fixture, Fixture, FixtureBuilder};
+    use crate::control_plane::assistant_loop::AssistantRuntime;
+    use crate::control_plane::turn_context::TurnAgent;
     use crate::{build_app, state::AppState};
 
     const SESSION: &str = "sess-ana";
@@ -764,18 +1457,13 @@ mod tests {
         assert_eq!(response.json["must_change_password"], true);
     }
 
-    /// Sem a flag de escrita, as 7 rotas restantes continuam no Express e o
-    /// Axum não pode expô-las. `POST /workflows` responde 405 porque o caminho
+    /// Sem a flag de escrita, as 6 rotas restantes continuam no Express e o
+    /// Axum não pode expô-las (a Mesa Redonda já migrou). `POST /workflows` responde 405 porque o caminho
     /// existe só para GET; as demais caem no fallback 404 do envelope.
     #[tokio::test]
     async fn dominio_workflows_adiado_nao_e_exposto_no_axum() {
         let (state, _fixture) = authenticated_app().await;
         let deferred: &[(Method, &str, StatusCode)] = &[
-            (
-                Method::POST,
-                "/api/v1/office/roundtable",
-                StatusCode::NOT_FOUND,
-            ),
             (
                 Method::POST,
                 "/api/v1/workflows/generate",
@@ -829,8 +1517,9 @@ mod tests {
 
     // ------------------------------------------------------------ escrita (F)
 
-    /// Banco com auth + tabelas do domínio workflows.
-    async fn workflow_app() -> (AppState, Fixture) {
+    /// Banco com auth + tabelas do domínio workflows (opcionalmente com o
+    /// catálogo de agentes semeado em `agents_list`).
+    async fn workflow_app_with(agents: Option<serde_json::Value>) -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         let pool = builder.pool();
         for statement in [
@@ -860,11 +1549,25 @@ mod tests {
         ] {
             sqlx::query(statement).execute(pool).await.unwrap();
         }
+        if let Some(agents) = agents {
+            sqlx::query(
+                "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
+                 VALUES ('agents_list', ?1, '2026-01-01T00:00:00.000Z')",
+            )
+            .bind(agents.to_string())
+            .execute(pool)
+            .await
+            .unwrap();
+        }
         let fixture = builder.finish().await;
         (
             AppState::new("4.2.1").with_storage(fixture.db.clone()),
             fixture,
         )
+    }
+
+    async fn workflow_app() -> (AppState, Fixture) {
+        workflow_app_with(None).await
     }
 
     /// Escritor de workflows apontando para o banco do fixture, com diretório
@@ -884,6 +1587,80 @@ mod tests {
             std::time::Duration::from_millis(timeout_ms),
         );
         (std::sync::Arc::new(writer), lease_dir)
+    }
+
+    #[tokio::test]
+    async fn execucao_de_fluxo_persiste_run_e_memoria() {
+        let (state, fixture) = workflow_app().await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        let state = state.with_workflows_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let created = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workflows",
+            &auth,
+            Some(
+                r#"{"title":"Fluxo Run","description":"descrição do fluxo","nodes":[
+                    {"id":"n1","title":"Gatilho","type":"trigger"},
+                    {"id":"n2","title":"Especialista","type":"agent","agentRole":"tutor"},
+                    {"id":"n3","title":"Entrega","type":"memory"}
+                ]}"#,
+            ),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        let id = created.json["id"].as_str().unwrap().to_owned();
+
+        let run = send(
+            state.clone(),
+            Method::POST,
+            &format!("/api/v1/workflows/{id}/run"),
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(run.status, StatusCode::OK);
+        assert_eq!(run.json["status"], "success");
+        assert_eq!(run.json["workflow_id"], id.as_str());
+        assert!(run.json["id"].as_str().unwrap().starts_with("run_"));
+        let steps = run.json["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 3);
+        assert_eq!(
+            steps[0]["output"],
+            "Execução iniciada manualmente pelo painel Flow Architect."
+        );
+        assert!(steps[1]["output"]
+            .as_str()
+            .unwrap()
+            .contains("concluiu a etapa"));
+        assert!(steps[2]["output"].as_str().unwrap().contains("Segundo Cérebro"));
+        assert!(run.json["summary"].as_str().unwrap().contains("3/3 etapas"));
+
+        let repo = calmon_storage::WorkflowsRepository::writable(fixture.db.path()).unwrap();
+        let saved = repo.load_workflows().unwrap();
+        assert_eq!(saved[0]["last_run_status"], "success");
+        assert_eq!(repo.load_runs().unwrap().len(), 1);
+        let agents = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        let brain: Vec<serde_json::Value> = agents
+            .load_namespace(calmon_storage::BRAIN_MEMORIES_NAMESPACE)
+            .unwrap()
+            .unwrap_or_default();
+        assert_eq!(brain.len(), 1);
+        assert_eq!(brain[0]["agent_name"], "Flow Architect");
+        assert_eq!(brain[0]["owner_user_id"], "ana");
+
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/workflows/wf_inexistente/run",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(missing.json["detail"], "Fluxo não encontrado para execução.");
     }
 
     #[tokio::test]
@@ -1030,5 +1807,267 @@ mod tests {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.json["code"], "writer_busy");
         held.release().unwrap();
+    }
+
+    // ------------------------------------------ Mesa Redonda (office)
+
+    #[derive(Clone)]
+    struct FakeProvider {
+        scripts: Arc<Mutex<VecDeque<String>>>,
+        captured: Arc<Mutex<Vec<serde_json::Value>>>,
+    }
+
+    async fn provider_handler(
+        AxumState(fake): AxumState<FakeProvider>,
+        body: Bytes,
+    ) -> axum::response::Response {
+        fake.captured
+            .lock()
+            .map(|mut captured| {
+                captured.push(serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null))
+            })
+            .ok();
+        let script = fake
+            .scripts
+            .lock()
+            .ok()
+            .and_then(|mut scripts| scripts.pop_front())
+            .unwrap_or_default();
+        axum::response::Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "text/event-stream")
+            .body(Body::from(script))
+            .unwrap_or_default()
+    }
+
+    async fn spawn_fake(
+        scripts: Vec<String>,
+    ) -> (
+        String,
+        tokio::task::JoinHandle<()>,
+        Arc<Mutex<Vec<serde_json::Value>>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("porta");
+        let address = listener.local_addr().expect("endereço");
+        let fake = FakeProvider {
+            scripts: Arc::new(Mutex::new(scripts.into())),
+            captured: Arc::new(Mutex::new(Vec::new())),
+        };
+        let captured = fake.captured.clone();
+        let app = Router::new()
+            .route("/v1/chat/completions", post(provider_handler))
+            .with_state(fake);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}/v1"), task, captured)
+    }
+
+    fn sse(payload: serde_json::Value) -> String {
+        format!(
+            "data: {}\n\n",
+            serde_json::to_string(&payload).unwrap_or_default()
+        )
+    }
+
+    fn text_round(text: &str) -> String {
+        // Dois deltas: o texto é acumulado entre os eventos do stream.
+        let mid = text
+            .char_indices()
+            .nth(text.chars().count() / 2)
+            .map(|(index, _)| index)
+            .unwrap_or(0);
+        let (first, second) = text.split_at(mid);
+        [
+            sse(serde_json::json!({ "choices": [{ "index": 0, "delta": { "content": first } }] })),
+            sse(serde_json::json!({ "choices": [{ "index": 0, "delta": { "content": second } }] })),
+            sse(serde_json::json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }] })),
+            "data: [DONE]\n\n".to_owned(),
+        ]
+        .concat()
+    }
+
+    /// Dois agentes no catálogo (`agents_list`) com o formato real do Node.
+    fn seeded_agents() -> serde_json::Value {
+        let mut atlas = TurnAgent::master_default("2026-01-01T00:00:00.000Z");
+        atlas.role = "software_architect".to_owned();
+        atlas.name = "Arquiteto de Software".to_owned();
+        atlas.proper_name = "Atlas".to_owned();
+        atlas.category = "dev".to_owned();
+        atlas.mission = "Arquitetura escalável".to_owned();
+        let mut kira = atlas.clone();
+        kira.role = "sentinel_security".to_owned();
+        kira.name = "Segurança & SOC".to_owned();
+        kira.proper_name = "Kira".to_owned();
+        kira.category = "security".to_owned();
+        kira.mission = "Auditoria de segurança".to_owned();
+        serde_json::json!([atlas, kira])
+    }
+
+    fn roundtable_runtime(
+        base_url: String,
+    ) -> Arc<AssistantRuntime> {
+        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
+            .build()
+            .expect("cliente");
+        Arc::new(AssistantRuntime {
+            client,
+            model: "test-model".to_owned(),
+            max_steps: 1,
+        })
+    }
+
+    #[tokio::test]
+    async fn mesa_redonda_delibera_persiste_veredito_e_responde_sessao() {
+        let (state, fixture) = workflow_app_with(Some(seeded_agents())).await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        let state = state.with_workflows_writer(writer);
+
+        let model_json = serde_json::json!({
+            "turns": [
+                { "agent_role": "software_architect", "stance": "Arquitetura primeiro", "key_point": "ponto A", "recommendation": "reco A" },
+                { "agent_role": "sentinel_security", "stance": "Segurança primeiro", "key_point": "ponto B", "recommendation": "reco B" }
+            ],
+            "verdict": "Veredito consolidado.",
+            "action_items": ["Passo 1", "Passo 2", "Passo 3"]
+        })
+        .to_string();
+        let (base_url, server, captured) = spawn_fake(vec![text_round(&model_json)]).await;
+        let state = state.with_assistant_loop(roundtable_runtime(base_url));
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/office/roundtable",
+            &[("x-calmon-session", SESSION)],
+            Some(
+                r#"{"topic":"Arquitetura segura","participant_roles":["software_architect","sentinel_security"]}"#,
+            ),
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.json["verdict"], "Veredito consolidado.");
+        assert_eq!(response.json["status"], "completed");
+        assert_eq!(response.json["topic"], "Arquitetura segura");
+        assert_eq!(response.json["assistant_name"], "Calmon IA");
+        assert_eq!(response.json["model_used"], "test-model");
+        assert!(response.json["id"].as_str().unwrap().starts_with("rt_"));
+        let turns = response.json["turns"].as_array().unwrap();
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0]["agent_proper_name"], "Atlas");
+        assert_eq!(turns[0]["department"], "dev");
+        assert_eq!(turns[0]["stance"], "Arquitetura primeiro");
+        assert_eq!(turns[1]["agent_name"], "Segurança & SOC");
+        assert_eq!(
+            response.json["action_items"],
+            serde_json::json!(["Passo 1", "Passo 2", "Passo 3"])
+        );
+
+        // O prompt levou o roster do catálogo semeado.
+        let requests = captured.lock().expect("captura").clone();
+        let sent = requests.first().expect("pedido ao provedor");
+        assert_eq!(sent["response_format"], serde_json::json!({ "type": "json_object" }));
+        let prompt = sent["messages"][1]["content"].as_str().expect("prompt");
+        assert!(prompt.contains("Atlas (Arquiteto de Software, role=software_architect, depto=dev)"));
+        assert!(prompt.contains("Kira (Segurança & SOC, role=sentinel_security, depto=security)"));
+
+        // Veredito no Segundo Cérebro, no mesmo formato do `verdictMem`.
+        let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        let brain: Vec<serde_json::Value> = repo
+            .load_namespace(calmon_storage::BRAIN_MEMORIES_NAMESPACE)
+            .unwrap()
+            .unwrap_or_default();
+        assert_eq!(brain.len(), 1);
+        let memory = &brain[0];
+        assert!(memory["id"].as_str().unwrap().starts_with("mem_rt_"));
+        assert_eq!(memory["title"], "Veredito da Mesa Redonda: Arquitetura segura");
+        assert_eq!(memory["layer"], "household");
+        assert_eq!(memory["owner_user_id"], "ana");
+        assert_eq!(memory["owner_name"], "ana");
+        assert_eq!(memory["agent_role"], "calmon_master");
+        assert_eq!(memory["agent_name"], "Calmon IA");
+        assert_eq!(memory["source_kind"], "chat_research");
+        assert_eq!(memory["source_label"], "Mesa Redonda · Atlas, Kira");
+        assert_eq!(
+            memory["tags"],
+            serde_json::json!(["mesa-redonda", "conselho", "atlas", "kira"])
+        );
+        assert_eq!(memory["pinned"], false);
+        assert_eq!(memory["confidence"], 0.95);
+        assert_eq!(
+            memory["embedding"].as_array().unwrap().len(),
+            calmon_storage::EMBEDDING_DIMS
+        );
+        assert!(memory["content"]
+            .as_str()
+            .unwrap()
+            .contains("Próximos passos:\n- Passo 1\n- Passo 2\n- Passo 3"));
+    }
+
+    #[tokio::test]
+    async fn mesa_redonda_sem_tema_responde_400_e_sem_runtime_502() {
+        let (state, _fixture) = authenticated_app().await;
+        let auth = [("x-calmon-session", SESSION)];
+
+        let empty = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/office/roundtable",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(empty.status, StatusCode::BAD_REQUEST);
+        assert_eq!(empty.json["detail"], "Informe um tema para a Mesa Redonda.");
+        assert!(empty.json.get("code").is_none());
+        assert!(empty.json.get("error").is_none());
+
+        let without_runtime = send(
+            state,
+            Method::POST,
+            "/api/v1/office/roundtable",
+            &auth,
+            Some(r#"{"topic":"Arquitetura"}"#),
+        )
+        .await;
+        assert_eq!(without_runtime.status, StatusCode::BAD_GATEWAY);
+        assert_eq!(without_runtime.json["detail"], "Falha ao conduzir Mesa Redonda.");
+        assert!(without_runtime.json.get("code").is_none());
+    }
+
+    #[tokio::test]
+    async fn mesa_redonda_cai_no_conselho_hibrido_quando_o_modelo_falha() {
+        let (state, fixture) = workflow_app_with(None).await;
+        let (writer, _lease_dir) = workflows_writer(fixture.db.path(), 500);
+        let state = state.with_workflows_writer(writer);
+        let (base_url, server, _captured) = spawn_fake(vec![text_round("sem json")]).await;
+        let state = state.with_assistant_loop(roundtable_runtime(base_url));
+
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/office/roundtable",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"topic":"Arquitetura"}"#),
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.json["model_used"], "conselho-hibrido");
+        // Sem catálogo, os 3 embutidos participam.
+        assert_eq!(response.json["participants"].as_array().unwrap().len(), 3);
+        assert_eq!(response.json["turns"].as_array().unwrap().len(), 3);
+        assert_eq!(response.json["turns"][0]["agent_proper_name"], "Atlas");
+        assert_eq!(
+            response.json["turns"][0]["stance"],
+            "Arquitetura escalável e pragmática"
+        );
+        assert_eq!(
+            response.json["turns"][1]["stance"],
+            "Segurança & privacidade primeiro"
+        );
     }
 }

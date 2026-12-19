@@ -403,7 +403,7 @@ fn parse_tasks_header(
 // ------------------------------------------------------------------ validação de corpo
 
 /// Valida o corpo como um objeto estrito no espírito do Zod (`parseBody`).
-fn strict_object(body: &Value, allowed: &[&str]) -> Result<Map<String, Value>, ChatError> {
+pub(crate) fn strict_object(body: &Value, allowed: &[&str]) -> Result<Map<String, Value>, ChatError> {
     let Some(object) = body.as_object() else {
         return Err(validation_error(
             "_root",
@@ -424,13 +424,13 @@ fn strict_object(body: &Value, allowed: &[&str]) -> Result<Map<String, Value>, C
     Ok(object.clone())
 }
 
-fn validation_error(field: &str, message: impl Into<String>) -> ChatError {
+pub(crate) fn validation_error(field: &str, message: impl Into<String>) -> ChatError {
     let mut fields = BTreeMap::new();
     fields.insert(field.to_owned(), message.into());
     ChatError::Validation { fields }
 }
 
-fn json_type_name(value: &Value) -> &'static str {
+pub(crate) fn json_type_name(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
         Value::Bool(_) => "boolean",
@@ -441,7 +441,7 @@ fn json_type_name(value: &Value) -> &'static str {
     }
 }
 
-fn optional_string(
+pub(crate) fn optional_string(
     object: &Map<String, Value>,
     key: &str,
     max_units: usize,
@@ -917,7 +917,7 @@ impl ContainmentKind {
 const KILL_SWITCH_HEADER: &str = "x-calmon-kill-switch";
 
 /// `serverState.killSwitchActive` via header interno (`1`/`0`, ausente = false).
-fn kill_switch(headers: &HeaderMap) -> Result<bool, ChatError> {
+pub(crate) fn kill_switch(headers: &HeaderMap) -> Result<bool, ChatError> {
     match headers.get(KILL_SWITCH_HEADER) {
         None => Ok(false),
         Some(value) => match value.to_str() {
@@ -1002,7 +1002,7 @@ fn safe_artifact_filename(title: &str) -> String {
 }
 
 /// `z.string().trim().min(1).max(N)` obrigatório.
-fn required_trimmed_string(
+pub(crate) fn required_trimmed_string(
     object: &Map<String, Value>,
     key: &str,
     max_units: usize,
@@ -2302,7 +2302,7 @@ async fn persist_turn(
 }
 
 /// Inferência de texto simples (sem ferramentas) pelo provedor injetado.
-async fn plain_inference(
+pub(crate) async fn plain_inference(
     client: &calmon_services::provider::OpenAiClient,
     model: &str,
     system: &str,

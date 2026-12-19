@@ -20,11 +20,11 @@
 //! | `POST /workspace/import` | adiada | lê o disco do processo Node (`readdir` do cwd) |
 //! | `GET /workspace/projects/:id/file` | adiada | disco + `ideFiles` + Vault Lock; resposta até 200k |
 //! | `GET /workspace/projects/:id/export-zip` | adiada | binário (ZIP) gerado por JSZip |
-//! | `GET /architecture/analyze` | adiada | analisador Node do projeto inteiro (`architectureAnalyzer.ts`) |
-//! | `POST /ide/propose` | adiada | inferência por IA (`runHybridInference`) + estado |
+//! | `GET /architecture/analyze` | **migrada** | analisador portado em `control_plane/architecture.rs` (raiz = cwd) |
+//! | `POST /ide/propose` | **migrada sob flag** | permissão da matriz + IA opcional no runtime (timeout 5 s) + incidente sob lease `workspace` |
 //! | `POST /ide/apply` | adiada | WebSocket + auditoria + extensões permitidas |
 //! | `POST /ide/checkpoints/:id/restore` | adiada | WebSocket + auditoria |
-//! | `POST /workspace/symbols` | adiada | worker Python externo (`callPythonWorkerRoute`) |
+//! | `POST /workspace/symbols` | **migrada** | cliente do worker Python (`calmon-services::python_worker`) com confinamento do caminho ao cwd |
 //!
 //! ## Leitura (sem flag)
 //!
@@ -98,6 +98,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         )
         .route("/api/v1/workspace/projects/{id}/preview", get(preview))
         .route("/api/v1/workspace/open-root", post(open_root))
+        .route("/api/v1/ide/propose", post(ide_propose))
+        .route("/api/v1/workspace/symbols", post(workspace_symbols))
+        .route("/api/v1/architecture/analyze", get(architecture_analyze))
         .route(
             "/api/v1/workspace/projects/{id}/open-folder",
             post(open_folder),
@@ -605,6 +608,358 @@ fn js_string(value: &Value) -> String {
     calmon_storage::js_string(value)
 }
 
+/// `POST /ide/propose`: propõe um Diff para um arquivo da IDE.
+///
+/// Peças puras em `control_plane/ide_proposal.rs`; aqui ficam a leitura de
+/// `ide_files`/`permissions_matrix`, a tentativa de IA opcional (timeout de
+/// 5 s), o incidente da Sentinela em caminho protegido e a resposta JSON.
+///
+/// Diferença declarada: o Vault Lock não é observável no processo Rust, então
+/// caminho protegido é tratado como trancado (o Node usa `serverState`).
+async fn ide_propose(
+    State(state): State<AppState>,
+    Extension(_session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Response {
+    use crate::control_plane::ide_proposal::{
+        build_deterministic_ide_proposal, build_simple_unified_diff,
+        evaluate_agent_folder_permission,
+    };
+
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let string_field = |key: &str| -> String {
+        match body.get(key) {
+            Some(value) if calmon_storage::js_truthy(value) => {
+                calmon_storage::js_string(value)
+            }
+            _ => String::new(),
+        }
+    };
+    let file_path = string_field("file_path").trim().to_owned();
+    let instruction = string_field("instruction").trim().to_owned();
+    let agent_role = {
+        let raw = string_field("agent_role");
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            "coding_agent".to_owned()
+        } else {
+            trimmed.to_owned()
+        }
+    };
+    let current_content = body
+        .get("current_content")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if file_path.is_empty() || instruction.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "error": "missing_diff_input",
+                "detail": "Informe o arquivo e a instrução para gerar o Diff.",
+            })),
+        )
+            .into_response();
+    }
+    let kill_switch_active = match crate::routes::chat::kill_switch(&headers) {
+        Ok(active) => active,
+        Err(error) => return error.into_response(),
+    };
+    let Some(path) = state
+        .storage
+        .as_deref()
+        .map(|storage| storage.path().to_path_buf())
+    else {
+        return ApiError::service_unavailable("Storage SQLite não configurado para workspace.")
+            .into_response();
+    };
+
+    let lookup_path = path.clone();
+    let lookup_role = agent_role.clone();
+    let lookup_file = file_path.clone();
+    let snapshots = tokio::task::spawn_blocking(move || {
+        let repo = calmon_storage::AgentsRepository::read_only(lookup_path)?;
+        let ide_files: Vec<Value> = repo
+            .load_namespace(calmon_storage::IDE_FILES_NAMESPACE)?
+            .unwrap_or_default();
+        let matrix: Vec<Value> = repo
+            .load_namespace(calmon_storage::PERMISSIONS_MATRIX_NAMESPACE)?
+            .unwrap_or_default();
+        let ide_content = ide_files
+            .iter()
+            .find(|file| {
+                file.get("path").and_then(Value::as_str) == Some(lookup_file.as_str())
+            })
+            .and_then(|file| file.get("content").and_then(Value::as_str))
+            .map(str::to_owned);
+        let rule = matrix
+            .iter()
+            .find(|rule| {
+                rule.get("agent_role").and_then(Value::as_str) == Some(lookup_role.as_str())
+            })
+            .cloned()
+            .or_else(|| matrix.first().cloned())
+            .unwrap_or_else(|| {
+                json!({
+                    "mode": "ask_approval",
+                    "proper_name": "Sistema",
+                    "folder_scope": "global",
+                    "capabilities": {},
+                })
+            });
+        Ok::<_, calmon_storage::StorageError>((ide_content, rule))
+    })
+    .await;
+    let (ide_content, rule) = match snapshots {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            return ApiError::internal(format!("Falha ao ler o estado da IDE: {error}"))
+                .into_response()
+        }
+        Err(error) => {
+            return ApiError::internal(format!("Tarefa do estado da IDE falhou: {error}"))
+                .into_response()
+        }
+    };
+    let original = current_content.or(ide_content).unwrap_or_default();
+    let decision = evaluate_agent_folder_permission(
+        &rule,
+        "modify_diff",
+        &file_path,
+        true,
+        kill_switch_active,
+    );
+
+    if !decision.allowed {
+        if calmon_storage::is_protected_secret_path(&file_path) {
+            if let Some(writer) = state.workspace_writer.clone() {
+                let incident = json!({
+                    "id": format!("inc_{}", hex_suffix(4)),
+                    "severity": "critical",
+                    "category": "secret_exfiltration",
+                    "title": format!("Bloqueio de edição em arquivo protegido ({file_path})"),
+                    "description": decision.reason,
+                    "source": format!("IDE · {}", rule.get("proper_name").and_then(Value::as_str).unwrap_or("Sistema")),
+                    "indicators": ["Vault Lock ativo impediu alteração de segredos"],
+                    "status": "open",
+                    "created_at": state.gateway.clock().now_iso(),
+                });
+                let _ = tokio::task::spawn_blocking(move || {
+                    writer.with_lease(|db_path| {
+                        let repo = calmon_storage::AgentsRepository::writable(db_path)?;
+                        let mut incidents: Vec<Value> = repo
+                            .load_namespace(calmon_storage::SENTINEL_INCIDENTS_NAMESPACE)?
+                            .unwrap_or_default();
+                        incidents.insert(0, incident);
+                        repo.save_namespace(
+                            calmon_storage::SENTINEL_INCIDENTS_NAMESPACE,
+                            &Value::Array(incidents),
+                        )
+                    })
+                })
+                .await;
+            }
+        }
+        return Json(json!({
+            "file_path": file_path,
+            "original": original,
+            "proposed": original,
+            "diff": "",
+            "summary": decision.reason,
+            "requires_approval": true,
+            "blocked_reason": decision.reason,
+        }))
+        .into_response();
+    }
+
+    let now_iso = state.gateway.clock().now_iso();
+    let today_pt_br = if now_iso.len() >= 10 {
+        format!("{}/{}/{}", &now_iso[8..10], &now_iso[5..7], &now_iso[0..4])
+    } else {
+        now_iso.clone()
+    };
+    let fallback = build_deterministic_ide_proposal(&file_path, &original, &instruction, &today_pt_br);
+    let mut proposed = fallback.proposed;
+    let mut summary = fallback.summary;
+
+    if let Some(runtime) = state.assistant_loop.clone() {
+        let prompt = format!(
+            "Você é Dante, engenheiro sênior da IDE calmon.\nRetorne APENAS o conteúdo completo atualizado do arquivo \"{file_path}\" em um único bloco de código (sem texto extra fora do bloco).\nInstrução do usuário: {instruction}\n\nConteúdo atual:\n```\n{original}\n```"
+        );
+        let attempt = tokio::time::timeout(
+            std::time::Duration::from_millis(5_000),
+            crate::routes::chat::plain_inference(
+                &runtime.client,
+                &runtime.model,
+                "Responda apenas com o código completo atualizado dentro de um bloco ```.",
+                &prompt,
+            ),
+        )
+        .await;
+        if let Ok(Ok(text)) = attempt {
+            if !text.is_empty() {
+                if let Some(candidate) = extract_fenced_code(&text) {
+                    let candidate = candidate.trim().to_owned();
+                    if candidate.len() >= 24 && candidate != original.trim() {
+                        proposed = format!("{candidate}\n");
+                        summary = format!(
+                            "Diff gerado por Dante ({}) para \"{}\".",
+                            runtime.model,
+                            calmon_storage::js_slice(&instruction, 76)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    let diff = build_simple_unified_diff(&file_path, &original, &proposed);
+    Json(json!({
+        "file_path": file_path,
+        "original": original,
+        "proposed": proposed,
+        "diff": diff,
+        "summary": summary,
+        "requires_approval": decision.requires_approval,
+    }))
+    .into_response()
+}
+
+/// Primeiro bloco cercado por ``` (`/```[a-zA-Z0-9_-]*\n([\s\S]*?)```/`).
+fn extract_fenced_code(text: &str) -> Option<String> {
+    static PATTERN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let pattern = PATTERN.get_or_init(|| {
+        regex::Regex::new(r"```[a-zA-Z0-9_-]*\n([\s\S]*?)```")
+            .expect("regex de bloco cercado válida")
+    });
+    pattern
+        .captures(text)
+        .and_then(|captures| captures.get(1))
+        .map(|matched| matched.as_str().to_owned())
+}
+
+/// Sufixo hexadecimal aleatório (`crypto.randomBytes(n).toString('hex')`).
+fn hex_suffix(bytes: usize) -> String {
+    let mut buffer = vec![0_u8; bytes];
+    let _ = getrandom::getrandom(&mut buffer);
+    buffer.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// `POST /workspace/symbols`: extrai símbolos de código pelo worker Python.
+///
+/// O caminho do projeto é resolvido contra o cwd e precisa ficar dentro dele
+/// (403 fora da raiz). Worker offline responde `{ok:false, worker_online:false,
+/// count:0, symbols:[]}`; online devolve o JSON do worker com
+/// `worker_online:true`. `max_files` é clampado em 10..2000 (default 300).
+async fn workspace_symbols(
+    State(state): State<AppState>,
+    body: Option<Json<Value>>,
+) -> Response {
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let root = match std::env::current_dir() {
+        Ok(root) => root,
+        Err(error) => {
+            return ApiError::internal(format!("Diretório atual indisponível: {error}"))
+                .into_response()
+        }
+    };
+    let requested = match body.get("project_path") {
+        Some(value) if calmon_storage::js_truthy(value) => calmon_storage::js_string(value),
+        _ => root.display().to_string(),
+    };
+    let requested = requested.trim();
+    let resolved = std::path::absolute(root.join(requested))
+        .unwrap_or_else(|_| root.join(requested));
+    if resolved != root && !resolved.starts_with(&root) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": "forbidden_project_path",
+                "detail": "Caminho do projeto fora da raiz permitida.",
+            })),
+        )
+            .into_response();
+    }
+    let max_files = body
+        .get("max_files")
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite() && *value != 0.0)
+        .unwrap_or(300.0);
+    let max_files = max_files.max(10.0).min(2000.0) as i64;
+    let config = match state.python_worker.as_deref() {
+        Some(config) => config.clone(),
+        None => calmon_services::python_worker::PythonWorkerConfig::from_env(),
+    };
+    let payload = json!({
+        "project_path": resolved.to_string_lossy(),
+        "max_files": max_files,
+    });
+    let response = calmon_services::python_worker::call_worker_route(
+        &config,
+        "/code/symbols",
+        "POST",
+        Some(&payload),
+        Some(4_000),
+    )
+    .await;
+    match response {
+        None => Json(json!({
+            "ok": false,
+            "worker_online": false,
+            "count": 0,
+            "symbols": [],
+        }))
+        .into_response(),
+        Some(mut value) => {
+            if let Some(object) = value.as_object_mut() {
+                object.insert("worker_online".to_owned(), Value::Bool(true));
+            }
+            Json(value).into_response()
+        }
+    }
+}
+
+/// `GET /architecture/analyze`: relatório da arquitetura do projeto no cwd.
+async fn architecture_analyze(State(state): State<AppState>) -> Response {
+    let analyzed_at = state.gateway.clock().now_iso();
+    let root = match std::env::current_dir() {
+        Ok(root) => root,
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "error": "architecture_analysis_failed",
+                    "detail": error.to_string(),
+                })),
+            )
+                .into_response()
+        }
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        crate::control_plane::architecture::analyze_project_architecture_at(&root, &analyzed_at)
+    })
+    .await;
+    match result {
+        Ok(Ok(report)) => Json(serde_json::to_value(report).unwrap_or(Value::Null)).into_response(),
+        Ok(Err(detail)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "error": "architecture_analysis_failed",
+                "detail": detail,
+            })),
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "error": "architecture_analysis_failed",
+                "detail": error.to_string(),
+            })),
+        )
+            .into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -616,6 +971,149 @@ mod tests {
     use crate::{build_app, state::AppState};
 
     const SESSION: &str = "sess-ana";
+
+    #[tokio::test]
+    async fn ide_propose_gera_diff_e_bloqueia_por_permissao() {
+        let (state, fixture) = workspace_app().await;
+        let seed_matrix = |payload: &str| {
+            let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+            chat.connection()
+                .execute(
+                    "INSERT OR REPLACE INTO app_state_snapshots (namespace, payload_json, updated_at)
+                     VALUES ('permissions_matrix', ?1, '2026-01-01T00:00:00.000Z')",
+                    [payload],
+                )
+                .unwrap();
+        };
+        seed_matrix(
+            r#"[{"agent_role":"coding_agent","proper_name":"Dante","folder_scope":"projeto","mode":"autonomous","capabilities":{"read":true,"modify_diff":true}}]"#,
+        );
+        let auth = [("x-calmon-session", SESSION)];
+
+        let proposed = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/propose",
+            &auth,
+            Some(
+                r#"{"file_path":"src/a.ts","instruction":"adicione log de auditoria","current_content":"const a = 1;"}"#,
+            ),
+        )
+        .await;
+        assert_eq!(proposed.status, StatusCode::OK);
+        assert!(proposed.json["proposed"]
+            .as_str()
+            .unwrap()
+            .contains("[Dante IDE]"));
+        assert!(proposed.json["diff"]
+            .as_str()
+            .unwrap()
+            .starts_with("diff --git a/src/a.ts"));
+        assert_eq!(proposed.json["requires_approval"], false);
+
+        seed_matrix(
+            r#"[{"agent_role":"coding_agent","proper_name":"Dante","folder_scope":"projeto","mode":"blocked","capabilities":{}}]"#,
+        );
+        let blocked = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/ide/propose",
+            &auth,
+            Some(r#"{"file_path":"src/a.ts","instruction":"x","current_content":"a"}"#),
+        )
+        .await;
+        assert_eq!(blocked.status, StatusCode::OK);
+        assert_eq!(
+            blocked.json["blocked_reason"],
+            "O agente Dante está explicitamente bloqueado na Matriz de Permissões."
+        );
+        assert_eq!(blocked.json["proposed"], "a");
+
+        let missing = send(
+            state,
+            Method::POST,
+            "/api/v1/ide/propose",
+            &auth,
+            Some(r#"{"file_path":"src/a.ts"}"#),
+        )
+        .await;
+        assert_eq!(missing.status, StatusCode::BAD_REQUEST);
+        assert_eq!(missing.json["error"], "missing_diff_input");
+    }
+
+    async fn fake_worker() -> (String, tokio::task::JoinHandle<()>) {
+        async fn handler(
+            axum::Json(body): axum::Json<serde_json::Value>,
+        ) -> axum::Json<serde_json::Value> {
+            axum::Json(serde_json::json!({
+                "ok": true,
+                "count": 1,
+                "symbols": ["main"],
+                "echo": body["max_files"],
+            }))
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new().route("/code/symbols", axum::routing::post(handler));
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}"), task)
+    }
+
+    #[tokio::test]
+    async fn workspace_symbols_chama_o_worker_e_bloqueia_escape() {
+        let (state, _fixture) = workspace_app().await;
+        let (worker_url, server) = fake_worker().await;
+        let state = state.with_python_worker(
+            calmon_services::python_worker::PythonWorkerConfig::new(worker_url),
+        );
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/workspace/symbols",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"max_files":5000}"#),
+        )
+        .await;
+        server.abort();
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(response.json["worker_online"], true);
+        assert_eq!(response.json["count"], 1);
+        assert_eq!(response.json["echo"], 2000);
+
+        let escape = send(
+            state,
+            Method::POST,
+            "/api/v1/workspace/symbols",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"project_path":"../fora"}"#),
+        )
+        .await;
+        assert_eq!(escape.status, StatusCode::FORBIDDEN);
+        assert_eq!(escape.json["error"], "forbidden_project_path");
+    }
+
+    #[tokio::test]
+    async fn architecture_analyze_devolve_o_relatorio() {
+        let (state, _fixture) = workspace_app().await;
+        let response = send(
+            state,
+            Method::GET,
+            "/api/v1/architecture/analyze",
+            &[("x-calmon-session", SESSION)],
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK);
+        assert!(response.json["totalFiles"].as_i64().unwrap() >= 1);
+        assert!(!response.json["rootName"].as_str().unwrap().is_empty());
+        assert!(response.json["layers"].is_array());
+        assert!(response.json["analyzedAt"].as_str().unwrap().ends_with('Z'));
+    }
+
     const PROJECTS: &str = r#"[{"id":"p1","name":"Projeto <A> & \"B\"","path":"server"},{"id":"p2","name":"Outro"}]"#;
     const MEMORIES: &str = r#"[["p1",[{"id":"m1","texto":"lembrar"}]],["p2",[{"id":"m2"}]]]"#;
     const FILES: &str =
@@ -1008,11 +1506,8 @@ mod tests {
             (Method::POST, "/api/v1/workspace/import", StatusCode::NOT_FOUND),
             (Method::GET, "/api/v1/workspace/projects/p1/file?path=x", StatusCode::NOT_FOUND),
             (Method::GET, "/api/v1/workspace/projects/p1/export-zip", StatusCode::NOT_FOUND),
-            (Method::GET, "/api/v1/architecture/analyze", StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/ide/propose", StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/ide/apply", StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/ide/checkpoints/chk_1/restore", StatusCode::NOT_FOUND),
-            (Method::POST, "/api/v1/workspace/symbols", StatusCode::NOT_FOUND),
             (Method::DELETE, "/api/v1/workspace/projects/p1", StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/workspace/projects/p1/files/write", StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/workspace/projects/p1/memory", StatusCode::METHOD_NOT_ALLOWED),

@@ -7,8 +7,8 @@
 //! |---|---|---|---|---|
 //! | 1 | `GET /assistant/playbooks` | sessão | constante estática | **migrada** |
 //! | 2 | `GET /assistant/metrics` | sessão + admin | métricas em memória do Node | adiada (estado do Node) |
-//! | 3 | `POST /assistant/command` | sessão/companion + rate limit | IA + ferramentas + memória | adiada (IA) |
-//! | 4 | `POST /assistant/command/stream` | idem + gate | SSE | adiada (SSE/streaming) |
+//! | 3 | `POST /assistant/command` | sessão/companion + rate limit | IA + ferramentas + memória | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
+//! | 4 | `POST /assistant/command/stream` | idem + gate | SSE | **migrada sob flag** (eventos `token`/`tool`/`final`/`error`) |
 //! | 5 | `GET /assistant/sessions` | sessão | lê `assistant_sessions`/mensagens | **migrada** |
 //! | 6 | `GET /assistant/sessions/:sessionId` | sessão | lê as mesmas tabelas | **migrada** |
 //! | 7 | `DELETE /assistant/sessions/:sessionId` | sessão | apaga as mesmas tabelas | **migrada sob flag** |
@@ -44,22 +44,26 @@
 //! | 37 | `POST /assistant/mobile/devices/revoke` | sessão | muta o store de pareamento | adiada (estado do Node) |
 //! | 38 | `POST /assistant/mobile/upload-to-folder` | sessão/companion | grava notebooks + auth companion | adiada (cross-domain + companion) |
 //! | 39 | `POST /assistant/mobile/action-card` | sessão | função pura | **migrada** |
-//! | 40 | `POST /assistant/automations/webhook/:id` | HMAC público | executa automação com efeitos externos | adiada (executor) |
+//! | 40 | `POST /assistant/automations/webhook/:id` | HMAC público | executa automação com efeitos externos | **migrada** |
 //! | 41 | `GET /assistant/automations` | sessão | lê `assistant_automations` | **migrada** |
 //! | 42 | `GET /assistant/automations/runs` | sessão | lê `assistant_automation_runs` | **migrada** |
-//! | 43 | `POST /assistant/automations/:id/run` | sessão | executa automação | adiada (executor) |
+//! | 43 | `POST /assistant/automations/:id/run` | sessão | executa automação | **migrada sob flag** |
 //! | 44 | `GET /assistant/automations/outbox` | sessão | lê `assistant_automation_outbox` | **migrada** |
 //! | 45 | `POST /assistant/automations/outbox/:id/ack` | sessão | grava o outbox | **migrada sob flag** |
 //! | 46 | `POST /assistant/automations/decide` | sessão/companion | grava `assistant_automations` | **migrada sob flag** |
 //!
 //! ## Fronteira
 //!
-//! As 19 adiadas dependem de IA/SSE (`command`, `command/stream`), xlsx binário
+//! As 17 adiadas dependem de IA/SSE (`command`, `command/stream`), xlsx binário
 //! (`excel-dashboard`), rede externa (`connectors/*`, `briefing/live`), execução
 //! no SO (`system/*`), cofre/PIN (`security/pin*`), estado efêmero do Node
-//! (`metrics`, `winget-validate`, `mobile/pair*`, `mobile/devices*`), auth de
-//! companion + escrita do domínio notebooks (`upload-to-folder`) ou do executor
-//! de automações com efeitos externos (`automations/webhook`, `automations/:id/run`).
+//! (`metrics`, `winget-validate`, `mobile/pair*`, `mobile/devices*`) ou auth de
+//! companion + escrita do domínio notebooks (`upload-to-folder`).
+//!
+//! O webhook de automação é público (HMAC opcional via `CALMON_WEBHOOK_SECRET`,
+//! header `x-calmon-signature`) e por isso é registrado fora das camadas de
+//! sessão/CSRF; a execução manual `/automations/:id/run` segue protegida e só
+//! existe com a flag de escrita `assistant`.
 //!
 //! ## Escrita
 //!
@@ -81,8 +85,15 @@ use calmon_storage::{
     AssistantRepository, RestoreOutcome, StorageError,
 };
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::auth::{csrf_origin_guard, require_password_change_cleared, require_session, SessionUser};
+use crate::control_plane::automation_executor::{
+    execute_automation_rule, AutomationActionKind, AutomationExecutionResult,
+    AutomationExecutorDeps, AutomationExecutorError, AutomationRunStatus, ExecuteAutomationInput,
+    OfflineEntityType, OutboxAckStatus, OutboxInsert,
+};
+use crate::control_plane::clock::{format_iso_ms, FixedClock};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -135,13 +146,29 @@ pub fn router(state: AppState) -> Router<AppState> {
             .route("/api/v1/assistant/notifications/ack", post(notifications_ack))
             .route("/api/v1/assistant/notifications/ack-all", post(notifications_ack_all))
             .route("/api/v1/assistant/automations/outbox/{id}/ack", post(outbox_ack))
-            .route("/api/v1/assistant/automations/decide", post(decide_automation));
+            .route("/api/v1/assistant/automations/decide", post(decide_automation))
+            .route("/api/v1/assistant/automations/{id}/run", post(run_automation_manual));
+    }
+    if state.assistant_loop.is_some() {
+        routes = routes
+            .route("/api/v1/assistant/command", post(assistant_command))
+            .route(
+                "/api/v1/assistant/command/stream",
+                post(assistant_command_stream),
+            );
     }
 
-    routes
+    let protected = routes
         .route_layer(middleware::from_fn(require_password_change_cleared))
         .route_layer(middleware::from_fn(csrf_origin_guard))
-        .route_layer(middleware::from_fn_with_state(state, require_session))
+        .route_layer(middleware::from_fn_with_state(state, require_session));
+
+    // Webhook público (HMAC próprio): registrado depois das camadas de sessão,
+    // CSRF e senha para não herdá-las, como o `router.post` público do Express.
+    protected.route(
+        "/api/v1/assistant/automations/webhook/{id}",
+        post(automation_webhook),
+    )
 }
 
 // ------------------------------------------------------------------- erros
@@ -868,6 +895,309 @@ async fn decide_automation(
     })))
 }
 
+/// 40. `POST /assistant/automations/webhook/:id` (público; HMAC opcional).
+///
+/// Sem `CALMON_WEBHOOK_SECRET` não há assinatura (como no `if (secret)` do
+/// Node). Com o segredo, o HMAC-SHA256 do corpo JSON compacto precisa bater com
+/// o header `x-calmon-signature` em tempo constante.
+async fn automation_webhook(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, AssistantError> {
+    let secret = std::env::var("CALMON_WEBHOOK_SECRET").unwrap_or_default();
+    if !secret.is_empty() {
+        let value = parse_json_body(&headers, &body)?;
+        // `JSON.stringify(req.body || {})`: corpo ausente vira `{}`.
+        let signed = if value.is_null() { json!({}) } else { value };
+        let canonical = serde_json::to_string(&signed).unwrap_or_else(|_| "{}".to_owned());
+        let expected = hmac_sha256_hex(secret.as_bytes(), canonical.as_bytes());
+        let received = headers
+            .get("x-calmon-signature")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        if !constant_time_eq(received.as_bytes(), expected.as_bytes()) {
+            return Err(AssistantError::express(
+                StatusCode::UNAUTHORIZED,
+                json!({ "detail": "Assinatura HMAC de webhook inválida." }),
+            ));
+        }
+    }
+
+    let lookup_id = id.clone();
+    let row = run_read(&state, move |repo| repo.get_automation(&lookup_id, None)).await?;
+    let Some(row) = row else {
+        return Err(automation_not_authorized());
+    };
+    if row.get("status").and_then(Value::as_str) != Some("approved") {
+        return Err(automation_not_authorized());
+    }
+    let owner = string_or(row.get("user_id"), "admin");
+    let rule_text = string_or(row.get("rule_text"), "");
+
+    let now_ms = i64::try_from(chrono_millis()).unwrap_or(i64::MAX);
+    let now_iso = format_iso_ms(now_ms);
+    let execution = run_automation(&state, &id, &owner, &rule_text, now_ms, now_iso.clone()).await?;
+
+    Ok(Json(json!({
+        "triggered": true,
+        "id": id,
+        "receivedAt": now_iso,
+        "execution": execution,
+    })))
+}
+
+/// 43. `POST /assistant/automations/:id/run` (sessão; só com a flag `assistant`).
+async fn run_automation_manual(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, AssistantError> {
+    if !valid_automation_id(&id) {
+        return Err(AssistantError::express(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "invalid_automation_id" }),
+        ));
+    }
+    let owner = session.username;
+    let lookup_id = id.clone();
+    let lookup_owner = owner.clone();
+    let row = run_read(&state, move |repo| {
+        repo.get_automation(&lookup_id, Some(&lookup_owner))
+    })
+    .await?;
+    let Some(row) = row else {
+        return Err(AssistantError::express(
+            StatusCode::NOT_FOUND,
+            json!({ "error": "automation_not_found" }),
+        ));
+    };
+    if row.get("status").and_then(Value::as_str) != Some("approved") {
+        return Err(AssistantError::express(
+            StatusCode::CONFLICT,
+            json!({ "error": "automation_not_approved" }),
+        ));
+    }
+    let rule_text = string_or(row.get("rule_text"), "");
+
+    let now_ms = i64::try_from(chrono_millis()).unwrap_or(i64::MAX);
+    let now_iso = format_iso_ms(now_ms);
+    let execution = run_automation(&state, &id, &owner, &rule_text, now_ms, now_iso.clone()).await?;
+
+    Ok(Json(json!({
+        "id": id,
+        "executedAt": now_iso,
+        "execution": execution,
+    })))
+}
+
+/// Executa a regra sob o lease e grava `last_run_at` + `assistant_automation_runs`.
+///
+/// O `catch` do Node fica aqui: erro do executor vira `failed` com a mensagem
+/// cortada em 180 caracteres, e as duas escritas seguintes continuam.
+async fn run_automation(
+    state: &AppState,
+    automation_id: &str,
+    owner: &str,
+    rule_text: &str,
+    now_ms: i64,
+    now_iso: String,
+) -> Result<AutomationExecutionResult, AssistantError> {
+    let automation_id = automation_id.to_owned();
+    let owner = owner.to_owned();
+    let rule_text = rule_text.to_owned();
+    run_write(state, move |repo| {
+        let clock = FixedClock::new(now_ms);
+        let mut deps = SqliteAutomationDeps { repo };
+        let execution = execute_automation_rule(
+            &mut deps,
+            &clock,
+            ExecuteAutomationInput {
+                automation_id: &automation_id,
+                user_id: &owner,
+                rule_text: &rule_text,
+                now_ms: Some(now_ms),
+            },
+        )
+        .unwrap_or_else(|err| failed_execution(err.message()));
+
+        repo.mark_automation_run(&automation_id, &now_iso)?;
+        repo.insert_automation_run(
+            &automation_id,
+            &rule_text,
+            &now_iso,
+            &owner,
+            execution.status.as_str(),
+            execution.action_kind.as_str(),
+            &execution.summary_pt,
+            execution.outbox_id.as_deref(),
+        )?;
+        Ok(execution)
+    })
+    .await
+}
+
+/// 403 do webhook: automação ausente ou não aprovada.
+fn automation_not_authorized() -> AssistantError {
+    AssistantError::express(
+        StatusCode::FORBIDDEN,
+        json!({ "detail": "Automação não encontrada ou não autorizada." }),
+    )
+}
+
+/// `{status:'failed', actionKind:'desconhecida', summaryPt:'Falha ao executar: ...'}`
+/// do `catch` da rota do Node (mensagem cortada em 180 unidades UTF-16).
+fn failed_execution(message: &str) -> AutomationExecutionResult {
+    AutomationExecutionResult {
+        status: AutomationRunStatus::Failed,
+        action_kind: AutomationActionKind::Desconhecida,
+        summary_pt: format!("Falha ao executar: {}", calmon_storage::js_slice(message, 180)),
+        outbox_id: None,
+        payload: None,
+    }
+}
+
+/// `^[A-Za-z0-9_.:-]{1,128}$` sobre o id da automação.
+fn valid_automation_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '_' | '.' | ':' | '-')
+        })
+}
+
+/// Adapter da trait do executor sobre o repositório SQLite já aberto sob lease.
+///
+/// O `INSERT` do outbox e os `COUNT` do resumo vivem em
+/// `calmon_storage::AssistantRepository`; a fila offline é o
+/// `enqueue_offline_action` do mesmo repositório.
+struct SqliteAutomationDeps<'a> {
+    repo: &'a AssistantRepository,
+}
+
+impl AutomationExecutorDeps for SqliteAutomationDeps<'_> {
+    fn enqueue_offline_action(
+        &mut self,
+        user_id: &str,
+        entity_type: OfflineEntityType,
+        payload: &Value,
+    ) -> Result<(), AutomationExecutorError> {
+        self.repo
+            .enqueue_offline_action(user_id, entity_type.as_str(), payload)
+            .map(|_| ())
+            .map_err(executor_storage_error)
+    }
+
+    fn insert_outbox_item(
+        &mut self,
+        item: OutboxInsert<'_>,
+    ) -> Result<String, AutomationExecutorError> {
+        let payload_json = serde_json::to_string(item.payload).map_err(|err| {
+            AutomationExecutorError::new(format!("payload do outbox inválido: {err}"))
+        })?;
+        self.repo
+            .insert_outbox_item(
+                item.user_id,
+                item.automation_id,
+                item.action_kind.as_str(),
+                &payload_json,
+                item.now_iso,
+            )
+            .map_err(executor_storage_error)
+    }
+
+    fn count_approved_automations(
+        &self,
+        user_id: &str,
+    ) -> Result<u64, AutomationExecutorError> {
+        self.repo
+            .count_approved_automations(user_id)
+            .map_err(executor_storage_error)
+    }
+
+    fn count_pending_outbox(&self, user_id: &str) -> Result<u64, AutomationExecutorError> {
+        self.repo
+            .count_pending_outbox(user_id)
+            .map_err(executor_storage_error)
+    }
+
+    fn count_pending_offline_queue(
+        &self,
+        user_id: &str,
+    ) -> Result<u64, AutomationExecutorError> {
+        self.repo
+            .count_pending_offline_queue(user_id)
+            .map_err(executor_storage_error)
+    }
+
+    fn ack_outbox_item(
+        &mut self,
+        user_id: &str,
+        id: &str,
+        status: OutboxAckStatus,
+        _now_iso: &str,
+    ) -> Result<bool, AutomationExecutorError> {
+        // O repositório grava `updated_at` pelo próprio SQLite; o instante
+        // injetado pelo executor fica só como contrato da trait.
+        self.repo
+            .ack_outbox_item(user_id, id, status.as_str())
+            .map_err(executor_storage_error)
+    }
+}
+
+fn executor_storage_error(error: StorageError) -> AutomationExecutorError {
+    AutomationExecutorError::new(error.to_string())
+}
+
+/// `HMAC-SHA256(secret, message)` em hexadecimal minúsculo.
+///
+/// Implementação direta do RFC 2104 com o `Sha256` já usado no crate.
+fn hmac_sha256_hex(secret: &[u8], message: &[u8]) -> String {
+    const BLOCK_SIZE: usize = 64;
+    let mut key = [0u8; BLOCK_SIZE];
+    if secret.len() > BLOCK_SIZE {
+        let digest = Sha256::digest(secret);
+        key[..digest.len()].copy_from_slice(&digest);
+    } else {
+        key[..secret.len()].copy_from_slice(secret);
+    }
+
+    let mut inner = Sha256::new();
+    let mut outer = Sha256::new();
+    for byte in key {
+        inner.update([byte ^ 0x36]);
+        outer.update([byte ^ 0x5c]);
+    }
+    inner.update(message);
+    let inner_digest = inner.finalize();
+    outer.update(inner_digest);
+    hex_lower(&outer.finalize())
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+/// Comparação em tempo constante (`crypto.timingSafeEqual` do Node).
+///
+/// Comprimentos diferentes devolvem `false` imediatamente, como o Node checa
+/// antes de chamar o `timingSafeEqual`.
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (a, b) in left.iter().zip(right.iter()) {
+        diff |= a ^ b;
+    }
+    diff == 0
+}
+
 /// `Date.now()` (ms desde a época Unix).
 fn chrono_millis() -> u128 {
     std::time::SystemTime::now()
@@ -978,6 +1308,463 @@ pub fn build_actionable_mobile_notification(id: &str, title: &str, body: &str) -
     })
 }
 
+// ------------------------------------------------------- comando do assistente
+
+use std::convert::Infallible;
+use std::time::Instant;
+
+use axum::response::sse::{Event, Sse};
+use calmon_services::provider::ChatMessage;
+use tokio::sync::mpsc;
+
+use crate::routes::chat::ChatError;
+
+/// Entrada validada do `AssistantCommandSchema`.
+#[derive(Debug, Clone)]
+struct AssistantCommandInput {
+    prompt: String,
+    /// Linhas tabulares do comando (validadas, ainda sem uso nesta fatia).
+    #[allow(dead_code)]
+    rows: Option<Value>,
+    /// Token do Spotify (validação apenas).
+    #[allow(dead_code)]
+    spotify_token: Option<String>,
+    history: Option<Value>,
+    session_id: Option<String>,
+    assistant_name: Option<String>,
+}
+
+/// Valida o corpo estrito do `AssistantCommandSchema`.
+fn validate_assistant_command(body: &Value) -> Result<AssistantCommandInput, ChatError> {
+    use crate::routes::chat::{
+        json_type_name, optional_string, required_trimmed_string, strict_object, validation_error,
+    };
+
+    let object = strict_object(
+        body,
+        &[
+            "prompt",
+            "rows",
+            "spotifyToken",
+            "history",
+            "sessionId",
+            "assistantName",
+        ],
+    )?;
+    let prompt = required_trimmed_string(&object, "prompt", 32_000)?;
+    let rows = match object.get("rows") {
+        None => None,
+        Some(Value::Array(items)) => {
+            if items.len() > 50 {
+                return Err(validation_error(
+                    "rows",
+                    "Too big: expected array to have <= 50 items",
+                ));
+            }
+            for item in items {
+                if !item.is_object() {
+                    return Err(validation_error(
+                        "rows",
+                        format!(
+                            "Invalid input: expected record, received {}",
+                            json_type_name(item)
+                        ),
+                    ));
+                }
+            }
+            Some(Value::Array(items.clone()))
+        }
+        Some(other) => {
+            return Err(validation_error(
+                "rows",
+                format!(
+                    "Invalid input: expected array, received {}",
+                    json_type_name(other)
+                ),
+            ))
+        }
+    };
+    let spotify_token = optional_string(&object, "spotifyToken", 512, false)?.flatten();
+    let history = match object.get("history") {
+        None => None,
+        Some(Value::Array(items)) if items.len() <= 50 => Some(Value::Array(items.clone())),
+        Some(Value::Array(_)) => {
+            return Err(validation_error(
+                "history",
+                "Too big: expected array to have <= 50 items",
+            ))
+        }
+        Some(other) => {
+            return Err(validation_error(
+                "history",
+                format!(
+                    "Invalid input: expected array, received {}",
+                    json_type_name(other)
+                ),
+            ))
+        }
+    };
+    let session_id = optional_string(&object, "sessionId", 128, false)?.flatten();
+    let assistant_name = optional_string(&object, "assistantName", 80, false)?.flatten();
+    Ok(AssistantCommandInput {
+        prompt,
+        rows,
+        spotify_token,
+        history,
+        session_id,
+        assistant_name,
+    })
+}
+
+/// Resposta do comando do assistente (o mesmo payload no JSON e no evento `final`).
+struct AssistantCommandOutcome {
+    route: Value,
+    cascade_tier: String,
+    orchestration: Value,
+    reply: String,
+    llm: Value,
+}
+
+impl AssistantCommandOutcome {
+    /// Objeto da resposta, na ordem do Node (`route`, `cascadeTier`, `reply`, ...).
+    fn payload(&self) -> Map<String, Value> {
+        let mut map = Map::new();
+        map.insert("route".to_owned(), self.route.clone());
+        map.insert(
+            "cascadeTier".to_owned(),
+            Value::String(self.cascade_tier.clone()),
+        );
+        map.insert("reply".to_owned(), Value::String(self.reply.clone()));
+        map.insert("orchestration".to_owned(), self.orchestration.clone());
+        map.insert("llm".to_owned(), self.llm.clone());
+        map
+    }
+}
+
+/// Núcleo do `handleAssistantCommand` portado: orquestração + LLM.
+///
+/// Os ramos determinísticos do Maestro (offline brain, intenções pessoais,
+/// conectores de domínio, mídia, notebooks, air-gapped) ainda não foram
+/// portados; o comando vai direto ao LLM com as ferramentas do gateway.
+async fn run_assistant_command(
+    state: &AppState,
+    session: &SessionUser,
+    input: &AssistantCommandInput,
+    mut stream_events: Option<mpsc::UnboundedSender<Value>>,
+) -> Result<AssistantCommandOutcome, String> {
+    use crate::control_plane::assistant_loop::{
+        run_assistant_turn, AssistantEvent, AssistantLoopOptions,
+    };
+    use crate::control_plane::orchestration::{
+        is_maestro_owned_intent, plan_multi_agent_execution, resolve_session_agent,
+        PlanMultiAgentOptions, DEFAULT_ASSISTANT_NAME,
+    };
+    use crate::control_plane::turn_context::{
+        build_turn_context, BuildTurnContextInput, HistoryMessage,
+    };
+
+    let runtime = state
+        .assistant_loop
+        .clone()
+        .ok_or_else(|| "Runtime do assistente não configurado.".to_owned())?;
+    let path = state
+        .storage
+        .as_deref()
+        .map(|storage| storage.path().to_path_buf())
+        .ok_or_else(|| "Storage SQLite não configurado.".to_owned())?;
+    let catalog = tokio::task::spawn_blocking(move || {
+        crate::routes::chat::load_turn_snapshots(&path, None)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+
+    let assistant_name = input
+        .assistant_name
+        .clone()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| DEFAULT_ASSISTANT_NAME.to_owned());
+    let session_id = input.session_id.clone().unwrap_or_default();
+    let plan = plan_multi_agent_execution(
+        &input.prompt,
+        &catalog.agents,
+        &assistant_name,
+        &PlanMultiAgentOptions {
+            active_agent: resolve_session_agent(&session_id, &catalog.agents),
+            maestro_owned_intent: is_maestro_owned_intent(&input.prompt),
+        },
+    );
+    let orchestration = serde_json::json!({
+        "mode": plan.mode.as_str(),
+        "summary": &plan.summary,
+        "agents": plan.invoked_agents.iter().map(|agent| {
+            let display = agent
+                .proper_name
+                .clone()
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| agent.name.clone());
+            serde_json::json!({
+                "role": &agent.role,
+                "name": display,
+                "handle": &agent.handle,
+            })
+        }).collect::<Vec<_>>(),
+        "steps": &plan.steps,
+        "deliverable": plan.deliverable.map(|kind| kind.as_str()),
+    });
+
+    let history_value = input.history.clone().unwrap_or(Value::Array(Vec::new()));
+    let history_messages: Vec<HistoryMessage> = history_value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| HistoryMessage {
+                    role: item.get("role").and_then(Value::as_str).map(str::to_owned),
+                    content: item
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let now_iso = state.gateway.clock().now_iso();
+    let turn = build_turn_context(&BuildTurnContextInput {
+        agents: catalog.agents,
+        agent_memories: catalog.agent_memories,
+        brain_memories: catalog.brain_memories,
+        context_sets: catalog.context_sets,
+        workspace_projects: catalog.workspace_projects,
+        project_memories: catalog.project_memories,
+        skills_list: catalog.skills_list,
+        agent_routes: catalog.agent_routes,
+        owner_user_id: session.username.clone(),
+        prompt: input.prompt.clone(),
+        agent_role: plan.invoked_agents.first().map(|agent| agent.role.clone()),
+        history_messages,
+        requested_model: None,
+        now_iso,
+        ..BuildTurnContextInput::default()
+    });
+    let model = if turn.runtime.resolved_model.requested_model.trim().is_empty() {
+        runtime.model.clone()
+    } else {
+        turn.runtime.resolved_model.requested_model.trim().to_owned()
+    };
+
+    let ctx = crate::routes::control_plane::tool_context(
+        state.gateway.as_ref(),
+        session,
+        None,
+        input.session_id.clone(),
+        None,
+    );
+    let (event_sender, mut event_receiver) = mpsc::unbounded_channel::<AssistantEvent>();
+    let client = runtime.client.clone();
+    let gateway = state.gateway.clone();
+    let prompt = input.prompt.clone();
+    let history: Vec<ChatMessage> = turn
+        .runtime
+        .history
+        .iter()
+        .map(|item| ChatMessage::new(item.role.as_str(), item.content.as_str()))
+        .collect();
+    let loop_model = model.clone();
+    let system_extra = turn.runtime.system_instruction.clone();
+    let max_steps = runtime.max_steps;
+    let started = Instant::now();
+    let handle = tokio::spawn(async move {
+        let options = AssistantLoopOptions {
+            model: Some(loop_model),
+            max_steps,
+            system_extra: if system_extra.is_empty() {
+                None
+            } else {
+                Some(system_extra)
+            },
+            ..AssistantLoopOptions::default()
+        };
+        run_assistant_turn(
+            &client,
+            gateway,
+            ctx,
+            &prompt,
+            &history,
+            &options,
+            Some(event_sender),
+        )
+        .await
+    });
+
+    let mut accumulated = String::new();
+    while let Some(event) = event_receiver.recv().await {
+        match event {
+            AssistantEvent::Token { chunk } => {
+                if chunk.is_empty() {
+                    continue;
+                }
+                accumulated.push_str(&chunk);
+                if let Some(events) = &mut stream_events {
+                    let _ = events.send(serde_json::json!({ "type": "token", "chunk": chunk }));
+                }
+            }
+            AssistantEvent::ToolStart { tool } => {
+                if let Some(events) = &mut stream_events {
+                    let _ = events.send(serde_json::json!({
+                        "type": "tool",
+                        "tool": &tool,
+                        "phase": "start",
+                        "summary": format!("Executando ferramenta · {tool}"),
+                    }));
+                }
+            }
+            AssistantEvent::ToolOutput { tool, status, .. } => {
+                if let Some(events) = &mut stream_events {
+                    let _ = events.send(serde_json::json!({
+                        "type": "tool",
+                        "tool": &tool,
+                        "phase": "done",
+                        "summary": format!("Ferramenta {tool}: {status}"),
+                    }));
+                }
+            }
+            AssistantEvent::ApprovalRequired { approval } => {
+                if let Some(events) = &mut stream_events {
+                    let _ = events.send(serde_json::json!({
+                        "type": "tool",
+                        "tool": &approval.capability_id,
+                        "phase": "done",
+                        "summary": format!("Aprovação necessária para {}", approval.capability_id),
+                    }));
+                }
+            }
+            AssistantEvent::Done { .. } | AssistantEvent::Error { .. } => {}
+        }
+    }
+    let result = match handle.await {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => return Err(error.to_string()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let reply = if accumulated.is_empty() {
+        result.text
+    } else {
+        accumulated
+    };
+    let latency_ms = (started.elapsed().as_millis() as i64).max(1);
+    Ok(AssistantCommandOutcome {
+        // `routeMaestroCommand` ainda não foi portado: a rota declarada é a de
+        // conversa, com o rótulo do Maestro.
+        route: serde_json::json!({
+            "domain": "chat",
+            "specialistLabelPt": "Maestro Calmon",
+            "actionKind": "chat",
+        }),
+        cascade_tier: "balanced".to_owned(),
+        orchestration,
+        reply,
+        llm: serde_json::json!({
+            "provider": "openai_compatible",
+            "model": model,
+            "latencyMs": latency_ms,
+        }),
+    })
+}
+
+/// `POST /assistant/command`.
+async fn assistant_command(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Response {
+    use crate::routes::chat::{contain, ContainmentKind};
+
+    if let Err(error) = contain(ContainmentKind::ChatInference, &headers) {
+        return error.into_response();
+    }
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Object(Map::new()));
+    let input = match validate_assistant_command(&body) {
+        Ok(input) => input,
+        Err(error) => return error.into_response(),
+    };
+    match run_assistant_command(&state, &session, &input, None).await {
+        Ok(outcome) => Json(Value::Object(outcome.payload())).into_response(),
+        Err(message) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "detail": message })),
+        )
+            .into_response(),
+    }
+}
+
+/// `POST /assistant/command/stream` (SSE `token`/`tool`/`final`/`error`).
+async fn assistant_command_stream(
+    State(state): State<AppState>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Response {
+    use crate::routes::chat::{contain, ContainmentKind};
+
+    if let Err(error) = contain(ContainmentKind::ChatInference, &headers) {
+        return error.into_response();
+    }
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Object(Map::new()));
+    let input = match validate_assistant_command(&body) {
+        Ok(input) => input,
+        Err(error) => return error.into_response(),
+    };
+
+    let (sender, receiver) = mpsc::unbounded_channel::<Value>();
+    tokio::spawn(async move {
+        let (events_sender, mut events_receiver) = mpsc::unbounded_channel::<Value>();
+        let run = tokio::spawn(async move {
+            run_assistant_command(&state, &session, &input, Some(events_sender)).await
+        });
+        while let Some(event) = events_receiver.recv().await {
+            let _ = sender.send(event);
+        }
+        match run.await {
+            Ok(Ok(outcome)) => {
+                let mut payload = Map::new();
+                payload.insert("type".to_owned(), Value::String("final".to_owned()));
+                payload.extend(outcome.payload());
+                let _ = sender.send(Value::Object(payload));
+            }
+            _ => {
+                let _ = sender.send(serde_json::json!({
+                    "type": "error",
+                    "detail": "Falha ao processar o comando.",
+                }));
+            }
+        }
+    });
+
+    let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
+        receiver.recv().await.map(|event| {
+            let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_owned());
+            (Ok::<_, Infallible>(Event::default().data(data)), receiver)
+        })
+    });
+    let mut response = Sse::new(stream).into_response();
+    let response_headers = response.headers_mut();
+    response_headers.insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache, no-transform"),
+    );
+    response_headers.insert(
+        header::CONNECTION,
+        axum::http::HeaderValue::from_static("keep-alive"),
+    );
+    response_headers.insert(
+        axum::http::HeaderName::from_static("x-accel-buffering"),
+        axum::http::HeaderValue::from_static("no"),
+    );
+    response
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -1045,6 +1832,7 @@ mod tests {
 
     struct Response {
         status: StatusCode,
+        body: String,
         json: Value,
     }
 
@@ -1069,14 +1857,163 @@ mod tests {
         let response = build_app(state).oneshot(request).await.unwrap();
         let status = response.status();
         let body = response.into_body().collect().await.unwrap().to_bytes();
-        let text = String::from_utf8(body.to_vec()).unwrap();
+        let text = String::from_utf8_lossy(&body).into_owned();
         Response {
             status,
             json: serde_json::from_str(&text).unwrap_or(Value::Null),
+            body: text,
         }
     }
 
+    // ---- provedor SSE falso para as rotas de comando ----
+
+    #[derive(Clone)]
+    struct FakeProvider {
+        scripts: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
+    }
+
+    async fn provider_handler(
+        axum::extract::State(fake): axum::extract::State<FakeProvider>,
+        _body: axum::body::Bytes,
+    ) -> axum::response::Response {
+        let script = fake
+            .scripts
+            .lock()
+            .ok()
+            .and_then(|mut scripts| scripts.pop_front())
+            .unwrap_or_default();
+        axum::response::Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "text/event-stream")
+            .body(Body::from(script))
+            .unwrap_or_default()
+    }
+
+    async fn spawn_fake(scripts: Vec<String>) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("porta");
+        let address = listener.local_addr().expect("endereço");
+        let fake = FakeProvider {
+            scripts: std::sync::Arc::new(std::sync::Mutex::new(scripts.into())),
+        };
+        let app = axum::Router::new()
+            .route("/v1/chat/completions", axum::routing::post(provider_handler))
+            .with_state(fake);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}/v1"), task)
+    }
+
+    fn sse(payload: Value) -> String {
+        format!(
+            "data: {}\n\n",
+            serde_json::to_string(&payload).unwrap_or_default()
+        )
+    }
+
+    fn text_round(text: &str) -> String {
+        [
+            sse(serde_json::json!({ "choices": [{ "index": 0, "delta": { "content": text } }] })),
+            sse(serde_json::json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }] })),
+            "data: [DONE]\n\n".to_owned(),
+        ]
+        .concat()
+    }
+
+    #[tokio::test]
+    async fn comando_do_assistente_responde_e_streama() {
+        let (state, _fixture) = assistant_app().await;
+        let (base_url, server) = spawn_fake(vec![
+            text_round("Olá do assistente."),
+            text_round("Stream do assistente."),
+        ])
+        .await;
+        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
+            .build()
+            .unwrap();
+        let state = state.with_assistant_loop(std::sync::Arc::new(
+            crate::control_plane::assistant_loop::AssistantRuntime {
+                client,
+                model: "test-model".to_owned(),
+                max_steps: 2,
+            },
+        ));
+        let auth = [("x-calmon-session", "sess-ana")];
+
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/command",
+            &auth,
+            Some(r#"{"prompt":"Oi","sessionId":"s1"}"#),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.json);
+        assert_eq!(response.json["reply"], "Olá do assistente.");
+        assert_eq!(response.json["llm"]["provider"], "openai_compatible");
+        assert_eq!(response.json["orchestration"]["mode"], "single");
+        assert_eq!(response.json["route"]["actionKind"], "chat");
+        assert!(response.json["llm"]["latencyMs"].as_i64().unwrap() >= 1);
+
+        let invalid = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/command",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            invalid.json["error"]["fields"]["prompt"],
+            "Invalid input: expected string, received undefined"
+        );
+
+        let contained = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/command",
+            &[("x-calmon-session", "sess-ana"), ("x-calmon-kill-switch", "1")],
+            Some(r#"{"prompt":"Oi"}"#),
+        )
+        .await;
+        assert_eq!(contained.status, StatusCode::LOCKED);
+        assert_eq!(contained.json["code"], "kill_switch_active");
+
+        let stream = send(
+            state,
+            Method::POST,
+            "/api/v1/assistant/command/stream",
+            &auth,
+            Some(r#"{"prompt":"Oi de novo"}"#),
+        )
+        .await;
+        server.abort();
+        assert_eq!(stream.status, StatusCode::OK);
+        let events: Vec<Value> = stream
+            .body
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter_map(|data| serde_json::from_str(data).ok())
+            .collect();
+        let kinds: Vec<&str> = events
+            .iter()
+            .filter_map(|event| event["type"].as_str())
+            .collect();
+        assert_eq!(kinds.first(), Some(&"token"));
+        assert_eq!(kinds.last(), Some(&"final"));
+        assert_eq!(events.last().unwrap()["reply"], "Stream do assistente.");
+    }
+
     async fn assistant_app() -> (AppState, Fixture) {
+        assistant_app_seeded(&[]).await
+    }
+
+    /// Fixture do assistant com linhas extras semeadas antes de abrir a conexão
+    /// somente leitura da API.
+    async fn assistant_app_seeded(extra_sql: &[&str]) -> (AppState, Fixture) {
         let builder = FixtureBuilder::new().await;
         for statement in BASE_DDL {
             sqlx::query(statement).execute(builder.pool()).await.unwrap();
@@ -1099,6 +2036,12 @@ mod tests {
         .execute(builder.pool())
         .await
         .unwrap();
+        for statement in extra_sql {
+            sqlx::query(statement)
+                .execute(builder.pool())
+                .await
+                .unwrap();
+        }
         let fixture = builder.finish().await;
         (AppState::new("4.4.0").with_storage(fixture.db.clone()), fixture)
     }
@@ -1307,6 +2250,7 @@ mod tests {
             (Method::POST, "/api/v1/assistant/notifications/ack-all", Some("{}"), StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/assistant/automations/outbox/aout_1/ack", Some("{}"), StatusCode::NOT_FOUND),
             (Method::POST, "/api/v1/assistant/automations/decide", Some("{}"), StatusCode::NOT_FOUND),
+            (Method::POST, "/api/v1/assistant/automations/a1/run", Some("{}"), StatusCode::NOT_FOUND),
         ] {
             let response = send(state.clone(), method.clone(), uri, &auth, body).await;
             assert_eq!(response.status, expected, "{method} {uri}");
@@ -1404,9 +2348,282 @@ mod tests {
         assert_eq!(deleted_again.status, StatusCode::NOT_FOUND);
     }
 
+    /// Serializa os testes que leem `CALMON_WEBHOOK_SECRET` do processo.
+    static WEBHOOK_SECRET: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Trava a variável de ambiente do webhook e a limpa no início e no fim.
+    struct WebhookSecretGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl WebhookSecretGuard {
+        fn new() -> Self {
+            let lock = WEBHOOK_SECRET
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            std::env::remove_var("CALMON_WEBHOOK_SECRET");
+            Self { _lock: lock }
+        }
+
+        fn set(&self, secret: &str) {
+            std::env::set_var("CALMON_WEBHOOK_SECRET", secret);
+        }
+
+        fn clear(&self) {
+            std::env::remove_var("CALMON_WEBHOOK_SECRET");
+        }
+    }
+
+    impl Drop for WebhookSecretGuard {
+        fn drop(&mut self) {
+            std::env::remove_var("CALMON_WEBHOOK_SECRET");
+        }
+    }
+
+    #[test]
+    fn hmac_sha256_bate_com_vetores_conhecidos() {
+        assert_eq!(
+            super::hmac_sha256_hex(b"key", b"The quick brown fox jumps over the lazy dog"),
+            "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+        );
+        // RFC 4231, caso 1.
+        assert_eq!(
+            super::hmac_sha256_hex(&[0x0b; 20], b"Hi There"),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+    }
+
     #[tokio::test]
-    async fn segundo_escritor_e_recusado_pelo_lease() {
-        let (state, fixture) = assistant_app().await;
+    async fn webhook_executa_com_e_sem_assinatura_hmac() {
+        let secret = WebhookSecretGuard::new();
+        let (state, fixture) = assistant_app_seeded(&[
+            "INSERT INTO assistant_automations (id,status,trigger_type,rule_text,user_id,decided_at) VALUES ('auto_ok','approved','cron','lembrar de beber água','ana','2026-01-01T00:00:00.000Z')",
+            "INSERT INTO assistant_automations (id,status,trigger_type,rule_text,user_id,decided_at) VALUES ('auto_rejected','rejected','cron','abrir calculadora','ana','2026-01-01T00:00:00.000Z')",
+        ])
+        .await;
+        let (writer, _lease_dir) = assistant_writer(fixture.db.path(), 500);
+        let state = state.with_assistant_writer(writer);
+
+        // Sem segredo configurado o webhook é público, como o `if (secret)` do Node.
+        let response = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/automations/webhook/auto_ok",
+            &[],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.json["triggered"], true);
+        assert_eq!(response.json["id"], "auto_ok");
+        assert_eq!(response.json["execution"]["status"], "executed");
+        assert_eq!(response.json["execution"]["actionKind"], "lembrete");
+        assert!(response.json["receivedAt"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z'));
+
+        // Ausente ou não aprovada → 403 com o detail do Express.
+        for id in ["auto_rejected", "auto_missing"] {
+            let forbidden = send(
+                state.clone(),
+                Method::POST,
+                &format!("/api/v1/assistant/automations/webhook/{id}"),
+                &[],
+                Some("{}"),
+            )
+            .await;
+            assert_eq!(forbidden.status, StatusCode::FORBIDDEN, "{id}");
+            assert_eq!(
+                forbidden.json,
+                json!({"detail": "Automação não encontrada ou não autorizada."})
+            );
+        }
+
+        // Com segredo: sem assinatura e assinatura errada → 401; correta → 200.
+        secret.set("segredo-de-teste");
+        let unsigned = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/automations/webhook/auto_ok",
+            &[],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(unsigned.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            unsigned.json,
+            json!({"detail": "Assinatura HMAC de webhook inválida."})
+        );
+
+        let wrong = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/automations/webhook/auto_ok",
+            &[("x-calmon-signature", "00")],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+
+        let signature = super::hmac_sha256_hex(b"segredo-de-teste", b"{}");
+        let signed = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/automations/webhook/auto_ok",
+            &[("x-calmon-signature", signature.as_str())],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(signed.status, StatusCode::OK, "{}", signed.body);
+        secret.clear();
+
+        // As duas execuções gravaram run e `last_run_at`.
+        let auth = [("x-calmon-session", SESSION)];
+        let runs = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/assistant/automations/runs",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(runs.json["runs"].as_array().unwrap().len(), 2);
+        let automations = send(
+            state,
+            Method::GET,
+            "/api/v1/assistant/automations",
+            &auth,
+            None,
+        )
+        .await;
+        let row = automations.json["automations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == "auto_ok")
+            .unwrap();
+        assert!(row["last_run_at"].is_string());
+    }
+
+    #[tokio::test]
+    async fn execucao_manual_grava_run_last_run_e_outbox() {
+        let (state, fixture) = assistant_app_seeded(&[
+            "INSERT INTO assistant_automations (id,status,trigger_type,rule_text,user_id,decided_at) VALUES ('auto_vol','approved','cron','abaixar o volume','ana','2026-01-01T00:00:00.000Z')",
+            "INSERT INTO assistant_automations (id,status,trigger_type,rule_text,user_id,decided_at) VALUES ('auto_bia','approved','cron','anotar','bia','2026-01-01T00:00:00.000Z')",
+            "INSERT INTO assistant_automations (id,status,trigger_type,rule_text,user_id,decided_at) VALUES ('auto_pending','pending','cron','anotar','ana','2026-01-01T00:00:00.000Z')",
+        ])
+        .await;
+        let (writer, _lease_dir) = assistant_writer(fixture.db.path(), 500);
+        let state = state.with_assistant_writer(writer);
+        let auth = [("x-calmon-session", SESSION)];
+
+        let unauthorized = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/automations/auto_vol/run",
+            &[],
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
+
+        let ok = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/automations/auto_vol/run",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(ok.status, StatusCode::OK, "{}", ok.body);
+        assert_eq!(ok.json["id"], "auto_vol");
+        assert_eq!(ok.json["execution"]["status"], "queued_for_client");
+        assert_eq!(ok.json["execution"]["actionKind"], "volume");
+        assert_eq!(
+            ok.json["execution"]["payload"],
+            json!({"type": "volume", "direction": "down"})
+        );
+        let outbox_id = ok.json["execution"]["outboxId"].as_str().unwrap();
+        assert!(outbox_id.starts_with("aout_"));
+        assert!(ok.json["executedAt"].as_str().unwrap().ends_with('Z'));
+
+        let outbox = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/assistant/automations/outbox",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(outbox.json["actions"][0]["id"], outbox_id);
+        assert_eq!(outbox.json["actions"][0]["actionKind"], "volume");
+        let runs = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/assistant/automations/runs",
+            &auth,
+            None,
+        )
+        .await;
+        assert_eq!(runs.json["runs"][0]["automation_id"], "auto_vol");
+        assert_eq!(runs.json["runs"][0]["outbox_id"], outbox_id);
+        assert_eq!(runs.json["runs"][0]["status"], "queued_for_client");
+        let automations = send(
+            state.clone(),
+            Method::GET,
+            "/api/v1/assistant/automations",
+            &auth,
+            None,
+        )
+        .await;
+        let row = automations.json["automations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == "auto_vol")
+            .unwrap();
+        assert!(row["last_run_at"].is_string());
+
+        let invalid = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/automations/a%2Fb/run",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+        assert_eq!(invalid.json, json!({"error": "invalid_automation_id"}));
+
+        let other_owner = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/assistant/automations/auto_bia/run",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(other_owner.status, StatusCode::NOT_FOUND);
+        assert_eq!(other_owner.json, json!({"error": "automation_not_found"}));
+
+        let not_approved = send(
+            state,
+            Method::POST,
+            "/api/v1/assistant/automations/auto_pending/run",
+            &auth,
+            Some("{}"),
+        )
+        .await;
+        assert_eq!(not_approved.status, StatusCode::CONFLICT);
+        assert_eq!(
+            not_approved.json,
+            json!({"error": "automation_not_approved"})
+        );
+    }
+
+    #[tokio::test]
+    async fn segundo_escritor_e_recusado_pelo_lease() {        let (state, fixture) = assistant_app().await;
         let lease_dir = tempfile::tempdir().unwrap();
         let writer = crate::writer::DomainWriter::new(
             "assistant",

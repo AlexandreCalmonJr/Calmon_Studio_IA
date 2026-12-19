@@ -30,8 +30,8 @@
 //! | 24 | `DELETE /agents/:role/references/:referencePath` | sessão | idem 23 | adiada (idem) |
 //! | 25 | `GET /agents/:role/package/export` | sessão | núcleo + referências → ZIP | adiada (binário) |
 //! | 26 | `POST /agents/:role/package/import` | sessão | ZIP + núcleo + referências | adiada (binário) |
-//! | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | adiada (IA) |
-//! | 28 | `POST /agents/:role/task` | sessão | IA + histórico + `app_tasks` | adiada (IA) |
+//! | 27 | `POST /agents/:role/playground` | sessão | IA + histórico | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
+//! | 28 | `POST /agents/:role/task` | sessão | IA + histórico + `app_tasks` | **migrada sob flag** (runtime + lease `agents`) |
 //! | 29 | `POST /agents/:role/stream` | sessão | IA + SSE | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP` + lease `agents`) |
 //! | 30 | `POST /agents/apply-model-recommendations` | sessão | `agents_list` | **migrada sob flag** |
 //! | 31 | `GET /agents/:role/history` | sessão | `agent_conversation_history` (por dono) | **migrada** (SQLite read-only) |
@@ -138,8 +138,13 @@ pub fn router(state: AppState) -> Router<AppState> {
             );
     }
 
+    if state.assistant_loop.is_some() {
+        routes = routes.route("/api/v1/agents/{role}/playground", post(agent_playground));
+    }
     if state.agents_writer.is_some() && state.assistant_loop.is_some() {
-        routes = routes.route("/api/v1/agents/{role}/stream", post(agent_stream));
+        routes = routes
+            .route("/api/v1/agents/{role}/stream", post(agent_stream))
+            .route("/api/v1/agents/{role}/task", post(agent_task));
     }
 
     routes
@@ -1120,6 +1125,466 @@ async fn agent_stream(
     response
 }
 
+/// Contexto resolvido para uma rota de agente (papel da URL + turno montado).
+struct AgentTurn {
+    agent: crate::control_plane::turn_context::TurnAgent,
+    turn: crate::control_plane::turn_context::BuiltTurnContext,
+    model: String,
+    requested_model: String,
+}
+
+/// Resolve o papel da URL no snapshot `agents_list` e monta o contexto do turno.
+///
+/// 404 `agent_not_found` quando o papel não existe (nunca cai no primeiro
+/// agente), como `findRequestedAgent` do Node.
+async fn load_agent_turn(
+    state: &AppState,
+    owner: &str,
+    role: &str,
+    prompt: &str,
+    project_id: Option<String>,
+    mode: Option<String>,
+    explicit_model: Option<String>,
+    session_id: Option<String>,
+) -> Result<AgentTurn, Response> {
+    use crate::control_plane::turn_context::{
+        build_turn_context, BuildTurnContextInput, HistoryMessage,
+    };
+
+    let path = match storage_path(state) {
+        Ok(path) => path,
+        Err(error) => return Err(error.into_response()),
+    };
+    let catalog = match tokio::task::spawn_blocking(move || {
+        crate::routes::chat::load_turn_snapshots(&path, None)
+    })
+    .await
+    {
+        Ok(Ok(catalog)) => catalog,
+        Ok(Err(error)) => return Err(storage_error(error).into_response()),
+        Err(error) => {
+            return Err(
+                ApiError::internal(format!("Tarefa de snapshots do agente falhou: {error}"))
+                    .into_response(),
+            )
+        }
+    };
+    let Some(agent) = catalog
+        .agents
+        .iter()
+        .find(|agent| agent.role == role)
+        .cloned()
+    else {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error_code": "agent_not_found",
+                "detail": format!("Especialista \"{role}\" nao encontrado."),
+                "agent_role": role,
+            })),
+        )
+            .into_response());
+    };
+    let history_session = session_id.unwrap_or_else(|| "default".to_owned());
+    let history = match run_read(state, {
+        let owner = owner.to_owned();
+        let role = role.to_owned();
+        let history_session = history_session.clone();
+        move |repo| repo.list_history_messages(&owner, &role, &history_session)
+    })
+    .await
+    {
+        Ok(values) => values,
+        Err(error) => return Err(error.into_response()),
+    };
+    let history_messages: Vec<HistoryMessage> = history
+        .iter()
+        .map(|message| HistoryMessage {
+            role: message.get("role").and_then(Value::as_str).map(str::to_owned),
+            content: message
+                .get("content")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        })
+        .collect();
+
+    let now_iso = state.gateway.clock().now_iso();
+    let turn = build_turn_context(&BuildTurnContextInput {
+        agents: catalog.agents,
+        agent_memories: catalog.agent_memories,
+        brain_memories: catalog.brain_memories,
+        context_sets: catalog.context_sets,
+        workspace_projects: catalog.workspace_projects,
+        project_memories: catalog.project_memories,
+        skills_list: catalog.skills_list,
+        agent_routes: catalog.agent_routes,
+        owner_user_id: owner.to_owned(),
+        prompt: prompt.to_owned(),
+        agent_role: Some(role.to_owned()),
+        history_messages,
+        project_id,
+        requested_model: explicit_model,
+        execution_mode_hint: mode,
+        now_iso,
+        ..BuildTurnContextInput::default()
+    });
+    let requested_model = turn.runtime.resolved_model.requested_model.clone();
+    let runtime = match state.assistant_loop.clone() {
+        Some(runtime) => runtime,
+        None => {
+            return Err(ApiError::service_unavailable("Runtime do assistente não configurado.")
+                .into_response())
+        }
+    };
+    let model = if requested_model.trim().is_empty() {
+        runtime.model.clone()
+    } else {
+        requested_model.trim().to_owned()
+    };
+    Ok(AgentTurn {
+        agent,
+        turn,
+        model,
+        requested_model,
+    })
+}
+
+/// Executa a inferência de texto do agente (com as ferramentas do registro).
+async fn run_agent_inference(
+    state: &AppState,
+    session: &SessionUser,
+    agent_turn: &AgentTurn,
+    prompt: &str,
+    session_id: &str,
+) -> Result<crate::control_plane::assistant_loop::AssistantTurnResult, String> {
+    use crate::control_plane::assistant_loop::{
+        run_assistant_turn, AssistantLoopOptions,
+    };
+
+    let runtime = state
+        .assistant_loop
+        .clone()
+        .ok_or_else(|| "Runtime do assistente não configurado.".to_owned())?;
+    let history: Vec<calmon_services::provider::ChatMessage> = agent_turn
+        .turn
+        .runtime
+        .history
+        .iter()
+        .map(|item| {
+            calmon_services::provider::ChatMessage::new(
+                item.role.as_str(),
+                item.content.as_str(),
+            )
+        })
+        .collect();
+    let ctx = crate::routes::control_plane::tool_context(
+        state.gateway.as_ref(),
+        session,
+        None,
+        Some(session_id.to_owned()),
+        None,
+    );
+    let options = AssistantLoopOptions {
+        model: Some(agent_turn.model.clone()),
+        max_steps: runtime.max_steps,
+        system_extra: Some(agent_turn.turn.runtime.system_instruction.clone()),
+        ..AssistantLoopOptions::default()
+    };
+    run_assistant_turn(
+        &runtime.client,
+        state.gateway.clone(),
+        ctx,
+        prompt,
+        &history,
+        &options,
+        None,
+    )
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// `POST /agents/:role/playground`.
+async fn agent_playground(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Response {
+    let body = body
+        .map(|Json(value)| value)
+        .unwrap_or_else(|| Value::Object(Map::new()));
+    let string_field = |key: &str| -> String {
+        match body.get(key) {
+            None | Some(Value::Null) => String::new(),
+            Some(value) => calmon_storage::js_string(value),
+        }
+    };
+    let prompt = string_field("prompt").trim().to_owned();
+    let project_id = body
+        .get("project_id")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(|value| calmon_storage::js_string(value));
+    let session_id = body
+        .get("session_id")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(|value| calmon_storage::js_string(value));
+    let explicit_model = body
+        .get("model")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(|value| calmon_storage::js_string(value));
+
+    let agent_turn = match load_agent_turn(
+        &state,
+        &session.username,
+        &role,
+        &prompt,
+        project_id,
+        None,
+        explicit_model,
+        session_id.clone(),
+    )
+    .await
+    {
+        Ok(agent_turn) => agent_turn,
+        Err(response) => return response,
+    };
+    if let Err(error) = crate::routes::chat::contain(
+        crate::routes::chat::ContainmentKind::AgentInference,
+        &headers,
+    ) {
+        return error.into_response();
+    }
+
+    let started = std::time::Instant::now();
+    let result = match run_agent_inference(
+        &state,
+        &session,
+        &agent_turn,
+        &prompt,
+        session_id.as_deref().unwrap_or("default"),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(message) => {
+            return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "detail": message })))
+                .into_response()
+        }
+    };
+    let latency_ms = (started.elapsed().as_millis() as i64).max(1);
+    let text = result.text;
+    let mut out = Map::new();
+    out.insert(
+        "agent_role".to_owned(),
+        Value::String(agent_turn.agent.role.clone()),
+    );
+    out.insert(
+        "agent_name".to_owned(),
+        Value::String(format!(
+            "{} · {}",
+            agent_turn.agent.proper_name, agent_turn.agent.name
+        )),
+    );
+    out.insert("response".to_owned(), Value::String(text.clone()));
+    out.insert(
+        "requested_model".to_owned(),
+        Value::String(agent_turn.requested_model.clone()),
+    );
+    out.insert("model_used".to_owned(), Value::String(agent_turn.model.clone()));
+    out.insert("fallback_occurred".to_owned(), Value::Bool(false));
+    out.insert(
+        "routing_note".to_owned(),
+        Value::String("Inferência OpenAI-compatible executada pelo runtime Rust.".to_owned()),
+    );
+    out.insert(
+        "skills_used".to_owned(),
+        serde_json::to_value(&agent_turn.turn.runtime.skills_used).unwrap_or(Value::Array(Vec::new())),
+    );
+    out.insert("execution_mode".to_owned(), Value::String("CLOUD".to_owned()));
+    out.insert("latency_ms".to_owned(), Value::from(latency_ms));
+    out.insert("reasoning".to_owned(), Value::String(String::new()));
+    out.insert("sources".to_owned(), Value::Array(Vec::new()));
+    out.insert(
+        "tokens_prompt".to_owned(),
+        Value::from(i64::max(
+            24,
+            (calmon_storage::js_len(&prompt) as f64 / 4.0).round() as i64,
+        )),
+    );
+    out.insert(
+        "tokens_completion".to_owned(),
+        Value::from(i64::max(
+            40,
+            (calmon_storage::js_len(&text) as f64 / 4.0).round() as i64,
+        )),
+    );
+    Json(Value::Object(out)).into_response()
+}
+
+/// `POST /agents/:role/task`.
+async fn agent_task(
+    State(state): State<AppState>,
+    Path(role): Path<String>,
+    Extension(session): Extension<SessionUser>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Response {
+    let body = body
+        .map(|Json(value)| value)
+        .unwrap_or_else(|| Value::Object(Map::new()));
+    let string_field = |key: &str| -> String {
+        match body.get(key) {
+            None | Some(Value::Null) => String::new(),
+            Some(value) => calmon_storage::js_string(value),
+        }
+    };
+    let prompt = string_field("prompt").trim().to_owned();
+    let session_id = {
+        let raw = string_field("session_id");
+        if raw.is_empty() {
+            format!("sess_{}", state.gateway.clock().now_ms())
+        } else {
+            raw
+        }
+    };
+    let project_id = body
+        .get("project_id")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(|value| calmon_storage::js_string(value));
+    let mode = body
+        .get("mode")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(|value| calmon_storage::js_string(value));
+    let explicit_model = body
+        .get("model")
+        .filter(|value| calmon_storage::js_truthy(value))
+        .map(|value| calmon_storage::js_string(value));
+
+    let agent_turn = match load_agent_turn(
+        &state,
+        &session.username,
+        &role,
+        &prompt,
+        project_id,
+        mode,
+        explicit_model,
+        Some(session_id.clone()),
+    )
+    .await
+    {
+        Ok(agent_turn) => agent_turn,
+        Err(response) => return response,
+    };
+    if let Err(error) = crate::routes::chat::contain(
+        crate::routes::chat::ContainmentKind::AgentInference,
+        &headers,
+    ) {
+        return error.into_response();
+    }
+
+    let started = std::time::Instant::now();
+    let result = match run_agent_inference(
+        &state,
+        &session,
+        &agent_turn,
+        &prompt,
+        &session_id,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(message) => {
+            let normalized = message.to_lowercase();
+            let llm_unavailable = [
+                "fetch failed",
+                "econnrefused",
+                "etimedout",
+                "não foi possível executar no modelo local",
+                "ollama",
+            ]
+            .iter()
+            .any(|marker| normalized.contains(marker));
+            if llm_unavailable {
+                return Json(serde_json::json!({
+                    "status": "degraded",
+                    "degraded": true,
+                    "error_code": "llm_unavailable",
+                    "retryable": true,
+                    "agent_role": &agent_turn.agent.role,
+                    "agent_name": &agent_turn.agent.name,
+                    "detail": format!("O especialista {} não pôde executar a tarefa porque nenhum modelo local (Ollama) ou remoto está online no momento. A tarefa NÃO foi registada.", agent_turn.agent.name),
+                    "hint": "Verifique o provedor em /models ou tente novamente quando o Ollama estiver online.",
+                }))
+                .into_response();
+            }
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({
+                    "error_code": "agent_task_failed",
+                    "detail": message,
+                })),
+            )
+                .into_response();
+        }
+    };
+    let latency_ms = (started.elapsed().as_millis() as i64).max(1);
+    let text = result.text;
+    let task_id = format!("tsk_{}", state.gateway.clock().now_ms());
+    let created_at = state.gateway.clock().now_iso();
+    let mut task_map = Map::new();
+    task_map.insert("task_id".to_owned(), Value::String(task_id.clone()));
+    task_map.insert("session_id".to_owned(), Value::String(session_id.clone()));
+    task_map.insert("user_prompt".to_owned(), Value::String(prompt.clone()));
+    task_map.insert(
+        "selected_agents".to_owned(),
+        serde_json::json!([&agent_turn.agent.role]),
+    );
+    task_map.insert("status".to_owned(), Value::String("completed".to_owned()));
+    task_map.insert("is_completed".to_owned(), Value::Bool(true));
+    task_map.insert("final_summary".to_owned(), Value::String(text.clone()));
+    task_map.insert("execution_mode".to_owned(), Value::String("CLOUD".to_owned()));
+    task_map.insert(
+        "requested_model".to_owned(),
+        Value::String(agent_turn.requested_model.clone()),
+    );
+    task_map.insert("model_used".to_owned(), Value::String(agent_turn.model.clone()));
+    task_map.insert("fallback_occurred".to_owned(), Value::Bool(false));
+    task_map.insert(
+        "routing_note".to_owned(),
+        Value::String("Inferência OpenAI-compatible executada pelo runtime Rust.".to_owned()),
+    );
+    task_map.insert(
+        "skills_used".to_owned(),
+        serde_json::to_value(&agent_turn.turn.runtime.skills_used).unwrap_or(Value::Array(Vec::new())),
+    );
+    task_map.insert("latency_ms".to_owned(), Value::from(latency_ms));
+    task_map.insert("created_at".to_owned(), Value::String(created_at.clone()));
+    let task_value = Value::Object(task_map);
+
+    let write_owner = session.username.clone();
+    let write_role = agent_turn.agent.role.clone();
+    let write_session = session_id.clone();
+    let write_prompt = prompt.clone();
+    let write_text = text.clone();
+    let write_task = task_value.clone();
+    let write_task_id = task_id.clone();
+    let _ = run_write(&state, move |repo| {
+        repo.append_history_message(&write_owner, &write_role, &write_session, "user", &write_prompt)?;
+        repo.append_history_message(&write_owner, &write_role, &write_session, "assistant", &write_text)?;
+        repo.upsert_task_record(calmon_storage::UpsertTaskRecordInput {
+            task_id: &write_task_id,
+            session_id: Some(&write_session),
+            user_prompt: &write_prompt,
+            status: "completed",
+            payload: &write_task,
+            created_at: Some(&created_at),
+        })
+    })
+    .await;
+    Json(task_value).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -1333,6 +1798,95 @@ mod tests {
                 .unwrap(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn playground_e_task_respondem_e_persistem() {
+        let (state, fixture, _lease_dir) = agents_app_with_writer().await;
+        {
+            let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+            let mut agent = crate::control_plane::turn_context::TurnAgent::master_default(
+                "2026-01-01T00:00:00.000Z",
+            );
+            agent.role = "tutor".to_owned();
+            agent.name = "Tutor".to_owned();
+            agent.proper_name = "Tutor".to_owned();
+            agent.handle = "@tutor".to_owned();
+            repo.save_namespace("agents_list", &serde_json::to_value(vec![agent]).unwrap())
+                .unwrap();
+            calmon_storage::ChatRepository::writable(fixture.db.path())
+                .unwrap()
+                .connection()
+                .execute_batch(
+                    "CREATE TABLE app_tasks (
+                        task_id TEXT PRIMARY KEY,
+                        session_id TEXT,
+                        user_prompt TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'completed',
+                        payload_json TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    )",
+                )
+                .unwrap();
+        }
+        let (base_url, server) = spawn_fake(vec![
+            text_round("Resposta do playground."),
+            text_round("Resposta da tarefa."),
+        ])
+        .await;
+        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
+            .build()
+            .unwrap();
+        let state = state.with_assistant_loop(Arc::new(
+            crate::control_plane::assistant_loop::AssistantRuntime {
+                client,
+                model: "test-model".to_owned(),
+                max_steps: 2,
+            },
+        ));
+        let auth = [("x-calmon-session", SESSION)];
+
+        let playground = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents/tutor/playground",
+            &auth,
+            Some(serde_json::json!({ "prompt": "Teste", "session_id": "sess-p" })),
+        )
+        .await;
+        assert_eq!(playground.status, StatusCode::OK);
+        assert_eq!(playground.json["response"], "Resposta do playground.");
+        assert_eq!(playground.json["agent_role"], "tutor");
+        assert_eq!(playground.json["agent_name"], "Tutor · Tutor");
+        assert_eq!(playground.json["model_used"], playground.json["requested_model"]);
+        assert!(playground.json["tokens_prompt"].as_i64().unwrap() >= 24);
+
+        let task = send(
+            state.clone(),
+            Method::POST,
+            "/api/v1/agents/tutor/task",
+            &auth,
+            Some(serde_json::json!({ "prompt": "Tarefa", "session_id": "sess-t" })),
+        )
+        .await;
+        assert_eq!(task.status, StatusCode::OK);
+        assert_eq!(task.json["status"], "completed");
+        assert_eq!(task.json["final_summary"], "Resposta da tarefa.");
+        assert!(task.json["task_id"].as_str().unwrap().starts_with("tsk_"));
+
+        let repo = calmon_storage::AgentsRepository::writable(fixture.db.path()).unwrap();
+        assert_eq!(
+            repo.list_history_messages("ana", "tutor", "sess-t")
+                .unwrap()
+                .len(),
+            2
+        );
+        // Playground não grava histórico.
+        assert!(repo
+            .list_history_messages("ana", "tutor", "sess-p")
+            .unwrap()
+            .is_empty());
+        server.abort();
     }
 
     fn state_headers() -> Vec<(&'static str, &'static str)> {

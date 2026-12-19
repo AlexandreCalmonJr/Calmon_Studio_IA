@@ -9,6 +9,7 @@ comunicam durante a migração do ADR-017.
 - [`01-node.md`](./01-node.md) — runtime Node/Express: rotas, estado em memória, arquivos, funções e variáveis.
 - [`02-rust.md`](./02-rust.md) — backend Rust/Axum: crates, rotas, control plane, lease, storage e runtime de IA.
 - [`03-python.md`](./03-python.md) — worker Python de ML: endpoints, modelos, dependências e integração.
+- [`04-pendencias.md`](./04-pendencias.md) — o que falta para retirar o Express, bloqueios, próximas fatias e dívidas.
 
 ## Os três processos
 

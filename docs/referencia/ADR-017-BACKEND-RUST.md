@@ -458,7 +458,133 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 615 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 676 testes verdes, 0 falhas.
+
+### Pré-requisitos do cérebro: workspace store e fila de sessões
+
+`calmon-storage/src/workspace_memory.rs` porta `WorkspaceMemoryStore` (SQLite do
+workspace ativo com os mesmos PRAGMAs, Markdown, entradas de memória, chunks +
+FTS + embeddings e index/table stats), `calmon-api/src/lane_queue.rs` porta
+`SessionLaneQueue` (fila serial por sessão, snapshot, exclusividade de escrita,
+erro isolado e persistência injetada) e `calmon-storage/src/workspace_registry.rs`
+porta a resolução dos perfis isolados (`agent_workspaces`: listar, ativo, abrir o
+store, criar e ativar, com auditoria). O cliente do worker Python já existe
+(`calmon-services::python_worker`). `POST /memory/search` migrou em
+`routes/brain.rs` sobre o workspace ativo, sob o lease `brain`. O Axum usa a
+`PythonWorkerBridge` stdio (`hybrid_search`) quando ela está configurada
+(`AppState::from_env`); sem ponte cai no endpoint HTTP `/rag/query` do FastAPI,
+o que pode mudar o conjunto de resultados. As demais rotas (`python/*`,
+`mcp/servers/:id/invoke`) seguem no Express.
+
+### Arquitetura do projeto
+
+`control_plane/architecture.rs` porta `analyzeProjectArchitecture`
+(`architectureAnalyzer.ts`) com a raiz injetada e o instante opcional,
+reproduzindo o relatório de 12 campos (camadas, diretórios, padrões, pilares,
+sugestões e maiores arquivos) com os mesmos limites e ignores. `GET
+/architecture/analyze` migrou em `routes/workspace.rs`: analisa o cwd em
+`spawn_blocking` e responde 500 `architecture_analysis_failed` em erro.
+Diferenças: caminhos com `/`, entradas de diretório ordenadas por nome e raiz
+inválida vira erro (o Node devolve relatório vazio).
+
+### Worker Python e `POST /workspace/symbols`
+
+`calmon-services::python_worker` porta o cliente HTTP do worker
+(`PYTHON_SIDECAR_URL`/`PYTHON_WORKER_URL`, `X-Worker-Token` vindo de
+`INTERNAL_WORKER_TOKEN` ou de `.calmon-brain/python-worker/.worker-token`,
+timeout mínimo de 400 ms, `None` em falha de rede/status/JSON).
+`POST /workspace/symbols` migrou: confina o caminho do projeto ao cwd (403
+`forbidden_project_path`), clampa `max_files` em 10..2000 e devolve o JSON do
+worker com `worker_online: true` (ou `{ok:false, worker_online:false, count:0,
+symbols:[]}` quando offline). Diferença: o supervisor do sidecar que cria o
+token continua no Node.
+
+### IDE e logs: núcleo do `/ide/propose` e keepalive
+
+`control_plane/ide_proposal.rs` porta `evaluateAgentFolderPermission` (matriz
+de permissões como JSON, Vault Lock e Kill Switch), `buildDeterministicIdeProposal`
+e `buildSimpleUnifiedDiff`, e `POST /ide/propose` migrou em
+`routes/workspace.rs`: lê `ide_files`/`permissions_matrix`, tenta a IA opcional
+no runtime com timeout de 5 s (fallback determinístico), grava o incidente da
+Sentinela em caminho protegido sob o lease `workspace` e responde
+`{file_path, original, proposed, diff, summary, requires_approval}` (ou
+`blocked_reason`). Diferença: o Vault Lock não é observável no processo Rust,
+então caminho protegido é tratado como trancado; os eventos WS do incidente
+continuam no Express.
+
+`GET /system/server-logs/stream` migrou como no Node: SSE de keepalive
+(`: ping <ms>` a cada 20 s) sem enviar logs (eles trafegam pelo WebSocket do
+Express). O buffer `serverState.serverLogs` e as rotas de listagem/limpeza
+continuam no Node.
+
+### Coding Studio: `POST /coding/run/stream`
+
+Migrada sob `CALMON_RUST_ASSISTANT_LOOP`: SSE com `start`, `thinking`,
+`assistant` e `final` (e `error`), gravando as mensagens do usuário/assistente
+em `coding_session_messages` de forma best-effort sob o lease `studios` (como o
+`store?.` do Node). O agente vem do `agents_list` (papel `coding_agent` ou
+`agent_role` do corpo, fallback no primeiro) e a inferência usa o runtime
+OpenAI-compatible com `system_prompt` do agente. Diferença: provedor/modelo
+injetados em vez do motor híbrido Gemini/Ollama do Node.
+
+### Mesa Redonda do escritório
+
+`POST /office/roundtable` migrou: `control_plane/artifact_engine.rs` porta
+`runRoundtableDeliberation` sobre o runtime OpenAI-compatible (mesmo prompt,
+casamento de turnos por papel, defaults por departamento e conselho híbrido
+local em falha/JSON inválido), e `routes/workflows.rs` resolve os participantes
+do `agents_list` (até 6, com os 3 embutidos de fallback), persiste o veredito em
+`brain_memories` sob o lease `workflows` (id `mem_rt_<hex>`, layer household,
+tags, embedding) e responde a sessão (`turns`, `verdict`, `action_items`).
+Eventos WS (`office_agent_event`, `roundtable_started`, `roundtable_turn`,
+`roundtable_verdict`, `brain_memory_updated`) saem pela ponte Axum → Express
+quando configurada. Diferenças: provedor/modelo injetados, o estado em memória
+do escritório (`officeAgentStatuses`, `activeRoundtable`, `recentRoundtables`)
+continua no Express, e sem runtime a rota responde 502 em vez do conselho
+híbrido local do Node.
+
+### Assistente: comando e stream
+
+`POST /assistant/command` e `POST /assistant/command/stream` migraram sob
+`CALMON_RUST_ASSISTANT_LOOP`: validação estrita do `AssistantCommandSchema`,
+contenção, plano multiagente no campo `orchestration`, inferência pelo runtime
+OpenAI-compatible com as ferramentas do gateway e SSE (`token`, `tool`,
+`final`, `error`). O `route`/`cascadeTier` são o placeholder da rota de conversa
+(`routeMaestroCommand` ainda não portado), e os ramos determinísticos do
+Maestro (offline brain, intenções pessoais, conectores, mídia, notebooks,
+air-gapped), a persistência de sessão do assistente e o rate limit próprio da
+rota continuam no Express.
+
+### Automações do assistente
+
+`control_plane/automation_executor.rs` porta `executeAutomationRule` e
+`ackAutomationOutboxItem` (`automationExecutor.ts`) com as dependências
+injetadas por trait (nada abre SQLite no executor): classificação e parsing da
+regra, ações de dados (lembrete/tarefa/nota/memória/resumo) na fila offline,
+ações de dispositivo (volume/mídia/lock/app) no outbox, resumo com contagens,
+redação de segredos e o mesmo formato de retorno do Node.
+
+As duas rotas de `assistantAutomationRoutes.ts` migraram:
+`POST /assistant/automations/webhook/:id` (pública, HMAC-SHA256 opcional via
+`CALMON_WEBHOOK_SECRET` no header `x-calmon-signature`, comparação em tempo
+constante; 401/403 como o Node) e `POST /assistant/automations/:id/run`
+(sessão; 400 id inválido, 404 por dono, 409 não aprovada). Ambas executam sob o
+lease `assistant`, atualizam `last_run_at` e gravam `assistant_automation_runs`
+(inclusive falha com a mensagem cortada em 180). Diferenças: o HMAC cobre o JSON
+re-serializado (mesma limitação numérica do `hash.rs`), ids opacos com prefixos
+próprios e o webhook responde 503 sem writer configurado.
+
+### Workflows: execução de fluxo
+
+`POST /workflows/:id/run` migrou sob `CALMON_RUST_WRITES=workflows`: lê o fluxo
+do snapshot `saved_workflows`, executa os nós (`trigger` valida o gatilho,
+`agent` chama o runtime OpenAI-compatible com fallback textual quando o
+provedor falha, demais nós gravam uma memória no Segundo Cérebro) e persiste sob
+o lease `workflows`: `saved_workflows` (status/updated_at), `workflow_runs` e
+`brain_memories`, devolvendo o mesmo `runRecord` do Node. Diferenças: os eventos
+WS de progresso (`workflow_run_progress`/`office_agent_event`) continuam no
+Express nesta fase e o espelho da tabela `workflows` não é atualizado pela
+execução (o snapshot é a fonte).
 
 ### Agentes: `POST /agents/:role/stream`
 
@@ -470,4 +596,8 @@ acumulado + chunk, `final` com a tarefa e `error`). O turno grava
 `agent_conversation_history` (usuário/assistente) e `app_tasks` no mesmo lease,
 e reutiliza o contexto do turno e o runtime OpenAI-compatible. Diferenças: as
 ferramentas de referência do agente e o estado de quarentena/pausa por agente
-ainda dependem do Node.
+ainda dependem do Node. O `POST /agents/:role/playground` e o
+`POST /agents/:role/task` também migraram sob a mesma flag: o playground só
+responde (`agent_name`, `response`, telemetria de tokens estimada) e o task grava
+`agent_conversation_history` + `app_tasks` sob o lease `agents`, com o caminho
+degradado `llm_unavailable` (200) e o 502 `agent_task_failed` do Node.

@@ -37,6 +37,8 @@ mod vault_crypto;
 mod voice;
 mod workflows;
 mod workspace;
+mod workspace_memory;
+mod workspace_registry;
 mod write_support;
 mod writer_lease;
 
@@ -165,6 +167,15 @@ pub use workspace::{
     WorkspaceError, WorkspaceRepository, WriteProjectFileInput, ALLOWED_IDE_EXTENSIONS,
     IDE_CHECKPOINTS_NAMESPACE, IDE_FILES_NAMESPACE, MAX_PERSISTED_CHECKPOINTS,
     PROJECT_MEMORIES_NAMESPACE, WORKSPACE_PROJECTS_NAMESPACE,
+};
+pub use workspace_memory::{
+    AddMemoryEntryInput, ChunkInsertInput, IndexStats, MarkdownMemoryFile, MemoryEntry,
+    MemoryFilename, MemoryScope, SourceType, SqliteTableStats, WorkspaceMemoryError,
+    WorkspaceMemoryResult, WorkspaceMemoryStore, WORKSPACE_SQLITE_DDL,
+};
+pub use workspace_registry::{
+    AgentWorkspace, CreateWorkspaceInput, WorkspaceActivated, WorkspaceCreated, WorkspaceList,
+    WorkspaceRegistry, WorkspaceRegistryError, WorkspaceRegistryResult,
 };
 pub use writer_lease::{
     HandoffReport, LeaseError, LeaseMetadata, LeaseOwnerInfo, WriteGuard, WriterCoordinator,

@@ -11,7 +11,7 @@
 //! | 4 | `POST /coding/sessions/:id/messages` | sessão | grava `coding_session_messages` | `{status,message}`; 201/400 | — | **migrada sob flag** |
 //! | 5 | `DELETE /coding/sessions/:id/messages` | sessão | apaga `coding_session_messages` | `{deleted}` | — | **migrada sob flag** |
 //! | 6 | `POST /coding/approvals/:id/decide` | sessão | muta `approvals` + persiste | `{status,id}` | — | **migrada sob flag** |
-//! | 7 | `POST /coding/run/stream` | sessão | IA + SSE + grava mensagens | stream `data:` | — | adiada (IA/SSE) |
+//! | 7 | `POST /coding/run/stream` | sessão | IA + SSE + grava mensagens | stream `data:` | — | **migrada sob flag** (`CALMON_RUST_ASSISTANT_LOOP`) |
 //! | 8 | `GET /mock-server/endpoints` | sessão | lê `serverState.mockEndpoints` | array | — | **migrada** |
 //! | 9 | `POST /mock-server/endpoints` | sessão | muta lista + persiste | registro; 201 | — | **migrada sob flag** |
 //! | 10 | `DELETE /mock-server/endpoints/:id` | sessão | muta lista + persiste | `{deleted:true}` | — | **migrada sob flag** |
@@ -73,6 +73,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     let mut session_routes = Router::new()
         // --- leituras migradas ---
         .route("/api/v1/coding/tools", get(coding_tools))
+        .route("/api/v1/coding/run/stream", post(coding_run_stream))
         .route("/api/v1/mcp/reload", post(mcp_reload))
         .route(
             "/api/v1/coding/sessions/{id}/messages",
@@ -1071,6 +1072,183 @@ async fn delete_mock_endpoint(
     Ok(Json(json!({ "deleted": true })))
 }
 
+/// 7. `POST /coding/run/stream` (SSE do Coding Agent).
+///
+/// Grava as mensagens do usuário/assistente em `coding_session_messages`
+/// (best effort, como o `store?.` do Node), emite `start`, `thinking`,
+/// `assistant`, `final` e `error`, e usa o runtime OpenAI-compatible.
+async fn coding_run_stream(
+    State(state): State<AppState>,
+    axum::extract::Extension(_session): axum::extract::Extension<crate::auth::SessionUser>,
+    body: Option<Json<Value>>,
+) -> Response {
+    use axum::response::sse::{Event, Sse};
+    use std::convert::Infallible;
+    use tokio::sync::mpsc;
+
+    let body = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let field = |key: &str| -> Option<String> {
+        match body.get(key) {
+            Some(value) if js_truthy(value) => Some(js_string(value)),
+            _ => None,
+        }
+    };
+    let prompt = field("prompt").unwrap_or_default().trim().to_owned();
+    let project_id = field("project_id").unwrap_or_else(|| "workspace".to_owned());
+    let session_id = field("session_id").unwrap_or_else(|| format!("coding_{project_id}"));
+    let mode = field("mode").unwrap_or_else(|| "plan".to_owned());
+    let explicit_model = field("model");
+    let agent_role = field("agent_role").unwrap_or_else(|| "coding_agent".to_owned());
+    if prompt.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "detail": "Informe uma instrução de engenharia para o Coding Agent."
+            })),
+        )
+            .into_response();
+    }
+
+    let (sender, receiver) = mpsc::unbounded_channel::<Value>();
+    let task_state = state.clone();
+    tokio::spawn(async move {
+        let send = |payload: Value| {
+            let _ = sender.send(payload);
+        };
+        let _ = run_write(&task_state, {
+            let session_id = session_id.clone();
+            let project_id = project_id.clone();
+            let prompt = prompt.clone();
+            move |repo| {
+                repo.append_coding_message(&CodingMessageInput {
+                    session_id,
+                    project_id: Some(project_id),
+                    role: "user".to_owned(),
+                    content: prompt,
+                    tool_calls: None,
+                    tool_call_id: None,
+                    tool_name: None,
+                }, &repo.now_iso()?)
+                .map(|_| ())
+            }
+        })
+        .await;
+
+        send(serde_json::json!({
+            "type": "start",
+            "session_id": &session_id,
+            "project_id": &project_id,
+            "mode": &mode,
+        }));
+        send(serde_json::json!({
+            "type": "thinking",
+            "content": format!("Analisando projeto \"{project_id}\" em modo {mode}..."),
+        }));
+
+        let runtime = task_state.assistant_loop.clone();
+        let path = task_state
+            .storage
+            .as_deref()
+            .map(|storage| storage.path().to_path_buf());
+        let catalog = match path {
+            Some(path) => tokio::task::spawn_blocking(move || {
+                crate::routes::chat::load_turn_snapshots(&path, None)
+            })
+            .await
+            .ok()
+            .and_then(|result| result.ok()),
+            None => None,
+        };
+        let agent = catalog.as_ref().and_then(|catalog| {
+            catalog
+                .agents
+                .iter()
+                .find(|agent| agent.role == agent_role)
+                .or_else(|| catalog.agents.first())
+                .cloned()
+        });
+        let (Some(runtime), Some(agent)) = (runtime, agent) else {
+            send(serde_json::json!({
+                "type": "error",
+                "error": "Runtime do assistente não configurado.",
+            }));
+            return;
+        };
+        let model = explicit_model.unwrap_or_else(|| {
+            if agent.preferred_model.is_empty() || agent.preferred_model == "auto" {
+                runtime.model.clone()
+            } else {
+                agent.preferred_model.clone()
+            }
+        });
+        let started = std::time::Instant::now();
+        let prompt_for_model = format!("[Projeto: {project_id} | Modo: {mode}]\n{prompt}");
+        match crate::routes::chat::plain_inference(
+            &runtime.client,
+            &model,
+            &agent.system_prompt,
+            &prompt_for_model,
+        )
+        .await
+        {
+            Ok(text) => {
+                let latency_ms = (started.elapsed().as_millis() as i64).max(1);
+                let _ = run_write(&task_state, {
+                    let session_id = session_id.clone();
+                    let project_id = project_id.clone();
+                    let text = text.clone();
+                    move |repo| {
+                        repo.append_coding_message(&CodingMessageInput {
+                            session_id,
+                            project_id: Some(project_id),
+                            role: "assistant".to_owned(),
+                            content: text,
+                            tool_calls: None,
+                            tool_call_id: None,
+                            tool_name: None,
+                        }, &repo.now_iso()?)
+                        .map(|_| ())
+                    }
+                })
+                .await;
+                send(serde_json::json!({
+                    "type": "assistant",
+                    "content": &text,
+                    "model": &model,
+                    "latency_ms": latency_ms,
+                }));
+                send(serde_json::json!({
+                    "type": "final",
+                    "content": text,
+                    "session_id": &session_id,
+                    "project_id": &project_id,
+                }));
+            }
+            Err(error) => {
+                send(serde_json::json!({ "type": "error", "error": error }));
+            }
+        }
+    });
+
+    let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
+        receiver.recv().await.map(|event| {
+            let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".to_owned());
+            (Ok::<_, Infallible>(Event::default().data(data)), receiver)
+        })
+    });
+    let mut response = Sse::new(stream).into_response();
+    let response_headers = response.headers_mut();
+    response_headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache"),
+    );
+    response_headers.insert(
+        axum::http::header::CONNECTION,
+        axum::http::HeaderValue::from_static("keep-alive"),
+    );
+    response
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -1119,6 +1297,7 @@ mod tests {
 
     struct Response {
         status: StatusCode,
+        body: String,
         json: Value,
     }
 
@@ -1143,9 +1322,142 @@ mod tests {
         let response = build_app(state).oneshot(request).await.unwrap();
         let status = response.status();
         let body = response.into_body().collect().await.unwrap().to_bytes();
-        let body = String::from_utf8(body.to_vec()).unwrap();
+        let body = String::from_utf8_lossy(&body).into_owned();
         let json = serde_json::from_str(&body).unwrap_or(Value::Null);
-        Response { status, json }
+        Response { status, body, json }
+    }
+
+    // ---- provedor SSE falso para a rota de coding ----
+
+    #[derive(Clone)]
+    struct FakeProvider {
+        scripts: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
+    }
+
+    async fn provider_handler(
+        axum::extract::State(fake): axum::extract::State<FakeProvider>,
+        _body: axum::body::Bytes,
+    ) -> axum::response::Response {
+        let script = fake
+            .scripts
+            .lock()
+            .ok()
+            .and_then(|mut scripts| scripts.pop_front())
+            .unwrap_or_default();
+        axum::response::Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "text/event-stream")
+            .body(Body::from(script))
+            .unwrap_or_default()
+    }
+
+    async fn spawn_fake(scripts: Vec<String>) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("porta");
+        let address = listener.local_addr().expect("endereço");
+        let fake = FakeProvider {
+            scripts: std::sync::Arc::new(std::sync::Mutex::new(scripts.into())),
+        };
+        let app = axum::Router::new()
+            .route("/v1/chat/completions", axum::routing::post(provider_handler))
+            .with_state(fake);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{address}/v1"), task)
+    }
+
+    fn sse(payload: Value) -> String {
+        format!(
+            "data: {}\n\n",
+            serde_json::to_string(&payload).unwrap_or_default()
+        )
+    }
+
+    fn text_round(text: &str) -> String {
+        [
+            sse(serde_json::json!({ "choices": [{ "index": 0, "delta": { "content": text } }] })),
+            sse(serde_json::json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }] })),
+            "data: [DONE]\n\n".to_owned(),
+        ]
+        .concat()
+    }
+
+    #[tokio::test]
+    async fn coding_run_stream_emite_eventos_e_grava_mensagens() {
+        let (state, fixture) = studios_app().await;
+        let (writer, _lease_dir) = studios_writer(fixture.db.path(), 500);
+        let state = state.with_studios_writer(writer);
+        {
+            let chat = calmon_storage::ChatRepository::writable(fixture.db.path()).unwrap();
+            chat.connection()
+                .execute_batch(
+                    "CREATE TABLE IF NOT EXISTS app_state_snapshots (
+                        namespace TEXT PRIMARY KEY,
+                        payload_json TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )",
+                )
+                .unwrap();
+            let mut agent = crate::control_plane::turn_context::TurnAgent::master_default(
+                "2026-01-01T00:00:00.000Z",
+            );
+            agent.role = "coding_agent".to_owned();
+            agent.name = "Coding Agent".to_owned();
+            agent.proper_name = "Coder".to_owned();
+            agent.system_prompt = "Você é o Coding Agent.".to_owned();
+            let payload = serde_json::to_string(&vec![agent]).unwrap();
+            chat.connection()
+                .execute(
+                    "INSERT INTO app_state_snapshots (namespace, payload_json, updated_at)
+                     VALUES ('agents_list', ?1, '2026-01-01T00:00:00.000Z')",
+                    [payload],
+                )
+                .unwrap();
+        }
+        let (base_url, server) = spawn_fake(vec![text_round("Plano de implementação.")]).await;
+        let client = calmon_services::provider::OpenAiClient::builder(base_url, "test")
+            .build()
+            .unwrap();
+        let state = state.with_assistant_loop(std::sync::Arc::new(
+            crate::control_plane::assistant_loop::AssistantRuntime {
+                client,
+                model: "test-model".to_owned(),
+                max_steps: 2,
+            },
+        ));
+        let response = send(
+            state,
+            Method::POST,
+            "/api/v1/coding/run/stream",
+            &[("x-calmon-session", SESSION)],
+            Some(r#"{"prompt":"Implemente X","project_id":"p1"}"#),
+        )
+        .await;
+        server.abort();
+
+        assert_eq!(response.status, StatusCode::OK);
+        let events: Vec<Value> = response
+            .body
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter_map(|data| serde_json::from_str(data).ok())
+            .collect();
+        let kinds: Vec<&str> = events
+            .iter()
+            .filter_map(|event| event["type"].as_str())
+            .collect();
+        assert_eq!(&kinds[..2], &["start", "thinking"]);
+        assert!(kinds.contains(&"assistant"));
+        assert_eq!(kinds.last(), Some(&"final"));
+        assert_eq!(events.last().unwrap()["content"], "Plano de implementação.");
+
+        let repo = calmon_storage::StudiosRepository::writable(fixture.db.path()).unwrap();
+        let messages = repo.list_coding_messages("coding_p1").unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(messages[1]["content"], "Plano de implementação.");
     }
 
     async fn studios_app() -> (AppState, Fixture) {

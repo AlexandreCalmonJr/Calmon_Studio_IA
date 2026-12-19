@@ -6,3 +6,4 @@
 //! mas o desenho em Rust é tipado e testável offline.
 
 pub mod provider;
+pub mod python_worker;
