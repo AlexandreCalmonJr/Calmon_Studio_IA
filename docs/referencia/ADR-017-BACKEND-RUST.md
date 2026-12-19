@@ -458,7 +458,14 @@ conectividade viva de Gemini/Ollama (só o runtime).
 Os scripts de contrato `axum-chat.mjs` ainda tratam essas rotas como adiadas e
 precisam ser atualizados na próxima rodada de contratos.
 
-`cargo test -p calmon-api`: 908 testes verdes, 0 falhas.
+`cargo test -p calmon-api`: 929 testes verdes, 0 falhas.
+
+`frontdoor/ws.rs` ganhou o servidor WebSocket nativo (sob `CALMON_RUST_WS=1`)
+com o `RealtimeHub` (`control_plane/realtime.rs`: registro, broadcast e alvo por
+sessão/usuário), autenticação no upgrade, heartbeat e close; `live.*` restantes,
+`remote_input` e `terminal_exec` respondem erro claro. `control_plane/assistant_llm.rs`
+porta `generateAssistantReply` (contexto do turno, orquestração, memória, privacy
+mode com redação de PII, timeout, tokens e tool steps).
 
 `frontdoor/ws_protocol.rs` porta o handshake e o codec de frames RFC 6455 (sem
 `tokio-tungstenite`) e `control_plane/password_hash.rs` porta o scrypt do Node em

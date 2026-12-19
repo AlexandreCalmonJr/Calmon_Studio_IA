@@ -7,6 +7,7 @@ use crate::control_plane::assistant_loop::AssistantRuntime;
 use crate::control_plane::clock::{OsIdSource, SystemClock};
 use crate::control_plane::domains::FirstDomainState;
 use crate::control_plane::gateway::ToolGateway;
+use crate::control_plane::realtime::RealtimeHub;
 use crate::control_plane::registry::CapabilityRegistry;
 use crate::event_bridge::EventBridge;
 use crate::frontdoor::FrontdoorConfig;
@@ -137,6 +138,10 @@ pub struct AppState {
     pub python_bridge: Option<Arc<crate::python_bridge::PythonWorkerBridge>>,
     /// Fila serial por sessão do processo (snapshot em `GET /python/status`).
     pub lane_queue: Arc<crate::lane_queue::SessionLaneQueue>,
+    /// Barramento dos clientes WebSocket atendidos pelo servidor nativo do
+    /// Axum (`CALMON_RUST_WS=1`): registro, broadcast e entrega por alvo.
+    /// Substituível nos testes por `with_realtime_hub`.
+    pub realtime: Arc<RealtimeHub>,
 }
 
 impl AppState {
@@ -179,7 +184,15 @@ impl AppState {
             python_worker: None,
             python_bridge: None,
             lane_queue: Arc::new(crate::lane_queue::SessionLaneQueue::default()),
+            realtime: Arc::new(RealtimeHub::new()),
         }
+    }
+
+    /// Substitui o barramento em tempo real (testes podem observar o mesmo
+    /// hub que o servidor `/ws` usa).
+    pub fn with_realtime_hub(mut self, hub: Arc<RealtimeHub>) -> Self {
+        self.realtime = hub;
+        self
     }
 
     /// Substitui o executor do control plane (testes usam capacidades falsas).
