@@ -293,6 +293,7 @@ export function App() {
           patchMessage(tabId, assistantId, (message) => ({
             artifacts: [...(message.artifacts ?? []), artifact],
           })),
+        onCitations: (citations) => patchMessage(tabId, assistantId, () => ({ citations })),
         onDone: (text) => {
           controllersRef.current.delete(tabId);
           markStreamFinished(tabId);

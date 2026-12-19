@@ -19,6 +19,51 @@ export interface ChatPreflightResponse {
 export const fetchChatPreflight = (): Promise<ChatPreflightResponse> =>
   apiJson<ChatPreflightResponse>('/chat/preflight');
 
+// --- Comparação lado a lado (POST /chat/compare) ---
+
+export interface CompareTelemetry {
+  model?: string;
+  provider?: string;
+  ttft_ms?: number;
+  latency_ms?: number;
+  tokens_per_sec?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  estimated_cost_usd?: number;
+}
+
+export interface CompareSide {
+  requested_model: string;
+  model_used: string;
+  provider: string;
+  execution_mode: string;
+  text: string;
+  reasoning?: string;
+  telemetry?: CompareTelemetry | null;
+  error?: string | null;
+}
+
+export interface ChatCompareResponse {
+  prompt: string;
+  left: CompareSide;
+  right: CompareSide;
+}
+
+export const compareChatModels = (input: {
+  prompt: string;
+  leftModel?: string;
+  rightModel?: string;
+}): Promise<ChatCompareResponse> =>
+  apiJson<ChatCompareResponse>('/chat/compare', {
+    method: 'POST',
+    body: JSON.stringify({
+      prompt: input.prompt,
+      ...(input.leftModel ? { left_model: input.leftModel } : {}),
+      ...(input.rightModel ? { right_model: input.rightModel } : {}),
+    }),
+  });
+
 export interface ChatAttachmentInput {
   name: string;
   mimeType: string;
@@ -36,6 +81,13 @@ export interface ChatSendOptions {
   projectId?: string;
 }
 
+export interface ChatCitation {
+  index: number;
+  title: string;
+  excerpt?: string;
+  sourceType?: string;
+}
+
 export interface StreamChatOptions extends ChatSendOptions {
   prompt: string;
   sessionId: string;
@@ -49,6 +101,8 @@ export interface StreamChatOptions extends ChatSendOptions {
   onAgent?: (agentName: string) => void;
   /** Artefato persistido pelo run (evento `run_artifact`). */
   onArtifact?: (artifact: { id: string; title: string; runId: string }) => void;
+  /** Citações do RAG de projeto (evento `done`). */
+  onCitations?: (citations: ChatCitation[]) => void;
 }
 
 /** Lê um arquivo do navegador no formato aceito por `/chat/stream`. */
@@ -79,6 +133,7 @@ interface StreamEvent {
   selected_agents?: unknown[];
   agent_meta?: { proper_name?: string; name?: string } | null;
   artifact?: { id?: string; title?: string; filename?: string } | null;
+  citations?: unknown[];
 }
 
 export async function streamChat(options: StreamChatOptions): Promise<void> {
@@ -96,6 +151,7 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
     onError,
     onAgent,
     onArtifact,
+    onCitations,
   } = options;
   const res = await apiFetch('/chat/stream', {
     method: 'POST',
@@ -178,6 +234,28 @@ export async function streamChat(options: StreamChatOptions): Promise<void> {
             runId: String(event.run_id || ''),
           });
         }
+        return false;
+      }
+      case 'done': {
+        const citations = Array.isArray(event.citations)
+          ? event.citations
+              .map((item) => {
+                const raw = item as {
+                  index?: number;
+                  title?: string;
+                  excerpt?: string;
+                  source_type?: string;
+                };
+                return {
+                  index: Number(raw.index ?? 0),
+                  title: String(raw.title || '').trim(),
+                  excerpt: String(raw.excerpt || '').trim() || undefined,
+                  sourceType: String(raw.source_type || '').trim() || undefined,
+                };
+              })
+              .filter((citation) => citation.title)
+          : [];
+        if (citations.length > 0) onCitations?.(citations);
         return false;
       }
       default:

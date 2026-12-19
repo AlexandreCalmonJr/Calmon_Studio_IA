@@ -42,6 +42,8 @@ export interface ChatTab {
     agent?: string;
     /** Artefatos persistidos no turno (evento `run_artifact`). */
     artifacts?: Array<{ id: string; title: string; runId: string }>;
+    /** Citações do RAG de projeto (evento `done`). */
+    citations?: Array<{ index: number; title: string; excerpt?: string; sourceType?: string }>;
   }[];
 }
 
@@ -607,6 +609,22 @@ export function ChatWorkspace({
                           </p>
                         )}
                         <MarkdownMessage content={msg.content} />
+                        {msg.citations && msg.citations.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5 border-t border-[#EAE6DF] pt-2">
+                            {msg.citations.map((citation) => (
+                              <span
+                                key={`${citation.index}-${citation.title}`}
+                                title={citation.excerpt}
+                                className="inline-flex items-center gap-1 rounded-full border border-[#E5E0D6] bg-[#FDFBF7] px-2 py-0.5 text-[10.5px] text-[#6E6A63]"
+                              >
+                                <span className="font-semibold text-[#B4765A]">
+                                  [{citation.index}]
+                                </span>
+                                <span className="max-w-[140px] truncate">{citation.title}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {msg.artifacts && msg.artifacts.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1.5 border-t border-[#EAE6DF] pt-2">
                             {msg.artifacts.map((artifact) => (
